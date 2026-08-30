@@ -1,0 +1,170 @@
+{
+  "entities": {
+    "Material": {
+      "title": "Material",
+      "description": "Raw wholesale inventory material or yarn item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "brand": { "type": "string" },
+        "stock": { "type": "number" },
+        "unit": { "type": "string" },
+        "costPerUnit": { "type": "number" },
+        "color": { "type": "string" },
+        "link": { "type": "string" },
+        "gramsPerUnit": { "type": "number" },
+        "purchasePackageType": { "type": "string" },
+        "packageQuantity": { "type": "number" },
+        "packagePrice": { "type": "number" },
+        "premiumSurcharge": { "type": "number" },
+        "retailSurcharge": { "type": "number" },
+        "supplier": { "type": "string" }
+      },
+      "required": ["id", "name", "category", "stock", "unit", "costPerUnit"]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "Handcrafted bag blueprint, BOM specification, and catalog item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "materials": { "type": "array" },
+        "laborHours": { "type": "number" },
+        "hourlyRate": { "type": "number" },
+        "markupPercentage": { "type": "number" },
+        "retailPrice": { "type": "number" },
+        "imageUrl": { "type": "string" },
+        "galleryImages": { "type": "array" },
+        "colorwayImages": { "type": "object" },
+        "yarnVariants": { "type": "array" },
+        "category": { "type": "string" },
+        "isHidden": { "type": "boolean" },
+        "isLocked": { "type": "boolean" },
+        "stitchCount": { "type": "number" },
+        "dimensions": { "type": "string" }
+      },
+      "required": ["id", "name", "materials"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer commission or ready-made bag reservation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "recipeId": { "type": "string" },
+        "status": { "type": "string" },
+        "date": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerContact": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "yarnColorName": { "type": "string" },
+        "yarnType": { "type": "string" },
+        "customPrice": { "type": "number" },
+        "appliedPremium": { "type": "number" },
+        "actualMaterials": { "type": "array" },
+        "notes": { "type": "string" },
+        "source": { "type": "string" }
+      },
+      "required": ["id", "customerName", "date", "status"]
+    },
+    "VipSubscriber": {
+      "title": "VipSubscriber",
+      "description": "Mailing list subscriber for drop alerts and early access",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "instagramHandle": { "type": "string" },
+        "interests": { "type": "array" },
+        "dateSubscribed": { "type": "string" },
+        "notes": { "type": "string" }
+      },
+      "required": ["id", "email", "dateSubscribed"]
+    },
+    "SocialFeedPost": {
+      "title": "SocialFeedPost",
+      "description": "Social media showcase post and photo",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "platform": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "caption": { "type": "string" },
+        "likes": { "type": "number" },
+        "postUrl": { "type": "string" },
+        "featuredBagName": { "type": "string" },
+        "date": { "type": "string" }
+      },
+      "required": ["id", "mediaUrl"]
+    },
+    "StudioSettings": {
+      "title": "StudioSettings",
+      "description": "Studio global configuration, themes, PIN, email templates, and alerts",
+      "type": "object",
+      "properties": {
+        "adminPin": { "type": "string" },
+        "paymentLink": { "type": "string" },
+        "ownerNotificationEmails": { "type": "array" },
+        "emailTemplatePlaced": { "type": "string" },
+        "emailTemplateCrocheting": { "type": "string" },
+        "emailTemplateCompleted": { "type": "string" },
+        "customCategories": { "type": "array" },
+        "deletedBrands": { "type": "array" },
+        "socialBrandConfig": { "type": "object" },
+        "autoSendCrochetEmail": { "type": "boolean" },
+        "hideSoldOutReadyMadeBags": { "type": "boolean" },
+        "activeTheme": { "type": "string" },
+        "lastUpdated": { "type": "string" }
+      }
+    },
+    "BagPhoto": {
+      "title": "BagPhoto",
+      "description": "High-res uploaded bag imagery cache",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dataUrl": { "type": "string" },
+        "name": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "dataUrl"]
+    }
+  },
+  "firestore": {
+    "/materials/{materialId}": {
+      "schema": { "$ref": "entities/Material" },
+      "description": "Collection of raw inventory materials"
+    },
+    "/recipes/{recipeId}": {
+      "schema": { "$ref": "entities/Recipe" },
+      "description": "Collection of bag blueprint recipes"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "entities/Order" },
+      "description": "Collection of customer orders and commissions"
+    },
+    "/vipSubscribers/{subscriberId}": {
+      "schema": { "$ref": "entities/VipSubscriber" },
+      "description": "Collection of mailing list subscribers"
+    },
+    "/socialPosts/{postId}": {
+      "schema": { "$ref": "entities/SocialFeedPost" },
+      "description": "Collection of social media posts"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "entities/StudioSettings" },
+      "description": "Studio global settings and configuration documents"
+    },
+    "/bagPhotos/{photoId}": {
+      "schema": { "$ref": "entities/BagPhoto" },
+      "description": "Bag photo registry and custom uploaded imagery"
+    }
+  }
+}

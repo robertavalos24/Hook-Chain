@@ -1,0 +1,9 @@
+const fs = require('fs');
+let code = fs.readFileSync('src/utils/imageUtils.ts', 'utf8');
+
+code = code.replace(
+  "if (n.includes('leopard') || n.includes('cheetah')) return { bg: 'url(\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMjAwIj4KICA8cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI0Q4QzNBNSIgLz4KICA8cGF0aCBkPSJNIDMwIDMwIHEgMjAgLTEwIDQwIDIwIHQgLTIwIDMwIHQgLTMwIC0yMCB6IE0gMTAwIDEyMCBxIDMwIC0yMCA1MCAzMCB0IC0zMCA0MCB0IC00MCAtMzAgeiBNIDE1MCAzMCBxIDIwIDEwIDMwIDMwIHQgLTIwIDIwIHQgLTMwIC0zMCB6IE0gMzAgMTQwIHEgMzAgMjAgNTAgLTEwIHQgLTMwIC0zMCB0IC0zMCAyMCB6IE0gMTcwIDE1MCBxIC0yMCAyMCAtNDAgMCB0IDIwIC0zMCB0IDMwIDEwIHogTSA5MCAyMCBxIDE1IDEwIDIwIDUgTSAyMCA5MCBxIDE1IC0xMCAyMCA1IE0gMTgwIDkwIHEgLTE1IC0xMCAtMjAgNSBNIDEwMCAxOTAgcSAxMCAtMTUgNSAtMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzhCNDUxMyIgc3Ryb2tlLXdpZHRoPSIxMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgPHBhdGggZD0iTSA1MCA1MCBxIDEwIDAgMTAgMTAgdCAtMTAgMTAgdCAtMTAgLTEwIHogTSAxMzAgMTUwIHEgMTAgMCAxMCAxMCB0IC0xMCAxMCB0IC0xMCAtMTAgeiBNIDE3MCA1MCBxIDEwIDAgMTAgMTAgdCAtMTAgMTAgdCAtMTAgLTEwIHogTSA1MCAxNjAgcSAxMCAwIDEwIDEwIHQgLTEwIDEwIHQgLTEwIC0xMCB6IE0gMTQwIDE2MCBxIDEwIDAgMTAgMTAgdCAtMTAgMTAgdCAtMTAgLTEwIHoiIGZpbGw9IiMxNDE0MTQiIC8+Cjwvc3ZnPg==\"), #D8C3A5', border: '#8B4513', isPattern: true };",
+  "if (n.includes('leopard') || n.includes('cheetah')) return { bg: 'url(\"https://i.imgur.com/K3eR8j8.jpg\")', border: '#8B4513', isPattern: true };"
+);
+
+fs.writeFileSync('src/utils/imageUtils.ts', code);

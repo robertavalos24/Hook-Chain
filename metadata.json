@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Hook and Chain Dashboard",
+  "description": "Inventory, recipe, and order management dashboard for a crochet business.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

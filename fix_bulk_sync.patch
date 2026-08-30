@@ -1,0 +1,33 @@
+--- src/components/Materials.tsx
++++ src/components/Materials.tsx
+@@ -404,6 +404,8 @@
+     for (let i = 0; i < amazonMaterials.length; i++) {
+       const mat = amazonMaterials[i];
+       try {
++        // Add a small delay between requests to avoid rate limits
++        await new Promise(resolve => setTimeout(resolve, 800));
+         const res = await fetch('/api/yarn/parse-amazon', {
+           method: 'POST',
+           headers: { 'Content-Type': 'application/json' },
+@@ -411,7 +413,11 @@
+         });
+ 
+         if (res.ok) {
+-          const data = await res.json();
++          const textRes = await res.text();
++          let data: any = {};
++          try {
++            data = JSON.parse(textRes);
++          } catch(e) { console.warn("Invalid JSON during bulk sync:", textRes); continue; }
+           const updates: Partial<Material> = {};
+           if (data.name) updates.name = data.name;
+           if (data.brand) updates.brand = data.brand;
+@@ -428,7 +434,7 @@
+ 
+           if (Object.keys(updates).length > 0) {
+             updateMaterial(mat.id, updates);
+           }
+         }
+       } catch (err) {
+         console.error(`Failed to sync material ${mat.id}:`, err);
+       }
