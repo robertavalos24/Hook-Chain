@@ -200,7 +200,43 @@ function MainAppContent() {
   );
 }
 
+const IS_UNDER_MAINTENANCE = false;
+
+function MaintenanceScreen() {
+  return (
+    <div className="min-h-screen bg-stone-50 flex items-center justify-center p-6 text-center">
+      <div className="max-w-md bg-white p-10 rounded-3xl shadow-xl border border-stone-100 flex flex-col items-center">
+        <div className="w-20 h-20 bg-stone-100 rounded-full flex items-center justify-center mb-6">
+          <svg className="w-10 h-10 text-stone-600 animate-pulse" fill="none" strokeWidth="1.5" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.492-3.053c.24-.294.59-.446.953-.446H18m-6.58 3.5l-3.053 2.492c-.294.24-.446.59-.446.953v3.134m-3.5-3.5l-3.053-2.492c-.294-.24-.446-.59-.446-.953V10.5m-3.5-3.5L2.17 11.42A2.652 2.652 0 015.92 7.67l5.5-5.5"></path>
+          </svg>
+        </div>
+        <h1 className="text-3xl font-serif text-stone-800 mb-4 tracking-tight">Temporarily Unavailable</h1>
+        <p className="text-stone-600 mb-8 leading-relaxed">
+          The Hook & Chain store is currently undergoing scheduled maintenance as we upgrade our systems. 
+          We'll be back online shortly. Thank you for your patience!
+        </p>
+        <div className="flex justify-center gap-2">
+          <div className="w-2 h-2 bg-stone-300 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+          <div className="w-2 h-2 bg-stone-300 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+          <div className="w-2 h-2 bg-stone-300 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
+  const isBypassed = typeof window !== 'undefined' && window.location.search.includes('bypass=true');
+
+  if (IS_UNDER_MAINTENANCE && !isBypassed) {
+    return (
+      <ThemeProvider>
+        <MaintenanceScreen />
+      </ThemeProvider>
+    );
+  }
+
   return (
     <ThemeProvider>
       <AppProvider>

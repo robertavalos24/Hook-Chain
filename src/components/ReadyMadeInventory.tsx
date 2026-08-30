@@ -34,7 +34,8 @@ export function ReadyMadeInventory() {
     updateMaterial, 
     deleteMaterial,
     hideSoldOutReadyMadeBags,
-    setHideSoldOutReadyMadeBags
+    setHideSoldOutReadyMadeBags,
+    addOrder
   } = useAppContext();
 
   // Modals & form state
@@ -132,6 +133,32 @@ export function ReadyMadeInventory() {
     updateMaterial(bag.id, { stock: newStock });
     setRecentlyAdjustedId(bag.id);
     setTimeout(() => setRecentlyAdjustedId(null), 1200);
+  };
+
+  
+  const handleMarkAsSold = (bag) => {
+    if ((bag.stock || 0) <= 0) return;
+    
+    // Deduct stock
+    handleAdjustStock(bag, -1);
+    
+    // Create an order
+    const retailPrice = bag.retailSurcharge || 0;
+    const cogs = bag.unitCost || 0;
+    const profit = Math.max(0, retailPrice - cogs);
+    
+    addOrder({
+      customerName: 'In-Person Sale',
+      customerEmail: '',
+      recipeName: bag.name,
+      status: 'completed',
+      materialsCost: cogs,
+      finalPrice: retailPrice,
+      profit: profit,
+      imageUrl: bag.imageUrl,
+      deliveryMethod: 'pickup',
+      orderNotes: 'Ready-Made Bag Sale'
+    });
   };
 
   const handleOpenAdd = () => {
@@ -337,7 +364,7 @@ export function ReadyMadeInventory() {
               <div className="relative aspect-4/3 w-full bg-stone-100 overflow-hidden border-b border-stone-100 flex items-center justify-center">
                 {resolved.imageUrl ? (
                   <img
-                    src={resolved.imageUrl}
+                    src={resolved.imageUrl || undefined}
                     alt={bag.name}
                     className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ${resolved.filterClass || ''}`}
                     referrerPolicy="no-referrer"
@@ -472,6 +499,17 @@ export function ReadyMadeInventory() {
                     </button>
                   </div>
                 </div>
+
+                {currentStock > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleMarkAsSold(bag)}
+                    className="w-full mt-2 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold text-[11px] border border-emerald-200 transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1.5 uppercase tracking-wide"
+                  >
+                    <ShoppingBag size={12} />
+                    Mark 1 Sold
+                  </button>
+                )}
               </div>
             </div>
           );

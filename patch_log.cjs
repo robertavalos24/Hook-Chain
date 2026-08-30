@@ -1,12 +1,8 @@
 const fs = require('fs');
-let content = fs.readFileSync('src/components/CustomerOrderPortal.tsx', 'utf8');
+let code = fs.readFileSync('server.ts', 'utf8');
 
-const target = `colorwayPhoto = getBagColorwayPhoto(selectedRecipe, yarn.name, materials) || '';
-      }`;
-      
-const injected = `colorwayPhoto = getBagColorwayPhoto(selectedRecipe, yarn.name, materials) || '';
-        console.log("CustomerOrderPortal calculated colorwayPhoto:", colorwayPhoto, "for yarn:", yarn.name);
-      }`;
-
-content = content.replace(target, injected);
-fs.writeFileSync('src/components/CustomerOrderPortal.tsx', content);
+code = code.replace(/console\.log\(/g, "fs.appendFileSync('server_log.txt', '\\n[LOG] ' + Array.from(arguments).map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ')); console.log(");
+code = code.replace(/console\.warn\(/g, "fs.appendFileSync('server_log.txt', '\\n[WARN] ' + Array.from(arguments).map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ')); console.warn(");
+code = code.replace(/console\.error\(/g, "fs.appendFileSync('server_log.txt', '\\n[ERR] ' + Array.from(arguments).map(a => typeof a === 'object' ? JSON.stringify(a) : a).join(' ')); console.error(");
+code = "const fs = require('fs');\n" + code;
+fs.writeFileSync('server.ts', code);

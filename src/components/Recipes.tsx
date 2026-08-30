@@ -59,6 +59,7 @@ export function Recipes() {
   const [name, setName] = useState('');
   const [retailPrice, setRetailPrice] = useState('');
   const [notes, setNotes] = useState('');
+  const [yarnLengthYards, setYarnLengthYards] = useState('');
   const [isHidden, setIsHidden] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [filterMode, setFilterMode] = useState<'active' | 'all' | 'hidden'>('active');
@@ -255,6 +256,7 @@ export function Recipes() {
     setRecipeMaterials(cleanRecipeMats.length > 0 ? cleanRecipeMats : [{ materialId: craftableMaterials[0]?.id || '', quantity: '1.5' }]);
     setRetailPrice(recipe.retailPrice !== undefined && recipe.retailPrice !== null ? String(recipe.retailPrice) : '0');
     setNotes(recipe.notes || '');
+    setYarnLengthYards(recipe.yarnLengthYards?.toString() || '');
     setIsHidden(Boolean(recipe.isHidden));
     setIsLocked(false);
     setIsAdding(true);
@@ -303,6 +305,7 @@ export function Recipes() {
     setName('');
     setRetailPrice('');
     setNotes('');
+    setYarnLengthYards('');
     setIsHidden(false);
     setIsLocked(false);
     setImageUrl('');
@@ -481,7 +484,7 @@ export function Recipes() {
                   <div className="flex items-center gap-3">
                     {imageUrl ? (
                       <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-stone-300 flex-shrink-0">
-                        <img src={imageUrl} alt="Preview" className="w-full h-full object-cover" />
+                        <img src={imageUrl || undefined} alt="Preview" className="w-full h-full object-cover" />
                         <button
                           type="button"
                           onClick={() => setImageUrl('')}
@@ -626,7 +629,7 @@ export function Recipes() {
                       <div className="font-semibold text-purple-900 flex items-center gap-1.5">
                         <span>🧶 Live Yarn Estimate:</span>
                         <span className="font-bold text-purple-700 bg-purple-100/60 px-1.5 py-0.5 rounded">
-                          {liveYarnStats.totalLength.toFixed(1)}m (&asymp; {Math.round(liveYarnStats.totalLength * 1.09361)} yards)
+                          {liveYarnStats.totalLength.toLocaleString(undefined, {maximumFractionDigits: 4})}m (&asymp; {Math.round(liveYarnStats.totalLength * 1.09361)} yards)
                         </span>
                       </div>
                       {name.toLowerCase().includes('clutch') && (liveYarnStats.totalLength * 1.09361) < 125 && (
@@ -639,8 +642,22 @@ export function Recipes() {
                   )}
                 </div>
 
-                <div className="mb-5">
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">Notes / Instructions (Optional)</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Total Yarn Yardage (Optional)</label>
+                    <input 
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={yarnLengthYards}
+                      onChange={e => setYarnLengthYards(e.target.value)}
+                      className="w-full border-stone-300 rounded-lg shadow-2xs focus:border-stone-500 focus:ring-stone-500 px-3 py-2 border text-xs"
+                      placeholder="e.g. 150"
+                      disabled={isLocked}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Notes / Instructions (Optional)</label>
                   <textarea 
                     value={notes}
                     onChange={e => setNotes(e.target.value)}
@@ -649,6 +666,7 @@ export function Recipes() {
                     placeholder="e.g. Uses 6mm crochet hook, finished bag size 8x10 inches"
                     disabled={isLocked}
                   />
+                  </div>
                 </div>
 
                 {/* Actions */}
@@ -744,7 +762,7 @@ export function Recipes() {
               <div className="h-48 sm:h-52 bg-stone-50 relative overflow-hidden group border-b border-stone-100">
                 {cleanImageUrl(recipe.imageUrl) ? (
                   <img 
-                    src={cleanImageUrl(recipe.imageUrl)} 
+                    src={cleanImageUrl(recipe.imageUrl) || undefined} 
                     alt={recipe.name} 
                     className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                     referrerPolicy="no-referrer"
@@ -851,7 +869,7 @@ export function Recipes() {
                       🧶 Uses {totalYarnQty} {totalYarnQty === 1 ? 'skein' : 'skeins'} of yarn
                       {totalYarnLengthMeters > 0 && (
                         <span className="text-stone-500 font-normal">
-                          &bull; Total 📏 {totalYarnLengthMeters.toFixed(1)}m ({Math.round(totalYarnLengthMeters * 1.09361)} yards)
+                          &bull; Total 📏 {totalYarnLengthMeters.toLocaleString(undefined, {maximumFractionDigits: 4})}m ({Math.round(totalYarnLengthMeters * 1.09361)} yards)
                         </span>
                       )}
                     </div>
@@ -915,6 +933,12 @@ export function Recipes() {
                       );
                     })}
                   </ul>
+
+                  {recipe.yarnLengthYards && recipe.yarnLengthYards > 0 && (
+                    <div className="mt-3 text-[11px] text-stone-600 bg-blue-50/80 border border-blue-200/60 p-2 rounded-lg">
+                      <span className="font-bold text-stone-700">Required Yarn: </span>{recipe.yarnLengthYards} yards
+                    </div>
+                  )}
 
                   {recipe.notes && recipe.notes.trim() !== '' && recipe.notes.trim() !== '[]' && recipe.notes.trim() !== '{}' && (
                     <div className="mt-3 text-[11px] text-stone-600 bg-amber-50/80 border border-amber-200/60 p-2 rounded-lg break-words overflow-hidden">

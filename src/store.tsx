@@ -702,7 +702,8 @@ export function normalizeOrders(raw: any[]): Order[] {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [gasUrl, setGasUrl] = useState<string>(() => {
-    return localStorage.getItem('hc_gas_url') || "https://script.google.com/macros/s/AKfycby8s0nY4JtUiV8UoDWs0JI0w7tQCz7NvhPjCBEUFVd4ImDDwjp6mievOoVX5L8lrqZN/exec";
+    const stored = localStorage.getItem('hc_gas_url');
+    return stored !== null ? stored : "https://script.google.com/macros/s/AKfycby8s0nY4JtUiV8UoDWs0JI0w7tQCz7NvhPjCBEUFVd4ImDDwjp6mievOoVX5L8lrqZN/exec";
   });
   const [paymentLink, setPaymentLink] = useState<string>(() => {
     return localStorage.getItem('hc_payment_link') || "";

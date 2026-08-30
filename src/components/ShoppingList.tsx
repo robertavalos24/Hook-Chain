@@ -528,7 +528,7 @@ export function ShoppingList({ orders, materials, recipes, updateMaterial }: Sho
                         </div>
                         {item.packsNeeded && item.material.packagePrice && (
                           <div className="text-[10px] text-stone-400">
-                            (${item.material.packagePrice.toFixed(2)}/{item.material.purchasePackageType || 'pk'})
+                            (${item.material.packagePrice.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4})}/{item.material.purchasePackageType || 'pk'})
                           </div>
                         )}
                       </div>

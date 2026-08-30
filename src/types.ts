@@ -35,6 +35,8 @@ export interface YarnVariantRecipe {
   brandOrType?: string; // e.g. "Mooaske", "Cheetah", "Velvet", "T-Shirt Cord"
   yarnQuantity: number; // e.g. 4 for Mooaske, 2 for Cheetah
   retailPrice?: number; // Custom retail price for this yarn variant, or auto-calculated from recipe COGS
+  notes?: string;
+  yarnLengthYards?: number; // Total yardage required
   notes?: string; // e.g. "Requires 4 standard skeins with 5.5mm hook" or "Thick ribbon yarn, only 2 large skeins needed"
   colorwayFilter?: string[]; // Optional specific colorways applicable to this variant
 }
@@ -45,6 +47,7 @@ export interface Recipe {
   materials: RecipeMaterial[];
   retailPrice: number;
   notes?: string;
+  yarnLengthYards?: number; // Total yardage required
   isHidden?: boolean;
   isLocked?: boolean; // Lock recipe to prevent accidental changes
   imageUrl?: string; // Primary model photo / cover image
@@ -63,6 +66,7 @@ export interface ReadyMadeBag {
   galleryImages?: string[];
   materialsUsed?: string;
   notes?: string;
+  yarnLengthYards?: number; // Total yardage required
   status?: string; // 'Available', 'Sold Out'
 }
 
@@ -83,6 +87,7 @@ export interface Order {
   appliedPremium?: number; // Premium surcharge applied for yarn type
   actualMaterials?: RecipeMaterial[]; // Specific materials (including chosen yarn color) used
   notes?: string;
+  yarnLengthYards?: number; // Total yardage required
   source?: 'online' | 'manual';
   deliveryMethod?: 'shipping' | 'pickup';
   shippingFee?: number;
@@ -95,6 +100,7 @@ export interface VipSubscriber {
   interests: ('ready_made_drops' | 'luxury_yarns' | 'commission_slots' | 'all')[];
   dateSubscribed: string;
   notes?: string;
+  yarnLengthYards?: number; // Total yardage required
 }
 
 export interface SocialFeedPost {

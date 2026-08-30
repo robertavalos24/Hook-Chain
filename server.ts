@@ -1,35 +1,24 @@
+
 import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
+import { GoogleGenAI, Type } from "@google/genai";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
-import { GoogleGenAI, Type } from "@google/genai";
 
 dotenv.config();
 
 const app = express();
+app.use(express.json());
 const PORT = 3000;
 
-app.use(express.json());
-
-// Initialize Gemini SDK with User-Agent header for telemetry
-
-let aiClient: any = null;
 function getAIClient() {
-  if (!aiClient) {
-    aiClient = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY || 'MISSING_KEY',
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build",
-        }
-      }
-    });
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error("GEMINI_API_KEY is missing");
   }
-  return aiClient;
+  return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 }
 
-// API Routes
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
 });
@@ -51,7 +40,7 @@ app.post("/api/yarn/parse-amazon", async (req, res) => {
     return res.status(500).json({ error: "Gemini API key is not configured in the server environment." });
   }
 
-  console.log("Attempting to parse Amazon yarn link:", url);
+   console.log("Attempting to parse Amazon yarn link:", url);
 
   // Extract ASIN if present
   const asinMatch = url.match(/(?:dp|gp\/product|d)\/([A-Za-z0-9]{10})/i);
@@ -75,44 +64,11 @@ app.post("/api/yarn/parse-amazon", async (req, res) => {
       });
       if (fetchResponse.ok) {
         rawHtml = await fetchResponse.text();
-
-        // Extract main image directly if present in HTML
-        const dynamicImgMatch = rawHtml.match(/data-a-dynamic-image=["'](\{&quot;https:[^"']+\})["']/i) || 
-                                rawHtml.match(/data-a-dynamic-image=["'](\{[^"']+\})["']/i);
-        if (dynamicImgMatch) {
-          try {
-            const decoded = dynamicImgMatch[1].replace(/&quot;/g, '"');
-            const imgObj = JSON.parse(decoded);
-            const urls = Object.keys(imgObj);
-            if (urls.length > 0) extractedImage = urls[0];
-          } catch (_) {}
-        }
-
-        if (!extractedImage) {
-          const hiresMatch = rawHtml.match(/data-old-hires=["'](https:\/\/[^"']+)["']/i) ||
-                             rawHtml.match(/id=["']landingImage["'][^>]*src=["'](https:\/\/[^"']+)["']/i) ||
-                             rawHtml.match(/class=["'][^"']*a-dynamic-image[^"']*["'][^>]*src=["'](https:\/\/[^"']+)["']/i);
-          if (hiresMatch) {
-            extractedImage = hiresMatch[1];
-          }
-        }
-
-        // Extract title
-        const titleMatch = rawHtml.match(/<span[^>]*id=["']productTitle["'][^>]*>([\s\S]*?)<\/span>/i);
-        if (titleMatch) {
-          extractedTitle = titleMatch[1].trim();
-        }
-
-        // Extract price from common Amazon tags
-        const priceMatch = rawHtml.match(/<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\$([0-9]+\.[0-9]{2})<\/span>/i);
-        if (priceMatch) {
-          extractedPrice = parseFloat(priceMatch[1]) || 0;
-        }
       }
     } catch (fetchErr) {
-      console.warn("Direct fetch failed, relying on Gemini search:", fetchErr);
+       console.warn("Direct fetch failed, relying on Gemini search:", fetchErr);
     }
-
+    
     const cleanHtmlText = rawHtml
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
       .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, "")
@@ -136,21 +92,19 @@ ${cleanHtmlText}
 ${extractedTitle ? `Extracted Product Title: ${extractedTitle}` : ''}
 ${extractedPrice > 0 ? `Extracted Price: $${extractedPrice}` : ''}
 ${extractedImage ? `Extracted Main Image URL: ${extractedImage}` : ''}
-
 Output a single raw JSON object with the following fields:
 {
-  "name": "Clean product title of the yarn (e.g. 'T-Shirt Yarn' or 'Chunky T-Shirt Yarn')",
-  "brand": "Brand manufacturer name (e.g. 'Belsibo', 'Fox Yarn', 'Hoooked', 'Cheetah', etc.)",
-  "unitCost": Raw listing price as a decimal number (without sales tax, e.g. 9.99),
+  "name": "CRITICAL: Ultra-short item name. Just the Color or Object.",
+  "brand": "Brand/manufacturer name",
+  "unitCost": Raw decimal price without tax (e.g. 9.99),
+  "priceWithTax": Raw decimal price with tax calculated at 8.25% (e.g. 10.81),
   "unit": "skeins",
-  "gramsPerUnit": Weight of one roll/skein in grams (e.g. 200, 250, 400). If given in ounces, convert to grams (1 oz = 28.35g),
-  "lengthYards": Length in yards per roll/skein (e.g. 65.33, 100, 120),
-  "lengthMeters": Length in meters per roll/skein (if only yards is known, yards * 0.9144),
-  "packageQuantity": Number of skeins/rolls included in this listing price (default 1),
-  "color": "Specific yarn colorway name (e.g. 'Wine Red', 'Sage Green', 'Natural Cream', 'Coffee')",
-  "description": "Concise summary of yarn texture, fiber content (e.g., 100% polyester / recycled cotton), and best uses",
-  "imageUrl": "${extractedImage || 'First/main high-res preview photo URL of the yarn'}",
-  "yarnType": "T-Shirt Yarn"
+  "gramsPerUnit": Weight of one roll/skein in grams,
+  "lengthYards": Length in yards per roll/skein,
+  "lengthMeters": Length in meters per roll/skein,
+  "packageQuantity": Total items in pack/listing (default 1),
+  "color": "Specific colorway",
+  "imageUrl": "${extractedImage || 'Main image URL'}"
 }`;
     } else {
       promptText = `You are an expert yarn detail extractor.
@@ -158,24 +112,23 @@ Lookup the Amazon listing for: ${canonicalAmazonUrl} (ASIN: ${asin || 'unknown'}
 ${extractedImage ? `Image hint: ${extractedImage}` : ''}
 Extract the yarn specifications and return a single raw JSON object:
 {
-  "name": "Clean product title (e.g. 'T-Shirt Yarn')",
-  "brand": "Yarn brand name (e.g. 'Belsibo', 'Hoooked', 'Lion Brand')",
-  "unitCost": Raw decimal price of the listing on Amazon (e.g. 9.99),
+  "name": "CRITICAL: Ultra-short item name. Just the Color or Object.",
+  "brand": "Brand/manufacturer name",
+  "unitCost": Raw decimal price without tax (e.g. 9.99),
+  "priceWithTax": Raw decimal price with tax calculated at 8.25% (e.g. 10.81),
   "unit": "skeins",
-  "gramsPerUnit": Weight in grams per skein/roll (e.g. 200, 250, 400),
-  "lengthYards": Length in yards per skein/roll (e.g. 65.33, 100),
-  "lengthMeters": Length in meters per skein/roll,
-  "packageQuantity": Number of skeins in this pack (default 1),
-  "color": "Specific colorway name (e.g. 'Wine Red', 'Navy Blue')",
-  "description": "Fiber composition, thickness, and craft use",
-  "imageUrl": "First/main preview photo URL",
-  "yarnType": "T-Shirt Yarn"
+  "gramsPerUnit": Weight of one roll/skein in grams,
+  "lengthYards": Length in yards per roll/skein,
+  "lengthMeters": Length in meters per roll/skein,
+  "packageQuantity": Total items in pack/listing (default 1),
+  "color": "Specific colorway",
+  "imageUrl": "${extractedImage || 'Main image URL'}"
 }`;
       toolsConfig = [{ googleSearch: {} }];
-    }
-
-    const runModel = async (modelName: string) => {
-      const configObj: any = {};
+    }    const runModel = async (modelName: string) => {
+      const configObj: any = {
+        systemInstruction: "You are an expert inventory tracker. Your ONLY job is to extract clean, ultra-short identifiers from messy Amazon SEO titles. For yarn, the 'name' field MUST ONLY BE THE COLOR (e.g., 'Beige', 'Denim Blue', 'Dark Green'). For hardware, it MUST ONLY BE THE OBJECT (e.g. 'Purse Frame'). NEVER include words like 'Yarn', 'Pack', 'Crochet', 'Thick', 'DIY' in the name field. Be merciless in shortening the name."
+      };
       if (toolsConfig.length > 0) {
         configObj.tools = toolsConfig;
       } else {
@@ -200,33 +153,57 @@ Extract the yarn specifications and return a single raw JSON object:
         };
       }
 
-      return await getAIClient().models.generateContent({
+      let retries = 3;
+      while (retries > 0) {
+        try {
+          return await getAIClient().models.generateContent({
         model: modelName,
         contents: promptText,
         config: configObj
       });
-    };
+        } catch (e) {
+          retries--;
+          const errStr = e.message || JSON.stringify(e) || '';
+          if (retries === 0 || (!errStr.includes('503') && !errStr.includes('429') && !errStr.includes('UNAVAILABLE') && !errStr.includes('RESOURCE_EXHAUSTED'))) throw e;
+          
+                    let waitTime = errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED') ? 5000 : 4000;
+          const retryMatch = errStr.match(/Please retry in (\d+)s/i) || errStr.match(/retryDelay":"(\d+)s"/i);
+          if (retryMatch && parseInt(retryMatch[1]) > 0) {
+            waitTime = (parseInt(retryMatch[1]) + 2) * 1000;
+          }
+                    if (waitTime > 10000) waitTime = 10000; // Cap at 10s so we don't hang the UI forever
 
-    let response: any;
-    try {
-      console.log("Calling gemini-3.7-flash...");
-      response = await runModel("gemini-3.7-flash");
-    } catch (err: any) {
-      console.warn("gemini-3.7-flash fallback to gemini-3.1-flash-lite:", err.message || err);
-      try {
-        response = await runModel("gemini-3.1-flash-lite");
-      } catch (err2: any) {
-        console.warn("gemini-3.1-flash-lite fallback to gemini-flash-latest:", err2.message || err2);
-        try {
-          response = await runModel("gemini-flash-latest");
-        } catch (err3: any) {
-          console.warn("All Gemini models failed:", err3.message || err3);
+           console.warn(`High demand or rate limit. Retrying in ${waitTime/1000} seconds...`);
+          await new Promise(r => setTimeout(r, waitTime));
         }
       }
-    }
+    };
 
+        let response: any;
+    const modelsToTry = ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"];
+    let lastErr: any = null;
+    
+    for (const model of modelsToTry) {
+      try {
+        console.log(`Calling ${model}...`);
+        response = await runModel(model);
+        if (response) break;
+      } catch (err: any) {
+        lastErr = err;
+        console.warn(`${model} failed:`, err.message || JSON.stringify(err));
+      }
+    }
+    
+    if (!response && lastErr) {
+      console.error("All Gemini models failed:", lastErr.message || JSON.stringify(lastErr));
+    }
+    
     const rawOutput = response?.text || "";
     console.log("Gemini raw response text:", rawOutput);
+    
+    if (!rawOutput) {
+       return res.status(503).json({ error: "Amazon scraper is currently unavailable due to API rate limits (RESOURCE_EXHAUSTED). Please try again later." });
+    }
 
     // Extract JSON safely from response
     let parsedData: any = {};
@@ -240,7 +217,7 @@ Extract the yarn specifications and return a single raw JSON object:
         }
       }
     } catch (parseErr) {
-      console.warn("Failed to parse JSON from Gemini:", parseErr);
+       console.warn("Failed to parse JSON from Gemini:", parseErr);
     }
 
     // Attach Amazon link
@@ -261,13 +238,18 @@ Extract the yarn specifications and return a single raw JSON object:
       parsedData.unitCost = extractedPrice;
     }
 
+    
     // Standard Sales Tax addition (e.g. 8.25% estimated sales tax)
     const TAX_RATE = 1.0825; // 8.25% sales tax
     if (parsedData.unitCost) {
-      const originalCost = parsedData.unitCost;
-      parsedData.unitCost = parseFloat((originalCost * TAX_RATE).toFixed(2));
-      console.log(`Computed price with tax: original = ${originalCost}, withTax = ${parsedData.unitCost}`);
+      const rawCost = parsedData.unitCost;
+      parsedData.rawPriceWithoutTax = rawCost;
+      parsedData.unitCost = parseFloat((rawCost * TAX_RATE).toFixed(2));
+       console.log(`Computed price with tax: raw = ${rawCost}, withTax = ${parsedData.unitCost}`);
+    } else if (parsedData.priceWithTax) {
+      parsedData.unitCost = parsedData.priceWithTax;
     }
+
 
     // Convert length in yards to meters if only yards is provided
     if (parsedData.lengthYards && !parsedData.lengthMeters) {
@@ -285,10 +267,10 @@ Extract the yarn specifications and return a single raw JSON object:
       }
     }
 
-    console.log("Extracted Yarn details successfully:", parsedData);
+     console.log("Extracted Yarn details successfully:", parsedData);
     res.json(parsedData);
   } catch (err: any) {
-    console.error("Gemini Amazon Parsing Error:", err);
+     console.error("Gemini Amazon Parsing Error:", err);
     res.status(500).json({ error: err.message || "Failed to auto-import yarn details from Amazon." });
   }
 });
@@ -310,7 +292,7 @@ app.post("/api/email/send", async (req, res) => {
   }
 
   if (!process.env.GMAIL_APP_PASSWORD) {
-    console.warn("Email warning: GMAIL_APP_PASSWORD is not configured in environment.");
+     console.warn("Email warning: GMAIL_APP_PASSWORD is not configured in environment.");
     return res.status(500).json({ 
       error: "Email system is not configured. Please add your Gmail App Password to the environment variables." 
     });
@@ -330,10 +312,10 @@ app.post("/api/email/send", async (req, res) => {
       html: contentHtml,
     });
 
-    console.log("Email sent successfully to:", recipients, "MessageId:", info.messageId);
+     console.log("Email sent successfully to:", recipients, "MessageId:", info.messageId);
     res.json({ success: true, message: "Email sent successfully", messageId: info.messageId });
   } catch (error: any) {
-    console.error("Error sending email:", error);
+     console.error("Error sending email:", error);
     res.status(500).json({ success: false, error: error.message || "Failed to send email" });
   }
 });
@@ -356,7 +338,7 @@ async function startServer() {
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+     console.log(`Server running on http://localhost:${PORT}`);
   });
 }
 

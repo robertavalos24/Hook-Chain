@@ -1,22 +1,14 @@
 const fs = require('fs');
-let code = fs.readFileSync('src/components/Recipes.tsx', 'utf8');
+let content = fs.readFileSync('src/components/Recipes.tsx', 'utf8');
 
-// I can see the extra closing div in my replacement:
-// </form>\n        </div>\n      </div>\n      )}
-// Wait, no. isAdding is rendered inside a div:
-/*
-      {isAdding && (
-        <div className="...">
-          ...
-          <form ...>
-          ...
-          </form>
-        </div>
-      )}
-*/
-// It should be 1 div inside the {isAdding && ( block. I put two!
-code = code.replace(/<\/form>\n\s+<\/div>\n\s+<\/div>\n\s+\)\}/, `</form>
-        </div>
-      )}`);
+const target = `{recipe.notes && recipe.notes.trim() !== '' && recipe.notes.trim() !== '[]' && recipe.notes.trim() !== '{}' && (`;
+const replacement = `{recipe.yarnLengthYards && recipe.yarnLengthYards > 0 && (
+                    <div className="mt-3 text-[11px] text-stone-600 bg-blue-50/80 border border-blue-200/60 p-2 rounded-lg">
+                      <span className="font-bold text-stone-700">Required Yarn: </span>{recipe.yarnLengthYards} yards
+                    </div>
+                  )}
 
-fs.writeFileSync('src/components/Recipes.tsx', code);
+                  {recipe.notes && recipe.notes.trim() !== '' && recipe.notes.trim() !== '[]' && recipe.notes.trim() !== '{}' && (`;
+
+content = content.replace(target, replacement);
+fs.writeFileSync('src/components/Recipes.tsx', content);

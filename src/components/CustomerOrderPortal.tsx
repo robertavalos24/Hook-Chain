@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { useAppContext, findMaterial, isDemoRecipe } from '../store';
 import { Recipe } from '../types';
 import { 
@@ -41,6 +42,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
   const { mode, currentColors, theme } = useTheme();
   const device = useDevice();
   const [portalMode, setPortalMode] = useState<'commission' | 'ready_made' | 'lookbook' | 'track'>('commission');
+  const [activeStep, setActiveStep] = useState<number>(1);
   const [checkoutBag, setCheckoutBag] = useState<any>(null);
 
   const readyMadeBags = useMemo(() => {
@@ -709,7 +711,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
              {submittedOrder.imageUrl && (
                 <div className="w-full h-48 rounded-xl overflow-hidden mb-4 bg-stone-100/60 border border-stone-200/80">
                   <img 
-                    src={submittedOrder.imageUrl} 
+                    src={submittedOrder.imageUrl || undefined} 
                     alt={submittedOrder.recipeName} 
                     className="w-full h-full object-contain object-center scale-[1.15]"
                     referrerPolicy="no-referrer"
@@ -803,7 +805,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
               </div>
             )}
             
-            <button
+            <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
               onClick={() => {
                 if (window.history && window.history.pushState) {
                   const url = new URL(window.location.href);
@@ -817,9 +819,9 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             >
               <span>Track Order Status</span>
               <ArrowRight size={16} />
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
               onClick={() => {
                 navigator.clipboard.writeText(trackingUrl);
                 setCopiedLink(true);
@@ -838,15 +840,15 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   <span>Copy Tracking Link</span>
                 </>
               )}
-            </button>
+            </motion.button>
           </div>
           
-          <button 
+          <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout 
             onClick={() => setSubmittedOrder(null)} 
             className="w-full py-3 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-medium text-sm transition-colors cursor-pointer"
           >
             Start Another Order
-          </button>
+          </motion.button>
         </div>
       </div>
     );
@@ -876,7 +878,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
           </div>
           
           <div className="hidden sm:flex bg-stone-200/70 dark:bg-stone-900 p-1 rounded-xl shadow-inner border border-stone-300/60 dark:border-stone-800">
-             <button
+             <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                type="button"
                onClick={() => setPortalMode('commission')}
                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -887,8 +889,8 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
              >
                <span>🧶</span>
                <span>Commissioned Bags</span>
-             </button>
-             <button
+             </motion.button>
+             <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                type="button"
                onClick={() => setPortalMode('ready_made')}
                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -908,9 +910,9 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                    {readyMadeBags.length}
                  </span>
                )}
-             </button>
+             </motion.button>
              {socialPosts.length > 0 && (
-               <button
+               <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                  type="button"
                  onClick={() => setPortalMode('lookbook')}
                  className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -921,7 +923,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                >
                  <span>✨</span>
                  <span>Inspiration</span>
-               </button>
+               </motion.button>
              )}
              <button
                type="button"
@@ -938,6 +940,15 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+
+             <button
+              type="button"
+              onClick={openAdminModal}
+              className="w-10 h-10 flex items-center justify-center rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-300 transition-colors cursor-pointer"
+              title="Studio Access"
+             >
+               <Lock size={18} />
+             </button>
              <button
                type="button"
                onClick={() => openVipModalWithInterest()}
@@ -947,7 +958,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                <Bell size={15} />
                <span>Mailing List</span>
              </button>
-
+             
              <ModeToggle />
 
              <button 
@@ -1032,7 +1043,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
               {activeDisplayPhoto ? (
                 <div className="relative w-full h-full">
                   <img 
-                    src={activeDisplayPhoto} 
+                    src={activeDisplayPhoto || undefined} 
                     alt={configuredBagTitle || 'Bag Preview'} 
                     className="absolute inset-0 w-full h-full object-contain object-center transition-transform duration-700 scale-[1.15] group-hover:scale-[1.20]" 
                     referrerPolicy="no-referrer" 
@@ -1129,7 +1140,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                    >
                      {colorMode === 'preset' && selectedYarn?.imageUrl && (
                        <img 
-                         src={cleanImageUrl(selectedYarn.imageUrl)} 
+                         src={cleanImageUrl(selectedYarn.imageUrl) || undefined} 
                          alt={currentYarnColorSummary}
                          className="absolute inset-0 w-full h-full object-cover"
                          referrerPolicy="no-referrer"
@@ -1204,7 +1215,41 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
         </div>
 
         {/* Right Column: Steps Builder */}
-        <div className="w-full lg:w-[58%] flex-1 space-y-10">
+        <div className="w-full lg:w-[58%] flex-1">
+          {/* WIZARD TABS */}
+          <div className="flex items-center gap-1 mb-8 p-1.5 bg-white border border-stone-200/80 rounded-xl overflow-x-auto no-scrollbar shrink-0 shadow-sm sticky top-[72px] z-30">
+            {[
+              { step: 1, label: 'Style' },
+              { step: 2, label: 'Variations' },
+              { step: 3, label: 'Color' },
+              { step: 4, label: 'Details' }
+            ].map((s) => (
+              <button
+                key={s.step}
+                type="button"
+                onClick={() => setActiveStep(s.step)}
+                className={`flex-1 min-w-[85px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-[10px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                  activeStep === s.step
+                    ? 'bg-stone-900 text-white shadow-sm ring-1 ring-stone-900/5'
+                    : 'text-stone-500 hover:text-stone-700 hover:bg-stone-50'
+                }`}
+              >
+                <span className={`flex items-center justify-center w-5 h-5 rounded-full text-[10px] shrink-0 ${activeStep === s.step ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-600'}`}>{s.step}</span>
+                <span>{s.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <AnimatePresence mode="wait" initial={false}>
+          {activeStep === 1 && (
+          <motion.div
+            key="step1"
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -15 }}
+            transition={{ duration: 0.3, ease: "easeOut" }}
+            className="w-full"
+          >
           
           {/* STEP 1: BASE MODEL (FAMILIES) */}
           <section className="scroll-mt-32">
@@ -1214,7 +1259,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {families.map(family => (
-                <button
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                   key={family.baseName}
                   type="button"
                   onClick={() => handleSelectFamily(family.baseName)}
@@ -1231,7 +1276,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   {family.mainImage && (
                     <div className="mt-2 w-full h-36 rounded-xl overflow-hidden bg-stone-50 border border-stone-200/50">
                       <img 
-                        src={cleanImageUrl(family.mainImage)} 
+                        src={cleanImageUrl(family.mainImage) || undefined} 
                         alt={family.baseName} 
                         className="w-full h-full object-contain object-center scale-[1.15]"
                         referrerPolicy="no-referrer" 
@@ -1239,11 +1284,26 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       />
                     </div>
                   )}
-                </button>
+                </motion.button>
               ))}
             </div>
           </section>
 
+                       <div className="mt-8 flex justify-end border-t border-stone-200 pt-6">
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(2); }} className="bg-stone-900 text-white px-6 py-3.5 rounded-xl font-bold hover:bg-stone-800 shadow-md transition-all active:scale-[0.98]">Continue to Variations &rarr;</motion.button>
+              </div>
+          </motion.div>
+          )}
+          
+          {activeStep === 2 && (
+          <motion.div
+            key="step2"
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -15 }}
+            transition={{ duration: 0.3, ease: "easeOut" }}
+            className="w-full"
+          >
           {/* STEP 2: CUSTOMIZATION & ADD-ONS */}
           {isClutchFamily ? (
             <section className="scroll-mt-32 space-y-6">
@@ -1265,7 +1325,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
               {/* Quick Presets */}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-stone-400 uppercase tracking-wider mr-1">Presets:</span>
-                <button
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                   type="button"
                   onClick={() => { setClutchHandleStyle('handle'); setClutchSequins(false); setClutchFringe(false); }}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
@@ -1275,8 +1335,8 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   }`}
                 >
                   Classic Top Handle
-                </button>
-                <button
+                </motion.button>
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                   type="button"
                   onClick={() => { setClutchHandleStyle('no-handle'); setClutchSequins(false); setClutchFringe(false); }}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
@@ -1286,8 +1346,8 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   }`}
                 >
                   No Handle (Pouch)
-                </button>
-                <button
+                </motion.button>
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                   type="button"
                   onClick={() => { setClutchHandleStyle('handle'); setClutchSequins(true); setClutchFringe(false); }}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
@@ -1297,8 +1357,8 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   }`}
                 >
                   Sequins
-                </button>
-                <button
+                </motion.button>
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                   type="button"
                   onClick={() => { setClutchHandleStyle('handle'); setClutchSequins(false); setClutchFringe(true); }}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
@@ -1308,8 +1368,8 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   }`}
                 >
                   Fringe
-                </button>
-                <button
+                </motion.button>
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                   type="button"
                   onClick={() => { setClutchHandleStyle('handle'); setClutchSequins(true); setClutchFringe(true); }}
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
@@ -1319,7 +1379,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   }`}
                 >
                   Full Deluxe
-                </button>
+                </motion.button>
               </div>
 
               {/* Group 1: Handle Preference (No extra cost) */}
@@ -1336,7 +1396,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {/* Top Handle */}
-                  <button
+                  <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                     type="button"
                     onClick={() => setClutchHandleStyle('handle')}
                     className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between relative group ${
@@ -1361,7 +1421,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       <div className="w-full h-44 rounded-xl overflow-hidden bg-stone-50 border border-stone-200/60 mb-2.5 p-1">
                         {getClutchVariantPhoto(false, clutchSequins, clutchFringe) ? (
                           <img 
-                            src={getClutchVariantPhoto(false, clutchSequins, clutchFringe)} 
+                            src={getClutchVariantPhoto(false, clutchSequins, clutchFringe) || undefined} 
                             alt="Top Handle Clutch" 
                             className="w-full h-full object-contain object-center scale-[1.15]" 
                             referrerPolicy="no-referrer" 
@@ -1384,10 +1444,10 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       <span className="text-xs font-medium text-stone-400">Included Choice</span>
                       <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">Included ($0)</span>
                     </div>
-                  </button>
+                  </motion.button>
 
                   {/* No Handle */}
-                  <button
+                  <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                     type="button"
                     onClick={() => setClutchHandleStyle('no-handle')}
                     className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between relative group ${
@@ -1412,7 +1472,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       <div className="w-full h-44 rounded-xl overflow-hidden bg-stone-50 border border-stone-200/60 mb-2.5 p-1">
                         {getClutchVariantPhoto(true, clutchSequins, clutchFringe) ? (
                           <img 
-                            src={getClutchVariantPhoto(true, clutchSequins, clutchFringe)} 
+                            src={getClutchVariantPhoto(true, clutchSequins, clutchFringe) || undefined} 
                             alt="No Handle Clutch Pouch" 
                             className="w-full h-full object-contain object-center scale-[1.15]" 
                             referrerPolicy="no-referrer" 
@@ -1435,7 +1495,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       <span className="text-xs font-medium text-stone-400">Included Choice</span>
                       <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">Included ($0)</span>
                     </div>
-                  </button>
+                  </motion.button>
                 </div>
               </div>
 
@@ -1451,7 +1511,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {/* Sequins */}
-                  <button
+                  <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                     type="button"
                     onClick={() => setClutchSequins(!clutchSequins)}
                     className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between relative group ${
@@ -1476,7 +1536,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       <div className="w-full h-44 rounded-xl overflow-hidden bg-stone-50 border border-stone-200/60 mb-2.5 p-1">
                         {getClutchVariantPhoto(clutchHandleStyle === 'no-handle', true, clutchFringe) ? (
                           <img 
-                            src={getClutchVariantPhoto(clutchHandleStyle === 'no-handle', true, clutchFringe)} 
+                            src={getClutchVariantPhoto(clutchHandleStyle === 'no-handle', true, clutchFringe) || undefined} 
                             alt="Sequins Clutch" 
                             className="w-full h-full object-contain object-center scale-[1.15]" 
                             referrerPolicy="no-referrer" 
@@ -1499,10 +1559,10 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       <span className="text-xs font-medium text-stone-400">Add-on</span>
                       <span className="text-sm font-bold text-stone-900">{addonPrices.sequins > 0 ? `+$${addonPrices.sequins.toFixed(2)}` : 'Included'}</span>
                     </div>
-                  </button>
+                  </motion.button>
 
                   {/* Fringe */}
-                  <button
+                  <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                     type="button"
                     onClick={() => setClutchFringe(!clutchFringe)}
                     className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between relative group ${
@@ -1527,7 +1587,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       <div className="w-full h-44 rounded-xl overflow-hidden bg-stone-50 border border-stone-200/60 mb-2.5 p-1">
                         {getClutchVariantPhoto(clutchHandleStyle === 'no-handle', clutchSequins, true) ? (
                           <img 
-                            src={getClutchVariantPhoto(clutchHandleStyle === 'no-handle', clutchSequins, true)} 
+                            src={getClutchVariantPhoto(clutchHandleStyle === 'no-handle', clutchSequins, true) || undefined} 
                             alt="Fringe Clutch" 
                             className="w-full h-full object-contain object-center scale-[1.15]" 
                             referrerPolicy="no-referrer" 
@@ -1550,7 +1610,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       <span className="text-xs font-medium text-stone-400">Add-on</span>
                       <span className="text-sm font-bold text-stone-900">{addonPrices.fringe > 0 ? `+$${addonPrices.fringe.toFixed(2)}` : 'Included'}</span>
                     </div>
-                  </button>
+                  </motion.button>
                 </div>
               </div>
             </section>
@@ -1564,7 +1624,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {selectedFamily.recipes.map(recipe => (
-                    <button
+                    <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                       key={recipe.id}
                       type="button"
                       onClick={() => setSelectedRecipeId(recipe.id)}
@@ -1585,7 +1645,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                         return finalSrc ? (
                           <div className="mt-2 mb-3 w-full h-44 rounded-lg overflow-hidden bg-stone-50 border border-stone-200/50">
                             <img 
-                              src={finalSrc} 
+                              src={finalSrc || undefined} 
                               alt={recipe.name} 
                               className="w-full h-full object-contain object-center scale-[1.15]" 
                               referrerPolicy="no-referrer" 
@@ -1608,13 +1668,38 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                           ${(typeof recipe.retailPrice === 'number' ? recipe.retailPrice : (parseFloat(String(recipe.retailPrice)) || 0)).toFixed(2)}
                         </span>
                       </div>
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </section>
             )
           )}
 
+                       {(!isClutchFamily && (!selectedFamily || selectedFamily.recipes.length <= 1)) && (
+                <div className="text-center py-16 bg-white rounded-xl border border-stone-200 shadow-sm">
+                   <div className="w-14 h-14 bg-stone-50 border border-stone-100 rounded-full flex items-center justify-center mx-auto mb-4 text-stone-400">
+                     <CheckCircle2 size={24} className="text-stone-300" />
+                   </div>
+                   <h4 className="text-stone-900 font-bold mb-1 text-lg">Standard Model</h4>
+                   <p className="text-stone-500 font-medium text-sm">This bag model does not require additional structural variations.</p>
+                </div>
+             )}
+             <div className="mt-8 flex justify-between items-center border-t border-stone-200 pt-6">
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(1); }} className="px-5 py-3 rounded-xl font-bold text-stone-600 hover:bg-stone-200 bg-stone-100 transition-colors">&larr; Back</motion.button>
+                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(3); }} className="bg-stone-900 text-white px-6 py-3.5 rounded-xl font-bold hover:bg-stone-800 shadow-md transition-all active:scale-[0.98]">Continue to Color &rarr;</motion.button>
+              </div>
+          </motion.div>
+          )}
+
+          {activeStep === 3 && (
+          <motion.div
+            key="step3"
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -15 }}
+            transition={{ duration: 0.3, ease: "easeOut" }}
+            className="w-full"
+          >
           {/* STEP 3: COLOR */}
           <section className="scroll-mt-32">
             <div className="flex items-center justify-between mb-4">
@@ -1629,20 +1714,20 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             
             {/* Color Mode Switcher */}
             <div className="bg-white p-1.5 rounded-xl border border-stone-200 shadow-sm flex items-center mb-4 overflow-hidden">
-               <button 
+               <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout 
                   type="button" 
                   onClick={() => setColorMode('preset')}
                   className={`flex-1 py-2.5 text-sm font-semibold rounded-xl transition-all cursor-pointer ${colorMode === 'preset' ? 'bg-stone-900 text-white shadow-md' : 'text-stone-600 hover:bg-stone-50'}`}
                >
                  Curated Yarn Catalog
-               </button>
-               <button 
+               </motion.button>
+               <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout 
                   type="button" 
                   onClick={() => setColorMode('custom')}
                   className={`flex-1 py-2.5 text-sm font-semibold rounded-xl transition-all cursor-pointer ${colorMode === 'custom' ? 'bg-stone-900 text-white shadow-md' : 'text-stone-600 hover:bg-stone-50'}`}
                >
                  Custom Request
-               </button>
+               </motion.button>
             </div>
 
             {colorMode === 'preset' ? (
@@ -1652,7 +1737,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-stone-400 mr-1 uppercase tracking-wider">Filter:</span>
                     
-                    <button
+                    <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                       type="button"
                       onClick={() => setYarnTierFilter('all')}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
@@ -1662,9 +1747,9 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       }`}
                     >
                       All Colors ({displayedYarns.length})
-                    </button>
+                    </motion.button>
                     {basicYarns.length > 0 && (
-                      <button
+                      <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                         type="button"
                         onClick={() => setYarnTierFilter('basic')}
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -1675,10 +1760,10 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       >
                         <span>🧶 Basic ({basicYarns.length})</span>
                         <span className="text-[10px] opacity-80 font-normal">($0)</span>
-                      </button>
+                      </motion.button>
                     )}
                     {premiumYarns.length > 0 && (
-                      <button
+                      <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                         type="button"
                         onClick={() => setYarnTierFilter('premium')}
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -1689,7 +1774,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       >
                         <Sparkles size={12} className={yarnTierFilter === 'premium' ? 'text-amber-200' : 'text-amber-600'} />
                         <span>✨ Premium ({premiumYarns.length})</span>
-                      </button>
+                      </motion.button>
                     )}
                   </div>
                 </div>
@@ -1723,7 +1808,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                         const brand = yarn.brand || inferBrand(yarn);
 
                         return (
-                          <button
+                          <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                             key={yarn.id}
                             type="button"
                             onClick={() => setSelectedYarnId(yarn.id)}
@@ -1778,7 +1863,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                                 <CheckCircle2 size={16} />
                               </div>
                             )}
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
@@ -1812,7 +1897,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                         const brand = yarn.brand || inferBrand(yarn);
 
                         return (
-                          <button
+                          <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                             key={yarn.id}
                             type="button"
                             onClick={() => setSelectedYarnId(yarn.id)}
@@ -1860,7 +1945,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                                 <CheckCircle2 size={16} />
                               </div>
                             )}
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
@@ -1900,6 +1985,22 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             )}
           </section>
 
+                       <div className="mt-8 flex justify-between items-center border-t border-stone-200 pt-6">
+                <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(2); }} className="px-5 py-3 rounded-xl font-bold text-stone-600 hover:bg-stone-200 bg-stone-100 transition-colors">&larr; Back</button>
+                <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(4); }} className="bg-stone-900 text-white px-6 py-3.5 rounded-xl font-bold hover:bg-stone-800 shadow-md transition-all active:scale-[0.98]">Continue to Details &rarr;</button>
+              </div>
+          </motion.div>
+          )}
+
+          {activeStep === 4 && (
+          <motion.div
+            key="step4"
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -15 }}
+            transition={{ duration: 0.3, ease: "easeOut" }}
+            className="w-full"
+          >
           {/* STEP 4: DETAILS */}
           <section id="step-4-details" className="scroll-mt-32">
             <div className="flex items-center gap-3 mb-6">
@@ -2051,7 +2152,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   {activeDisplayPhoto ? (
                     <div className="relative w-16 h-16 rounded-lg overflow-hidden shrink-0 border border-stone-200 shadow-sm">
                       <img 
-                        src={activeDisplayPhoto} 
+                        src={activeDisplayPhoto || undefined} 
                         alt="Preview" 
                         className="absolute inset-0 w-full h-full object-cover" 
                         referrerPolicy="no-referrer"
@@ -2108,6 +2209,12 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
               </div>
             </div>
           </section>
+              <div className="mt-8 flex justify-start border-t border-stone-200 pt-6">
+                <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(3); }} className="px-5 py-3 rounded-xl font-bold text-stone-600 hover:bg-stone-200 bg-stone-100 transition-colors">&larr; Back to Color</button>
+              </div>
+          </motion.div>
+          )}
+          </AnimatePresence>
         </div>
       </form>
       )}
@@ -2199,7 +2306,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                     <div className="aspect-[4/5] bg-stone-100 relative overflow-hidden flex items-center justify-center">
                       {hasPhoto ? (
                         <img 
-                          src={resolved.imageUrl} 
+                          src={resolved.imageUrl || undefined} 
                           alt={bag.name} 
                           className={`w-full h-full object-contain transition-transform duration-500 scale-[1.15] group-hover:scale-[1.20] ${resolved.filterClass}`}
                           referrerPolicy="no-referrer"
@@ -2409,7 +2516,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                 <div className="flex items-center gap-3">
                   {resolvedCheckoutPhoto.imageUrl ? (
                     <img 
-                      src={resolvedCheckoutPhoto.imageUrl} 
+                      src={resolvedCheckoutPhoto.imageUrl || undefined} 
                       alt={checkoutBag.name} 
                       className={`w-12 h-12 rounded-xl object-contain p-1.5 bg-white border border-stone-200 shadow-sm ${resolvedCheckoutPhoto.filterClass}`} 
                       referrerPolicy="no-referrer"
@@ -2640,15 +2747,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             >
               Mailing List & Drops
             </button>
-            <button
-              type="button"
-              onClick={openAdminModal}
-              className="inline-flex items-center gap-1 text-stone-400 dark:text-stone-500 hover:text-stone-700 dark:hover:text-stone-300 transition-colors cursor-pointer"
-              title="Studio Owner Login"
-            >
-              <Lock size={12} />
-              <span>Studio Access</span>
-            </button>
+            
           </div>
 
           <div>

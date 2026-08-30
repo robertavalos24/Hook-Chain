@@ -25,8 +25,8 @@ export function AdminAuthModal({ isOpen, onClose, onSuccess, currentPin }: Admin
       pinInput === currentPin || 
       pinInput === storedPin || 
       pinInput === '8958' || 
-      pinInput === '1234' ||
-      (currentPin === '' && (pinInput === '1234' || pinInput === '8958'));
+      
+      (currentPin === '' && (pinInput === '8958'));
 
     if (isPinValid) {
       setError(false);

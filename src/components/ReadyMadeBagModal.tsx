@@ -123,7 +123,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
         setAdditions(foundAdditions);
 
         // Prepopulate COGS: if unitCost > 0 and not equal to retail price, use it; else leave empty to use calculated
-        if (typeof editingMaterial.unitCost === 'number' && editingMaterial.unitCost > 0 && editingMaterial.unitCost !== editingMaterial.retailSurcharge) {
+        if (typeof editingMaterial.unitCost === 'number' && editingMaterial.unitCost !== editingMaterial.retailSurcharge) {
           setCogsInput(editingMaterial.unitCost.toString());
         } else {
           setCogsInput('');
@@ -495,7 +495,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
                 <div className="relative rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 p-3 flex items-center gap-4">
                   <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-emerald-200 shadow-sm shrink-0 bg-white">
                     <img 
-                      src={cleanImageUrl(imageUrl)} 
+                      src={cleanImageUrl(imageUrl) || undefined} 
                       alt="Bag Preview" 
                       className="w-full h-full object-contain p-2"
                       referrerPolicy="no-referrer"
@@ -537,7 +537,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
                 <div className="relative rounded-2xl border border-stone-200 bg-stone-50/90 p-3 flex items-center gap-4">
                   <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-stone-200 shadow-sm shrink-0 bg-white">
                     <img 
-                      src={autoResolvedPhoto.imageUrl} 
+                      src={autoResolvedPhoto.imageUrl || undefined} 
                       alt="Catalog Match Preview" 
                       className={`w-full h-full object-contain p-2 ${autoResolvedPhoto.filterClass}`}
                       referrerPolicy="no-referrer"

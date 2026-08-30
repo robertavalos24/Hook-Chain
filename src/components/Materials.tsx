@@ -119,10 +119,6 @@ export function Materials() {
   const [recentlyAdjustedId, setRecentlyAdjustedId] = useState<string | null>(null);
   const [saveNotification, setSaveNotification] = useState<string | null>(null);
 
-  // Bulk Sync
-  const [isBulkSyncing, setIsBulkSyncing] = useState(false);
-  const [bulkSyncProgress, setBulkSyncProgress] = useState({ current: 0, total: 0 });
-
   // Form Fields
   const [name, setName] = useState('');
   const [brand, setBrand] = useState('');
@@ -143,6 +139,7 @@ export function Materials() {
   const [lengthMeters, setLengthMeters] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
@@ -321,7 +318,7 @@ export function Materials() {
 
   // Direct Stock Adjust (+/-)
   const handleAdjustStock = (material: Material, delta: number) => {
-    const newStock = Math.max(0, parseFloat(((material.stock || 0) + delta).toFixed(3)));
+    const newStock = Math.max(0, parseFloat(((material.stock || 0) + delta).toFixed(5)));
     updateMaterial(material.id, { stock: newStock });
     triggerPulse(material.id);
   };
@@ -395,59 +392,6 @@ export function Materials() {
     setIsModalOpen(true);
   };
 
-  const handleBulkAmazonSync = async () => {
-    const amazonMaterials = materials.filter(m => m.link && (m.link.toLowerCase().includes('amazon') || m.link.toLowerCase().includes('amzn.to')));
-    if (amazonMaterials.length === 0) return;
-
-    setIsBulkSyncing(true);
-    setBulkSyncProgress({ current: 0, total: amazonMaterials.length });
-
-    for (let i = 0; i < amazonMaterials.length; i++) {
-      const mat = amazonMaterials[i];
-      try {
-        await new Promise(resolve => setTimeout(resolve, 800)); // Add a small delay between requests to avoid rate limits
-        const res = await fetch('/api/yarn/parse-amazon', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: mat.link }),
-        });
-
-        if (res.ok) {
-          const textRes = await res.text();
-          let data: any = {};
-          try {
-            data = JSON.parse(textRes);
-          } catch(e) {
-            console.warn("Invalid JSON during bulk sync:", textRes);
-            continue;
-          }
-          const updates: Partial<Material> = {};
-          if (data.name) updates.name = data.name;
-          if (data.brand) updates.brand = data.brand;
-          if (data.unitCost) {
-            updates.packagePrice = data.unitCost;
-            updates.unitCost = data.packageQuantity && data.packageQuantity > 1 ? data.unitCost / data.packageQuantity : data.unitCost;
-          }
-          if (data.packageQuantity) updates.packageQuantity = data.packageQuantity;
-          if (data.gramsPerUnit) updates.gramsPerUnit = data.gramsPerUnit;
-          if (data.lengthMeters) updates.lengthMeters = data.lengthMeters;
-          if (data.description) updates.description = data.description;
-          if (data.imageUrl && (!mat.imageUrl || !mat.imageUrl.startsWith('http'))) updates.imageUrl = data.imageUrl;
-          if (data.yarnType) updates.yarnType = data.yarnType;
-
-          if (Object.keys(updates).length > 0) {
-            updateMaterial(mat.id, updates);
-          }
-        }
-      } catch (err) {
-        console.error(`Failed to sync material ${mat.id}:`, err);
-      }
-      setBulkSyncProgress(prev => ({ ...prev, current: i + 1 }));
-    }
-
-    setIsBulkSyncing(false);
-  };
-
   const handleAmazonImport = async () => {
     if (!amazonUrl) {
       setImportError('Please enter a valid Amazon product URL.');
@@ -462,11 +406,25 @@ export function Materials() {
     setImportError('');
 
     try {
-      const res = await fetch('/api/yarn/parse-amazon', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: amazonUrl }),
-      });
+      
+      let res = null;
+      let clientRetries = 3;
+      while (clientRetries > 0) {
+        try {
+          res = await fetch('/api/yarn/parse-amazon', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: amazonUrl }),
+          });
+          break;
+        } catch (fetchErr) {
+          clientRetries--;
+          if (clientRetries === 0) throw fetchErr;
+          console.warn("Network blip, retrying in 3 seconds...");
+          await new Promise(r => setTimeout(r, 3000));
+        }
+      }
+
 
       if (!res.ok) {
         const textError = await res.text();
@@ -480,11 +438,20 @@ export function Materials() {
       try {
         data = JSON.parse(textRes);
       } catch(e) {
+        if (textRes.includes('<title>Starting Server</title>')) {
+          throw new Error("Server is restarting. Please wait a moment and try again.");
+        }
         throw new Error("Invalid response from server. Please try again.");
       }
       
       // Auto-populate states based on extracted information
-      if (data.name) setName(data.name);
+      let cleanName = data.color || data.name;
+      if (cleanName) {
+        cleanName = cleanName.replace(/\b(?:yarn|pack|t-shirt|crochet|thick|diy|knitting|blanket|bag|dolls|polyester|spandex|cotton|blend|fabric|skein|pcs|pieces)\b/gi, '').trim();
+        cleanName = cleanName.replace(/^[\s\-*,]+|[\s\-*,]+$/g, '');
+        if (cleanName.length > 2) setName(cleanName);
+        else if (data.name) setName(data.name);
+      }
       if (data.brand) setBrand(data.brand);
       
       setCategory('Yarn');
@@ -501,7 +468,7 @@ export function Materials() {
           // package price is unitCost
           setPackagePrice(data.unitCost.toString());
           // set unit cost to cost per unit
-          setUnitCost((data.unitCost / data.packageQuantity).toFixed(3));
+          setUnitCost((data.unitCost / data.packageQuantity).toFixed(5));
         }
       } else {
         setPackageQuantity('1');
@@ -528,6 +495,7 @@ export function Materials() {
   };
 
   const handleEdit = (material: Material) => {
+    
     if (material.category === 'Ready-Made Bags') {
       setEditingId(material.id);
       setIsReadyMadeModalOpen(true);
@@ -726,15 +694,6 @@ export function Materials() {
           >
             <Sparkles size={14} className="text-purple-200 animate-pulse" />
             <span>Import from Amazon</span>
-          </button>
-          <button 
-            onClick={handleBulkAmazonSync}
-            disabled={isBulkSyncing || materials.filter(m => m.link?.toLowerCase().includes('amazon') || m.link?.toLowerCase().includes('amzn.to')).length === 0}
-            className="inline-flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm transition-colors shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            title="Auto-fill details for all Amazon links"
-          >
-            <RefreshCw size={14} className={isBulkSyncing ? 'animate-spin' : ''} />
-            <span>{isBulkSyncing ? `Syncing (${bulkSyncProgress.current}/${bulkSyncProgress.total})...` : 'Sync Amazon Links'}</span>
           </button>
           <button 
             onClick={openAddModal}
@@ -1038,40 +997,79 @@ export function Materials() {
                     {/* Material Name & Details */}
                     <td className="py-2 px-3">
                       <div className="flex items-center gap-2.5">
-                        {(() => {
-                          const isReadyMade = material.category === 'Ready-Made Bags' || material.unit === 'bags';
-                          if (isReadyMade) {
-                            const resolved = resolveReadyMadeBagPhoto(material, recipes, materials);
-                            if (resolved.imageUrl) {
-                              return (
-                                <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-100 shrink-0 shadow-2xs">
-                                  <img 
-                                    src={resolved.imageUrl} 
-                                    alt={material.name} 
-                                    referrerPolicy="no-referrer"
-                                    onError={handleImageErrorFallback}
-                                    className={`w-full h-full object-contain p-0.5 ${resolved.filterClass || ''}`} 
-                                  />
-                                </div>
-                              );
-                            }
-                          } else if (material.imageUrl) {
-                            return (
-                              <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-100 shrink-0 shadow-2xs">
-                                <img 
-                                  src={material.imageUrl} 
-                                  alt={material.name} 
-                                  referrerPolicy="no-referrer"
-                                  onError={handleImageErrorFallback}
-                                  className="w-full h-full object-cover" 
-                                />
-                              </div>
-                            );
-                          }
-                          return null;
-                        })()}
-                        <div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
+                        
+{(() => {
+  const isReadyMade = material.category === 'Ready-Made Bags' || material.unit === 'bags';
+  if (isReadyMade) {
+    const resolved = resolveReadyMadeBagPhoto(material, recipes, materials);
+    if (resolved.imageUrl) {
+      return (
+        <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-100 shrink-0 shadow-2xs">
+          <img 
+            src={resolved.imageUrl || undefined} 
+            alt={material.name} 
+            referrerPolicy="no-referrer"
+            onError={handleImageErrorFallback}
+            className={`w-full h-full object-contain p-0.5 ${resolved.filterClass || ''}`} 
+          />
+        </div>
+      );
+    }
+  } else if (material.imageUrl && material.imageUrl.startsWith('#')) {
+    return (
+      <div className="w-8 h-8 rounded-full border border-stone-200 overflow-hidden shrink-0 shadow-2xs">
+        <div className="w-full h-full" style={{ backgroundColor: material.imageUrl }}></div>
+      </div>
+    );
+  } else if (material.imageUrl) {
+    return (
+      <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-100 shrink-0 shadow-2xs">
+        <img 
+          src={material.imageUrl || undefined} 
+          alt={material.name} 
+          referrerPolicy="no-referrer"
+          onError={handleImageErrorFallback}
+          className="w-full h-full object-cover" 
+        />
+      </div>
+    );
+  } else if (material.category !== 'Yarn' && material.unit !== 'skeins' && material.link && (material.link.includes('amazon') || material.link.includes('amzn'))) {
+    const asinMatch = material.link.match(/(?:dp|o|ASIN|a|product)\/([a-zA-Z0-9]{10})/i) || material.link.match(/([a-zA-Z0-9]{10})(?:[/?]|$)/);
+    const asin = asinMatch ? asinMatch[1] : null;
+    const amzImg = asin ? `https://images-na.ssl-images-amazon.com/images/P/${asin}.01.LZZZZZZZ.jpg` : null;
+    
+    return (
+      <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-white shrink-0 shadow-2xs flex items-center justify-center">
+        {amzImg ? (
+          <img 
+            src={amzImg} 
+            alt="Amazon Preview" 
+            className="w-full h-full object-cover" 
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+              e.currentTarget.parentElement.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-stone-400"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
+            }}
+          />
+        ) : (
+          <LinkIcon size={14} className="text-stone-400" />
+        )}
+      </div>
+    );
+  } else if (material.link) {
+    return (
+      <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-50 shrink-0 shadow-2xs flex items-center justify-center">
+        <LinkIcon size={14} className="text-stone-400" />
+      </div>
+    );
+  }
+  return (
+    <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-50 shrink-0 shadow-2xs flex items-center justify-center">
+      <Package size={14} className="text-stone-300" />
+    </div>
+  );
+})()}
+<div>
+<div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-stone-900">{material.name}</span>
                             {isDuplicate && (
                               <span className="text-[9px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded">
@@ -1130,12 +1128,12 @@ export function Materials() {
                     {/* Unit Cost */}
                     <td className="py-2 px-3 whitespace-nowrap">
                       <div className="font-semibold text-stone-800 text-xs sm:text-sm">
-                        ${(material.unitCost || 0).toFixed(2)}
+                        ${(material.unitCost || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4})}
                         <span className="text-[11px] text-stone-400 font-normal"> / {material.unit || 'unit'}</span>
                       </div>
                       {material.packagePrice && (
                         <div className="text-[10px] text-stone-400">
-                          (${material.packagePrice.toFixed(2)} / pack)
+                          (${material.packagePrice.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4})} / pack)
                         </div>
                       )}
                     </td>
@@ -1169,7 +1167,7 @@ export function Materials() {
 
                         <input
                           type="number"
-                          step="0.01"
+                          step="any"
                           min="0"
                           defaultValue={material.stock}
                           key={`${material.id}-${material.stock}`}
@@ -1475,8 +1473,11 @@ export function Materials() {
                             const preset = BRAND_PRESETS[b];
                             if (preset && preset.suggestedPremium > 0 && (!premiumSurcharge || premiumSurcharge === '0')) {
                               setPremiumSurcharge(preset.suggestedPremium.toString());
-                            }
+
+                          }
                           }}
+
+
                           className={`text-[11px] px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer border ${
                             isSelected
                               ? 'bg-amber-900 text-white border-amber-900'
@@ -1499,7 +1500,7 @@ export function Materials() {
                     <span className="absolute left-3 top-2.5 text-stone-400 font-bold text-xs">$</span>
                     <input
                       type="number"
-                      step="0.01"
+                      step="any"
                       min="0"
                       value={premiumSurcharge}
                       onChange={e => setPremiumSurcharge(e.target.value)}
@@ -1558,7 +1559,7 @@ export function Materials() {
                   </label>
                   <input
                     type="number"
-                    step="0.001"
+                    step="any"
                     min="0"
                     value={unitCost}
                     onChange={e => setUnitCost(e.target.value)}
@@ -1574,7 +1575,7 @@ export function Materials() {
                   </label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0"
                     value={stock}
                     onChange={e => setStock(e.target.value)}
@@ -1622,7 +1623,7 @@ export function Materials() {
                   </label>
                   <input
                     type="number"
-                    step="1"
+                    step="any"
                     min="0"
                     value={lowStockThreshold}
                     onChange={e => setLowStockThreshold(e.target.value)}
@@ -1638,7 +1639,7 @@ export function Materials() {
                       </label>
                       <input
                         type="number"
-                        step="1"
+                        step="any"
                         min="0"
                         value={gramsPerUnit}
                         onChange={e => setGramsPerUnit(e.target.value)}
@@ -1653,7 +1654,7 @@ export function Materials() {
                       </label>
                       <input
                         type="number"
-                        step="0.1"
+                        step="any"
                         min="0"
                         value={lengthMeters}
                         onChange={e => setLengthMeters(e.target.value)}
@@ -1722,7 +1723,7 @@ export function Materials() {
                   </label>
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0"
                     value={retailSurcharge}
                     onChange={e => setRetailSurcharge(e.target.value)}
@@ -1743,7 +1744,7 @@ export function Materials() {
                           // Trigger next tick to avoid state race
                           setTimeout(() => {
                             handleAmazonImport();
-                          }, 50);
+                            }, 50);
                         }}
                         disabled={isImporting}
                         className="text-[10px] bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-200 px-2 py-0.5 rounded-md font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1769,6 +1770,40 @@ export function Materials() {
                 </div>
               </div>
 
+              {/* Yarn Color Swatch */}
+              {(category === 'Yarn' || unit === 'skeins') && (
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                    <span>Yarn Color Swatch</span>
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="color"
+                      value={imageUrl?.startsWith('#') ? imageUrl : '#d6d3d1'}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      className="w-10 h-10 rounded-lg cursor-pointer border-0 p-0"
+                    />
+                    <input
+                      type="text"
+                      placeholder="#HEXCODE"
+                      value={imageUrl?.startsWith('#') ? imageUrl : ''}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-stone-500"
+                    />
+                    {(imageUrl?.startsWith('#')) && (
+                      <button
+                        type="button"
+                        onClick={() => setImageUrl('')}
+                        className="text-[10px] bg-stone-200 hover:bg-stone-300 text-stone-700 px-2 py-1 rounded-md font-bold transition-colors cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-stone-400 mt-1 block">Optional: Visual swatch color for this yarn. Overrides Amazon photo.</span>
+                </div>
+              )}
+
               {/* Image Upload for Yarn/Hardware */}
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
@@ -1785,7 +1820,7 @@ export function Materials() {
                 </label>
                 {imageUrl ? (
                   <div className="relative w-full aspect-[4/2] bg-stone-100 rounded-xl overflow-hidden border border-stone-200">
-                    <img src={imageUrl} alt="Preview" className="w-full h-full object-contain p-2" />
+                    <img src={imageUrl || undefined} alt="Preview" className="w-full h-full object-contain p-2" />
                   </div>
                 ) : (
                   <div 
@@ -1849,7 +1884,7 @@ export function Materials() {
                       <label className="block text-[11px] font-semibold text-stone-600 mb-1">Package Price ($)</label>
                       <input
                         type="number"
-                        step="0.01"
+                        step="any"
                         min="0"
                         value={packagePrice}
                         onChange={e => {
@@ -1858,8 +1893,9 @@ export function Materials() {
                           const pPrice = parseFloat(val);
                           const pQty = parseFloat(packageQuantity) || (purchasePackageType === 'pair' ? 2 : 1);
                           if (!isNaN(pPrice) && pQty > 0) {
-                            setUnitCost((pPrice / pQty).toFixed(3).replace(/\.?0+$/, ''));
-                          }
+                            setUnitCost((pPrice / pQty).toFixed(5).replace(/\.?0+$/, ''));
+                          
+                        }
                         }}
                         placeholder="e.g. 14.99"
                         className="w-full bg-white border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
@@ -1869,7 +1905,7 @@ export function Materials() {
                       <label className="block text-[11px] font-semibold text-stone-600 mb-1">Qty per Pack</label>
                       <input
                         type="number"
-                        step="1"
+                        step="any"
                         min="1"
                         value={packageQuantity}
                         onChange={e => {
@@ -1878,9 +1914,10 @@ export function Materials() {
                           const pQty = parseFloat(val);
                           const pPrice = parseFloat(packagePrice);
                           if (!isNaN(pPrice) && !isNaN(pQty) && pQty > 0) {
-                            setUnitCost((pPrice / pQty).toFixed(3).replace(/\.?0+$/, ''));
-                          }
-                        }}
+                            setUnitCost((pPrice / pQty).toFixed(5).replace(/\.?0+$/, ''));
+                          
+                        }
+                          }}
                         placeholder="e.g. 10"
                         className="w-full bg-white border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
                       />
@@ -2003,7 +2040,7 @@ export function Materials() {
                   <span className="absolute left-3.5 top-2.5 text-stone-400 font-bold text-sm">$</span>
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0"
                     value={batchBrandPremiumValue}
                     onChange={e => setBatchBrandPremiumValue(e.target.value)}

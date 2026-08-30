@@ -1,6 +1,29 @@
 const fs = require('fs');
-let code = fs.readFileSync('src/components/Recipes.tsx', 'utf8');
-const target = /return \(\n\s+<div className="mb-6 rounded-xl border transition-all duration-200 bg-stone-50\/90 border-stone-200 overflow-hidden">[\s\S]*?\}\)\(\)\}/;
-code = code.replace(target, `return null;
-              })()}`);
-fs.writeFileSync('src/components/Recipes.tsx', code);
+let content = fs.readFileSync('src/components/Recipes.tsx', 'utf8');
+
+content = content.replace(
+  "const [notes, setNotes] = useState('');",
+  "const [notes, setNotes] = useState('');\n  const [yarnLengthYards, setYarnLengthYards] = useState('');"
+);
+
+content = content.replace(
+  "notes,\n      isHidden,",
+  "notes,\n      yarnLengthYards: yarnLengthYards ? parseFloat(yarnLengthYards) : undefined,\n      isHidden,"
+);
+
+content = content.replace(
+  "notes: notes,\n        isHidden:",
+  "notes: notes,\n        yarnLengthYards: yarnLengthYards ? parseFloat(yarnLengthYards) : undefined,\n        isHidden:"
+);
+
+content = content.replace(
+  "setNotes(recipe.notes || '');",
+  "setNotes(recipe.notes || '');\n    setYarnLengthYards(recipe.yarnLengthYards?.toString() || '');"
+);
+
+content = content.replace(
+  "setNotes('');",
+  "setNotes('');\n    setYarnLengthYards('');"
+);
+
+fs.writeFileSync('src/components/Recipes.tsx', content);

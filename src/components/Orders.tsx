@@ -861,7 +861,7 @@ export function Orders() {
                               <option value="">Select yarn color from inventory...</option>
                               {yarnOptions.map(y => (
                                 <option key={y.id} value={y.id}>
-                                  🧶 {y.name} — {y.stock} {y.unit} in stock (${(y.unitCost || 0).toFixed(2)}/skein)
+                                  🧶 {y.name} — {y.stock} {y.unit} in stock (${(y.unitCost || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4})}/skein)
                                 </option>
                               ))}
                             </select>
@@ -1457,7 +1457,7 @@ export function Orders() {
                           <div className="flex items-center gap-2.5">
                             {orderBagPhoto ? (
                               <img 
-                                src={orderBagPhoto} 
+                                src={orderBagPhoto || undefined} 
                                 alt={recipe?.name || material?.name || 'Bag'} 
                                 className="w-9 h-9 rounded-lg object-cover border border-stone-200 shadow-2xs flex-shrink-0"
                                 referrerPolicy="no-referrer"

@@ -1,23 +1,16 @@
 const fs = require('fs');
-let content = fs.readFileSync('server.ts', 'utf8');
+let code = fs.readFileSync('server.ts', 'utf8');
 
-content = content.replace(/let aiClient: any = null;\s*function getAIClient\(\) \{[\s\S]*?\/\/\s*Removed top-level ai\(\{/, `
-let aiClient: any = null;
-function getAIClient() {
-  if (!aiClient) {
-    aiClient = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY || 'MISSING_KEY',
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build",
-        }
-      }
-    });
-  }
-  return aiClient;
-}
+code = code.replace(/let retries = 1;/g, "let retries = 3;");
+
+// Update wait time parsing
+code = code.replace(/const waitTime = errStr.includes\('429'\) \|\| errStr.includes\('RESOURCE_EXHAUSTED'\) \? 15000 : 4000;/g, `
+          let waitTime = errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED') ? 30000 : 4000;
+          const retryMatch = errStr.match(/Please retry in (\\d+)s/i) || errStr.match(/retryDelay":"(\\d+)s"/i);
+          if (retryMatch && parseInt(retryMatch[1]) > 0) {
+            waitTime = (parseInt(retryMatch[1]) + 2) * 1000;
+          }
+          if (waitTime > 45000) waitTime = 45000; // cap wait time
 `);
 
-content = content.replace(/await ai\.models\.generateContent/g, "await getAIClient().models.generateContent");
-
-fs.writeFileSync('server.ts', content);
+fs.writeFileSync('server.ts', code);

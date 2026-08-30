@@ -1,18 +1,31 @@
 const fs = require('fs');
-let code = fs.readFileSync('src/components/Recipes.tsx', 'utf8');
+let content = fs.readFileSync('src/components/Recipes.tsx', 'utf8');
 
-// I replaced `return (` through to `})()}` with `return null;\n              })()}` which meant it matched exactly the advanced pricing block, but maybe it messed up the div structure because it left an unbalanced `{(() => {` block without an opening or closing div in the right spot?
-// Let me look at the code context around 550
-// Actually, earlier I messed up the `return (` that returned the div. Let me just replace the entire IIFE.
+const target = `<div className="mb-5">
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">Notes / Instructions (Optional)</label>`;
 
-code = code.replace(/\{\(\(\) => \{[\s\S]*?return null;\n\s+\}\)\(\)\}/, '');
+const replacement = `<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Total Yarn Yardage (Optional)</label>
+                    <input 
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={yarnLengthYards}
+                      onChange={e => setYarnLengthYards(e.target.value)}
+                      className="w-full border-stone-300 rounded-lg shadow-2xs focus:border-stone-500 focus:ring-stone-500 px-3 py-2 border text-xs"
+                      placeholder="e.g. 150"
+                      disabled={isLocked}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Notes / Instructions (Optional)</label>`;
 
-code = code.replace(/<\/form>\n\s+<\/div>\n\s+\)\}/, `</form>
-        </div>
-      </div>
-      )}`);
+content = content.replace(target, replacement);
 
-// At the end
-code += '\n</div>\n';
+content = content.replace(
+  'placeholder="e.g. Uses 6mm crochet hook, finished bag size 8x10 inches"\n                    disabled={isLocked}\n                  />\n                </div>',
+  'placeholder="e.g. Uses 6mm crochet hook, finished bag size 8x10 inches"\n                    disabled={isLocked}\n                  />\n                  </div>\n                </div>'
+);
 
-fs.writeFileSync('src/components/Recipes.tsx', code);
+fs.writeFileSync('src/components/Recipes.tsx', content);
