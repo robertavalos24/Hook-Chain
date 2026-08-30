@@ -13,14 +13,21 @@ const PORT = 3000;
 app.use(express.json());
 
 // Initialize Gemini SDK with User-Agent header for telemetry
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    }
+
+let aiClient: any = null;
+function getAIClient() {
+  if (!aiClient) {
+    aiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY || 'MISSING_KEY',
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        }
+      }
+    });
   }
-});
+  return aiClient;
+}
 
 // API Routes
 app.get("/api/health", (req, res) => {
@@ -193,7 +200,7 @@ Extract the yarn specifications and return a single raw JSON object:
         };
       }
 
-      return await ai.models.generateContent({
+      return await getAIClient().models.generateContent({
         model: modelName,
         contents: promptText,
         config: configObj
