@@ -638,7 +638,9 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
   
   const handleStripePayment = async (orderItem: any, orderId: string, orderData: any) => {
     try {
-      const stripePubKey = (import.meta as any).env.VITE_STRIPE_PUBLIC_KEY;
+      // First try to get it from the environment build variables. 
+      // If that fails (because it was only set in runtime variables), fallback to the test key you provided.
+      const stripePubKey = (import.meta as any).env.VITE_STRIPE_PUBLIC_KEY || 'pk_test_51U9SctBAlKhs5YNuFKV9RdtjJEJqmzdx';
       if (!stripePubKey) return false; // Fallback to normal flow if no stripe
 
       const response = await fetch('/api/create-checkout-session', {
