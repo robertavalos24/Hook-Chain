@@ -1,0 +1,8 @@
+node_modules
+dist
+.git
+*.log
+*.cjs
+*.js
+!server.ts
+!vite.config.ts
