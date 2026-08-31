@@ -139,6 +139,7 @@ export function Materials() {
   const [lengthMeters, setLengthMeters] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [colorHex, setColorHex] = useState('');
   
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -384,6 +385,7 @@ export function Materials() {
     setLengthMeters('');
     setDescription('');
     setImageUrl('');
+    setColorHex('');
     setIsUploadingImage(false);
     setAmazonUrl('');
     setIsImporting(false);
@@ -523,6 +525,7 @@ export function Materials() {
     setLink(material.link || '');
     setDescription(material.description || '');
     setImageUrl(material.imageUrl || '');
+    setColorHex(material.colorHex || '');
     setIsUploadingImage(false);
     
     const pkgType = material.purchasePackageType || (material.packageQuantity && material.packageQuantity > 1 ? (material.packageQuantity === 2 ? 'pair' : 'pack') : 'single');
@@ -591,6 +594,7 @@ export function Materials() {
       lengthMeters: finalCategory === 'Yarn' || unit === 'skeins' ? finalLength : undefined,
       description: description.trim() || undefined,
       imageUrl: imageUrl.trim() || undefined,
+      colorHex: (finalCategory === 'Yarn' || unit === 'skeins') && colorHex.trim() ? colorHex.trim() : undefined,
     };
 
     if (editingId) {

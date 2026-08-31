@@ -10,6 +10,7 @@ export interface Material {
   unit: string;
   lowStockThreshold?: number;
   imageUrl?: string;
+  colorHex?: string;
   yarnType?: string; // 'Standard Cotton / Acrylic' | 'Chunky Mooaske' | 'Velvet & Chenille' | 'Sequins, Shimmer & Metallic' | 'Luxury Silk / Wool Blend' | etc.
   premiumSurcharge?: number; // Custom brand / yarn premium surcharge in $ added for this material
   brandPremium?: number; // Alias for premium price surcharge associated with this brand
@@ -35,7 +36,6 @@ export interface YarnVariantRecipe {
   brandOrType?: string; // e.g. "Mooaske", "Cheetah", "Velvet", "T-Shirt Cord"
   yarnQuantity: number; // e.g. 4 for Mooaske, 2 for Cheetah
   retailPrice?: number; // Custom retail price for this yarn variant, or auto-calculated from recipe COGS
-  notes?: string;
   yarnLengthYards?: number; // Total yardage required
   notes?: string; // e.g. "Requires 4 standard skeins with 5.5mm hook" or "Thick ribbon yarn, only 2 large skeins needed"
   colorwayFilter?: string[]; // Optional specific colorways applicable to this variant

@@ -1,3 +1,4 @@
+import { loadStripe } from '@stripe/stripe-js';
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAppContext, findMaterial, isDemoRecipe } from '../store';
@@ -506,7 +507,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRecipe) return;
     
@@ -600,6 +601,17 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       shippingFee
     });
 
+    const stripeSuccess = await handleStripePayment(
+      {
+        name: configuredBagTitle,
+        price: finalPrice + shippingFee,
+        image: activeDisplayPhoto?.startsWith('http') ? activeDisplayPhoto : undefined,
+      },
+      createdOrder.id,
+      createdOrder
+    );
+    if (stripeSuccess) return;
+
     setSubmittedOrder({
       orderId: createdOrder.id,
       recipeName: configuredBagTitle,
@@ -622,7 +634,42 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleReadyMadeSubmit = (e: React.FormEvent) => {
+  
+  const handleStripePayment = async (orderItem: any, orderId: string, orderData: any) => {
+    try {
+      const stripePubKey = (import.meta as any).env.VITE_STRIPE_PUBLIC_KEY;
+      if (!stripePubKey) return false; // Fallback to normal flow if no stripe
+
+      const response = await fetch('/api/create-checkout-session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          items: [orderItem],
+          successUrl: `${window.location.origin}/?orderSuccess=${orderId}`,
+          cancelUrl: `${window.location.origin}/`,
+        }),
+      });
+
+      const session = await response.json();
+      if (session.error) {
+        console.error('Stripe error:', session.error);
+        return false;
+      }
+
+      if (session.url) {
+        window.location.href = session.url;
+        return true;
+      }
+      return false;
+    } catch (e) {
+      console.error('Failed to initiate stripe checkout', e);
+      return false;
+    }
+  };
+
+  const handleReadyMadeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!checkoutBag) return;
 
@@ -637,7 +684,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       }
     }
 
-    const finalPrice = (checkoutBag.retailSurcharge || 0) + (checkoutBag.unitCost || 0);
+    const finalPrice = (checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0);
     const initialStatus = deliveryMethod === 'pickup' ? 'Unpaid Complete' : 'Placed';
     const contactValue = customerContact.trim() || customerEmail.trim() || 'Not Provided';
     const orderNote = deliveryMethod === 'pickup'
@@ -663,6 +710,18 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     updateMaterial(checkoutBag.id, { stock: Math.max(0, checkoutBag.stock - 1) });
 
     const resolvedPhoto = resolveReadyMadeBagPhoto(checkoutBag, recipes, materials);
+
+    const rPriceFixed = (checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0);
+    const stripeSuccessRM = await handleStripePayment(
+      {
+        name: checkoutBag.name,
+        price: rPriceFixed + shippingFee,
+        image: checkoutBag.imageUrl?.startsWith('http') ? checkoutBag.imageUrl : undefined,
+      },
+      createdOrder.id,
+      createdOrder
+    );
+    if (stripeSuccessRM) return;
 
     setSubmittedOrder({
       orderId: createdOrder.id,
@@ -1136,7 +1195,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                  <div className="flex items-center gap-3 min-w-0">
                    <div 
                      className="w-8 h-8 rounded-full shadow-inner border border-stone-200 shrink-0 relative overflow-hidden" 
-                     style={{ backgroundColor: (colorMode === 'preset' && !selectedYarn?.imageUrl) ? getYarnColorSwatch(currentYarnColorSummary).bg : '#f5f5f4' }}
+                     style={{ backgroundColor: (colorMode === 'preset' && !selectedYarn?.imageUrl) ? (selectedYarn?.colorHex || getYarnColorSwatch(currentYarnColorSummary).bg) : '#f5f5f4' }}
                    >
                      {colorMode === 'preset' && selectedYarn?.imageUrl && (
                        <img 
@@ -2201,7 +2260,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   className="w-full bg-stone-900 text-white rounded-xl py-4 font-bold shadow-md hover:bg-stone-800 transition-all active:scale-[0.98] flex items-center justify-center gap-2 text-lg cursor-pointer"
                 >
                   <ShoppingBag size={20} />
-                  <span>Submit Order Request — ${(finalPrice + shippingFee).toFixed(2)}</span>
+                  <span>Submit Order Request — ${(((checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0)) + shippingFee).toFixed(2)}</span>
                 </button>
                 <p className="text-center text-xs text-stone-400 mt-4 font-medium">
                   {paymentLink ? 'You will be prompted for payment on the next screen.' : 'Payment is not collected here. We will contact you to confirm details and finalize your custom build!'}
@@ -2545,7 +2604,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                        {deliveryMethod === 'shipping' ? 'Includes $10.00 flat rate shipping' : 'Free local pickup'}
                      </span>
                    </div>
-                   <span className="text-2xl font-bold text-stone-900">${((checkoutBag.retailSurcharge || 0) + (checkoutBag.unitCost || 0) + shippingFee).toFixed(2)}</span>
+                   <span className="text-2xl font-bold text-stone-900">${(((checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0)) + shippingFee).toFixed(2)}</span>
                 </div>
 
                 <div>
