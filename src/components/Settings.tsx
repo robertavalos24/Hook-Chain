@@ -553,13 +553,13 @@ export function Settings() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base sm:text-lg font-medium text-white">Google Sheets Live Database</h3>
+                <h3 className="text-base sm:text-lg font-medium text-white">Firebase Cloud Database</h3>
                 <span className="bg-emerald-500/20 text-emerald-300 text-[11px] px-2 py-0.5 rounded-full font-medium border border-emerald-500/30">
                   {googleUser ? 'Connected' : 'Direct Sync'}
                 </span>
               </div>
               <p className="text-xs text-stone-400 mt-0.5">
-                Automatically saves Materials, Recipes, Orders, Mailing List, and Social Feed into Google Sheets.
+                Automatically saves Materials, Recipes, Orders, Mailing List, and Social Feed securely into Firebase Cloud.
               </p>
             </div>
           </div>
@@ -1285,7 +1285,7 @@ export function Settings() {
         )}
       </div>
 
-      {/* 9. Google Apps Script Webhook (Optional Webhook Sync) */}
+      {/* 9. Legacy Google Sheets Webhook (Deprecated) */}
       <div className="bg-stone-900 text-white rounded-2xl border border-stone-800 shadow-md overflow-hidden transition-all">
         <button
           type="button"
@@ -1298,7 +1298,7 @@ export function Settings() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base sm:text-lg font-medium text-white">Google Apps Script Webhook (Optional Webhook Sync)</h3>
+                <h3 className="text-base sm:text-lg font-medium text-white">Legacy Google Sheets Webhook (Deprecated)</h3>
                 <span className="bg-stone-800 text-stone-300 text-[11px] px-2 py-0.5 rounded-full font-medium border border-stone-700">
                   {gasUrl ? 'Webhook Set' : 'Optional'}
                 </span>
