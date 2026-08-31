@@ -1,5 +1,17 @@
 export type PurchasePackageType = 'single' | 'pair' | 'pack' | 'set' | 'box' | 'bundle' | 'roll';
 
+export interface UsedMaterialItem {
+  id: string;
+  materialId?: string;
+  name: string;
+  quantity: number;
+  unitCost: number;
+  unit?: string;
+  category?: string;
+  isYarn?: boolean;
+  isRecipeDefault?: boolean;
+}
+
 export interface Material {
   id: string;
   name: string;
@@ -22,6 +34,8 @@ export interface Material {
   gramsPerUnit?: number; // Grams per skein/unit (e.g. 200 for Moosake, 400 for standard)
   lengthMeters?: number; // Length in meters per skein/unit (e.g. for T-shirt yarn)
   description?: string; // For Ready Made Bags or general notes
+  retailType?: 'bag' | 'strap' | 'handle'; // For Ready-Made / Finished retail items
+  usedMaterials?: UsedMaterialItem[]; // Breakdown of all materials used for this ready-made item
 }
 
 export interface RecipeMaterial {

@@ -44,12 +44,18 @@ export function ReadyMadeInventory() {
   const [materialToDelete, setMaterialToDelete] = useState<Material | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'sold_out'>('all');
+  const [retailTypeFilter, setRetailTypeFilter] = useState<'all' | 'bag' | 'strap' | 'handle'>('all');
   const [sortBy, setSortBy] = useState<'stock_desc' | 'stock_asc' | 'name_asc' | 'price_desc'>('stock_desc');
   const [recentlyAdjustedId, setRecentlyAdjustedId] = useState<string | null>(null);
 
-  // Extract all Ready-Made Bags from materials
+  // Extract all Ready-Made finished items from materials
   const readyMadeBags = useMemo(() => {
-    return materials.filter(m => m.category === 'Ready-Made Bags' || m.unit === 'bags' || (m.name && m.name.toLowerCase().includes('ready-made')));
+    return materials.filter(m => 
+      m.category === 'Ready-Made Bags' || 
+      m.unit === 'bags' || 
+      ['bag', 'strap', 'handle'].includes(m.retailType || '') ||
+      (m.name && m.name.toLowerCase().includes('ready-made'))
+    );
   }, [materials]);
 
   // Inventory KPI & Financial metrics
@@ -97,6 +103,15 @@ export function ReadyMadeInventory() {
       list = list.filter(b => (b.stock || 0) <= 0);
     }
 
+    if (retailTypeFilter !== 'all') {
+      list = list.filter(b => {
+        const type = b.retailType || 
+          ((b.name || '').toLowerCase().includes('strap') ? 'strap' : 
+           (b.name || '').toLowerCase().includes('handle') ? 'handle' : 'bag');
+        return type === retailTypeFilter;
+      });
+    }
+
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       list = list.filter(b => 
@@ -124,7 +139,7 @@ export function ReadyMadeInventory() {
       }
       return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
     });
-  }, [readyMadeBags, hideSoldOutReadyMadeBags, stockFilter, searchQuery, sortBy, recipes]);
+  }, [readyMadeBags, hideSoldOutReadyMadeBags, stockFilter, retailTypeFilter, searchQuery, sortBy, recipes]);
 
   // Quick 1-click stock adjustment
   const handleAdjustStock = (bag: Material, delta: number) => {
@@ -182,10 +197,10 @@ export function ReadyMadeInventory() {
             </div>
             <div>
               <h1 className="text-2xl sm:text-3xl font-serif font-bold text-stone-900">
-                Ready-Made Bag Inventory
+                Ready-Made Shop &amp; Retail Inventory
               </h1>
               <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
-                Manage finished bags in stock with accurate material cost accounting and real-time margin tracking.
+                Manage completed bags, custom purse straps, and finished handles in stock with real-time margin tracking.
               </p>
             </div>
           </div>
@@ -198,7 +213,7 @@ export function ReadyMadeInventory() {
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-semibold shadow-sm transition-all duration-200 cursor-pointer active:scale-95"
           >
             <Plus size={18} />
-            <span>Add Ready-Made Bag</span>
+            <span>Add Retail Item</span>
           </button>
         </div>
       </div>
@@ -207,14 +222,14 @@ export function ReadyMadeInventory() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-stone-200 shadow-2xs flex flex-col justify-between min-w-0">
           <div className="flex items-center justify-between text-stone-500 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider truncate">Total Bags In Stock</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider truncate">Total Shop Stock</span>
             <Package size={16} className="text-purple-600 shrink-0" />
           </div>
           <div>
             <p className="text-2xl sm:text-3xl font-serif font-bold text-stone-900 truncate">
               {inventoryFinancials.totalBags}
             </p>
-            <p className="text-[11px] text-stone-400 truncate">{inventoryFinancials.inStockStyles} in-stock styles</p>
+            <p className="text-[11px] text-stone-400 truncate">{inventoryFinancials.inStockStyles} in-stock items</p>
           </div>
         </div>
 
@@ -240,7 +255,7 @@ export function ReadyMadeInventory() {
             <p className="text-2xl sm:text-3xl font-serif font-bold text-purple-900 truncate">
               ${inventoryFinancials.totalCost.toFixed(2)}
             </p>
-            <p className="text-[11px] text-stone-400 truncate">Yarn & hardware cost</p>
+            <p className="text-[11px] text-stone-400 truncate">Production costs</p>
           </div>
         </div>
 
@@ -259,35 +274,87 @@ export function ReadyMadeInventory() {
       </div>
 
       {/* 3. Filters, Search & View Controls */}
-      <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-2xs mb-6 space-y-3">
-        <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+      <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-2xs mb-6 space-y-4">
+        {/* Row 1: Search and Type Selectors */}
+        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
           {/* Search bar */}
           <div className="relative flex-1 min-w-0">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" size={17} />
             <input
               type="text"
-              placeholder="Search ready-made bags by name, color, or notes..."
+              placeholder="Search ready-made items, custom straps, or handles..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm bg-stone-50 border border-stone-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-stone-400 transition-colors"
             />
           </div>
 
+          {/* Product Type Filter Pills */}
+          <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl shrink-0 overflow-x-auto self-start lg:self-auto border border-stone-200/50">
+            <button
+              type="button"
+              onClick={() => setRetailTypeFilter('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                retailTypeFilter === 'all'
+                  ? 'bg-white text-stone-900 shadow-2xs border border-stone-200/55'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              All Products
+            </button>
+            <button
+              type="button"
+              onClick={() => setRetailTypeFilter('bag')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                retailTypeFilter === 'bag'
+                  ? 'bg-stone-900 text-white shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              Ready-Made Bags
+            </button>
+            <button
+              type="button"
+              onClick={() => setRetailTypeFilter('strap')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                retailTypeFilter === 'strap'
+                  ? 'bg-stone-900 text-white shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              Purse Straps
+            </button>
+            <button
+              type="button"
+              onClick={() => setRetailTypeFilter('handle')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                retailTypeFilter === 'handle'
+                  ? 'bg-stone-900 text-white shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              Handles
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Status & Sort Controls */}
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between pt-3 border-t border-stone-100">
           {/* Quick Filter Tabs */}
-          <div className="flex items-center gap-1 bg-stone-100 p-1 rounded-xl shrink-0 overflow-x-auto">
+          <div className="flex items-center gap-1 bg-stone-100/80 p-1 rounded-xl shrink-0 overflow-x-auto border border-stone-200/40">
             <button
               type="button"
               onClick={() => {
                 setHideSoldOutReadyMadeBags(false);
                 setStockFilter('all');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 !hideSoldOutReadyMadeBags && stockFilter === 'all'
-                  ? 'bg-white text-stone-900 shadow-2xs'
+                  ? 'bg-white text-stone-900 shadow-2xs border border-stone-200/50'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
-              All ({readyMadeBags.length})
+              All Stock ({readyMadeBags.length})
             </button>
             <button
               type="button"
@@ -295,7 +362,7 @@ export function ReadyMadeInventory() {
                 setHideSoldOutReadyMadeBags(false);
                 setStockFilter('in_stock');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 stockFilter === 'in_stock'
                   ? 'bg-emerald-600 text-white shadow-2xs'
                   : 'text-stone-600 hover:text-stone-900'
@@ -309,7 +376,7 @@ export function ReadyMadeInventory() {
                 setHideSoldOutReadyMadeBags(false);
                 setStockFilter('sold_out');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 stockFilter === 'sold_out'
                   ? 'bg-rose-600 text-white shadow-2xs'
                   : 'text-stone-600 hover:text-stone-900'
@@ -321,7 +388,7 @@ export function ReadyMadeInventory() {
 
           {/* Sort Dropdown */}
           <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs text-stone-500 font-medium hidden lg:inline">Sort:</span>
+            <span className="text-xs text-stone-500 font-medium">Sort:</span>
             <select
               value={sortBy}
               onChange={e => setSortBy(e.target.value as any)}
@@ -523,12 +590,12 @@ export function ReadyMadeInventory() {
             <ShoppingBag size={28} />
           </div>
           <h3 className="text-base font-serif font-bold text-stone-900 mb-1">
-            No ready-made bags found
+            No retail items found
           </h3>
           <p className="text-xs text-stone-500 mb-5 leading-relaxed">
-            {searchQuery || stockFilter !== 'all'
-              ? 'Try changing your search keywords or resetting the filter tabs.'
-              : 'Add your first ready-made bag to quickly track finished bags in stock.'}
+            {searchQuery || stockFilter !== 'all' || retailTypeFilter !== 'all'
+              ? 'Try changing your search keywords, resetting the filter tabs, or clearing your category selections.'
+              : 'Add your first ready-made bag, purse strap, or handle to quickly track finished retail stock.'}
           </p>
           <button
             type="button"
@@ -536,7 +603,7 @@ export function ReadyMadeInventory() {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold shadow-sm transition-all cursor-pointer"
           >
             <Plus size={15} />
-            <span>Add Ready-Made Bag</span>
+            <span>Add Retail Item</span>
           </button>
         </div>
       )}

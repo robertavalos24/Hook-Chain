@@ -30,6 +30,7 @@ import { ThemeSwitcher, ModeToggle } from './ThemeSwitcher';
 import { VipWaitlistModal } from './VipWaitlistModal';
 import { VipDropBanner } from './VipDropBanner';
 import { SocialFeedGallery } from './SocialFeedGallery';
+import { BrandLogo, BrandIconBadge } from './BrandLogo';
 import { Bell } from 'lucide-react';
 
 
@@ -757,9 +758,13 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
           <div className="flex justify-end -mt-2 -mr-2">
             <ModeToggle />
           </div>
+
+          <div className="flex justify-center mb-2">
+            <BrandLogo variant="full" size="md" />
+          </div>
           
-          <div className="w-20 h-20 bg-emerald-500/15 text-emerald-500 rounded-full flex items-center justify-center mx-auto shadow-sm ring-8 ring-emerald-500/10">
-            <CheckCircle2 size={40} className="text-emerald-500" />
+          <div className="w-16 h-16 bg-emerald-500/15 text-emerald-500 rounded-full flex items-center justify-center mx-auto shadow-sm ring-8 ring-emerald-500/10">
+            <CheckCircle2 size={36} className="text-emerald-500" />
           </div>
           <div>
             <h2 className="text-3xl font-serif tracking-tight text-stone-900 mb-2">Order Received!</h2>
@@ -917,14 +922,12 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     <div className="min-h-screen bg-stone-50 pb-20 font-sans selection:bg-stone-200">
       {/* Header */}
       <header className="bg-white/80 backdrop-blur-md border-b border-stone-200 sticky top-0 z-40 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-stone-900 text-white rounded-xl flex items-center justify-center shadow-md shrink-0">
-              <ShoppingBag size={20} />
-            </div>
+            <BrandIconBadge size={42} />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-serif tracking-tight text-stone-900 leading-tight">Order Configurator</h1>
+                <h1 className="text-lg font-serif tracking-tight text-stone-900 leading-tight">Hook & Chain</h1>
                 {device.isIPad && (
                   <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[10px] font-bold border border-purple-200">
                     <Tablet size={10} />
@@ -2445,7 +2448,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                             </span>
                           )}
                         </div>
-                        <span className="font-bold text-stone-900 bg-stone-100 px-2 py-1 rounded border border-stone-200 whitespace-nowrap">${((bag.retailSurcharge || 0) + (bag.unitCost || 0)).toFixed(2)}</span>
+                        <span className="font-bold text-stone-900 bg-stone-100 px-2 py-1 rounded border border-stone-200 whitespace-nowrap">${((bag.retailSurcharge && bag.retailSurcharge > 0) ? bag.retailSurcharge : (bag.unitCost || 0)).toFixed(2)}</span>
                       </div>
                       {bag.description && (
                         <p className="text-sm text-stone-500 mb-4 flex-1 whitespace-pre-wrap">{bag.description}</p>
@@ -2463,7 +2466,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                         {bag.stock > 0 ? (
                           <>
                             <ShoppingBag size={16} />
-                            <span>Buy Now — ${((bag.retailSurcharge || 0) + (bag.unitCost || 0)).toFixed(2)}</span>
+                            <span>Buy Now — ${((bag.retailSurcharge && bag.retailSurcharge > 0) ? bag.retailSurcharge : (bag.unitCost || 0)).toFixed(2)}</span>
                           </>
                         ) : (
                           <span>Sold Out</span>
@@ -2831,11 +2834,9 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       {/* Customer Storefront Footer */}
       <footer className="mt-16 border-t border-stone-200 dark:border-stone-800 py-10 px-4 sm:px-6 lg:px-8 text-center text-xs text-stone-500 dark:text-stone-400">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 flex items-center justify-center font-serif text-xs font-bold shadow-xs">
-              H
-            </div>
-            <span className="font-serif font-medium text-stone-800 dark:text-stone-200 text-sm">Hook & Chain Studio</span>
+          <div className="flex items-center gap-2.5">
+            <BrandIconBadge size={28} />
+            <span className="font-serif font-semibold text-stone-800 dark:text-stone-200 text-sm">Hook & Chain Studio</span>
           </div>
 
           <div className="flex items-center gap-6">

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, Key, ShieldCheck, X, AlertCircle, Eye, EyeOff, LogIn } from 'lucide-react';
 import { useAppContext } from '../store';
+import { BrandLogo, BrandIconBadge } from './BrandLogo';
 
 interface AdminAuthModalProps {
   isOpen: boolean;
@@ -69,10 +70,10 @@ export function AdminAuthModal({ isOpen, onClose, onSuccess, currentPin }: Admin
         </button>
 
         <div className="text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-stone-800 text-stone-800 dark:text-stone-200 flex items-center justify-center mx-auto mb-3 border border-stone-200 dark:border-stone-700 shadow-inner">
-            <ShieldCheck size={24} />
+          <div className="flex justify-center mb-3">
+            <BrandLogo variant="full" size="md" />
           </div>
-          <h3 className="text-xl font-serif font-bold text-stone-900 dark:text-white">
+          <h3 className="text-lg font-serif font-bold text-stone-900 dark:text-white">
             Studio Owner Portal
           </h3>
           <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">

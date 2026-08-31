@@ -118,14 +118,51 @@ export function inferBrand(material?: Material | null): string | undefined {
 /**
  * Returns the effective premium surcharge for a brand / material.
  */
-export function getMaterialBrandPremium(material?: Material | null): number {
+export function getMaterialBrandPremium(material?: Material | null, allMaterials?: Material[]): number {
   if (!material) return 0;
+  const isReadyMade = material.category === 'Ready-Made Bags' || 
+                      material.unit === 'bags' || 
+                      ['bag', 'strap', 'handle'].includes(material.retailType || '') ||
+                      (material.name && material.name.toLowerCase().includes('ready-made'));
+
   if (typeof material.premiumSurcharge === 'number' && material.premiumSurcharge > 0) {
     return material.premiumSurcharge;
   }
   if (typeof material.brandPremium === 'number' && material.brandPremium > 0) {
     return material.brandPremium;
   }
+
+  // Ready made bags store their retail sale price in retailSurcharge ($80, $100 etc.).
+  // This must NEVER be treated as a brand premium surcharge!
+  // A ready-made bag only has a premium surcharge if its underlying yarn/materials are premium.
+  if (isReadyMade) {
+    if (allMaterials && allMaterials.length > 0) {
+      const desc = material.description || '';
+      let yarnName = '';
+      for (const line of desc.split('\n')) {
+        if (line.startsWith('Color/Yarn: ')) {
+          yarnName = line.replace('Color/Yarn: ', '').trim();
+        }
+      }
+      if (!yarnName && material.name) {
+        const parts = material.name.split(' - ');
+        if (parts.length > 1) {
+          yarnName = parts.slice(1).join(' - ').trim();
+        }
+      }
+      if (yarnName) {
+        const matchingYarn = allMaterials.find(m => 
+          (m.category === 'Yarn' || m.unit === 'skeins') && 
+          m.name.toLowerCase().includes(yarnName.toLowerCase())
+        );
+        if (matchingYarn) {
+          return getMaterialBrandPremium(matchingYarn);
+        }
+      }
+    }
+    return 0;
+  }
+
   if (typeof material.retailSurcharge === 'number' && material.retailSurcharge > 0) {
     return material.retailSurcharge;
   }
@@ -587,7 +624,7 @@ export function getReadyMadeBagFinancials(
 ): ReadyMadeBagFinancials {
   const retailPrice = getReadyMadeBagRetailPrice(bag, recipes);
   const cogs = calculateReadyMadeBagCogs(bag, recipes, materials);
-  const profit = Math.max(0, retailPrice - cogs);
+  const profit = retailPrice - cogs;
   const marginPct = calculateMarginPercent(retailPrice, cogs);
   const is70Margin = marginPct >= 70.0;
   const minPriceFor70Margin = calculate70PercentMarginPrice(cogs);

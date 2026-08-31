@@ -26,6 +26,7 @@ import { useAppContext } from '../store';
 import { useDevice } from '../utils/useDevice';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeSwitcher } from './ThemeSwitcher';
+import { BrandLogo, BrandIconBadge } from './BrandLogo';
 
 interface SidebarProps {
   activeTab: string;
@@ -61,7 +62,7 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'ready-made', label: 'Ready-Made Bags', icon: ShoppingBag, badge: readyMadeStockCount > 0 ? readyMadeStockCount : undefined },
+    { id: 'ready-made', label: 'Ready-Made Shop', icon: ShoppingBag, badge: readyMadeStockCount > 0 ? readyMadeStockCount : undefined },
     { id: 'vip-drops', label: 'Mailing List & Social', icon: Bell, badge: vipSubscribers?.length > 0 ? vipSubscribers.length : undefined },
     { id: 'materials', label: 'Materials', icon: Scissors },
     { id: 'recipes', label: 'Recipes', icon: BookHeart },
@@ -79,19 +80,22 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
     <>
       {/* Mobile / iPad Top Header Bar (Visible on mobile & smaller tablet portrait) */}
       <header className="md:hidden fixed top-0 left-0 right-0 h-16 bg-stone-900 text-stone-100 z-50 flex items-center justify-between px-4 border-b border-stone-800 shadow-md">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={() => setMobileDrawerOpen(true)}
-            className="p-2.5 rounded-xl bg-stone-800 text-stone-200 hover:text-white hover:bg-stone-700 active:scale-95 transition-all cursor-pointer"
+            className="p-2 rounded-xl bg-stone-800 text-stone-200 hover:text-white hover:bg-stone-700 active:scale-95 transition-all cursor-pointer"
             aria-label="Open Navigation Menu"
           >
-            <Menu size={22} />
+            <Menu size={20} />
           </button>
-          <div>
-            <h1 className="text-lg font-serif tracking-tight tracking-wide leading-tight">Hook & Chain</h1>
-            <p className="text-[11px] text-stone-400 font-medium">
-              {device.isIPad ? 'iPad Studio' : device.isIPhone ? 'Mobile Studio' : 'Business Dashboard'}
-            </p>
+          <div className="flex items-center gap-2">
+            <BrandIconBadge size={32} />
+            <div>
+              <h1 className="text-base font-serif tracking-tight tracking-wide leading-tight text-stone-100">Hook & Chain</h1>
+              <p className="text-[10px] text-stone-400 font-medium">
+                {device.isIPad ? 'iPad Studio' : device.isIPhone ? 'Mobile Studio' : 'Business Dashboard'}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -127,11 +131,14 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
           <div className="relative w-72 max-w-[85vw] bg-stone-900 text-stone-100 h-full flex flex-col justify-between p-4 shadow-md z-10 border-r border-stone-800">
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-stone-800 mb-4 pt-2">
-                <div>
-                  <h2 className="text-xl font-serif tracking-tight tracking-wide">Hook & Chain</h2>
-                  <p className="text-xs text-stone-400">
-                    {device.isIPad ? 'iPad Edition' : 'Studio Management'}
-                  </p>
+                <div className="flex items-center gap-2.5">
+                  <BrandIconBadge size={36} />
+                  <div>
+                    <h2 className="text-lg font-serif tracking-tight tracking-wide text-stone-100">Hook & Chain</h2>
+                    <p className="text-[11px] text-stone-400">
+                      {device.isIPad ? 'iPad Edition' : 'Studio Management'}
+                    </p>
+                  </div>
                 </div>
                 <button
                   onClick={() => setMobileDrawerOpen(false)}
@@ -230,44 +237,49 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
         }`}
       >
         <div>
-          <div className={`p-6 ${isCollapsed ? 'px-3 text-center' : ''}`}>
+          <div className={`p-5 ${isCollapsed ? 'px-3 text-center' : ''}`}>
             {!isCollapsed ? (
-              <div className="flex items-center justify-between">
-                <div>
-                  <h1 className="text-2xl font-serif tracking-wide">Hook & Chain</h1>
-                  <p className="text-stone-400 text-xs mt-0.5 flex items-center gap-1.5">
-                    {device.isIPad ? (
-                      <>
-                        <Tablet size={12} className="text-purple-400" />
-                        <span>iPad Studio</span>
-                      </>
-                    ) : (
-                      <span>Business Dashboard</span>
-                    )}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1">
-                  <ThemeSwitcher compact={true} />
-                  {/* Collapse button for iPad to maximize workspace */}
-                  <button
-                    onClick={() => setIsCollapsed(true)}
-                    className="p-1.5 rounded-lg text-stone-400 hover:text-white hover:bg-stone-800 transition-colors cursor-pointer"
-                    title="Collapse sidebar to icon mode"
-                  >
-                    <ChevronLeft size={18} />
-                  </button>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <BrandIconBadge size={38} />
+                    <div>
+                      <h1 className="text-xl font-serif tracking-wide text-stone-100 leading-tight">Hook & Chain</h1>
+                      <p className="text-stone-400 text-[11px] font-medium flex items-center gap-1">
+                        {device.isIPad ? (
+                          <>
+                            <Tablet size={11} className="text-purple-400" />
+                            <span>iPad Studio</span>
+                          </>
+                        ) : (
+                          <span>Business Dashboard</span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <ThemeSwitcher compact={true} />
+                    {/* Collapse button for iPad to maximize workspace */}
+                    <button
+                      onClick={() => setIsCollapsed(true)}
+                      className="p-1.5 rounded-lg text-stone-400 hover:text-white hover:bg-stone-800 transition-colors cursor-pointer"
+                      title="Collapse sidebar to icon mode"
+                    >
+                      <ChevronLeft size={18} />
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center">
+              <div className="flex flex-col items-center gap-2">
                 <button
                   onClick={() => setIsCollapsed(false)}
-                  className="p-2 rounded-lg bg-stone-800 text-stone-300 hover:text-white hover:bg-stone-700 transition-colors cursor-pointer mb-2"
+                  className="p-2 rounded-lg bg-stone-800 text-stone-300 hover:text-white hover:bg-stone-700 transition-colors cursor-pointer"
                   title="Expand sidebar"
                 >
                   <ChevronRight size={18} />
                 </button>
-                <span className="font-serif tracking-tight text-sm tracking-wider">H&C</span>
+                <BrandIconBadge size={34} onClick={() => setIsCollapsed(false)} />
               </div>
             )}
           </div>

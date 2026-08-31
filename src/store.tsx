@@ -324,6 +324,8 @@ function normalizeMaterials(raw: any[], currentMaterials?: Material[]): Material
         gramsPerUnit: cleanGramsPerUnit,
         lengthMeters: cleanLengthMeters,
         description: rawDescription,
+        retailType: m.retailType || existing?.retailType || undefined,
+        usedMaterials: m.usedMaterials || existing?.usedMaterials || undefined,
       };
     });
 }

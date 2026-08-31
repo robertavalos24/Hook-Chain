@@ -29,13 +29,26 @@ import {
   Cloud,
   ShoppingBag,
   Eye,
-  EyeOff
+  EyeOff,
+  Printer,
+  PieChart,
+  BarChart2,
+  Sliders,
+  CheckSquare,
+  Square,
+  ShoppingCart
 } from 'lucide-react';
 import { Material, PurchasePackageType } from '../types';
 import { compressAndReadImage } from '../utils/imageUtils';
 import { ReadyMadeBagModal } from './ReadyMadeBagModal';
 import { resolveReadyMadeBagPhoto } from '../utils/bagPhotoResolver';
 import { handleImageErrorFallback } from '../utils/bagPhotoRegistry';
+import { getMaterialColorSwatch } from '../utils/colorSwatchHelper';
+import { ProjectYieldCalculatorModal, calculateAllRecipeYields } from './materials/ProjectYieldCalculator';
+import { RestockReorderDrawer } from './materials/RestockReorderDrawer';
+import { CapitalValuationAnalyticsModal } from './materials/CapitalValuationAnalytics';
+import { BulkManagementBar } from './materials/BulkManagementBar';
+import { PrintableBinLabelsModal } from './materials/PrintableBinLabelsModal';
 import { 
   YARN_TYPES, 
   inferYarnType, 
@@ -118,6 +131,13 @@ export function Materials() {
   const [categoryToDelete, setCategoryToDelete] = useState<string | null>(null);
   const [recentlyAdjustedId, setRecentlyAdjustedId] = useState<string | null>(null);
   const [saveNotification, setSaveNotification] = useState<string | null>(null);
+
+  // New Feature Enhancement Modals & Multi-Select
+  const [selectedMaterialIds, setSelectedMaterialIds] = useState<Set<string>>(new Set());
+  const [isYieldModalOpen, setIsYieldModalOpen] = useState(false);
+  const [isRestockDrawerOpen, setIsRestockDrawerOpen] = useState(false);
+  const [isAnalyticsModalOpen, setIsAnalyticsModalOpen] = useState(false);
+  const [isPrintLabelsModalOpen, setIsPrintLabelsModalOpen] = useState(false);
 
   // Form Fields
   const [name, setName] = useState('');
@@ -316,6 +336,114 @@ export function Materials() {
       return onOrder > 0 && (m.stock || 0) < onOrder;
     }).length;
   }, [materials, committedStockMap]);
+
+  // Total items needing reorder (Stock <= Threshold)
+  const totalReorderNeededCount = useMemo(() => {
+    return materials.filter(m => {
+      const isReadyMade = m.category === 'Ready-Made Bags' || m.unit === 'bags';
+      if (isReadyMade) return false;
+      const threshold = m.lowStockThreshold !== undefined ? m.lowStockThreshold : 5;
+      return (m.stock || 0) <= threshold;
+    }).length;
+  }, [materials]);
+
+  // Craftable bags calculation across all recipes
+  const totalCraftableBagsSummary = useMemo(() => {
+    const yields = calculateAllRecipeYields(recipes, materials);
+    return yields.reduce((sum, y) => sum + y.maxUnits, 0);
+  }, [recipes, materials]);
+
+  // Recipe usage map (which recipes require each material)
+  const materialRecipeUsageMap = useMemo(() => {
+    const map = new Map<string, { recipeName: string; recipeId: string; qty: number }[]>();
+    recipes.forEach(r => {
+      (r.materials || []).forEach(rm => {
+        if (!rm.materialId) return;
+        const list = map.get(rm.materialId) || [];
+        list.push({ recipeName: r.name, recipeId: r.id, qty: rm.quantity || 1 });
+        map.set(rm.materialId, list);
+      });
+    });
+    return map;
+  }, [recipes]);
+
+  // Multi-select actions
+  const handleToggleSelect = (id: string) => {
+    setSelectedMaterialIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectAllVisible = () => {
+    if (selectedMaterialIds.size >= filteredMaterials.length && filteredMaterials.length > 0) {
+      setSelectedMaterialIds(new Set());
+    } else {
+      setSelectedMaterialIds(new Set(filteredMaterials.map(m => m.id)));
+    }
+  };
+
+  const handleClearSelection = () => {
+    setSelectedMaterialIds(new Set());
+  };
+
+  const handleBulkUpdateCategory = (newCategory: string) => {
+    selectedMaterialIds.forEach(id => {
+      updateMaterial(id, { category: newCategory });
+    });
+    setSaveNotification(`✓ Updated category to "${newCategory}" for ${selectedMaterialIds.size} items`);
+    setTimeout(() => setSaveNotification(null), 3500);
+    setSelectedMaterialIds(new Set());
+  };
+
+  const handleBulkUpdateBrand = (newBrand: string, newPremium?: number) => {
+    selectedMaterialIds.forEach(id => {
+      updateMaterial(id, { 
+        brand: newBrand || undefined,
+        premiumSurcharge: newPremium !== undefined && newPremium > 0 ? newPremium : undefined,
+        brandPremium: newPremium !== undefined && newPremium > 0 ? newPremium : undefined
+      });
+    });
+    setSaveNotification(`✓ Updated brand "${newBrand}" for ${selectedMaterialIds.size} items`);
+    setTimeout(() => setSaveNotification(null), 3500);
+    setSelectedMaterialIds(new Set());
+  };
+
+  const handleBulkUpdateThreshold = (threshold: number) => {
+    selectedMaterialIds.forEach(id => {
+      updateMaterial(id, { lowStockThreshold: threshold });
+    });
+    setSaveNotification(`✓ Updated alert threshold to ${threshold} for ${selectedMaterialIds.size} items`);
+    setTimeout(() => setSaveNotification(null), 3500);
+    setSelectedMaterialIds(new Set());
+  };
+
+  const handleBulkAdjustStock = (delta: number) => {
+    selectedMaterialIds.forEach(id => {
+      const m = materials.find(mat => mat.id === id);
+      if (m) {
+        const newStock = Math.max(0, parseFloat(((m.stock || 0) + delta).toFixed(5)));
+        updateMaterial(id, { stock: newStock });
+      }
+    });
+    setSaveNotification(`✓ Adjusted stock (${delta > 0 ? `+${delta}` : delta}) for ${selectedMaterialIds.size} items`);
+    setTimeout(() => setSaveNotification(null), 3500);
+  };
+
+  const handleBulkDelete = () => {
+    const count = selectedMaterialIds.size;
+    selectedMaterialIds.forEach(id => {
+      deleteMaterial(id);
+    });
+    setSaveNotification(`✓ Deleted ${count} materials from catalog`);
+    setTimeout(() => setSaveNotification(null), 3500);
+    setSelectedMaterialIds(new Set());
+  };
 
   // Direct Stock Adjust (+/-)
   const handleAdjustStock = (material: Material, delta: number) => {
@@ -651,7 +779,7 @@ export function Materials() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
           {gasUrl && (
             <button
               type="button"
@@ -667,23 +795,67 @@ export function Materials() {
 
           <button 
             type="button"
+            onClick={() => setIsYieldModalOpen(true)}
+            className="inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 px-3 py-2 rounded-xl font-semibold text-xs transition-colors shadow-2xs cursor-pointer"
+            title="Calculate how many complete bags you can craft right now with on-hand materials"
+          >
+            <span>🧵</span>
+            <span className="hidden sm:inline">Bags You Can Make</span>
+            <span className="sm:hidden">Yields</span>
+            <span className="bg-emerald-200/80 text-emerald-950 text-[10px] font-bold px-1.5 py-0.2 rounded-full">
+              {totalCraftableBagsSummary}
+            </span>
+          </button>
+
+          <button 
+            type="button"
+            onClick={() => setIsRestockDrawerOpen(true)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-semibold text-xs transition-colors shadow-2xs cursor-pointer border ${
+              totalReorderNeededCount > 0 
+                ? 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300' 
+                : 'bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-200'
+            }`}
+            title="Open Smart Restock & Reorder List"
+          >
+            <ShoppingCart size={13} className={totalReorderNeededCount > 0 ? 'text-amber-700' : 'text-stone-500'} />
+            <span className="hidden sm:inline">Restock List</span>
+            <span className="sm:hidden">Restock</span>
+            {totalReorderNeededCount > 0 && (
+              <span className="bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">
+                {totalReorderNeededCount}
+              </span>
+            )}
+          </button>
+
+          <button 
+            type="button"
+            onClick={() => setIsPrintLabelsModalOpen(true)}
+            className="inline-flex items-center gap-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 px-2.5 py-2 rounded-xl font-semibold text-xs transition-colors cursor-pointer"
+            title="Print Shelf & Bin Labels"
+          >
+            <Printer size={13} className="text-stone-600" />
+            <span className="hidden md:inline">Bin Labels</span>
+          </button>
+
+          <button 
+            type="button"
             onClick={() => {
               if (allBrands.length > 0) setTargetBrandForTier(allBrands[0]);
               setIsBrandTierModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 px-3 py-2 rounded-xl font-semibold text-xs transition-colors shadow-2xs cursor-pointer"
+            className="inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 px-2.5 py-2 rounded-xl font-semibold text-xs transition-colors shadow-2xs cursor-pointer"
             title="Configure premium price surcharge across an entire brand"
           >
             <Sparkles size={13} className="text-amber-700" />
-            <span>Brand Surcharges</span>
+            <span className="hidden lg:inline">Brand Surcharges</span>
           </button>
 
           <button 
             onClick={() => { setEditingId(null); setIsReadyMadeModalOpen(true); }}
-            className="inline-flex items-center gap-1.5 bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-200/50 px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm transition-colors shadow-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-200/50 px-3 py-2 rounded-xl font-bold text-xs sm:text-sm transition-colors shadow-sm cursor-pointer"
           >
-            <ShoppingBag size={15} />
-            <span className="hidden sm:inline">Add Ready-Made Bag</span>
+            <ShoppingBag size={14} />
+            <span className="hidden sm:inline">Add Ready-Made</span>
             <span className="sm:hidden">Ready-Made</span>
           </button>
           <button 
@@ -694,22 +866,22 @@ export function Materials() {
                 if (inp) inp.focus();
               }, 150);
             }}
-            className="inline-flex items-center gap-1.5 bg-purple-900 hover:bg-purple-850 text-white px-3.5 py-2 rounded-xl font-semibold text-xs sm:text-sm transition-colors shadow-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 bg-purple-900 hover:bg-purple-850 text-white px-3 py-2 rounded-xl font-semibold text-xs sm:text-sm transition-colors shadow-sm cursor-pointer"
           >
-            <Sparkles size={14} className="text-purple-200 animate-pulse" />
-            <span>Import from Amazon</span>
+            <Sparkles size={13} className="text-purple-200 animate-pulse" />
+            <span className="hidden sm:inline">Amazon Import</span>
           </button>
           <button 
             onClick={openAddModal}
             className="inline-flex items-center gap-1.5 bg-stone-900 hover:bg-stone-800 text-white px-3.5 py-2 rounded-xl font-medium text-xs sm:text-sm transition-colors shadow-sm cursor-pointer"
           >
-            <Plus size={15} />
-            <span>Add Material</span>
+            <Plus size={14} />
+            <span>Add</span>
           </button>
         </div>
       </div>
 
-      {/* 2. Compact Top Stats Strip */}
+      {/* 2. Enhanced Top Stats Strip with Interactive Capital Analytics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div className="bg-white px-3 py-2.5 rounded-xl border border-stone-200 shadow-2xs flex items-center justify-between">
           <div>
@@ -753,13 +925,23 @@ export function Materials() {
           </span>
         </div>
 
-        <div className="bg-white px-3 py-2.5 rounded-xl border border-stone-200 shadow-2xs flex items-center justify-between">
+        <div 
+          onClick={() => setIsAnalyticsModalOpen(true)}
+          className="bg-white hover:bg-emerald-50/40 px-3 py-2.5 rounded-xl border border-stone-200 hover:border-emerald-300 shadow-2xs flex items-center justify-between transition-all cursor-pointer group"
+          title="Click to view detailed Capital Valuation & Inventory Analytics"
+        >
           <div>
-            <div className="text-stone-500 text-[11px] font-medium">Inventory Value</div>
-            <div className="text-base font-bold text-emerald-800">${totalValue.toFixed(2)}</div>
+            <div className="text-stone-500 group-hover:text-emerald-900 text-[11px] font-medium flex items-center gap-1">
+              <PieChart size={11} className="text-emerald-700" />
+              <span>Inventory Value</span>
+            </div>
+            <div className="text-base font-bold text-emerald-800 group-hover:text-emerald-950">
+              ${totalValue.toFixed(2)}
+            </div>
           </div>
-          <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-            {materials.length} Items
+          <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 group-hover:bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-200 flex items-center gap-1">
+            <BarChart2 size={10} />
+            <span>Analytics</span>
           </span>
         </div>
       </div>
@@ -973,6 +1155,15 @@ export function Materials() {
           <table className="min-w-full divide-y divide-stone-200 text-left">
             <thead className="bg-stone-50/70 text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
               <tr>
+                <th className="py-2.5 px-3 w-9 text-center">
+                  <input 
+                    type="checkbox"
+                    checked={filteredMaterials.length > 0 && selectedMaterialIds.size === filteredMaterials.length}
+                    onChange={handleSelectAllVisible}
+                    className="w-4 h-4 text-stone-900 border-stone-300 rounded focus:ring-stone-400 cursor-pointer"
+                    title={selectedMaterialIds.size > 0 ? "Deselect All Visible" : "Select All Visible"}
+                  />
+                </th>
                 <th className="py-2.5 px-3">Material &amp; Specification</th>
                 <th className="py-2.5 px-3">Brand &amp; Category</th>
                 <th className="py-2.5 px-3">Unit Cost</th>
@@ -990,14 +1181,28 @@ export function Materials() {
                 const catStyle = getCategoryStyle(material.category || 'Other');
                 const isYarn = material.category === 'Yarn' || material.unit === 'skeins';
                 const isDuplicate = duplicatesSet.has(material.id);
-                const matBrand = material.brand?.trim() || inferBrand(material);
-                const effPremium = getMaterialBrandPremium(material);
+                const isReadyMade = material.category === 'Ready-Made Bags' || material.unit === 'bags';
+                const matBrand = isReadyMade ? '' : (material.brand?.trim() || inferBrand(material));
+                const effPremium = getMaterialBrandPremium(material, materials);
+                const isSelected = selectedMaterialIds.has(material.id);
+                const colorSwatch = getMaterialColorSwatch(material);
+                const recipeUsage = materialRecipeUsageMap.get(material.id);
 
                 return (
                   <tr 
                     key={material.id} 
-                    className={`transition-colors hover:bg-stone-50/80 ${isRecentlyAdjusted ? 'bg-emerald-50/50' : ''}`}
+                    className={`transition-colors hover:bg-stone-50/80 ${isSelected ? 'bg-amber-50/40' : isRecentlyAdjusted ? 'bg-emerald-50/50' : ''}`}
                   >
+                    {/* Checkbox Column */}
+                    <td className="py-2 px-3 text-center">
+                      <input 
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => handleToggleSelect(material.id)}
+                        className="w-4 h-4 text-stone-900 border-stone-300 rounded focus:ring-stone-400 cursor-pointer"
+                      />
+                    </td>
+
                     {/* Material Name & Details */}
                     <td className="py-2 px-3">
                       <div className="flex items-center gap-2.5">
@@ -1008,7 +1213,7 @@ export function Materials() {
     const resolved = resolveReadyMadeBagPhoto(material, recipes, materials);
     if (resolved.imageUrl) {
       return (
-        <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-100 shrink-0 shadow-2xs">
+        <div className="relative w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-100 shrink-0 shadow-2xs">
           <img 
             src={resolved.imageUrl || undefined} 
             alt={material.name} 
@@ -1016,24 +1221,65 @@ export function Materials() {
             onError={handleImageErrorFallback}
             className={`w-full h-full object-contain p-0.5 ${resolved.filterClass || ''}`} 
           />
+          {colorSwatch && (
+            <div 
+              className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border border-white shadow-xs"
+              style={{ backgroundColor: colorSwatch.hex }}
+              title={`Color: ${colorSwatch.name}`}
+            />
+          )}
         </div>
       );
     }
   } else if (material.imageUrl && material.imageUrl.startsWith('#')) {
     return (
-      <div className="w-8 h-8 rounded-full border border-stone-200 overflow-hidden shrink-0 shadow-2xs">
-        <div className="w-full h-full" style={{ backgroundColor: material.imageUrl }}></div>
+      <div 
+        className="w-8 h-8 rounded-xl border border-stone-200/80 overflow-hidden shrink-0 shadow-2xs relative group/swatch cursor-pointer transition-transform hover:scale-105" 
+        style={{ backgroundColor: material.imageUrl }}
+        title={`Color Swatch: ${colorSwatch?.name || material.name} (${material.imageUrl})`}
+      >
+        <div 
+          className="w-full h-full rounded-xl"
+          style={{
+            boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.12)',
+            border: colorSwatch?.isLight ? '1px solid rgba(0,0,0,0.1)' : '1px solid rgba(255,255,255,0.15)',
+          }}
+        />
       </div>
     );
   } else if (material.imageUrl) {
     return (
-      <div className="w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-100 shrink-0 shadow-2xs">
+      <div className="relative w-8 h-8 rounded-lg border border-stone-200 overflow-hidden bg-stone-100 shrink-0 shadow-2xs">
         <img 
           src={material.imageUrl || undefined} 
           alt={material.name} 
           referrerPolicy="no-referrer"
           onError={handleImageErrorFallback}
           className="w-full h-full object-cover" 
+        />
+        {colorSwatch && (
+          <div 
+            className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border border-white shadow-xs"
+            style={{ backgroundColor: colorSwatch.hex }}
+            title={`Color: ${colorSwatch.name}`}
+          />
+        )}
+      </div>
+    );
+  } else if (colorSwatch) {
+    // Primary Color Swatch Icon for Yarns & materials with colorways
+    return (
+      <div 
+        className="w-8 h-8 rounded-xl border border-stone-200/90 overflow-hidden shrink-0 shadow-2xs relative group/swatch cursor-pointer transition-transform hover:scale-105 flex items-center justify-center"
+        style={{ backgroundColor: colorSwatch.hex }}
+        title={`Color: ${colorSwatch.name} (${colorSwatch.hex})`}
+      >
+        <div 
+          className="w-full h-full rounded-xl"
+          style={{
+            boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.12)',
+            border: colorSwatch.isLight ? '1px solid rgba(0,0,0,0.12)' : '1px solid rgba(255,255,255,0.18)',
+          }}
         />
       </div>
     );
@@ -1072,15 +1318,16 @@ export function Materials() {
     </div>
   );
 })()}
-<div>
-<div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-semibold text-stone-900">{material.name}</span>
-                            {isDuplicate && (
-                              <span className="text-[9px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded">
-                                Duplicate
-                              </span>
-                            )}
-                          </div>
+                            <div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-semibold text-stone-900">{material.name}</span>
+
+                                {isDuplicate && (
+                                  <span className="text-[9px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded">
+                                    Duplicate
+                                  </span>
+                                )}
+                              </div>
 
                           <div className="flex items-center gap-2 mt-0.5 text-[11px] text-stone-500 flex-wrap">
                             {isYarn && (
@@ -1102,6 +1349,21 @@ export function Materials() {
                               <span className="text-stone-400">
                                 &bull; Sold in {material.purchasePackageType === 'pair' ? 'pairs (2)' : `packs of ${material.packageQuantity}`}
                               </span>
+                            )}
+
+                            {/* Recipe Usage Tag */}
+                            {recipeUsage && recipeUsage.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setIsYieldModalOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.2 rounded border border-emerald-200 transition-colors cursor-pointer"
+                                title={`Used in ${recipeUsage.map(u => u.recipeName).join(', ')}. Click to calculate yield.`}
+                              >
+                                <span>🧵 In {recipeUsage.length} {recipeUsage.length === 1 ? 'recipe' : 'recipes'}</span>
+                              </button>
                             )}
                           </div>
                         </div>
@@ -1135,11 +1397,15 @@ export function Materials() {
                         ${(material.unitCost || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4})}
                         <span className="text-[11px] text-stone-400 font-normal"> / {material.unit || 'unit'}</span>
                       </div>
-                      {material.packagePrice && (
+                      {material.packagePrice ? (
                         <div className="text-[10px] text-stone-400">
                           (${material.packagePrice.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 4})} / pack)
                         </div>
-                      )}
+                      ) : isReadyMade && material.retailSurcharge && material.retailSurcharge > 0 ? (
+                        <div className="text-[10px] text-emerald-700 font-semibold">
+                          Retail: ${material.retailSurcharge.toFixed(2)}
+                        </div>
+                      ) : null}
                     </td>
 
                     {/* Tier / Surcharge */}
@@ -1151,7 +1417,7 @@ export function Materials() {
                         </span>
                       ) : (
                         <span className="text-stone-700 bg-stone-100 px-2 py-0.5 rounded-md border border-stone-200 text-xs inline-flex items-center gap-1 font-medium">
-                          <span>{isYarn ? '🧶' : '📦'} Basic ($0)</span>
+                          <span>{isReadyMade ? '🏷️ Retail' : isYarn ? '🧶' : '📦'} Basic ($0)</span>
                         </span>
                       )}
                     </td>
@@ -1255,7 +1521,7 @@ export function Materials() {
 
               {filteredMaterials.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-stone-500">
+                  <td colSpan={8} className="py-10 text-center text-stone-500">
                     <Package className="mx-auto text-stone-300 mb-1.5" size={28} />
                     <p className="text-xs font-semibold text-stone-700">No materials or bags found.</p>
                     <p className="text-[11px] text-stone-400 mt-0.5 max-w-sm mx-auto">
@@ -2173,6 +2439,59 @@ export function Materials() {
         onClose={() => { setIsReadyMadeModalOpen(false); setEditingId(null); }}
         onSaveSuccess={(name) => setSaveNotification(`✓ Saved Ready-Made Bag: "${name}"`)}
         editingMaterial={isReadyMadeModalOpen && editingId ? materials.find(m => m.id === editingId) : null}
+      />
+
+      {/* Floating Multi-Select Bulk Management Bar */}
+      <BulkManagementBar 
+        selectedIds={selectedMaterialIds}
+        materials={materials}
+        allCategories={allCategories}
+        allBrands={allBrands}
+        onClearSelection={handleClearSelection}
+        onSelectAll={handleSelectAllVisible}
+        onBulkUpdateCategory={handleBulkUpdateCategory}
+        onBulkUpdateBrand={handleBulkUpdateBrand}
+        onBulkUpdateThreshold={handleBulkUpdateThreshold}
+        onBulkAdjustStock={handleBulkAdjustStock}
+        onBulkDelete={handleBulkDelete}
+        onOpenPrintLabels={() => setIsPrintLabelsModalOpen(true)}
+      />
+
+      {/* Project Yield & "Bags You Can Make Today" Modal */}
+      <ProjectYieldCalculatorModal 
+        materials={materials}
+        recipes={recipes}
+        isOpen={isYieldModalOpen}
+        onClose={() => setIsYieldModalOpen(false)}
+      />
+
+      {/* Smart Restock & Reorder Drawer */}
+      <RestockReorderDrawer 
+        materials={materials}
+        updateMaterial={updateMaterial}
+        isOpen={isRestockDrawerOpen}
+        onClose={() => setIsRestockDrawerOpen(false)}
+      />
+
+      {/* Capital & Inventory Valuation Analytics Modal */}
+      <CapitalValuationAnalyticsModal 
+        materials={materials}
+        recipes={recipes}
+        orders={orders}
+        isOpen={isAnalyticsModalOpen}
+        onClose={() => setIsAnalyticsModalOpen(false)}
+        onSelectCategory={(cat) => {
+          setSelectedCategoryFilter(cat);
+          setIsAnalyticsModalOpen(false);
+        }}
+      />
+
+      {/* Printable Bin & Shelf Labels Modal */}
+      <PrintableBinLabelsModal 
+        materials={materials}
+        selectedIds={selectedMaterialIds.size > 0 ? selectedMaterialIds : undefined}
+        isOpen={isPrintLabelsModalOpen}
+        onClose={() => setIsPrintLabelsModalOpen(false)}
       />
     </div>
   );

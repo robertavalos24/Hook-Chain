@@ -8,6 +8,7 @@ import {
 import { Order } from '../types';
 import { ModeToggle } from './ThemeSwitcher';
 import { useTheme } from '../context/ThemeContext';
+import { BrandLogo, BrandIconBadge } from './BrandLogo';
 import { 
   getOrderMilestones, 
   getStudioOrderMilestone, 
@@ -53,8 +54,8 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
           <div className="flex justify-end -mt-2 -mr-2 mb-2">
             <ModeToggle />
           </div>
-          <div className="w-16 h-16 bg-purple-500/10 text-purple-600 rounded-full flex items-center justify-center mx-auto mb-4">
-            <Search size={26} />
+          <div className="flex justify-center mb-4">
+            <BrandLogo variant="full" size="md" />
           </div>
           <h2 className="text-2xl font-serif text-stone-900 mb-2">Track Your Order</h2>
           <p className="text-stone-500 text-sm mb-6">
@@ -139,6 +140,9 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
             </div>
             
             <div className="relative z-10">
+              <div className="flex justify-center mb-3">
+                <BrandIconBadge size={44} />
+              </div>
               <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
                 <span className="inline-block px-3 py-1 bg-white/10 rounded-full text-xs font-semibold tracking-wider uppercase backdrop-blur-sm">
                   Live Order Tracker

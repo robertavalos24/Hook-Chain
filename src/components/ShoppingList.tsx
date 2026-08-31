@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { ShoppingCart, CheckCircle2, ExternalLink, Check, Link as LinkIcon, Sparkles, Scale, Layers, Plus } from 'lucide-react';
+import { ShoppingCart, CheckCircle2, ExternalLink, Check, Link as LinkIcon, Sparkles, Scale, Layers, Plus, Package } from 'lucide-react';
 import { Order, Material, Recipe } from '../types';
 import { findMaterial } from '../store';
+import { getMaterialColorSwatch } from '../utils/colorSwatchHelper';
 
 interface ShoppingListProps {
   orders: Order[];
@@ -411,9 +412,27 @@ export function ShoppingList({ orders, materials, recipes, updateMaterial }: Sho
                     </div>
                   )}
                   <div className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-stone-50/50 transition-colors group">
-                    <div className="flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="font-semibold text-stone-900 text-base">{item.material.name}</h4>
+                    <div className="flex-1 flex items-start gap-3">
+                      {(() => {
+                        const swatch = getMaterialColorSwatch(item.material);
+                        if (swatch) {
+                          return (
+                            <div 
+                              className="w-7 h-7 rounded-lg border border-stone-200/90 shrink-0 mt-0.5 shadow-2xs"
+                              style={{ backgroundColor: swatch.hex }}
+                              title={`Color: ${swatch.name} (${swatch.hex})`}
+                            />
+                          );
+                        }
+                        return (
+                          <div className="w-7 h-7 rounded-lg bg-stone-100 border border-stone-200 shrink-0 mt-0.5 flex items-center justify-center text-stone-400">
+                            <Package size={14} />
+                          </div>
+                        );
+                      })()}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="font-semibold text-stone-900 text-base">{item.material.name}</h4>
                         
                         {item.material.link ? (
                           <a 
@@ -519,6 +538,7 @@ export function ShoppingList({ orders, materials, recipes, updateMaterial }: Sho
                         </div>
                       </div>
                     </div>
+                  </div>
                     
                     <div className="flex items-center gap-4 sm:ml-auto">
                       <div className="text-right">
