@@ -1307,16 +1307,16 @@ export function Materials() {
               {!editingId && (
                 <div className="p-4 bg-gradient-to-br from-purple-50 via-white to-purple-50/50 border border-purple-100 rounded-2xl shadow-xs space-y-2.5">
                   <div className="flex items-center gap-1.5">
-                    <Sparkles size={14} className="text-purple-600 animate-pulse" />
+                    <Sparkles size={14} className="text-purple-600" />
                     <span className="text-xs font-bold uppercase tracking-wider text-purple-900">
-                      AI Yarn Link Auto-Fill
+                      Smart Link Auto-Fill
                     </span>
                     <span className="text-[10px] font-bold text-purple-600 bg-purple-100/70 px-2 py-0.5 rounded-full ml-auto">
-                      Gemini Web Search
+                      Auto-Lookup
                     </span>
                   </div>
                   <p className="text-[11px] text-stone-500">
-                    Paste an Amazon yarn product link below. Gemini will scan and auto-fill the brand, name, price, yardage, meters, and weight for you!
+                    Paste a product link below to automatically scan and fill the brand, name, price, yardage, meters, and weight for you!
                   </p>
                   <div className="flex gap-2">
                     <input
