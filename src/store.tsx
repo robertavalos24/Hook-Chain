@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from 'firebase/auth';
-import { Material, Recipe, RecipeMaterial, Order, OrderStatus, VipSubscriber, SocialFeedPost } from './types';
+import { Material, Recipe, RecipeMaterial, Order, OrderStatus, VipSubscriber, SocialFeedPost, BagPattern } from './types';
 import { PRESET_SOCIAL_POSTS } from './data/presetSocialData';
+import { DEFAULT_BAG_PATTERNS } from './data/defaultBagPatterns';
 import { 
   getReadyMadeBagPhoto, 
   saveReadyMadeBagPhoto, 
@@ -28,6 +29,14 @@ import {
   formatSocialPostRow,
   SHEET_CONFIG
 } from './services/googleSheets';
+import {
+  fetchFromFirebase,
+  pushToFirebase,
+  saveDocument as saveFirebaseDoc,
+  deleteDocument as deleteFirebaseDoc
+} from './services/firebaseSync';
+import { db } from './services/firebase';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { buildOwnerOrderNotification, DEFAULT_OWNER_EMAILS } from './utils/orderNotifications';
 
 // Demo starter templates (purged from active database)
@@ -108,6 +117,11 @@ interface AppContextType {
   updateRecipe: (id: string, updates: Partial<Recipe>) => void;
   deleteRecipe: (id: string) => void;
   toggleHideRecipe: (id: string) => void;
+  bagPatterns: BagPattern[];
+  addBagPattern: (pattern: Omit<BagPattern, 'id'>) => void;
+  updateBagPattern: (id: string, updates: Partial<BagPattern>) => void;
+  deleteBagPattern: (id: string) => void;
+  resetDefaultPatterns: () => void;
   addOrder: (order: Omit<Order, 'id' | 'date'>) => Order;
   updateOrder: (id: string, updates: Partial<Order>) => void;
   updateOrderStatus: (id: string, status: OrderStatus) => void;
@@ -182,6 +196,11 @@ interface AppContextType {
   disconnectGoogleAccount: () => Promise<void>;
   createOrConnectSpreadsheet: (existingId?: string) => Promise<{ success: boolean; url?: string; message: string }>;
   syncEverythingToGoogleSheets: () => Promise<{ success: boolean; message: string }>;
+  // Firebase Cloud Database
+  isSyncingFirebase: boolean;
+  firebaseSyncMessage: string | null;
+  saveAllToFirebase: () => Promise<{ success: boolean; message: string }>;
+  loadAllFromFirebase: () => Promise<{ success: boolean; message: string }>;
   // Admin PIN & Access Control
   adminPin: string;
   setAdminPin: (pin: string) => void;
@@ -781,6 +800,168 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isSyncingGoogleSheets, setIsSyncingGoogleSheets] = useState<boolean>(false);
   const [googleSyncMessage, setGoogleSyncMessage] = useState<string | null>(null);
 
+  // Firebase Cloud Database State & Operations
+  const [isSyncingFirebase, setIsSyncingFirebase] = useState<boolean>(false);
+  const [firebaseSyncMessage, setFirebaseSyncMessage] = useState<string | null>(null);
+
+  const saveAllToFirebase = async (): Promise<{ success: boolean; message: string }> => {
+    setIsSyncingFirebase(true);
+    setFirebaseSyncMessage('Saving all records to Firebase Firestore...');
+    try {
+      const extraSettings = {
+        customCategories,
+        deletedBrands,
+        gasUrl,
+        paymentLink,
+        emailTemplatePlaced,
+        emailTemplateCrocheting,
+        emailTemplateCompleted,
+        autoSendCrochetEmail,
+        hideSoldOutReadyMadeBags,
+        ownerNotificationEmails,
+        socialBrandConfig,
+        adminPin,
+        googleSpreadsheetId
+      };
+
+      const res = await pushToFirebase(
+        materials,
+        recipes,
+        orders,
+        vipSubscribers,
+        socialPosts,
+        extraSettings
+      );
+
+      const msg = `Successfully saved everything to Firebase Cloud! (${res.materialsCount} materials, ${res.recipesCount} recipes, ${res.ordersCount} orders, ${res.vipCount} subscribers, ${res.socialCount} posts)`;
+      setFirebaseSyncMessage(msg);
+      return { success: true, message: msg };
+    } catch (err: any) {
+      console.error('Firebase saveAll error:', err);
+      const errMsg = `Firebase save error: ${err?.message || 'Unknown error'}`;
+      setFirebaseSyncMessage(errMsg);
+      return { success: false, message: errMsg };
+    } finally {
+      setIsSyncingFirebase(false);
+    }
+  };
+
+  const loadAllFromFirebase = async (): Promise<{ success: boolean; message: string }> => {
+    setIsSyncingFirebase(true);
+    setFirebaseSyncMessage('Fetching data from Firebase Firestore...');
+    try {
+      const remote = await fetchFromFirebase();
+      let importedCount = 0;
+
+      if (remote.materials && remote.materials.length > 0) {
+        const norm = normalizeMaterials(remote.materials);
+        setMaterials(norm);
+        importedCount += norm.length;
+      }
+      if (remote.recipes && remote.recipes.length > 0) {
+        const norm = normalizeRecipes(remote.recipes, materials);
+        setRecipes(norm);
+        importedCount += norm.length;
+      }
+      if (remote.orders && remote.orders.length > 0) {
+        const norm = normalizeOrders(remote.orders);
+        setOrders(norm);
+        importedCount += norm.length;
+      }
+      if (remote.vipSubscribers && remote.vipSubscribers.length > 0) {
+        setVipSubscribers(remote.vipSubscribers as VipSubscriber[]);
+        importedCount += remote.vipSubscribers.length;
+      }
+      if (remote.socialPosts && remote.socialPosts.length > 0) {
+        setSocialPosts(remote.socialPosts as SocialFeedPost[]);
+        importedCount += remote.socialPosts.length;
+      }
+      if (remote.settings) {
+        const s = remote.settings;
+        if (s.customCategories && Array.isArray(s.customCategories)) {
+          setCustomCategories(s.customCategories);
+        }
+        if (s.deletedBrands && Array.isArray(s.deletedBrands)) {
+          setDeletedBrands(s.deletedBrands);
+        }
+        if (s.gasUrl) setGasUrl(s.gasUrl);
+        if (s.paymentLink) setPaymentLink(s.paymentLink);
+        if (s.emailTemplatePlaced) setEmailTemplatePlaced(s.emailTemplatePlaced);
+        if (s.emailTemplateCrocheting) setEmailTemplateCrocheting(s.emailTemplateCrocheting);
+        if (s.emailTemplateCompleted) setEmailTemplateCompleted(s.emailTemplateCompleted);
+        if (s.autoSendCrochetEmail !== undefined) setAutoSendCrochetEmailState(s.autoSendCrochetEmail);
+        if (s.hideSoldOutReadyMadeBags !== undefined) setHideSoldOutReadyMadeBagsState(s.hideSoldOutReadyMadeBags);
+        if (s.ownerNotificationEmails && Array.isArray(s.ownerNotificationEmails)) setOwnerNotificationEmailsState(s.ownerNotificationEmails);
+        if (s.socialBrandConfig) setSocialBrandConfigState(s.socialBrandConfig);
+        if (s.adminPin) setAdminPinState(s.adminPin);
+      }
+
+      const msg = `Successfully loaded ${importedCount} items from Firebase Cloud!`;
+      setFirebaseSyncMessage(msg);
+      return { success: true, message: msg };
+    } catch (err: any) {
+      console.error('Firebase loadAll error:', err);
+      const errMsg = `Firebase load error: ${err?.message || 'Unknown error'}`;
+      setFirebaseSyncMessage(errMsg);
+      return { success: false, message: errMsg };
+    } finally {
+      setIsSyncingFirebase(false);
+    }
+  };
+
+  // Initial cloud load from Firebase if local store is empty or on startup
+  useEffect(() => {
+    const initFirebaseData = async () => {
+      try {
+        const remote = await fetchFromFirebase();
+        if (remote.materials && remote.materials.length > 0) {
+          setMaterials(prev => {
+            if (prev.length === 0) return normalizeMaterials(remote.materials);
+            // Merge in case remote has extra items
+            const localIds = new Set(prev.map(m => m.id));
+            const extra = normalizeMaterials(remote.materials).filter(m => !localIds.has(m.id));
+            return extra.length > 0 ? [...prev, ...extra] : prev;
+          });
+        }
+        if (remote.recipes && remote.recipes.length > 0) {
+          setRecipes(prev => {
+            if (prev.length === 0) return normalizeRecipes(remote.recipes, materials);
+            const localIds = new Set(prev.map(r => r.id));
+            const extra = normalizeRecipes(remote.recipes, materials).filter(r => !localIds.has(r.id));
+            return extra.length > 0 ? [...prev, ...extra] : prev;
+          });
+        }
+        if (remote.orders && remote.orders.length > 0) {
+          setOrders(prev => {
+            if (prev.length === 0) return normalizeOrders(remote.orders);
+            const localIds = new Set(prev.map(o => o.id));
+            const extra = normalizeOrders(remote.orders).filter(o => !localIds.has(o.id));
+            return extra.length > 0 ? [...prev, ...extra] : prev;
+          });
+        }
+        if (remote.vipSubscribers && remote.vipSubscribers.length > 0) {
+          setVipSubscribers(prev => {
+            if (prev.length === 0) return remote.vipSubscribers as VipSubscriber[];
+            const localIds = new Set(prev.map(v => v.id));
+            const extra = (remote.vipSubscribers as VipSubscriber[]).filter(v => !localIds.has(v.id));
+            return extra.length > 0 ? [...prev, ...extra] : prev;
+          });
+        }
+        if (remote.socialPosts && remote.socialPosts.length > 0) {
+          setSocialPosts(prev => {
+            if (prev.length === 0) return remote.socialPosts as SocialFeedPost[];
+            const localIds = new Set(prev.map(s => s.id));
+            const extra = (remote.socialPosts as SocialFeedPost[]).filter(s => !localIds.has(s.id));
+            return extra.length > 0 ? [...prev, ...extra] : prev;
+          });
+        }
+      } catch (e) {
+        console.warn('Initial Firebase check notice:', e);
+      }
+    };
+    initFirebaseData();
+  }, []);
+
   useEffect(() => {
     const unsubscribe = initAuth(
       (user, token) => {
@@ -1093,6 +1274,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
       updated[existingIndex] = updatedItem;
       setVipSubscribers(updated);
+      saveFirebaseDoc('vipSubscribers', updatedItem.id, updatedItem);
       saveToDirectGoogleSheets('MailingList', updatedItem.id, formatMailingListSubscriberRow(updatedItem));
       syncToGas('updateVipSubscriber', updatedItem);
       return { success: true, message: "Welcome back! Your Mailing List preferences have been updated.", isNew: false };
@@ -1104,6 +1286,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dateSubscribed: new Date().toISOString().split('T')[0]
     };
     setVipSubscribers(prev => [newSub, ...prev]);
+    saveFirebaseDoc('vipSubscribers', newSub.id, newSub);
     saveToDirectGoogleSheets('MailingList', newSub.id, formatMailingListSubscriberRow(newSub));
     syncToGas('addVipSubscriber', newSub);
     return { success: true, message: "You're on the Mailing List list! Look out for exclusive drop alerts.", isNew: true };
@@ -1111,10 +1294,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const removeVipSubscriber = (id: string) => {
     setVipSubscribers(prev => prev.filter(s => s.id !== id));
+    deleteFirebaseDoc('vipSubscribers', id);
     syncToGas('deleteVipSubscriber', { id });
   };
 
   const clearAllVipSubscribers = () => {
+    vipSubscribers.forEach(v => deleteFirebaseDoc('vipSubscribers', v.id));
     setVipSubscribers([]);
   };
 
@@ -1190,6 +1375,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: `post_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`
     };
     setSocialPosts(prev => [newPost, ...prev]);
+    saveFirebaseDoc('socialPosts', newPost.id, newPost);
     saveToDirectGoogleSheets('SocialFeed', newPost.id, formatSocialPostRow(newPost));
     syncToGas('addSocialPost', newPost);
   };
@@ -1198,6 +1384,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSocialPosts(prev => prev.map(p => {
       if (p.id === id) {
         const updated = { ...p, ...updates };
+        saveFirebaseDoc('socialPosts', id, updated);
         saveToDirectGoogleSheets('SocialFeed', id, formatSocialPostRow(updated));
         syncToGas('updateSocialPost', updated);
         return updated;
@@ -1208,6 +1395,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const deleteSocialPost = (id: string) => {
     setSocialPosts(prev => prev.filter(p => p.id !== id));
+    deleteFirebaseDoc('socialPosts', id);
     syncToGas('deleteSocialPost', { id });
   };
 
@@ -1237,6 +1425,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     return [];
   });
+
+  const [bagPatterns, setBagPatterns] = useState<BagPattern[]>(() => {
+    try {
+      const saved = localStorage.getItem('hc_bag_patterns');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {
+      console.warn('Error reading hc_bag_patterns from localStorage', e);
+    }
+    return DEFAULT_BAG_PATTERNS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('hc_bag_patterns', JSON.stringify(bagPatterns));
+    } catch (e) {
+      console.warn('Failed to persist bagPatterns', e);
+    }
+  }, [bagPatterns]);
+
+  const addBagPattern = (pattern: Omit<BagPattern, 'id'>) => {
+    const newPattern: BagPattern = {
+      ...pattern,
+      id: `pattern_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+      lastUpdated: new Date().toISOString()
+    };
+    setBagPatterns(prev => [newPattern, ...prev]);
+    saveFirebaseDoc('bagPatterns', newPattern.id, newPattern);
+  };
+
+  const updateBagPattern = (id: string, updates: Partial<BagPattern>) => {
+    setBagPatterns(prev => prev.map(p => {
+      if (p.id === id) {
+        const updated = { ...p, ...updates, lastUpdated: new Date().toISOString() };
+        saveFirebaseDoc('bagPatterns', id, updated);
+        return updated;
+      }
+      return p;
+    }));
+  };
+
+  const deleteBagPattern = (id: string) => {
+    setBagPatterns(prev => prev.filter(p => p.id !== id));
+    deleteFirebaseDoc('bagPatterns', id);
+  };
+
+  const resetDefaultPatterns = () => {
+    setBagPatterns(DEFAULT_BAG_PATTERNS);
+    try {
+      localStorage.setItem('hc_bag_patterns', JSON.stringify(DEFAULT_BAG_PATTERNS));
+    } catch (e) {}
+    DEFAULT_BAG_PATTERNS.forEach(p => {
+      saveFirebaseDoc('bagPatterns', p.id, p);
+    });
+  };
   
   const [recipes, setRecipes] = useState<Recipe[]>(() => {
     try {
@@ -1684,6 +1929,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveReadyMadeBagPhoto(newId, payload.name, payload.imageUrl);
     }
     setMaterials(prev => [...prev, payload]);
+    saveFirebaseDoc('materials', newId, payload);
     saveToDirectGoogleSheets('Materials', newId, formatMaterialRow(payload));
     syncToGas('addMaterial', payload);
   };
@@ -1708,6 +1954,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             removeReadyMadeBagPhoto(id, updated.name);
           }
         }
+        saveFirebaseDoc('materials', id, updated);
         saveToDirectGoogleSheets('Materials', id, formatMaterialRow(updated));
         syncToGas('updateMaterial', updated);
         return updated;
@@ -1728,6 +1975,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {}
       return updated;
     });
+    deleteFirebaseDoc('materials', id);
     syncToGas('deleteMaterial', { id });
   };
 
@@ -1758,6 +2006,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setRecipes(prev => [...prev, newRecipe]);
+    saveFirebaseDoc('recipes', newId, newRecipe);
     saveToDirectGoogleSheets('Recipes', newId, formatRecipeRow(newRecipe));
     syncToGas('addRecipe', payload);
   };
@@ -1789,6 +2038,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           isHidden: Boolean(updated.isHidden)
         };
 
+        saveFirebaseDoc('recipes', id, updated);
         saveToDirectGoogleSheets('Recipes', id, formatRecipeRow(updated));
         syncToGas('updateRecipe', payload);
         return updated;
@@ -1815,6 +2065,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           hidden: isHidden,
           isHidden: isHidden
         };
+        saveFirebaseDoc('recipes', id, updated);
         saveToDirectGoogleSheets('Recipes', id, formatRecipeRow(updated));
         syncToGas('updateRecipe', payload);
         return updated;
@@ -1831,6 +2082,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {}
       return updated;
     });
+    deleteFirebaseDoc('recipes', id);
     syncToGas('deleteRecipe', { id });
   };
 
@@ -1855,6 +2107,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ...newMaterials[matIndex],
               stock: newStock
             };
+            saveFirebaseDoc('materials', newMaterials[matIndex].id, newMaterials[matIndex]);
           }
         });
         return newMaterials;
@@ -1863,6 +2116,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     setOrders(prev => [payload, ...prev]);
+    saveFirebaseDoc('orders', newId, payload);
     saveToDirectGoogleSheets('Orders', newId, formatOrderRow(payload));
     syncToGas('addOrder', payload);
     
@@ -2016,6 +2270,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setOrders(prev => prev.map(o => {
       if (o.id === id) {
         const updated = { ...o, status };
+        saveFirebaseDoc('orders', id, updated);
         saveToDirectGoogleSheets('Orders', id, formatOrderRow(updated));
         syncToGas('updateOrderStatus', updated);
         
@@ -2036,6 +2291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setOrders(prev => prev.map(o => {
       if (o.id === id) {
         const updated = { ...o, ...updates };
+        saveFirebaseDoc('orders', id, updated);
         saveToDirectGoogleSheets('Orders', id, formatOrderRow(updated));
         syncToGas('updateOrder', updated);
         return updated;
@@ -2052,6 +2308,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {}
       return updated;
     });
+    deleteFirebaseDoc('orders', id);
     syncToGas('deleteOrder', { id });
   };
 
@@ -2279,6 +2536,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       customCategories, addCustomCategory, deleteCustomCategory, deletedBrands, deleteBrand,
       addMaterial, updateMaterial, deleteMaterial, 
       addRecipe, updateRecipe, deleteRecipe, toggleHideRecipe,
+      bagPatterns, addBagPattern, updateBagPattern, deleteBagPattern, resetDefaultPatterns,
       addOrder, updateOrder, updateOrderStatus, deleteOrder,
       importData,
       exportBackup,
@@ -2300,6 +2558,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setGoogleSpreadsheetId, connectGoogleAccount, disconnectGoogleAccount,
       createOrConnectSpreadsheet, syncEverythingToGoogleSheets,
       isSyncingGoogleSheets, googleSyncMessage,
+      isSyncingFirebase, firebaseSyncMessage, saveAllToFirebase, loadAllFromFirebase,
       adminPin, setAdminPin, isAdminAuthenticated, setIsAdminAuthenticated,
       loginAdmin, logoutAdmin, isAdminModalOpen, openAdminModal, closeAdminModal
     }}>

@@ -1256,6 +1256,34 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                 </div>
               </div>
 
+              {/* Checkout / Purchase Action Button on Sidebar */}
+              <div className="pt-2">
+                {activeStep < 4 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveStep(4);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="w-full py-3.5 px-4 bg-stone-900 hover:bg-stone-800 text-white rounded-xl font-bold text-sm shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ShoppingBag size={18} />
+                    <span>Proceed to Checkout — ${finalPrice.toFixed(2)}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="w-full py-3.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold text-sm shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <CheckCircle2 size={18} />
+                    <span>Complete Purchase — ${(finalPrice + shippingFee).toFixed(2)}</span>
+                  </button>
+                )}
+                <p className="text-[11px] text-center text-stone-400 mt-2 font-medium">
+                  {activeStep < 4 ? 'You will review shipping & payment details on the next step.' : 'Instant order confirmation & secure receipt provided.'}
+                </p>
+              </div>
+
               {/* Disclaimer Notice: Handmade & AI simulation */}
               <div className="bg-amber-50/70 rounded-xl p-3.5 border border-amber-200/80 flex items-start gap-2.5 shadow-2xs">
                 <AlertCircle className="text-amber-700 shrink-0 mt-0.5" size={15} />
@@ -1278,16 +1306,16 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
           {/* WIZARD TABS */}
           <div className="flex items-center gap-1 mb-8 p-1.5 bg-white border border-stone-200/80 rounded-xl overflow-x-auto no-scrollbar shrink-0 shadow-sm sticky top-[72px] z-30">
             {[
-              { step: 1, label: 'Style' },
-              { step: 2, label: 'Variations' },
-              { step: 3, label: 'Color' },
-              { step: 4, label: 'Details' }
+              { step: 1, label: '1. Model' },
+              { step: 2, label: '2. Variations' },
+              { step: 3, label: '3. Yarn Color' },
+              { step: 4, label: '4. Checkout 🛍️' }
             ].map((s) => (
               <button
                 key={s.step}
                 type="button"
                 onClick={() => setActiveStep(s.step)}
-                className={`flex-1 min-w-[85px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-[10px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                className={`flex-1 min-w-[90px] flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-[10px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                   activeStep === s.step
                     ? 'bg-stone-900 text-white shadow-sm ring-1 ring-stone-900/5'
                     : 'text-stone-500 hover:text-stone-700 hover:bg-stone-50'
@@ -2045,8 +2073,13 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
           </section>
 
                        <div className="mt-8 flex justify-between items-center border-t border-stone-200 pt-6">
-                <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(2); }} className="px-5 py-3 rounded-xl font-bold text-stone-600 hover:bg-stone-200 bg-stone-100 transition-colors">&larr; Back</button>
-                <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(4); }} className="bg-stone-900 text-white px-6 py-3.5 rounded-xl font-bold hover:bg-stone-800 shadow-md transition-all active:scale-[0.98]">Continue to Details &rarr;</button>
+                <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(2); }} className="px-5 py-3 rounded-xl font-bold text-stone-600 hover:bg-stone-200 bg-stone-100 transition-colors cursor-pointer">&larr; Back</button>
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); setActiveStep(4); }} className="bg-stone-900 text-white px-6 py-3.5 rounded-xl font-bold hover:bg-stone-800 shadow-md transition-all active:scale-[0.98] flex items-center gap-2 cursor-pointer">
+                    <ShoppingBag size={17} />
+                    <span>Proceed to Checkout &rarr;</span>
+                  </button>
+                </div>
               </div>
           </motion.div>
           )}
@@ -2060,11 +2093,14 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             transition={{ duration: 0.3, ease: "easeOut" }}
             className="w-full"
           >
-          {/* STEP 4: DETAILS */}
+          {/* STEP 4: DETAILS & CHECKOUT */}
           <section id="step-4-details" className="scroll-mt-32">
             <div className="flex items-center gap-3 mb-6">
               <div className="w-8 h-8 rounded-full bg-stone-900 text-white flex items-center justify-center text-sm font-bold shadow-md">4</div>
-              <h3 className="text-xl font-serif tracking-tight text-stone-900">Your Details</h3>
+              <div>
+                <h3 className="text-xl font-serif tracking-tight text-stone-900">Checkout & Delivery Details</h3>
+                <p className="text-xs text-stone-500 font-medium">Provide your contact and delivery info to finalize your purchase.</p>
+              </div>
             </div>
             
             <div className="bg-white p-6 sm:p-8 rounded-xl border border-stone-200 shadow-sm space-y-5">
@@ -2260,10 +2296,10 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   className="w-full bg-stone-900 text-white rounded-xl py-4 font-bold shadow-md hover:bg-stone-800 transition-all active:scale-[0.98] flex items-center justify-center gap-2 text-lg cursor-pointer"
                 >
                   <ShoppingBag size={20} />
-                  <span>Submit Order Request — ${(((checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0)) + shippingFee).toFixed(2)}</span>
+                  <span>Complete Purchase & Place Order — ${(finalPrice + shippingFee).toFixed(2)}</span>
                 </button>
                 <p className="text-center text-xs text-stone-400 mt-4 font-medium">
-                  {paymentLink ? 'You will be prompted for payment on the next screen.' : 'Payment is not collected here. We will contact you to confirm details and finalize your custom build!'}
+                  {paymentLink ? 'Instant payment link & order receipt provided immediately upon placement.' : 'Instant order confirmation will be sent to your email and saved for creation!'}
                 </p>
               </div>
             </div>
@@ -2415,7 +2451,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                         <p className="text-sm text-stone-500 mb-4 flex-1 whitespace-pre-wrap">{bag.description}</p>
                       )}
                       <button 
-                        className={`w-full py-3 rounded-xl font-bold text-sm transition-all mt-auto ${bag.stock > 0 ? 'bg-stone-900 text-white hover:bg-stone-800 cursor-pointer shadow-md active:scale-95' : 'bg-stone-100 text-stone-400 cursor-not-allowed'}`}
+                        className={`w-full py-3 rounded-xl font-bold text-sm transition-all mt-auto flex items-center justify-center gap-2 ${bag.stock > 0 ? 'bg-stone-900 text-white hover:bg-stone-800 cursor-pointer shadow-md active:scale-95' : 'bg-stone-100 text-stone-400 cursor-not-allowed'}`}
                         disabled={bag.stock <= 0}
                         type="button"
                         onClick={() => {
@@ -2424,7 +2460,14 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                           setCheckoutBag(bag);
                         }}
                       >
-                        {bag.stock > 0 ? 'Purchase Bag' : 'Out of Stock'}
+                        {bag.stock > 0 ? (
+                          <>
+                            <ShoppingBag size={16} />
+                            <span>Buy Now — ${((bag.retailSurcharge || 0) + (bag.unitCost || 0)).toFixed(2)}</span>
+                          </>
+                        ) : (
+                          <span>Sold Out</span>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -2758,15 +2801,19 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                     type="submit"
                     className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm transition-colors shadow-md flex justify-center items-center gap-2 cursor-pointer"
                   >
-                    <Check size={16} />
-                    <span>{deliveryMethod === 'pickup' ? 'Reserve for Local Pickup' : 'Complete Purchase'}</span>
+                    <ShoppingBag size={17} />
+                    <span>
+                      {deliveryMethod === 'pickup' 
+                        ? 'Reserve for Free Local Pickup' 
+                        : `Complete Purchase & Pay — $${(((checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0)) + shippingFee).toFixed(2)}`}
+                    </span>
                   </button>
                   <p className="text-center text-xs text-stone-400 mt-2.5 font-medium">
                     {deliveryMethod === 'pickup'
-                      ? 'No upfront payment required. Your bag will be marked Unpaid Complete for pickup.'
+                      ? 'No upfront payment required. Your bag will be held for pickup.'
                       : paymentLink 
-                        ? 'You will be prompted for payment on the next screen.' 
-                        : 'Payment details and confirmation will be sent to your email!'}
+                        ? 'Instant payment link and order tracking provided upon confirmation.' 
+                        : 'Order confirmation and tracking details will be sent to your email!'}
                   </p>
                 </div>
               </form>

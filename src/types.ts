@@ -56,6 +56,56 @@ export interface Recipe {
   yarnVariants?: YarnVariantRecipe[]; // Alternate recipes for different yarn brands / thicknesses
 }
 
+export interface PatternStep {
+  id: string;
+  sectionTitle: string; // e.g. "Section 1: Foundation Oval Base"
+  roundsOrRows?: string; // e.g. "Rounds 1 - 4"
+  instruction: string; // Detailed written stitch instructions
+  stitchCount?: string; // e.g. "48 sts at end of Rnd 4"
+  tips?: string; // Pro tip or caution
+  imageUrl?: string; // Step photo or diagram
+}
+
+export interface PatternPhoto {
+  id: string;
+  title: string;
+  imageUrl: string;
+  caption?: string;
+}
+
+export interface PatternVariation {
+  id: string;
+  title: string; // e.g. "Chelsea MINI Variation" or "Sam Clutch with Sequins"
+  description: string;
+  adjustments: string[]; // e.g. ["Start with Ch 13 instead of Ch 19", "Work 16 body rounds instead of 22"]
+  materialsAdjustment?: string; // e.g. "Uses 1.5 skeins instead of 3.5 skeins"
+  badgeText?: string; // e.g. "Mini Size"
+}
+
+export interface BagPattern {
+  id: string;
+  name: string; // e.g. "The Chelsea Base Bag Pattern"
+  baseModel: 'Chelsea' | 'Sam Clutch' | 'Custom';
+  difficulty: 'Beginner' | 'Advanced Beginner' | 'Intermediate' | 'Advanced';
+  hookSize: string; // e.g. "6.0mm (US J-10)"
+  yarnWeight: string; // e.g. "Chunky Cotton Tube Yarn / 5mm Cord"
+  approxYardage: string; // e.g. "260 - 320 yards"
+  skeinsEstimate: string; // e.g. "3 to 4 standard skeins (~200g each)"
+  finishedDimensions: string; // e.g. "10.5\" W x 8.5\" H x 3.5\" D"
+  gauge: string; // e.g. "10 sc x 9 rows = 4\" x 4\""
+  coverImage?: string;
+  diagramType: 'chelsea-oval-tote' | 'sam-clutch-envelope' | 'custom';
+  description: string;
+  materialsRequired: string[];
+  toolsRequired: string[];
+  abbreviations: { term: string; definition: string }[];
+  steps: PatternStep[];
+  variations?: PatternVariation[];
+  stepPhotos?: PatternPhoto[];
+  customNotes?: string;
+  lastUpdated?: string;
+}
+
 export interface ReadyMadeBag {
   id: string;
   name: string;
@@ -71,6 +121,14 @@ export interface ReadyMadeBag {
 }
 
 export type OrderStatus = 'Placed' | 'Crocheting' | 'Completed' | 'Paid & Complete' | 'Unpaid & Complete' | 'Unpaid Complete';
+
+export interface OrderMilestone {
+  id: string;
+  name: string; // e.g. 'Order Placed', 'Materials Prepped', 'Crocheting Body', 'Hardware Attached', 'Quality Check', 'Packaged & Ready', 'Delivered'
+  completed: boolean;
+  completedAt?: string; // ISO timestamp
+  note?: string;
+}
 
 export interface Order {
   id: string;
@@ -91,6 +149,9 @@ export interface Order {
   source?: 'online' | 'manual';
   deliveryMethod?: 'shipping' | 'pickup';
   shippingFee?: number;
+  milestones?: OrderMilestone[];
+  trackingNumber?: string;
+  carrier?: string; // e.g. 'USPS', 'UPS', 'FedEx', 'DHL'
 }
 
 export interface VipSubscriber {

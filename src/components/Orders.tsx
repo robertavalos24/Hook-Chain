@@ -5,7 +5,8 @@ import {
   Pencil, Trash2, Plus, Sparkles, AlertCircle, CheckCircle2, ShoppingBag, 
   ShieldCheck, Globe, Mail, Phone, MessageSquare, Copy, Check, Camera, DollarSign, 
   Percent, Link as LinkIcon, ArrowUpDown, ArrowUp, ArrowDown, Search, 
-  SlidersHorizontal, RefreshCw, X, Zap, Truck, MapPin
+  SlidersHorizontal, RefreshCw, X, Zap, Truck, MapPin, Trophy, Crown, 
+  Layers, Box, Scissors, Star, CheckSquare, Square, ChevronRight, ExternalLink
 } from 'lucide-react';
 import { 
   analyzeRecipePricing, 
@@ -14,6 +15,14 @@ import {
   calculate70PercentMarginPrice 
 } from '../utils/pricing';
 import { cleanImageUrl, handleImageErrorFallback } from '../utils/bagPhotoRegistry';
+import { 
+  getStudioOrderMilestone, 
+  getCustomerOrderMilestone, 
+  getOrderMilestones, 
+  toggleMilestoneOnOrder, 
+  getCarrierTrackingUrl, 
+  CRAFTING_MILESTONE_DEFS 
+} from '../utils/milestones';
 
 type SortKey = 'smart' | 'date' | 'customer' | 'model' | 'color' | 'price' | 'status';
 type SortDirection = 'asc' | 'desc';
@@ -42,6 +51,7 @@ export function Orders() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
+  const [milestoneOrderModal, setMilestoneOrderModal] = useState<Order | null>(null);
 
   // Email Modal State
   const [emailModalOrder, setEmailModalOrder] = useState<Order | null>(null);
@@ -63,7 +73,7 @@ export function Orders() {
     const saved = localStorage.getItem('hc_orders_autosort');
     return saved !== null ? saved === 'true' : true;
   });
-  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'milestones' | OrderStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortToastMessage, setSortToastMessage] = useState<string | null>(null);
   const [highlightOrderId, setHighlightOrderId] = useState<string | null>(null);
@@ -242,8 +252,10 @@ export function Orders() {
   const sortedOrders = useMemo(() => {
     let result = [...orders];
 
-    // 1. Status filter
-    if (statusFilter !== 'all') {
+    // 1. Status / Milestone filter
+    if (statusFilter === 'milestones') {
+      result = result.filter(o => getStudioOrderMilestone(o.id, orders) !== null);
+    } else if (statusFilter !== 'all') {
       result = result.filter(o => o.status === statusFilter);
     }
 
@@ -365,9 +377,9 @@ export function Orders() {
       all: orders.length,
       placed: orders.filter(o => o.status === 'Placed').length,
       crocheting: orders.filter(o => o.status === 'Crocheting' || (o.status as any) === 'In Progress').length,
-      
       paidComplete: orders.filter(o => o.status === 'Paid & Complete').length,
       unpaidComplete: orders.filter(o => o.status === 'Unpaid & Complete').length,
+      milestones: orders.filter(o => getStudioOrderMilestone(o.id, orders) !== null).length,
     };
   }, [orders]);
 
@@ -1105,6 +1117,18 @@ export function Orders() {
             >
               Unpaid & Complete ({orderCounts.unpaidComplete})
             </button>
+            <button
+              onClick={() => setStatusFilter('milestones')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
+                statusFilter === 'milestones'
+                  ? 'bg-amber-500 text-stone-900 shadow-xs ring-1 ring-amber-400'
+                  : 'bg-amber-50 text-amber-900 border border-amber-200/80 hover:bg-amber-100'
+              }`}
+              title="Filter to historical milestone orders (e.g. 1st, 5th, 10th, 25th, 50th, 100th orders)"
+            >
+              <Trophy size={13} className={statusFilter === 'milestones' ? 'text-stone-900' : 'text-amber-700'} />
+              <span>Milestone Orders ({orderCounts.milestones})</span>
+            </button>
           </div>
 
           {/* Search Box */}
@@ -1345,6 +1369,12 @@ export function Orders() {
                 // Extract yarn color from order or actualMaterials
                 const colorDisplay = getOrderColorDisplay(order);
 
+                // Milestone calculations
+                const studioMilestone = getStudioOrderMilestone(order.id, orders);
+                const customerMilestone = getCustomerOrderMilestone(order.id, orders);
+                const currentMilestones = getOrderMilestones(order);
+                const completedMilestonesCount = currentMilestones.filter(m => m.completed).length;
+
                 // Compute order COGS to evaluate actual gross margin
                 const actualOrderCogs = (order.actualMaterials || recipe?.materials || []).reduce((sum, rm) => {
                   const m = findMaterial(materials, rm.materialId);
@@ -1371,6 +1401,23 @@ export function Orders() {
                     <td className="px-3 py-3 text-sm">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-semibold text-stone-900">{order.customerName}</span>
+                        {studioMilestone && (
+                          <span 
+                            className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border shadow-2xs bg-amber-50 text-amber-900 border-amber-300"
+                            title={studioMilestone.description}
+                          >
+                            <span>{studioMilestone.iconEmoji}</span>
+                            <span>{studioMilestone.title}</span>
+                          </span>
+                        )}
+                        {customerMilestone && (
+                          <span 
+                            className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200"
+                            title={customerMilestone.label}
+                          >
+                            <span>{customerMilestone.badge}</span>
+                          </span>
+                        )}
                         {order.source === 'online' && (
                           <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-purple-700 bg-purple-100/90 px-1.5 py-0.5 rounded border border-purple-200">
                             <Globe size={10} />
@@ -1378,7 +1425,7 @@ export function Orders() {
                           </span>
                         )}
                         {order.deliveryMethod === 'shipping' && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded border border-sky-200" title={`Shipping Fee: $${order.shippingFee || 0}`}>
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded border border-sky-200" title={`Shipping Fee: $${order.shippingFee || 0}${order.trackingNumber ? ` | Tracking: ${order.trackingNumber}` : ''}`}>
                             <Truck size={10} />
                             <span>Ship</span>
                           </span>
@@ -1548,6 +1595,26 @@ export function Orders() {
                     {/* Actions */}
                     <td className="px-3 py-3 text-right text-sm font-medium">
                       <div className="flex items-center justify-end gap-1.5">
+                        {/* Milestone & Tracking Stages Button */}
+                        <button
+                          type="button"
+                          onClick={() => setMilestoneOrderModal(order)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer shadow-2xs ${
+                            completedMilestonesCount === CRAFTING_MILESTONE_DEFS.length
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                              : completedMilestonesCount > 0
+                              ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                              : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
+                          }`}
+                          title={`Milestones & Crafting Progress: ${completedMilestonesCount}/${CRAFTING_MILESTONE_DEFS.length} steps completed`}
+                        >
+                          <Trophy size={13} className={completedMilestonesCount === CRAFTING_MILESTONE_DEFS.length ? 'text-emerald-600' : 'text-amber-600'} />
+                          <span className="hidden sm:inline">Stages</span>
+                          <span className="text-[10px] font-bold px-1 py-0.2 rounded-full bg-white/70">
+                            {completedMilestonesCount}/6
+                          </span>
+                        </button>
+
                         {/* Email Customer Button */}
                         <button
                           type="button"
@@ -2088,6 +2155,273 @@ export function Orders() {
           </div>
         </div>
       )}
+      {/* Milestone & Tracking Stages Modal */}
+      {milestoneOrderModal && (() => {
+        const order = milestoneOrderModal;
+        const recipe = recipes.find(r => r.id === order.recipeId);
+        const material = !recipe ? materials.find(m => m.id === order.recipeId) : null;
+        const bagTitle = recipe?.name || material?.name || 'Custom Bag';
+        const studioMilestone = getStudioOrderMilestone(order.id, orders);
+        const customerMilestone = getCustomerOrderMilestone(order, orders);
+        const currentMilestones = getOrderMilestones(order);
+        const completedCount = currentMilestones.filter(m => m.completed).length;
+        const trackingUrl = getCarrierTrackingUrl(order.carrier, order.trackingNumber);
+
+        const handleToggleMilestone = (stageId: string) => {
+          const updatedOrder = toggleMilestoneOnOrder(order, stageId);
+          updateOrder(updatedOrder);
+          setMilestoneOrderModal(updatedOrder);
+        };
+
+        const handleCarrierChange = (carrier: string) => {
+          const updatedOrder: Order = {
+            ...order,
+            carrier: carrier
+          };
+          updateOrder(updatedOrder);
+          setMilestoneOrderModal(updatedOrder);
+        };
+
+        const handleTrackingNumberChange = (num: string) => {
+          const updatedOrder: Order = {
+            ...order,
+            trackingNumber: num
+          };
+          updateOrder(updatedOrder);
+          setMilestoneOrderModal(updatedOrder);
+        };
+
+        return (
+          <div 
+            className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn overflow-y-auto"
+            onClick={() => setMilestoneOrderModal(null)}
+          >
+            <div 
+              className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-stone-200 animate-scaleIn max-h-[90vh] overflow-y-auto my-auto"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex items-start justify-between pb-4 border-b border-stone-100">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-amber-100 text-amber-900 rounded-xl border border-amber-200">
+                    <Trophy size={22} className="text-amber-700" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-lg font-serif font-bold text-stone-900">
+                        Order Milestones &amp; Production Stages
+                      </h3>
+                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-stone-100 text-stone-600">
+                        #{order.id.slice(-6).toUpperCase()}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      {order.customerName} &bull; {bagTitle} &bull; {order.date}
+                    </p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setMilestoneOrderModal(null)} 
+                  className="text-stone-400 hover:text-stone-600 p-1.5 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Studio Milestone Award Banner if applicable */}
+              {studioMilestone && (
+                <div className="mt-4 p-3.5 rounded-xl border flex items-center gap-3 shadow-xs bg-amber-50 border-amber-300 text-amber-900">
+                  <span className="text-2xl shrink-0">{studioMilestone.iconEmoji}</span>
+                  <div className="min-w-0 flex-1 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold uppercase tracking-wider text-[11px] bg-amber-200/80 text-amber-950 px-2 py-0.5 rounded-full">
+                        {studioMilestone.award}
+                      </span>
+                      <span className="font-semibold text-stone-900">{studioMilestone.title}</span>
+                    </div>
+                    <p className="text-stone-600 mt-0.5 leading-relaxed">{studioMilestone.description}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Customer Loyalty Milestone Badge */}
+              {customerMilestone && !studioMilestone && (
+                <div className="mt-4 p-3 rounded-xl bg-purple-50 border border-purple-200 flex items-center gap-2.5 text-xs text-purple-950">
+                  <span className="text-base">{customerMilestone.badge}</span>
+                  <div>
+                    <span className="font-bold">{customerMilestone.label}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Progress Summary Bar */}
+              <div className="mt-5 p-4 bg-stone-50 rounded-xl border border-stone-200/70">
+                <div className="flex items-center justify-between text-xs font-semibold text-stone-700 mb-2">
+                  <span className="flex items-center gap-1.5">
+                    <Layers size={14} className="text-stone-500" />
+                    <span>Crafting Progression</span>
+                  </span>
+                  <span className="text-stone-900 font-bold">
+                    {completedCount} of {CRAFTING_MILESTONE_DEFS.length} Stages Completed ({Math.round((completedCount / CRAFTING_MILESTONE_DEFS.length) * 100)}%)
+                  </span>
+                </div>
+                <div className="w-full bg-stone-200 rounded-full h-2.5 overflow-hidden">
+                  <div 
+                    className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+                    style={{ width: `${(completedCount / CRAFTING_MILESTONE_DEFS.length) * 100}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Interactive Crafting Milestones Checklist */}
+              <div className="mt-5 space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">
+                  Production Checkpoints (Click to update)
+                </h4>
+
+                <div className="space-y-2">
+                  {CRAFTING_MILESTONE_DEFS.map((def, idx) => {
+                    const milestone = currentMilestones.find(m => m.id === def.id);
+                    const isDone = Boolean(milestone?.completed);
+                    return (
+                      <button
+                        key={def.id}
+                        type="button"
+                        onClick={() => handleToggleMilestone(def.id)}
+                        className={`w-full p-3 rounded-xl border text-left transition-all flex items-start gap-3 cursor-pointer ${
+                          isDone 
+                            ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950 hover:bg-emerald-50' 
+                            : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50 hover:border-stone-300'
+                        }`}
+                      >
+                        <div className="mt-0.5 shrink-0">
+                          {isDone ? (
+                            <CheckSquare size={18} className="text-emerald-600" />
+                          ) : (
+                            <Square size={18} className="text-stone-400" />
+                          )}
+                        </div>
+
+                        <div className="flex-1 min-w-0 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`font-semibold ${isDone ? 'text-emerald-950 font-bold' : 'text-stone-900'}`}>
+                              {idx + 1}. {def.name}
+                            </span>
+                            {isDone && milestone?.completedAt && (
+                              <span className="text-[10px] text-emerald-700 font-medium">
+                                ✓ {new Date(milestone.completedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                              </span>
+                            )}
+                          </div>
+                          <p className={`text-[11px] mt-0.5 ${isDone ? 'text-emerald-800/80' : 'text-stone-500'}`}>
+                            {def.description}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Carrier & Tracking Number Configuration */}
+              <div className="mt-5 p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-stone-700 flex items-center gap-1.5">
+                  <Truck size={14} className="text-sky-600" />
+                  <span>Carrier &amp; Tracking Information</span>
+                </h4>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">Carrier</label>
+                    <select
+                      value={order.carrier || 'USPS'}
+                      onChange={e => handleCarrierChange(e.target.value)}
+                      className="w-full bg-white border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs text-stone-800 focus:outline-none focus:ring-1 focus:ring-stone-400"
+                    >
+                      <option value="USPS">USPS (Postal Service)</option>
+                      <option value="UPS">UPS</option>
+                      <option value="FedEx">FedEx</option>
+                      <option value="DHL">DHL Express</option>
+                      <option value="Local Pickup">Local Pickup (No Tracking)</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">Tracking Number</label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={order.trackingNumber || ''}
+                        onChange={e => handleTrackingNumberChange(e.target.value)}
+                        placeholder="e.g. 9400111899562537628812"
+                        className="flex-1 bg-white border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs text-stone-800 font-mono focus:outline-none focus:ring-1 focus:ring-stone-400"
+                      />
+                      {trackingUrl && (
+                        <a
+                          href={trackingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold transition-colors shrink-0"
+                          title="Open official carrier package tracking page"
+                        >
+                          <span>Track</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Share Customer Live Tracker */}
+              <div className="mt-5 p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl flex items-center justify-between gap-3">
+                <div className="min-w-0 text-xs">
+                  <p className="font-bold text-purple-950">Customer Live Tracker Page</p>
+                  <p className="text-[11px] text-purple-800 mt-0.5">Customers can view their milestone progress &amp; parcel tracking in real-time.</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('mode', 'track');
+                      url.searchParams.set('orderId', order.id);
+                      navigator.clipboard.writeText(url.toString());
+                      setCopiedOrderId(order.id);
+                      setTimeout(() => setCopiedOrderId(null), 2500);
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white shadow-2xs transition-colors cursor-pointer"
+                  >
+                    {copiedOrderId === order.id ? <Check size={13} /> : <Copy size={13} />}
+                    <span>{copiedOrderId === order.id ? 'Copied Link!' : 'Copy Link'}</span>
+                  </button>
+
+                  <a
+                    href={`?mode=track&orderId=${order.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1.5 rounded-lg border border-purple-300 text-purple-700 hover:bg-purple-100 transition-colors"
+                    title="Open live preview of customer tracking screen"
+                  >
+                    <ExternalLink size={15} />
+                  </a>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="mt-6 pt-4 border-t border-stone-100 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setMilestoneOrderModal(null)}
+                  className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-stone-900 hover:bg-stone-800 transition-colors cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

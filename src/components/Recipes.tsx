@@ -16,12 +16,14 @@ import {
   Upload, 
   AlertTriangle,
   Copy,
-  Search
+  Search,
+  BookOpen
 } from 'lucide-react';
 import { Recipe, RecipeMaterial, Material } from '../types';
 import { compressAndReadImage } from '../utils/imageUtils';
 import { calculate70PercentMarginPrice } from '../utils/pricing';
 import { cleanImageUrl, handleImageErrorFallback } from '../utils/bagPhotoRegistry';
+import { BagPatternManager } from './BagPatternManager';
 
 // Category sort priority helper: Hardware (1) -> Accessories (2) -> Fabric (3) -> Yarn (4) -> Others (5)
 export function getMaterialCategoryPriority(cat: string = ''): number {
@@ -52,7 +54,23 @@ export function getMaterialCategoryIcon(cat: string = ''): string {
 }
 
 export function Recipes() {
-  const { materials, recipes, addRecipe, updateRecipe, deleteRecipe, toggleHideRecipe } = useAppContext();
+  const { 
+    materials, 
+    recipes, 
+    addRecipe, 
+    updateRecipe, 
+    deleteRecipe, 
+    toggleHideRecipe,
+    bagPatterns,
+    addBagPattern,
+    updateBagPattern,
+    deleteBagPattern,
+    resetDefaultPatterns
+  } = useAppContext();
+  
+  const [activeSubsection, setActiveSubsection] = useState<'recipes' | 'patterns'>('recipes');
+  const [selectedPatternBase, setSelectedPatternBase] = useState<'Chelsea' | 'Sam Clutch' | null>(null);
+  
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -334,34 +352,90 @@ export function Recipes() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
-          <h2 className="text-2xl md:text-3xl font-serif text-stone-900 font-bold">Bag Product Recipes</h2>
+          <h2 className="text-2xl md:text-3xl font-serif text-stone-900 font-bold">Bag Product Recipes &amp; Patterns</h2>
           <p className="text-stone-500 text-sm mt-1">
-            Handcrafted bag patterns, bill of materials, and target pricing.
+            Handcrafted bag patterns, step-by-step instructions, bill of materials, and target pricing.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
-          <button 
-            onClick={() => {
-              if (isAdding) {
-                resetForm();
-              } else {
-                setIsAdding(true);
-              }
-            }}
-            className="inline-flex items-center justify-center gap-2 bg-stone-900 text-white px-5 py-2.5 rounded-lg font-medium text-sm hover:bg-stone-800 transition-colors shadow-sm cursor-pointer"
-          >
-            {isAdding ? 'Cancel' : <><Plus size={18} /> New Bag Recipe</>}
-          </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {activeSubsection === 'recipes' && (
+            <button 
+              onClick={() => {
+                if (isAdding) {
+                  resetForm();
+                } else {
+                  setIsAdding(true);
+                }
+              }}
+              className="inline-flex items-center justify-center gap-2 bg-stone-900 text-white px-5 py-2.5 rounded-lg font-medium text-sm hover:bg-stone-800 transition-colors shadow-sm cursor-pointer"
+            >
+              {isAdding ? 'Cancel' : <><Plus size={18} /> New Bag Recipe</>}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Success Notification */}
-      {saveSuccessMessage && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-6 flex items-center gap-3 text-emerald-900 text-sm font-medium animate-fadeIn">
-          <Check className="text-emerald-600 flex-shrink-0" size={20} />
-          <span>{saveSuccessMessage}</span>
+      {/* Subsection Navigation Pills */}
+      <div className="flex items-center gap-2 mb-6 bg-stone-100/90 p-1.5 rounded-2xl w-fit border border-stone-200 shadow-2xs flex-wrap">
+        <button
+          type="button"
+          onClick={() => setActiveSubsection('recipes')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+            activeSubsection === 'recipes'
+              ? 'bg-white text-stone-900 shadow-xs border border-stone-200'
+              : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
+          }`}
+        >
+          <Layers size={15} />
+          <span>Product Recipes &amp; Pricing</span>
+          <span className="px-2 py-0.5 rounded-full text-[11px] bg-stone-100 text-stone-700 font-bold border border-stone-200">
+            {recipes.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSubsection('patterns');
+            setSelectedPatternBase(null);
+          }}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+            activeSubsection === 'patterns'
+              ? 'bg-stone-900 text-white shadow-xs'
+              : 'text-stone-600 hover:text-stone-900 hover:bg-stone-200/50'
+          }`}
+        >
+          <BookOpen size={15} />
+          <span>Bag Patterns &amp; Instructions</span>
+          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+            activeSubsection === 'patterns' ? 'bg-stone-800 text-amber-300' : 'bg-amber-100 text-amber-800'
+          }`}>
+            Base Patterns ({bagPatterns?.length || 2})
+          </span>
+        </button>
+      </div>
+
+      {/* RENDER PATTERN MANAGER SUBSECTION */}
+      {activeSubsection === 'patterns' ? (
+        <div className="animate-fadeIn">
+          <BagPatternManager 
+            patterns={bagPatterns}
+            initialSelectedBase={selectedPatternBase}
+            onUpdatePattern={updateBagPattern}
+            onAddPattern={addBagPattern}
+            onDeletePattern={deleteBagPattern}
+            onResetDefaults={resetDefaultPatterns}
+          />
         </div>
-      )}
+      ) : (
+        <>
+          {/* Success Notification */}
+          {saveSuccessMessage && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-6 flex items-center gap-3 text-emerald-900 text-sm font-medium animate-fadeIn">
+              <Check className="text-emerald-600 flex-shrink-0" size={20} />
+              <span>{saveSuccessMessage}</span>
+            </div>
+          )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-6 bg-white p-3 rounded-xl border border-stone-200 shadow-2xs">
@@ -945,12 +1019,43 @@ export function Recipes() {
                       <span className="font-bold text-stone-700">Note: </span>{recipe.notes}
                     </div>
                   )}
+
+                  {/* Pattern Guide Quick-Link */}
+                  {(() => {
+                    const rName = (recipe.name || '').toLowerCase();
+                    const isChelsea = rName.includes('chelsea');
+                    const isClutch = rName.includes('clutch') || rName.includes('sam');
+                    if (!isChelsea && !isClutch) return null;
+
+                    return (
+                      <div className="mt-3 pt-3 border-t border-stone-200/80">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedPatternBase(isChelsea ? 'Chelsea' : 'Sam Clutch');
+                            setActiveSubsection('patterns');
+                          }}
+                          className={`w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer shadow-2xs ${
+                            isChelsea 
+                              ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200' 
+                              : 'bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200'
+                          }`}
+                        >
+                          <BookOpen size={13} />
+                          <span>View {isChelsea ? 'Chelsea' : 'Sam Clutch'} Base Pattern</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
           );
         })}
       </div>
+      </>
+      )}
 
       {/* Delete Recipe Confirmation Modal */}
       {recipeToDelete && (

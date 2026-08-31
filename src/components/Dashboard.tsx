@@ -1,11 +1,17 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useAppContext, findMaterial, getCommittedStockMap } from '../store';
-import { AlertTriangle, CheckCircle2, TrendingUp, DollarSign, Package, ShoppingBag, Download, Check, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, TrendingUp, DollarSign, Package, ShoppingBag, Download, Check, RotateCcw, Cloud, CloudUpload, RefreshCw } from 'lucide-react';
 import { ShoppingList } from './ShoppingList';
+import { MilestoneOrdersTracker } from './MilestoneOrdersTracker';
 import { getReadyMadeBagRetailPrice, calculateReadyMadeBagCogs, getReadyMadeBagFinancials } from '../utils/pricing';
 
 export function Dashboard() {
-  const { materials, recipes, orders, exportBackup, lastBackupTime, openRestoreModal, pushAllToCloud, gasUrl, isLoadingCloud, forceSync, updateMaterial } = useAppContext();
+  const { 
+    materials, recipes, orders, 
+    exportBackup, lastBackupTime, openRestoreModal, 
+    pushAllToCloud, gasUrl, isLoadingCloud, forceSync, updateMaterial,
+    saveAllToFirebase, loadAllFromFirebase, isSyncingFirebase, firebaseSyncMessage
+  } = useAppContext();
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -14,6 +20,12 @@ export function Dashboard() {
       return () => clearTimeout(timer);
     }
   }, [syncMessage]);
+
+  useEffect(() => {
+    if (firebaseSyncMessage) {
+      setSyncMessage(firebaseSyncMessage);
+    }
+  }, [firebaseSyncMessage]);
   
   // Compute committed stock
   const committedStockMap = useMemo(() => getCommittedStockMap(orders, recipes, materials), [orders, recipes, materials]);
@@ -184,6 +196,23 @@ export function Dashboard() {
           )}
           
           <button
+            onClick={async () => {
+              const res = await saveAllToFirebase();
+              if (res && res.message) {
+                setSyncMessage(res.message);
+              }
+            }}
+            disabled={isSyncingFirebase}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-white transition-all duration-200 cursor-pointer shadow-xs ${
+              isSyncingFirebase ? 'bg-amber-400 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700 active:bg-amber-800'
+            }`}
+            title="Save everything (materials, recipes, orders, VIP subscribers, social feed, settings) to Firebase Cloud"
+          >
+            <CloudUpload size={16} className={isSyncingFirebase ? "animate-bounce" : ""} />
+            <span>{isSyncingFirebase ? 'Saving to Firebase...' : 'Save to Firebase'}</span>
+          </button>
+
+          <button
             onClick={handleBackupClick}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer shadow-xs ${
               backupSaved 
@@ -295,6 +324,15 @@ export function Dashboard() {
           title="Top Color" 
           value={popularColor || 'N/A'} 
           subtitle="Most Requested" 
+        />
+      </div>
+
+      {/* Studio Milestone Orders Tracker */}
+      <div className="mb-8">
+        <MilestoneOrdersTracker 
+          orders={orders} 
+          recipes={recipes} 
+          materials={materials} 
         />
       </div>
 

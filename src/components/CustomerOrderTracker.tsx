@@ -1,9 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { useAppContext } from '../store';
-import { Package, Truck, CheckCircle2, Clock, Sparkles, ArrowLeft, Scissors, Box, Search, ExternalLink } from 'lucide-react';
+import { 
+  Package, Truck, CheckCircle2, Clock, Sparkles, ArrowLeft, 
+  Scissors, Box, Search, ExternalLink, ShieldCheck, Layers, 
+  Trophy, Star, Crown, MapPin
+} from 'lucide-react';
 import { Order } from '../types';
 import { ModeToggle } from './ThemeSwitcher';
 import { useTheme } from '../context/ThemeContext';
+import { 
+  getOrderMilestones, 
+  getStudioOrderMilestone, 
+  getCustomerOrderMilestone, 
+  getCarrierTrackingUrl,
+  CRAFTING_MILESTONE_DEFS 
+} from '../utils/milestones';
 
 export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orderId: string, onExit: () => void }) {
   const { orders, recipes, materials } = useAppContext();
@@ -78,18 +89,27 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
     );
   }
 
-  const steps = [
-    { status: 'Placed', icon: Sparkles, label: 'Order Received', desc: 'Your request is in the queue.' },
-    { status: 'Crocheting', icon: Scissors, label: 'Crocheting', desc: 'Crafting your custom piece with love.' },
-    { status: 'Complete', icon: Box, label: 'Finished', desc: 'Final details and packaging complete.' }
-  ];
+  // Calculate milestones
+  const milestones = getOrderMilestones(order);
+  const studioMilestone = getStudioOrderMilestone(order.id, orders);
+  const customerMilestone = getCustomerOrderMilestone(order, orders);
+  const trackingUrl = getCarrierTrackingUrl(order.carrier, order.trackingNumber);
 
-  let currentStepIndex = steps.findIndex(s => s.status === order.status);
-  if (order.status === 'Paid & Complete' || order.status === 'Unpaid & Complete') {
-    currentStepIndex = 2;
-  }
-  // Default to Placed if unknown status
-  const activeIndex = currentStepIndex >= 0 ? currentStepIndex : 0;
+  // Icon map for crafting milestone stages
+  const getIconForStage = (id: string) => {
+    switch (id) {
+      case 'placed': return Sparkles;
+      case 'materials_prepped': return Layers;
+      case 'crocheting_body': return Scissors;
+      case 'hardware_assembly': return ShieldCheck;
+      case 'quality_packaging': return Box;
+      case 'shipped_delivered': return Truck;
+      default: return CheckCircle2;
+    }
+  };
+
+  const completedCount = milestones.filter(m => m.completed).length;
+  const progressPercent = Math.round((completedCount / milestones.length) * 100);
 
   const defaultPrice = recipe ? (recipe.retailPrice || 0) : (material ? ((material.retailSurcharge || 0) + (material.unitCost || 0)) : 0);
   const orderPrice = order.customPrice !== undefined && order.customPrice !== null
@@ -97,9 +117,9 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
     : defaultPrice;
 
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900 flex flex-col items-center py-12 px-4 sm:px-6 transition-colors">
+    <div className="min-h-screen bg-stone-50 text-stone-900 flex flex-col items-center py-10 px-4 sm:px-6 transition-colors">
       <div className="w-full max-w-2xl">
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between mb-6">
           <button 
             onClick={onExit}
             className="inline-flex items-center gap-2 text-stone-500 hover:text-stone-900 transition-colors text-sm font-medium cursor-pointer"
@@ -112,64 +132,153 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
         </div>
 
         <div className="bg-white rounded-3xl shadow-xl overflow-hidden border border-stone-200/80">
+          {/* Header Banner */}
           <div className="bg-stone-900 p-8 sm:p-10 text-white text-center relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-8 opacity-10">
-              <Package size={120} />
+            <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
+              <Package size={140} />
             </div>
             
             <div className="relative z-10">
-              <span className="inline-block px-3 py-1 bg-white/10 rounded-full text-xs font-semibold tracking-wider uppercase mb-4 backdrop-blur-sm">
-                Live Order Tracker
-              </span>
+              <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
+                <span className="inline-block px-3 py-1 bg-white/10 rounded-full text-xs font-semibold tracking-wider uppercase backdrop-blur-sm">
+                  Live Order Tracker
+                </span>
+
+                {studioMilestone && (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 bg-amber-500 text-stone-950 rounded-full text-xs font-bold shadow-xs">
+                    <Trophy size={13} />
+                    <span>{studioMilestone.badge}</span>
+                  </span>
+                )}
+
+                <span className="inline-flex items-center gap-1 px-3 py-1 bg-purple-500/30 text-purple-200 border border-purple-400/30 rounded-full text-xs font-medium backdrop-blur-sm">
+                  <span>{customerMilestone.badge}</span>
+                </span>
+              </div>
+
               <h1 className="text-3xl sm:text-4xl font-serif font-bold mb-2">
-                {recipe?.name || material?.name || 'Custom Bag Order'}
+                {recipe?.name || material?.name || 'Custom Handmade Bag'}
               </h1>
+              
               <p className="text-stone-400 text-sm flex items-center justify-center gap-2">
                 <span>Order #{order.id.slice(-6).toUpperCase()}</span>
                 <span className="w-1 h-1 rounded-full bg-stone-600"></span>
                 <span>{new Date(order.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
               </p>
+
+              {/* Progress pill */}
+              <div className="mt-5 max-w-xs mx-auto">
+                <div className="flex justify-between items-center text-xs text-stone-300 mb-1.5 font-medium">
+                  <span>Crafting Progress</span>
+                  <span className="font-bold text-amber-300">{progressPercent}%</span>
+                </div>
+                <div className="w-full bg-white/10 rounded-full h-2 overflow-hidden">
+                  <div 
+                    className="bg-amber-400 h-full rounded-full transition-all duration-500"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="p-8 sm:p-10">
-            <div className="mb-10 text-center">
+          <div className="p-6 sm:p-10">
+            <div className="mb-8 text-center">
               <h2 className="text-lg font-medium text-stone-900">
-                Hi {order.customerName.split(' ')[0] || 'there'}, here is the status of your order:
+                Hi {order.customerName.split(' ')[0] || 'there'}, here are your order milestones:
               </h2>
+              <p className="text-xs text-stone-500 mt-1">
+                Status: <span className="font-bold text-stone-800">{order.status}</span> ({completedCount} of {milestones.length} milestones complete)
+              </p>
             </div>
 
-            <div className="relative max-w-md mx-auto">
+            {/* Carrier / Tracking Banner if available */}
+            {order.trackingNumber && (
+              <div className="mb-8 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-stone-900 flex items-center justify-between shadow-2xs">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                    <Truck size={20} />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                      {order.carrier || 'Package'} Tracking
+                    </h4>
+                    <p className="text-sm font-mono font-bold text-stone-900">
+                      {order.trackingNumber}
+                    </p>
+                  </div>
+                </div>
+
+                {trackingUrl && (
+                  <a 
+                    href={trackingUrl} 
+                    target="_blank" 
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs shrink-0"
+                  >
+                    <span>Track Package</span>
+                    <ExternalLink size={13} />
+                  </a>
+                )}
+              </div>
+            )}
+
+            {/* Milestones Vertical Steps */}
+            <div className="relative max-w-lg mx-auto py-2">
               {/* Progress Line */}
               <div className="absolute left-6 top-8 bottom-8 w-0.5 bg-stone-200 z-0"></div>
-              
-              <div className="absolute left-6 top-8 w-0.5 bg-purple-600 z-0 transition-all duration-1000 ease-in-out" style={{ 
-                height: `${activeIndex === 0 ? 0 : (activeIndex / (steps.length - 1)) * 100}%` 
-              }}></div>
 
-              <div className="space-y-8 relative z-10">
-                {steps.map((step, idx) => {
-                  const Icon = step.icon;
-                  const isCompleted = idx < activeIndex;
-                  const isCurrent = idx === activeIndex;
-                  const isPending = idx > activeIndex;
+              <div className="space-y-6 relative z-10">
+                {CRAFTING_MILESTONE_DEFS.map((def, idx) => {
+                  const m = milestones.find(item => item.id === def.id);
+                  const isCompleted = !!m?.completed;
+                  // First uncompleted step is active
+                  const isCurrent = !isCompleted && milestones.slice(0, idx).every(prev => prev.completed);
+                  const Icon = getIconForStage(def.id);
 
                   return (
-                    <div key={step.status} className={`flex items-start gap-4 transition-all duration-300 ${isPending ? 'opacity-50' : 'opacity-100'}`}>
-                      <div className={`w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 transition-colors duration-500 ${
-                        isCompleted ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30' :
-                        isCurrent ? 'bg-stone-900 text-white shadow-xl scale-110' :
-                        'bg-white text-stone-300 border-2 border-stone-200'
+                    <div 
+                      key={def.id} 
+                      className={`flex items-start gap-4 transition-all duration-300 ${
+                        isCompleted ? 'opacity-100' : isCurrent ? 'opacity-100' : 'opacity-40'
+                      }`}
+                    >
+                      <div className={`w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 transition-colors duration-500 shadow-xs ${
+                        isCompleted 
+                          ? 'bg-amber-500 text-stone-950 font-bold ring-4 ring-amber-100' 
+                          : isCurrent 
+                            ? 'bg-stone-900 text-white shadow-md scale-105 ring-4 ring-stone-200' 
+                            : 'bg-white text-stone-300 border-2 border-stone-200'
                       }`}>
-                        <Icon size={isCurrent ? 22 : 20} />
+                        {isCompleted ? <CheckCircle2 size={22} className="text-stone-950" /> : <Icon size={20} />}
                       </div>
-                      <div className="pt-2">
-                        <h4 className={`text-base font-bold ${isCurrent ? 'text-stone-900' : 'text-stone-700'}`}>
-                          {step.label}
-                        </h4>
-                        <p className={`text-sm mt-0.5 ${isCurrent ? 'text-stone-600' : 'text-stone-400'}`}>
-                          {step.desc}
+
+                      <div className="pt-1.5 flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className={`text-sm sm:text-base font-bold ${
+                            isCompleted ? 'text-stone-900' : isCurrent ? 'text-amber-700 font-extrabold' : 'text-stone-600'
+                          }`}>
+                            {idx + 1}. {def.name}
+                          </h4>
+
+                          {isCompleted && (
+                            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full shrink-0">
+                              ✓ Completed
+                            </span>
+                          )}
+                        </div>
+
+                        <p className={`text-xs mt-0.5 leading-relaxed ${
+                          isCurrent ? 'text-stone-700 font-medium' : 'text-stone-500'
+                        }`}>
+                          {def.description}
                         </p>
+
+                        {m?.note && (
+                          <div className="mt-1.5 p-2 bg-stone-100/80 rounded-lg text-xs text-stone-700 italic border border-stone-200/60">
+                            Studio Note: "{m.note}"
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -177,7 +286,8 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
               </div>
             </div>
 
-            <div className="mt-12 bg-stone-50 rounded-2xl p-6 border border-stone-200/80 space-y-2.5">
+            {/* Order Summary Box */}
+            <div className="mt-10 bg-stone-50 rounded-2xl p-6 border border-stone-200/80 space-y-2.5">
               <h5 className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-3">Order Details</h5>
               
               <div className="flex justify-between text-sm py-1.5 border-b border-stone-200/60">
@@ -196,6 +306,15 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
                 <div className="flex justify-between text-sm py-1.5 border-b border-stone-200/60">
                   <span className="text-stone-500">Fiber Type</span>
                   <span className="font-medium text-stone-800">{order.yarnType}</span>
+                </div>
+              )}
+
+              {order.deliveryMethod && (
+                <div className="flex justify-between text-sm py-1.5 border-b border-stone-200/60">
+                  <span className="text-stone-500">Delivery Method</span>
+                  <span className="font-medium text-stone-800 capitalize">
+                    {order.deliveryMethod === 'pickup' ? 'Local Studio Pickup (Free)' : 'Flat Rate Shipping'}
+                  </span>
                 </div>
               )}
 

@@ -1,17 +1,9 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getFirestore, collection, doc, setDoc, getDocs, getDoc, updateDoc, deleteDoc, writeBatch } from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
 
-const firebaseConfig = {
-  apiKey: "AIzaSyCh738YLFvp8EW2Nd1JGwOZIXoPuVHW-7I",
-  authDomain: "gen-lang-client-0912438138.firebaseapp.com",
-  projectId: "gen-lang-client-0912438138",
-  storageBucket: "gen-lang-client-0912438138.firebasestorage.app",
-  messagingSenderId: "1015432370815",
-  appId: "1:1015432370815:web:f1e561169aabc3f26dbd4a"
-};
-
-export const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, "ai-studio-hookandchain-6365ff2c-ba3b-4dcb-9bea-7a2afcd350e4");
+export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId || "ai-studio-hookandchain-6365ff2c-ba3b-4dcb-9bea-7a2afcd350e4");
 
 // Generic collections for the app
 export const collections = {

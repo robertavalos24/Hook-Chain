@@ -13,7 +13,8 @@ import {
   RefreshCw,
   Layers,
   ShoppingBag,
-  Scissors
+  Scissors,
+  Cloud
 } from 'lucide-react';
 import { Material, Recipe, Order } from '../types';
 
@@ -36,7 +37,9 @@ export function RestoreModal() {
     snapshotTime,
     forceSync,
     isLoadingCloud,
-    gasUrl
+    gasUrl,
+    loadAllFromFirebase,
+    isSyncingFirebase
   } = useAppContext();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -385,6 +388,37 @@ export function RestoreModal() {
           {/* TAB 3: Defaults & Cloud */}
           {activeTab === 'defaults' && (
             <div className="space-y-4">
+              <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-4 flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-semibold text-stone-900 flex items-center gap-1.5">
+                    <Cloud size={15} className="text-amber-700" />
+                    Firebase Firestore Cloud Restore
+                  </h4>
+                  <p className="text-xs text-stone-600 mt-0.5">
+                    Fetch and restore all materials, recipes, orders, VIP subscribers, and settings from Firebase.
+                  </p>
+                </div>
+                <button
+                  onClick={async () => {
+                    const res = await loadAllFromFirebase();
+                    if (res && res.success) {
+                      setStatusMessage({ type: 'success', text: res.message });
+                      setTimeout(() => {
+                        closeRestoreModal();
+                        setStatusMessage(null);
+                      }, 2000);
+                    } else {
+                      setStatusMessage({ type: 'error', text: res.message || 'Firebase restore failed' });
+                    }
+                  }}
+                  disabled={isSyncingFirebase}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs disabled:bg-amber-300"
+                >
+                  <RefreshCw size={13} className={isSyncingFirebase ? 'animate-spin' : ''} />
+                  <span>{isSyncingFirebase ? 'Restoring...' : 'Restore from Firebase'}</span>
+                </button>
+              </div>
+
               {gasUrl && (
                 <div className="bg-stone-50 border border-stone-200 rounded-xl p-4 flex items-center justify-between">
                   <div>
