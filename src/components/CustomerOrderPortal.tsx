@@ -638,7 +638,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
   
   const handleStripePayment = async (orderItem: any, orderId: string, orderData: any) => {
     try {
-      const stripePubKey = (import.meta as any).env.VITE_STRIPE_PUBLIC_KEY;
+      const stripePubKey = (import.meta as any).env.VITE_STRIPE_PUBLIC_KEY || 'pk_live_51U9SckBYq8fcg4lVQUA0l4qqAwn79Dh5zcPUQo5ngKavERzhI8VUCwnpNKb6VkjS4fLYqLLT1blpWD0GM0G7vnTV00mJbPcfVT';
       if (!stripePubKey) return false; // Fallback to normal flow if no stripe
 
       const response = await fetch('/api/create-checkout-session', {
