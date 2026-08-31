@@ -638,9 +638,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
   
   const handleStripePayment = async (orderItem: any, orderId: string, orderData: any) => {
     try {
-      // First try to get it from the environment build variables. 
-      // If that fails (because it was only set in runtime variables), fallback to the test key you provided.
-      const stripePubKey = (import.meta as any).env.VITE_STRIPE_PUBLIC_KEY || 'pk_test_51U9SctBAlKhs5YNuFKV9RdtjJEJqmzdx';
+      const stripePubKey = (import.meta as any).env.VITE_STRIPE_PUBLIC_KEY;
       if (!stripePubKey) return false; // Fallback to normal flow if no stripe
 
       const response = await fetch('/api/create-checkout-session', {
@@ -687,7 +685,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       }
     }
 
-    const finalPrice = (checkoutBag?.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag?.unitCost || 0);
+    const finalPrice = ((checkoutBag?.retailSurcharge || 0) > 0 ? (checkoutBag?.retailSurcharge || 0) : (checkoutBag?.unitCost || 0));
     const initialStatus = deliveryMethod === 'pickup' ? 'Unpaid Complete' : 'Placed';
     const contactValue = customerContact.trim() || customerEmail.trim() || 'Not Provided';
     const orderNote = deliveryMethod === 'pickup'
@@ -714,7 +712,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
 
     const resolvedPhoto = resolveReadyMadeBagPhoto(checkoutBag, recipes, materials);
 
-    const rPriceFixed = (checkoutBag?.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag?.unitCost || 0);
+    const rPriceFixed = ((checkoutBag?.retailSurcharge || 0) > 0 ? (checkoutBag?.retailSurcharge || 0) : (checkoutBag?.unitCost || 0));
     const stripeSuccessRM = await handleStripePayment(
       {
         name: checkoutBag.name,
@@ -2450,7 +2448,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                             </span>
                           )}
                         </div>
-                        <span className="font-bold text-stone-900 bg-stone-100 px-2 py-1 rounded border border-stone-200 whitespace-nowrap">${((bag?.retailSurcharge && bag.retailSurcharge > 0) ? bag.retailSurcharge : (bag?.unitCost || 0)).toFixed(2)}</span>
+                        <span className="font-bold text-stone-900 bg-stone-100 px-2 py-1 rounded border border-stone-200 whitespace-nowrap">${(((bag?.retailSurcharge || 0) > 0 ? (bag?.retailSurcharge || 0) : (bag?.unitCost || 0))).toFixed(2)}</span>
                       </div>
                       {bag.description && (
                         <p className="text-sm text-stone-500 mb-4 flex-1 whitespace-pre-wrap">{bag.description}</p>
@@ -2468,7 +2466,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                         {bag.stock > 0 ? (
                           <>
                             <ShoppingBag size={16} />
-                            <span>Buy Now — ${((bag?.retailSurcharge && bag.retailSurcharge > 0) ? bag.retailSurcharge : (bag?.unitCost || 0)).toFixed(2)}</span>
+                            <span>Buy Now — ${(((bag?.retailSurcharge || 0) > 0 ? (bag?.retailSurcharge || 0) : (bag?.unitCost || 0))).toFixed(2)}</span>
                           </>
                         ) : (
                           <span>Sold Out</span>
@@ -2652,7 +2650,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                        {deliveryMethod === 'shipping' ? 'Includes $10.00 flat rate shipping' : 'Free local pickup'}
                      </span>
                    </div>
-                   <span className="text-2xl font-bold text-stone-900">${(((checkoutBag?.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag?.unitCost || 0)) + shippingFee).toFixed(2)}</span>
+                   <span className="text-2xl font-bold text-stone-900">${((((checkoutBag?.retailSurcharge || 0) > 0 ? (checkoutBag?.retailSurcharge || 0) : (checkoutBag?.unitCost || 0))) + shippingFee).toFixed(2)}</span>
                 </div>
 
                 <div>
@@ -2810,7 +2808,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                     <span>
                       {deliveryMethod === 'pickup' 
                         ? 'Reserve for Free Local Pickup' 
-                        : `Complete Purchase & Pay — $${(((checkoutBag?.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag?.unitCost || 0)) + shippingFee).toFixed(2)}`}
+                        : `Complete Purchase & Pay — $${((((checkoutBag?.retailSurcharge || 0) > 0 ? (checkoutBag?.retailSurcharge || 0) : (checkoutBag?.unitCost || 0))) + shippingFee).toFixed(2)}`}
                     </span>
                   </button>
                   <p className="text-center text-xs text-stone-400 mt-2.5 font-medium">

@@ -158,8 +158,8 @@ export function ReadyMadeInventory() {
     handleAdjustStock(bag, -1);
     
     // Create an order
-    const retailPrice = bag.retailSurcharge || 0;
-    const cogs = bag.unitCost || 0;
+    const retailPrice = bag?.retailSurcharge || 0;
+    const cogs = bag?.unitCost || 0;
     const profit = Math.max(0, retailPrice - cogs);
     
     addOrder({

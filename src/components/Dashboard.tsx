@@ -369,7 +369,7 @@ export function Dashboard() {
             {inStockBags.length > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                 {inStockBags.map(bag => {
-                  const retailPrice = bag.retailSurcharge || (bag.unitCost || 0);
+                  const retailPrice = bag?.retailSurcharge || (bag?.unitCost || 0);
                   return (
                     <div 
                       key={bag.id}

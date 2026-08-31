@@ -243,7 +243,7 @@ export function Orders() {
     }
     const material = materials.find(m => m.id === order.recipeId);
     if (material) {
-      return (material.retailSurcharge || 0) + (material.unitCost || 0);
+      return (material?.retailSurcharge || 0) + (material?.unitCost || 0);
     }
     return 0;
   };
