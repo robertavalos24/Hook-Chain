@@ -50,7 +50,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
   const readyMadeBags = useMemo(() => {
     return materials
       .filter(m => {
-        if (!m.category) return false;
+        if (!m || !m.category) return false;
         const c = m.category.toLowerCase().replace(/[^a-z]/g, '');
         return c === 'readymadebags' || c === 'readymadebag' || c === 'readymade' || (c === 'bags' && m.unit === 'bags');
       })
@@ -291,9 +291,9 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
   // Surcharges from inventory or defaults (Handle / No Handle has $0 surcharge)
   const addonPrices = useMemo(() => {
     const getSurcharge = (keyword: string, fallback: number) => {
-      const matched = materials.filter(m => m.name.toLowerCase().includes(keyword.toLowerCase()));
+      const matched = materials.filter(m => m && m.name && m.name.toLowerCase().includes(keyword.toLowerCase()));
       if (matched.length === 0) return fallback;
-      const maxSurcharge = Math.max(...matched.map(m => m.retailSurcharge || m.premiumSurcharge || m.brandPremium || 0));
+      const maxSurcharge = Math.max(...matched.map(m => m?.retailSurcharge || m?.premiumSurcharge || m?.brandPremium || 0));
       return maxSurcharge; // Use exactly what was mapped, allowing 0 if they set it to 0
     };
     return {
@@ -685,7 +685,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       }
     }
 
-    const finalPrice = (checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0);
+    const finalPrice = (checkoutBag?.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag?.unitCost || 0);
     const initialStatus = deliveryMethod === 'pickup' ? 'Unpaid Complete' : 'Placed';
     const contactValue = customerContact.trim() || customerEmail.trim() || 'Not Provided';
     const orderNote = deliveryMethod === 'pickup'
@@ -712,7 +712,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
 
     const resolvedPhoto = resolveReadyMadeBagPhoto(checkoutBag, recipes, materials);
 
-    const rPriceFixed = (checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0);
+    const rPriceFixed = (checkoutBag?.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag?.unitCost || 0);
     const stripeSuccessRM = await handleStripePayment(
       {
         name: checkoutBag.name,
@@ -2448,7 +2448,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                             </span>
                           )}
                         </div>
-                        <span className="font-bold text-stone-900 bg-stone-100 px-2 py-1 rounded border border-stone-200 whitespace-nowrap">${((bag.retailSurcharge && bag.retailSurcharge > 0) ? bag.retailSurcharge : (bag.unitCost || 0)).toFixed(2)}</span>
+                        <span className="font-bold text-stone-900 bg-stone-100 px-2 py-1 rounded border border-stone-200 whitespace-nowrap">${((bag?.retailSurcharge && bag.retailSurcharge > 0) ? bag.retailSurcharge : (bag?.unitCost || 0)).toFixed(2)}</span>
                       </div>
                       {bag.description && (
                         <p className="text-sm text-stone-500 mb-4 flex-1 whitespace-pre-wrap">{bag.description}</p>
@@ -2466,7 +2466,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                         {bag.stock > 0 ? (
                           <>
                             <ShoppingBag size={16} />
-                            <span>Buy Now — ${((bag.retailSurcharge && bag.retailSurcharge > 0) ? bag.retailSurcharge : (bag.unitCost || 0)).toFixed(2)}</span>
+                            <span>Buy Now — ${((bag?.retailSurcharge && bag.retailSurcharge > 0) ? bag.retailSurcharge : (bag?.unitCost || 0)).toFixed(2)}</span>
                           </>
                         ) : (
                           <span>Sold Out</span>
@@ -2650,7 +2650,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                        {deliveryMethod === 'shipping' ? 'Includes $10.00 flat rate shipping' : 'Free local pickup'}
                      </span>
                    </div>
-                   <span className="text-2xl font-bold text-stone-900">${(((checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0)) + shippingFee).toFixed(2)}</span>
+                   <span className="text-2xl font-bold text-stone-900">${(((checkoutBag?.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag?.unitCost || 0)) + shippingFee).toFixed(2)}</span>
                 </div>
 
                 <div>
@@ -2808,7 +2808,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                     <span>
                       {deliveryMethod === 'pickup' 
                         ? 'Reserve for Free Local Pickup' 
-                        : `Complete Purchase & Pay — $${(((checkoutBag.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag.unitCost || 0)) + shippingFee).toFixed(2)}`}
+                        : `Complete Purchase & Pay — $${(((checkoutBag?.retailSurcharge && checkoutBag.retailSurcharge > 0) ? checkoutBag.retailSurcharge : (checkoutBag?.unitCost || 0)) + shippingFee).toFixed(2)}`}
                     </span>
                   </button>
                   <p className="text-center text-xs text-stone-400 mt-2.5 font-medium">
