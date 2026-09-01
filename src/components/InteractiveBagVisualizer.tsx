@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Sparkles, 
   Eye, 
@@ -124,60 +125,7 @@ export function InteractiveBagVisualizer({
     <div className="flex flex-col w-full rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-sm overflow-hidden transition-all group">
       
       {/* Visualizer Top Toolbar */}
-      <div className="px-4 py-3 bg-stone-50/90 dark:bg-stone-800/80 border-b border-stone-200/80 dark:border-stone-700/80 flex items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setViewAngle('front')}
-            className={`px-2.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-              viewAngle === 'front'
-                ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 shadow-2xs'
-                : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-700'
-            }`}
-          >
-            <span>Front View</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewAngle('side')}
-            className={`px-2.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-              viewAngle === 'side'
-                ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 shadow-2xs'
-                : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-700'
-            }`}
-          >
-            <RotateCw size={12} />
-            <span>Side Profile</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewAngle('open')}
-            className={`px-2.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-              viewAngle === 'open'
-                ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 shadow-2xs'
-                : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-700'
-            }`}
-          >
-            <Layers size={13} />
-            <span>Open / Interior</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewAngle('macro')}
-            className={`px-2.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-              viewAngle === 'macro'
-                ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 shadow-2xs'
-                : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-700'
-            }`}
-          >
-            <Sparkles size={13} className="text-amber-500" />
-            <span>Stitch Macro</span>
-          </button>
-        </div>
-
+      <div className="px-4 py-3 bg-stone-50/90 dark:bg-stone-800/80 border-b border-stone-200/80 dark:border-stone-700/80 flex items-center justify-end gap-2 text-xs">
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -349,8 +297,8 @@ export function InteractiveBagVisualizer({
         </div>
 
         {/* Floating Price Tag in Visualizer */}
-        <div className="absolute top-3 right-3 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md px-3 py-1.5 rounded-xl shadow-md border border-stone-200/80 dark:border-stone-700 z-20 flex flex-col items-end">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">Total Price</span>
+        <div className="absolute top-3 right-3 bg-white dark:bg-stone-900 backdrop-blur-none px-3 py-1.5 rounded-xl shadow-md border border-stone-200 dark:border-stone-700 z-20 flex flex-col items-end">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">Total Price</span>
           <span className="text-base font-bold text-stone-900 dark:text-stone-100 leading-none">
             ${totalPrice.toFixed(2)}
           </span>
@@ -375,8 +323,8 @@ export function InteractiveBagVisualizer({
       </div>
 
       {/* Full-Screen Zoom / Inspection Modal */}
-      {isZoomModalOpen && (
-        <div className="fixed inset-0 bg-stone-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
+      {isZoomModalOpen && createPortal(
+        <div className="fixed inset-0 bg-stone-950/80 backdrop-blur-md z-[9999] flex items-center justify-center p-4 sm:p-6 animate-fadeIn">
           <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-2xl w-full p-6 border border-stone-200 dark:border-stone-800 shadow-2xl relative flex flex-col max-h-[90vh] overflow-hidden">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-stone-100 dark:border-stone-800">
               <div>
@@ -435,7 +383,8 @@ export function InteractiveBagVisualizer({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>

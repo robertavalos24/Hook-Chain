@@ -15,7 +15,8 @@ import {
   Package, 
   Layers, 
   RotateCcw,
-  Tag
+  Tag,
+  Image as ImageIcon
 } from 'lucide-react';
 import { 
   getMaterialBrandPremium, 
@@ -34,6 +35,7 @@ import {
   cleanImageUrl, 
   handleImageErrorFallback 
 } from '../utils/bagPhotoRegistry';
+import { BagPhotoPickerModal, SelectablePhotoItem } from './BagPhotoPickerModal';
 
 export interface UsedMaterialItem {
   id: string;
@@ -67,6 +69,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
   const [stock, setStock] = useState('1');
   const [imageUrl, setImageUrl] = useState('');
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isPhotoPickerOpen, setIsPhotoPickerOpen] = useState(false);
   const [showDeductPrompt, setShowDeductPrompt] = useState(false);
   const [deductItemsList, setDeductItemsList] = useState<any[]>([]);
   const [selectedAddMaterialId, setSelectedAddMaterialId] = useState('');
@@ -985,9 +988,19 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
 
             {/* Image Upload */}
             <div>
-              <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
-                Authentic Bag Photograph
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+                  Authentic Bag Photograph
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsPhotoPickerOpen(true)}
+                  className="text-xs font-bold text-amber-800 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded-lg border border-amber-200 shadow-2xs transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <ImageIcon size={13} className="text-amber-600" />
+                  <span>Choose from Photo List</span>
+                </button>
+              </div>
               
               {imageUrl ? (
                 <div className="relative rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 p-3 flex items-center gap-4">
@@ -1002,19 +1015,27 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 mb-1">
-                      <span>✓</span> Custom Photo Uploaded
+                      <span>✓</span> Custom Photo Selected
                     </div>
                     <p className="text-[11px] text-stone-500 mb-2 truncate">
                       {imageUrl.startsWith('data:') ? 'Custom camera/gallery photo attached' : imageUrl}
                     </p>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsPhotoPickerOpen(true)}
+                        className="px-2.5 py-1 text-xs font-bold text-amber-900 bg-amber-100/70 hover:bg-amber-100 rounded-lg border border-amber-300 transition-colors shadow-2xs cursor-pointer flex items-center gap-1"
+                      >
+                        <ImageIcon size={12} />
+                        <span>Change from List</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => imageInputRef.current?.click()}
                         disabled={isUploadingImage}
                         className="px-2.5 py-1 text-xs font-semibold text-stone-700 bg-white hover:bg-stone-100 rounded-lg border border-stone-200 transition-colors shadow-2xs cursor-pointer"
                       >
-                        Replace Photo
+                        Upload New
                       </button>
                       <button
                         type="button"
@@ -1026,7 +1047,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
                         }}
                         className="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg border border-rose-200 transition-colors cursor-pointer"
                       >
-                        Remove Photo
+                        Remove
                       </button>
                     </div>
                   </div>
@@ -1050,34 +1071,53 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
                     <p className="text-[11px] text-stone-500 mb-2">
                       {autoResolvedPhoto.colorName ? `Matches colorway: ${autoResolvedPhoto.colorName}` : autoResolvedPhoto.baseRecipeName || 'Matches bag model'}
                     </p>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsPhotoPickerOpen(true)}
+                        className="px-2.5 py-1.5 text-xs font-bold text-amber-900 bg-amber-100/70 hover:bg-amber-100 rounded-lg border border-amber-300 transition-colors shadow-2xs cursor-pointer flex items-center gap-1"
+                      >
+                        <ImageIcon size={12} />
+                        <span>Choose from List / Angles</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => imageInputRef.current?.click()}
                         disabled={isUploadingImage}
-                        className="px-2.5 py-1.5 text-xs font-bold text-stone-800 bg-white hover:bg-stone-100 rounded-lg border border-stone-200 transition-colors shadow-2xs cursor-pointer flex items-center gap-1"
+                        className="px-2.5 py-1.5 text-xs font-semibold text-stone-800 bg-white hover:bg-stone-100 rounded-lg border border-stone-200 transition-colors shadow-2xs cursor-pointer flex items-center gap-1"
                       >
                         <Camera size={12} />
-                        <span>Upload Custom Photo</span>
+                        <span>Upload File</span>
                       </button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div 
-                  onClick={() => imageInputRef.current?.click()}
-                  className="border-2 border-dashed border-stone-300 hover:border-stone-400 bg-stone-50/70 hover:bg-stone-50 rounded-2xl p-4 text-center cursor-pointer transition-colors flex flex-col items-center justify-center gap-2"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-white shadow-2xs border border-stone-200 flex items-center justify-center text-stone-600">
-                    {isUploadingImage ? (
-                      <div className="w-5 h-5 border-2 border-stone-400 border-t-stone-800 rounded-full animate-spin" />
-                    ) : (
-                      <Upload size={18} />
-                    )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div 
+                    onClick={() => setIsPhotoPickerOpen(true)}
+                    className="border-2 border-dashed border-amber-300 hover:border-amber-400 bg-amber-50/40 hover:bg-amber-50/80 rounded-2xl p-4 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-1.5 group"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 shadow-2xs border border-amber-200 flex items-center justify-center group-hover:scale-110 transition-transform">
+                      <ImageIcon size={18} />
+                    </div>
+                    <span className="text-xs font-bold text-amber-950">Choose from Photo List</span>
+                    <p className="text-[10px] text-amber-800/80">Select from studio catalog, colorways &amp; angles</p>
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-stone-800">Tap to Take Photo or Upload</span>
-                    <p className="text-[11px] text-stone-400 mt-0.5">Supports camera capture on iPad, iPhone, and desktop</p>
+
+                  <div 
+                    onClick={() => imageInputRef.current?.click()}
+                    className="border-2 border-dashed border-stone-300 hover:border-stone-400 bg-stone-50/70 hover:bg-stone-50 rounded-2xl p-4 text-center cursor-pointer transition-colors flex flex-col items-center justify-center gap-1.5"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-white shadow-2xs border border-stone-200 flex items-center justify-center text-stone-600">
+                      {isUploadingImage ? (
+                        <div className="w-5 h-5 border-2 border-stone-400 border-t-stone-800 rounded-full animate-spin" />
+                      ) : (
+                        <Upload size={18} />
+                      )}
+                    </div>
+                    <span className="text-xs font-bold text-stone-800">Upload New Photo</span>
+                    <p className="text-[10px] text-stone-400">Capture with camera or pick from gallery</p>
                   </div>
                 </div>
               )}
@@ -1106,7 +1146,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
 
           {/* Deduct Materials Dialog */}
           {showDeductPrompt && (
-            <div className="absolute inset-0 z-50 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+            <div className="absolute inset-0 z-50 bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
               <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mb-4">
                 <ShoppingBag size={24} />
               </div>
@@ -1161,6 +1201,24 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
           </div>
         </div>
       </div>
+
+      {/* Studio Bag Photo Picker Modal */}
+      <BagPhotoPickerModal
+        isOpen={isPhotoPickerOpen}
+        onClose={() => setIsPhotoPickerOpen(false)}
+        currentPhotoUrl={imageUrl || autoResolvedPhoto.imageUrl || ''}
+        targetBagName={name.trim() || selectedRecipe?.name || 'Ready-Made Bag'}
+        targetColorway={selectedYarn?.color || ''}
+        targetCategory={retailType === 'bag' ? 'Bags' : retailType === 'strap' ? 'Straps' : 'Handles'}
+        materials={materials}
+        recipes={recipes}
+        onSelectPhoto={(url, photoInfo) => {
+          setImageUrl(url);
+          if (editingMaterial && url) {
+            saveReadyMadeBagPhoto(editingMaterial.id, name.trim(), url);
+          }
+        }}
+      />
     </div>
   );
 }

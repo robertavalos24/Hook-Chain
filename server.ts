@@ -333,7 +333,7 @@ app.post('/api/create-checkout-session', async (req, res) => {
 const transporter = nodemailer.createTransport({
   service: "gmail",
   auth: {
-    user: process.env.GMAIL_USER || 'hookanchain@gmail.com',
+    user: process.env.GMAIL_USER || 'robertavalos24@gmail.com',
     pass: process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, ''),
   },
 });
@@ -358,7 +358,7 @@ app.post("/api/email/send", async (req, res) => {
 
   try {
     const info = await transporter.sendMail({
-      from: `"Hook & Chain" <${process.env.GMAIL_USER || 'hookanchain@gmail.com'}>`,
+      from: `"Hook & Chain" <${process.env.GMAIL_USER || 'robertavalos24@gmail.com'}>`,
       to: recipients,
       bcc,
       subject,

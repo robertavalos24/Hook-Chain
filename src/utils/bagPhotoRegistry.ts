@@ -657,6 +657,16 @@ export function removeReadyMadeBagPhoto(id?: string, name?: string) {
   } catch (err) {}
 }
 
+export function removeReadyMadeBagPhotoByKey(key: string) {
+  loadStoredReadyMadePhotos();
+  delete cachedReadyMadePhotos[key];
+  try {
+    safeSetItem(READY_MADE_STORAGE_KEY, JSON.stringify(cachedReadyMadePhotos));
+    safeDispatchEvent('hc-ready-made-photos-updated', { id: key, dataUrl: null });
+    persistBagPhotosToCloud();
+  } catch (err) {}
+}
+
 export function cleanImageUrl(url?: string): string {
   if (!url || typeof url !== 'string') return '';
   let trimmed = url.trim();
@@ -668,7 +678,7 @@ export function cleanImageUrl(url?: string): string {
   }
   
   // Remove local file links from home computer
-  if (trimmed.startsWith('C:\\') || trimmed.startsWith('file://') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+  if (trimmed.startsWith('C:\\') || trimmed.startsWith('file://')) {
     return '';
   }
 
@@ -1041,11 +1051,12 @@ export function matchUploadedFileToBagId(fileName: string): string | null {
   const lower = fileName.toLowerCase().trim();
 
   // 1. Check exact number prefixes or mentions as specified by user:
-  // "2 is dark green front, 3 is dark green side, 4 is dark green open,
+  // "1 is beige front, 2 is dark green front, 3 is dark green side, 4 is dark green open,
   //  5 is beige side, 6 is beige open, 7 is burgundy side, 8 is denim blue side, 9 is Navy Blue side"
   const numberMatch = lower.match(/(?:photo\s*|image\s*|img\s*|file\s*|^|_)(\d+)(?:[._\s-]|$)/i);
   if (numberMatch && numberMatch[1]) {
     const num = parseInt(numberMatch[1], 10);
+    if (num === 1) return 'sam-handle-beige';
     if (num === 2) return 'sam-handle-dark-green-front';
     if (num === 3) return 'sam-handle-dark-green-side';
     if (num === 4) return 'sam-handle-dark-green-open';
@@ -1056,7 +1067,16 @@ export function matchUploadedFileToBagId(fileName: string): string | null {
     if (num === 9) return 'sam-handle-navy-blue-side';
   }
 
-  // 2. Exact Color & Angle keywords:
+  // 2. Direct match against catalog photo definitions (ID, filename, aliases, label)
+  for (const def of BAG_PHOTO_DEFINITIONS) {
+    if (lower === def.id.toLowerCase() || lower.includes(def.id.toLowerCase())) return def.id;
+    if (lower === def.filename.toLowerCase() || lower.includes(def.filename.toLowerCase())) return def.id;
+    if (def.aliases && def.aliases.some(a => lower === a.toLowerCase() || lower.includes(a.toLowerCase()))) {
+      return def.id;
+    }
+  }
+
+  // 3. Exact Color & Angle keywords:
   // Dark Green angles
   if (lower.includes('dark green') || lower.includes('dark_green') || (lower.includes('green') && (lower.includes('sam') || lower.includes('clutch')))) {
     if (lower.includes('open') || lower.includes('interior') || lower.includes('inside')) return 'sam-handle-dark-green-open';
@@ -1068,22 +1088,22 @@ export function matchUploadedFileToBagId(fileName: string): string | null {
   // Burgundy angles
   if (lower.includes('burgundy') || lower.includes('wine') || lower.includes('maroon')) {
     if (lower.includes('side')) return 'sam-handle-burgundy-side';
-    if (lower.includes('front') || lower.includes('main')) return 'sam-handle-burgundy-front';
-    return 'sam-handle-burgundy-side';
+    if (lower.includes('open') || lower.includes('interior')) return 'sam-handle-burgundy-front';
+    return 'sam-handle-burgundy-front';
   }
 
   // Denim Blue angles
-  if (lower.includes('denim')) {
+  if (lower.includes('denim') || lower.includes('slate blue')) {
     if (lower.includes('side')) return 'sam-handle-denim-blue-side';
-    if (lower.includes('front') || lower.includes('main')) return 'sam-handle-denim-blue-front';
-    return 'sam-handle-denim-blue-side';
+    if (lower.includes('open') || lower.includes('interior')) return 'sam-handle-denim-blue-front';
+    return 'sam-handle-denim-blue-front';
   }
 
   // Navy Blue angles
   if (lower.includes('navy')) {
     if (lower.includes('side')) return 'sam-handle-navy-blue-side';
-    if (lower.includes('front') || lower.includes('main')) return 'sam-handle-navy-blue-front';
-    return 'sam-handle-navy-blue-side';
+    if (lower.includes('open') || lower.includes('interior')) return 'sam-handle-navy-blue-front';
+    return 'sam-handle-navy-blue-front';
   }
 
   // Chelsea Double angles

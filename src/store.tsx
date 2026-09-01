@@ -183,6 +183,7 @@ interface AppContextType {
     instagramUrl: string;
     tiktokUrl: string;
     brandHashtag: string;
+    instagramWidgetCode?: string;
   };
   updateSocialBrandConfig: (config: Partial<{
     instagramHandle: string;
@@ -190,6 +191,7 @@ interface AppContextType {
     instagramUrl: string;
     tiktokUrl: string;
     brandHashtag: string;
+    instagramWidgetCode?: string;
   }>) => void;
   // Google Sheets Direct OAuth & Sync
   googleUser: User | null;
@@ -1433,6 +1435,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     instagramUrl: string;
     tiktokUrl: string;
     brandHashtag: string;
+    instagramWidgetCode?: string;
   }>(() => {
     try {
       const saved = localStorage.getItem('hc_social_brand_config');
@@ -1443,7 +1446,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       tiktokHandle: '@hookandchain.crochet',
       instagramUrl: 'https://instagram.com',
       tiktokUrl: 'https://tiktok.com',
-      brandHashtag: '#HookAndChain'
+      brandHashtag: '#HookAndChain',
+      instagramWidgetCode: ''
     };
   });
 
@@ -1459,6 +1463,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     instagramUrl: string;
     tiktokUrl: string;
     brandHashtag: string;
+    instagramWidgetCode?: string;
   }>) => {
     setSocialBrandConfigState(prev => {
       const updated = { ...prev, ...config };

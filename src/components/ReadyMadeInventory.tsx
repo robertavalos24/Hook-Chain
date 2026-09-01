@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useAppContext, findMaterial } from '../store';
 import { 
   ShoppingBag, 
@@ -38,7 +38,8 @@ import { Material, Order } from '../types';
 import { ReadyMadeBagModal } from './ReadyMadeBagModal';
 import { StudioPhotoManager } from './StudioPhotoManager';
 import { resolveReadyMadeBagPhoto, resolveReadyMadeBagColor } from '../utils/bagPhotoResolver';
-import { cleanImageUrl, handleImageErrorFallback } from '../utils/bagPhotoRegistry';
+import { cleanImageUrl, handleImageErrorFallback, saveReadyMadeBagPhoto } from '../utils/bagPhotoRegistry';
+import { BagPhotoPickerModal } from './BagPhotoPickerModal';
 import { getReadyMadeBagFinancials, getReadyMadeBagRetailPrice } from '../utils/pricing';
 import { 
   findActiveReservationForBag, 
@@ -71,6 +72,8 @@ export function ReadyMadeInventory() {
   const [sortBy, setSortBy] = useState<'stock_desc' | 'stock_asc' | 'name_asc' | 'price_desc'>('stock_desc');
   const [recentlyAdjustedId, setRecentlyAdjustedId] = useState<string | null>(null);
   const [isStudioPhotoManagerOpen, setIsStudioPhotoManagerOpen] = useState(false);
+  const [selectedBagForPhotoPicker, setSelectedBagForPhotoPicker] = useState<Material | null>(null);
+  const [isDirectPhotoPickerOpen, setIsDirectPhotoPickerOpen] = useState(false);
 
   // Admin Reservation State
   const [reserveBagModalMaterial, setReserveBagModalMaterial] = useState<Material | null>(null);
@@ -86,6 +89,25 @@ export function ReadyMadeInventory() {
   const [reservationToast, setReservationToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
   const [viewingReservationOrder, setViewingReservationOrder] = useState<{ order: Order; bag: Material } | null>(null);
 
+  // Re-render when photos update in registry or storage
+  const [photoTick, setPhotoTick] = useState(0);
+  useEffect(() => {
+    let timeoutId: any = null;
+    const handler = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        setPhotoTick(t => t + 1);
+      }, 150);
+    };
+    window.addEventListener('hc-bag-photos-updated', handler);
+    window.addEventListener('hc-ready-made-photos-updated', handler);
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      window.removeEventListener('hc-bag-photos-updated', handler);
+      window.removeEventListener('hc-ready-made-photos-updated', handler);
+    };
+  }, []);
+
   // Extract all Ready-Made finished items from materials
   const readyMadeBags = useMemo(() => {
     return materials.filter(m => 
@@ -94,7 +116,7 @@ export function ReadyMadeInventory() {
       ['bag', 'strap', 'handle'].includes(m.retailType || '') ||
       (m.name && m.name.toLowerCase().includes('ready-made'))
     );
-  }, [materials]);
+  }, [materials, photoTick]);
 
   // Unique colors available across ready-made bags
   const availableColors = useMemo(() => {
@@ -705,6 +727,17 @@ export function ReadyMadeInventory() {
 
                 {/* Card Action Buttons (Top Right) */}
                 <div className="absolute top-2.5 right-2.5 flex items-center gap-1 z-10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBagForPhotoPicker(bag);
+                      setIsDirectPhotoPickerOpen(true);
+                    }}
+                    className="p-1.5 rounded-lg bg-white/90 hover:bg-amber-50 text-stone-700 hover:text-amber-800 shadow-xs transition-colors cursor-pointer"
+                    title="Match & Choose Photo from List"
+                  >
+                    <Camera size={13} />
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleOpenEdit(bag)}
@@ -1414,6 +1447,32 @@ export function ReadyMadeInventory() {
         <StudioPhotoManager
           isOpen={isStudioPhotoManagerOpen}
           onClose={() => setIsStudioPhotoManagerOpen(false)}
+        />
+      )}
+
+      {/* Bag Photo Match & Picker Modal */}
+      {selectedBagForPhotoPicker && (
+        <BagPhotoPickerModal
+          isOpen={isDirectPhotoPickerOpen}
+          onClose={() => {
+            setIsDirectPhotoPickerOpen(false);
+            setSelectedBagForPhotoPicker(null);
+          }}
+          currentPhotoUrl={
+            selectedBagForPhotoPicker.imageUrl || 
+            resolveReadyMadeBagPhoto(selectedBagForPhotoPicker, recipes, materials).imageUrl || 
+            ''
+          }
+          targetBagName={selectedBagForPhotoPicker.name}
+          targetColorway={resolveReadyMadeBagColor(selectedBagForPhotoPicker, materials).displayName}
+          materials={materials}
+          recipes={recipes}
+          onSelectPhoto={(url) => {
+            if (selectedBagForPhotoPicker) {
+              updateMaterial(selectedBagForPhotoPicker.id, { imageUrl: url });
+              saveReadyMadeBagPhoto(selectedBagForPhotoPicker.id, selectedBagForPhotoPicker.name, url);
+            }
+          }}
         />
       )}
     </div>

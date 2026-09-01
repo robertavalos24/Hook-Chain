@@ -233,7 +233,7 @@ export function resolveReadyMadeBagPhoto(
     };
   }
 
-  const { baseName, colorName, additions } = parseBagDetails(bag);
+  const { baseName, colorName, additions } = parseBagDetails(bag, materials);
   const bagId = (bag as any).id;
   const bagName = bag.name || baseName;
 
@@ -268,7 +268,30 @@ export function resolveReadyMadeBagPhoto(
     }
   }
 
-  // 3. If there is a recipe with an authentic user-uploaded image, use that
+  // 3. Check if there is a colorway-specific photo in the registry for this model and color
+  const cleanColor = (colorName || '').toLowerCase().trim();
+  const nameLower = (bag.name || baseName || '').toLowerCase();
+  
+  if (nameLower.includes('clutch') || nameLower.includes('sam')) {
+    if (cleanColor.includes('denim') || cleanColor.includes('slate blue')) {
+      const u = getBagPhotoUrl('sam-handle-denim-blue-front') || getBagPhotoUrl('sam-handle-denim-blue-side') || getBagPhotoUrl('sam-handle-denim-blue');
+      if (u) return { imageUrl: u, isCustom: true, filterClass: '', baseRecipeName: baseName, colorName: 'Denim Blue', label: bag.name || 'Sam Clutch - Denim Blue' };
+    }
+    if (cleanColor.includes('dark green') || cleanColor.includes('green') || cleanColor.includes('forest') || cleanColor.includes('emerald')) {
+      const u = getBagPhotoUrl('sam-handle-dark-green-front') || getBagPhotoUrl('sam-handle-dark-green');
+      if (u) return { imageUrl: u, isCustom: true, filterClass: '', baseRecipeName: baseName, colorName: 'Dark Green', label: bag.name || 'Sam Clutch - Dark Green' };
+    }
+    if (cleanColor.includes('burgundy') || cleanColor.includes('wine') || cleanColor.includes('maroon') || cleanColor.includes('cherry')) {
+      const u = getBagPhotoUrl('sam-handle-burgundy-front') || getBagPhotoUrl('sam-handle-burgundy-side') || getBagPhotoUrl('sam-handle-burgundy');
+      if (u) return { imageUrl: u, isCustom: true, filterClass: '', baseRecipeName: baseName, colorName: 'Burgundy', label: bag.name || 'Sam Clutch - Burgundy' };
+    }
+    if (cleanColor.includes('navy') || cleanColor.includes('midnight blue')) {
+      const u = getBagPhotoUrl('sam-handle-navy-blue-front') || getBagPhotoUrl('sam-handle-navy-blue-side') || getBagPhotoUrl('sam-handle-navy-blue');
+      if (u) return { imageUrl: u, isCustom: true, filterClass: '', baseRecipeName: baseName, colorName: 'Navy Blue', label: bag.name || 'Sam Clutch - Navy Blue' };
+    }
+  }
+
+  // 4. If there is a recipe with an authentic user-uploaded image, use that
   let matchedRecipe: Recipe | undefined = undefined;
   if (baseName) {
     matchedRecipe = recipes.find(r => r.name.toLowerCase() === baseName.toLowerCase());
@@ -291,8 +314,7 @@ export function resolveReadyMadeBagPhoto(
     }
   }
 
-  // 4. Check if we have a default studio catalog photo based on the model name
-  const nameLower = (bag.name || baseName || '').toLowerCase();
+  // 5. Check if we have a default studio catalog photo based on the model name
   let defaultCatalogPhoto = '';
   if (nameLower.includes('chelsea')) {
     if (nameLower.includes('double')) defaultCatalogPhoto = getChelseaPhoto('double') || CHELSEA_DOUBLE_PHOTO_BEIGE;
@@ -340,7 +362,7 @@ export function resolveBagGalleryPhotos(
   const bagId = bagOrRecipe.id || '';
   const bagName = bagOrRecipe.name || '';
 
-  // 1. Check if there are stored multi-photos for this specific ready-made bag
+  // 1. Direct bag or stored multi-photos for this specific ready-made bag
   if (bagId) {
     const multiReadyMade = getReadyMadeMultiPhotos(bagId);
     if (multiReadyMade && multiReadyMade.length > 0) {
@@ -368,12 +390,41 @@ export function resolveBagGalleryPhotos(
     }
   }
 
-  // 3. Determine base family name and effective color
+  // 3. Direct uploaded photo on bag object or in ready-made photo storage
+  const directBagPhoto = (bagOrRecipe.imageUrl && typeof bagOrRecipe.imageUrl === 'string' && bagOrRecipe.imageUrl.trim())
+    ? cleanImageUrl(bagOrRecipe.imageUrl)
+    : getReadyMadeBagPhoto(bagId, bagName);
+
+  // If bag has a direct authentic uploaded photo, use it as the primary photo
+  if (directBagPhoto) {
+    const gallery: BagGalleryItem[] = [{
+      id: `${bagId || 'bag'}-main`,
+      url: directBagPhoto,
+      label: 'Front View',
+      angle: 'front',
+      isCustom: true
+    }];
+
+    // Complement with side/interior angles from registry if available for this model & color
+    const { baseName, colorName } = parseBagDetails(bagOrRecipe, materials);
+    const effectiveColor = selectedColorway || colorName || '';
+    const effectiveModel = baseName || bagName;
+    const additionalAngles = getBagGalleryPhotos(effectiveModel, effectiveColor);
+    
+    additionalAngles.forEach(item => {
+      if (item.angle !== 'front' && !gallery.some(g => g.angle === item.angle)) {
+        gallery.push(item);
+      }
+    });
+
+    return gallery;
+  }
+
+  // 4. Retrieve multi-angle gallery from studio bagPhotoRegistry based on model & color
   const { baseName, colorName } = parseBagDetails(bagOrRecipe, materials);
   const effectiveColor = selectedColorway || colorName || 'Beige';
   const effectiveModel = baseName || bagName;
 
-  // 4. Retrieve multi-angle gallery from studio bagPhotoRegistry
   const registryGallery = getBagGalleryPhotos(effectiveModel, effectiveColor);
   if (registryGallery && registryGallery.length > 0) {
     return registryGallery;

@@ -1088,7 +1088,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                  </span>
                )}
              </motion.button>
-             {socialPosts.length > 0 && (
+             
                <motion.button whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }} layout
                  type="button"
                  onClick={() => setPortalMode('lookbook')}
@@ -1101,7 +1101,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                  <span>✨</span>
                  <span>Inspiration</span>
                </motion.button>
-             )}
+             
              <button
                type="button"
                onClick={() => setPortalMode('track')}
@@ -1181,20 +1181,18 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             <span>🛍️</span>
             <span>Ready-Made ({readyMadeBags.length})</span>
           </button>
-          {socialPosts.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setPortalMode('lookbook')}
-              className={`flex-1 min-w-fit px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 min-h-[44px] cursor-pointer snap-start ${
-                portalMode === 'lookbook'
-                  ? 'bg-stone-900 text-white shadow-sm'
-                  : 'bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <span>✨</span>
-              <span>Inspiration</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setPortalMode('lookbook')}
+            className={`flex-1 min-w-fit px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 min-h-[44px] cursor-pointer snap-start ${
+              portalMode === 'lookbook'
+                ? 'bg-stone-900 text-white shadow-sm'
+                : 'bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700 hover:bg-stone-50'
+            }`}
+          >
+            <span>✨</span>
+            <span>Inspiration</span>
+          </button>
           <button
             type="button"
             onClick={() => setPortalMode('track')}
@@ -1320,7 +1318,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       className="w-full py-3.5 px-4 bg-stone-900 dark:bg-stone-100 hover:bg-stone-800 text-white dark:text-stone-900 rounded-xl font-bold text-sm shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <ShoppingBag size={18} />
-                      <span>Proceed to Checkout — ${finalPrice.toFixed(2)}</span>
+                      <span>Proceed to Checkout</span>
                     </button>
                   ) : (
                     <button
@@ -1328,11 +1326,11 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       className="w-full py-3.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold text-sm shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <CheckCircle2 size={18} />
-                      <span>Complete Purchase — ${(finalPrice + shippingFee).toFixed(2)}</span>
+                      <span>Place Order</span>
                     </button>
                   )}
                   <p className="text-[11px] text-center text-stone-400 mt-2 font-medium">
-                    {activeStep < 4 ? 'You will review shipping & payment details on the next step.' : 'Instant order confirmation & secure receipt provided.'}
+                    {activeStep < 4 ? 'You will review shipping details on the next step.' : 'Instant order confirmation will be sent to your email.'}
                   </p>
                 </div>
 
@@ -2345,7 +2343,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   className="w-full bg-stone-900 text-white rounded-xl py-4 font-bold shadow-md hover:bg-stone-800 transition-all active:scale-[0.98] flex items-center justify-center gap-2 text-lg cursor-pointer"
                 >
                   <ShoppingBag size={20} />
-                  <span>Complete Purchase & Place Order — ${(finalPrice + shippingFee).toFixed(2)}</span>
+                  <span>Place Order</span>
                 </button>
                 <p className="text-center text-xs text-stone-400 mt-4 font-medium">
                   {paymentLink ? 'Instant payment link & order receipt provided immediately upon placement.' : 'Instant order confirmation will be sent to your email and saved for creation!'}
@@ -2789,7 +2787,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
 
       {/* Floating Action / Price Bar for Mobile Devices */}
       {portalMode === 'commission' && !submittedOrder && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-stone-200 px-4 py-3 z-30 shadow-md flex items-center justify-between gap-3">
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-md border-t border-stone-200 px-4 py-3 z-30 shadow-md flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div 
               className={`w-8 h-8 rounded-full shadow-inner border border-stone-300 shrink-0 `}
@@ -3025,7 +3023,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                     <span>
                       {deliveryMethod === 'pickup' 
                         ? 'Reserve for Free Local Pickup' 
-                        : `Complete Purchase & Pay — $${((((checkoutBag?.retailSurcharge || 0) > 0 ? (checkoutBag?.retailSurcharge || 0) : (checkoutBag?.unitCost || 0))) + shippingFee).toFixed(2)}`}
+                        : `Place Order`}
                     </span>
                   </button>
                   <p className="text-center text-xs text-stone-400 mt-2.5 font-medium">

@@ -7,7 +7,8 @@ import {
   writeBatch, 
   deleteDoc,
   onSnapshot,
-  Unsubscribe
+  Unsubscribe,
+  disableNetwork
 } from 'firebase/firestore';
 import { db, collections } from './firebase';
 
@@ -45,6 +46,7 @@ function handleFirebaseError(err: any, context: string) {
       if (typeof window !== 'undefined' && window.sessionStorage) {
         window.sessionStorage.setItem('hc_firestore_quota_exhausted', 'true');
       }
+      disableNetwork(db).catch(() => {});
     } catch (e) {}
     console.warn(`[Firebase Firestore Quota] ${context}: Daily free-tier write/read quota reached. App is safely running in local fallback mode.`);
   } else {

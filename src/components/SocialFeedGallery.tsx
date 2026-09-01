@@ -1,6 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAppContext } from '../store';
 import { SocialFeedPost } from '../types';
+
+const WidgetEmbed = ({ html }: { html: string }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.innerHTML = '';
+      try {
+        const fragment = document.createRange().createContextualFragment(html);
+        ref.current.appendChild(fragment);
+      } catch (err) {
+        console.error('Failed to parse widget HTML', err);
+      }
+    }
+  }, [html]);
+  return <div ref={ref} className="w-full social-widget-container" />;
+};
+
 import { 
   Instagram, 
   ExternalLink, 
@@ -160,6 +177,13 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
           </button>
         </div>
       </div>
+
+      {/* Live Instagram Embed Widget */}
+      {socialBrandConfig.instagramWidgetCode && (activePlatformFilter === 'all' || activePlatformFilter === 'instagram') && (
+        <div className="mb-10 w-full overflow-hidden rounded-3xl border border-stone-200 dark:border-stone-800 shadow-sm bg-white dark:bg-stone-900">
+          <WidgetEmbed html={socialBrandConfig.instagramWidgetCode} />
+        </div>
+      )}
 
       {/* Grid of Social Reels & Posts */}
       {filteredPosts.length === 0 ? (

@@ -24,6 +24,7 @@ import { compressAndReadImage } from '../utils/imageUtils';
 import { calculate70PercentMarginPrice } from '../utils/pricing';
 import { cleanImageUrl, handleImageErrorFallback } from '../utils/bagPhotoRegistry';
 import { BagPatternManager } from './BagPatternManager';
+import { BagPhotoPickerModal } from './BagPhotoPickerModal';
 
 // Category sort priority helper: Hardware (1) -> Accessories (2) -> Fabric (3) -> Yarn (4) -> Others (5)
 export function getMaterialCategoryPriority(cat: string = ''): number {
@@ -88,6 +89,7 @@ export function Recipes() {
 
   // Image State
   const [imageUrl, setImageUrl] = useState('');
+  const [isPhotoPickerOpen, setIsPhotoPickerOpen] = useState(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
   const [recipeToDelete, setRecipeToDelete] = useState<Recipe | null>(null);
 
@@ -233,8 +235,7 @@ export function Recipes() {
         notes: notes.trim(),
         isHidden,
         isLocked,
-        imageUrl: finalImageUrl,
-        colorwayImages: undefined
+        imageUrl: finalImageUrl
       });
       setSaveSuccessMessage(`Recipe "${name.trim()}" updated successfully! (Price: $${validRetailPrice.toFixed(2)})`);
     } else {
@@ -245,8 +246,7 @@ export function Recipes() {
         notes: notes.trim(),
         isHidden,
         isLocked,
-        imageUrl: finalImageUrl,
-        colorwayImages: undefined
+        imageUrl: finalImageUrl
       });
       setSaveSuccessMessage(`Recipe "${name.trim()}" created successfully! (Price: $${validRetailPrice.toFixed(2)})`);
     }
@@ -587,13 +587,22 @@ export function Recipes() {
                         accept="image/*" 
                         className="hidden" 
                       />
-                      <button
-                        type="button"
-                        onClick={() => coverFileInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-stone-300 rounded-lg text-xs font-medium text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer shadow-2xs"
-                      >
-                        <Upload size={12} /> Upload Photo
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsPhotoPickerOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg text-xs font-bold text-amber-900 transition-colors cursor-pointer shadow-2xs"
+                        >
+                          <ImageIcon size={12} className="text-amber-700" /> Choose from Photo List
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => coverFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-stone-300 rounded-lg text-xs font-medium text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer shadow-2xs"
+                        >
+                          <Upload size={12} /> Upload Photo
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1098,6 +1107,18 @@ export function Recipes() {
           </div>
         </div>
       )}
+      {/* Studio Bag Photo Picker Modal */}
+      <BagPhotoPickerModal
+        isOpen={isPhotoPickerOpen}
+        onClose={() => setIsPhotoPickerOpen(false)}
+        currentPhotoUrl={imageUrl}
+        targetBagName={name || 'Recipe Blueprint'}
+        materials={materials}
+        recipes={recipes}
+        onSelectPhoto={(url) => {
+          setImageUrl(url);
+        }}
+      />
     </div>
   );
 }

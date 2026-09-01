@@ -46,13 +46,13 @@ export function BagPhotoGallery({
   // Normalize photo list
   const effectivePhotos: BagGalleryItem[] = React.useMemo(() => {
     if (photos && photos.length > 0) {
-      return photos;
+      return [photos[0]]; // Only keep the primary view
     }
     if (fallbackUrl) {
       return [{
         id: 'fallback-0',
         url: fallbackUrl,
-        label: 'Front View',
+        label: 'Primary View',
         angle: 'front'
       }];
     }
@@ -183,14 +183,6 @@ export function BagPhotoGallery({
               referrerPolicy="no-referrer"
             />
           </AnimatePresence>
-
-          {/* Top Left: Angle Badge */}
-          {showAngleBadges && currentPhoto && (
-            <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-stone-900/80 dark:bg-stone-950/80 backdrop-blur-md text-white px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-xs border border-white/10">
-              {getAngleIcon(currentPhoto.angle)}
-              <span>{getAngleFriendlyLabel(currentPhoto.angle, currentPhoto.label)}</span>
-            </div>
-          )}
 
           {/* Top Right: Fullscreen Zoom Trigger */}
           {showZoomModal && (
