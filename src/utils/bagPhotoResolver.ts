@@ -1,5 +1,8 @@
 import { Recipe, Material } from '../types';
 import { getReadyMadeBagPhoto, saveReadyMadeBagPhoto, cleanImageUrl } from './bagPhotoRegistry';
+import { getYarnColorSwatch, cleanCustomerColorName } from './imageUtils';
+import { getMaterialColorSwatch } from './colorSwatchHelper';
+import { isPremiumYarn } from './pricing';
 import {
   CHELSEA_PHOTO_BEIGE,
   CHELSEA_MINI_PHOTO_BEIGE,
@@ -20,10 +23,43 @@ export interface ResolvedBagPhoto {
   label: string;
 }
 
+export interface ReadyMadeBagColorInfo {
+  colorName: string;
+  displayName: string;
+  hasColor: boolean;
+  swatch: {
+    bg: string;
+    border?: string;
+    isPattern?: boolean;
+    isLight?: boolean;
+    hex?: string;
+  };
+  matchedYarn?: Material;
+  isPremium?: boolean;
+}
+
 /**
- * Parses bag metadata (Base Bag, Color/Yarn, Additions) from bag description or name
+ * Common color keywords for pattern matching
  */
-export function parseBagDetails(bag: { name?: string; description?: string }): {
+const COMMON_COLORS = [
+  'burgundy', 'wine', 'maroon', 'cherry', 'ruby', 'crimson', 'red', 'brick', 'bordeaux',
+  'sage green', 'sage', 'olive green', 'olive', 'forest green', 'forest', 'emerald', 'mint', 'eucalyptus', 'moss', 'seafoam', 'green',
+  'dusty rose', 'blush pink', 'blush', 'baby pink', 'dusty pink', 'rose', 'pink', 'coral', 'salmon', 'peach', 'mauve', 'magenta',
+  'beige', 'cream', 'oatmeal', 'sand', 'tan', 'camel', 'taupe', 'ecru', 'ivory', 'linen', 'vanilla', 'khaki',
+  'navy blue', 'navy', 'royal blue', 'sky blue', 'baby blue', 'dusty blue', 'slate blue', 'denim', 'cobalt', 'teal', 'cyan', 'aqua', 'blue', 'ocean',
+  'black', 'charcoal', 'onyx', 'midnight', 'white', 'off white', 'snow', 'silver', 'grey', 'gray', 'slate', 'ash',
+  'mustard yellow', 'mustard', 'lemon', 'gold', 'light gold', 'yellow', 'orange', 'rust', 'terracotta', 'caramel', 'copper', 'amber',
+  'lavender', 'lilac', 'violet', 'purple', 'plum', 'amethyst', 'orchid',
+  'chocolate', 'coffee', 'mocha', 'brown', 'chestnut', 'cinnamon'
+];
+
+/**
+ * Parses bag metadata (Base Bag, Color/Yarn, Additions) from bag description, name, or materials
+ */
+export function parseBagDetails(
+  bag: { name?: string; description?: string; usedMaterials?: any[] },
+  materials: Material[] = []
+): {
   baseName: string;
   colorName: string;
   additions: string;
@@ -39,21 +75,29 @@ export function parseBagDetails(bag: { name?: string; description?: string }): {
       const trimmed = line.trim();
       if (trimmed.startsWith('Base Bag:')) {
         baseName = trimmed.replace('Base Bag:', '').trim();
-      } else if (trimmed.startsWith('Color/Yarn:') || trimmed.startsWith('Color:') || trimmed.startsWith('Yarn:')) {
-        colorName = trimmed.replace(/^(Color\/Yarn:|Color:|Yarn:)/, '').trim();
+      } else if (trimmed.startsWith('Color/Yarn:') || trimmed.startsWith('Color:') || trimmed.startsWith('Yarn:') || trimmed.startsWith('Colorway:')) {
+        colorName = trimmed.replace(/^(Color\/Yarn:|Color:|Yarn:|Colorway:)/, '').trim();
       } else if (trimmed.startsWith('Additions:')) {
         additions = trimmed.replace('Additions:', '').trim();
       }
     }
   }
 
-  // 2. Fall back to parsing title: e.g. "Sam Clutch - Burgundy" or "Chelsea Mini (Burgundy)"
+  // 2. Check usedMaterials if available
+  if (!colorName && bag.usedMaterials && Array.isArray(bag.usedMaterials)) {
+    const yarnItem = bag.usedMaterials.find(it => it.category === 'Yarn' || it.isYarn || it.unit === 'skeins');
+    if (yarnItem && yarnItem.name) {
+      colorName = yarnItem.name.replace(/yarn/i, '').trim();
+    }
+  }
+
+  // 3. Fall back to parsing title: e.g. "Sam Clutch - Burgundy" or "Chelsea Mini (Burgundy)"
   if (!baseName || !colorName) {
     const rawName = bag.name || '';
     if (rawName.includes(' - ')) {
       const parts = rawName.split(' - ');
       if (!baseName) baseName = parts[0].trim();
-      if (!colorName && parts[1]) colorName = parts[1].replace(/yarn/i, '').trim();
+      if (!colorName && parts[1]) colorName = parts.slice(1).join(' - ').replace(/yarn/i, '').trim();
     } else if (rawName.includes('(') && rawName.includes(')')) {
       const match = rawName.match(/^(.*?)\s*\((.*?)\)$/);
       if (match) {
@@ -65,7 +109,97 @@ export function parseBagDetails(bag: { name?: string; description?: string }): {
     }
   }
 
-  return { baseName, colorName, additions };
+  // 4. Try matching against available yarn materials in inventory
+  if (!colorName && materials.length > 0) {
+    const bagText = `${bag.name || ''} ${bag.description || ''}`.toLowerCase();
+    const yarns = materials.filter(m => m.category === 'Yarn' || m.unit === 'skeins');
+    for (const y of yarns) {
+      const cleanYarn = cleanCustomerColorName(y.name).toLowerCase();
+      if (cleanYarn && cleanYarn.length > 2 && bagText.includes(cleanYarn)) {
+        colorName = cleanCustomerColorName(y.name);
+        break;
+      }
+    }
+  }
+
+  // 5. Try matching against known common colors dictionary
+  if (!colorName) {
+    const bagText = `${bag.name || ''} ${bag.description || ''}`.toLowerCase();
+    for (const col of COMMON_COLORS) {
+      const regex = new RegExp(`\\b${col}\\b`, 'i');
+      if (regex.test(bagText)) {
+        colorName = col.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        break;
+      }
+    }
+  }
+
+  return { baseName, colorName: cleanCustomerColorName(colorName), additions };
+}
+
+/**
+ * Returns comprehensive colorway and visual swatch info for any Ready-Made Bag
+ */
+export function resolveReadyMadeBagColor(
+  bag?: Partial<Material> | { name?: string; description?: string; colorHex?: string; imageUrl?: string; usedMaterials?: any[] } | null,
+  materials: Material[] = []
+): ReadyMadeBagColorInfo {
+  if (!bag) {
+    const defaultSwatch = getYarnColorSwatch('Beige');
+    return {
+      colorName: 'Beige',
+      displayName: 'Standard Beige',
+      hasColor: false,
+      swatch: defaultSwatch,
+    };
+  }
+
+  const { colorName } = parseBagDetails(bag, materials);
+  const cleanName = cleanCustomerColorName(colorName);
+  
+  // Find matching yarn material in inventory if any
+  let matchedYarn: Material | undefined = undefined;
+  if (materials.length > 0) {
+    const yarns = materials.filter(m => m.category === 'Yarn' || m.unit === 'skeins');
+    if (cleanName && cleanName !== 'Standard') {
+      matchedYarn = yarns.find(y => 
+        cleanCustomerColorName(y.name).toLowerCase() === cleanName.toLowerCase() ||
+        y.name.toLowerCase().includes(cleanName.toLowerCase())
+      );
+    }
+    if (!matchedYarn && bag.name) {
+      matchedYarn = yarns.find(y => 
+        bag.name!.toLowerCase().includes(cleanCustomerColorName(y.name).toLowerCase())
+      );
+    }
+  }
+
+  // Determine explicit color hex if any
+  const explicitHex = (bag as any).colorHex || (matchedYarn?.colorHex);
+  let swatch: any = explicitHex ? { bg: explicitHex, hex: explicitHex } : (matchedYarn ? getMaterialColorSwatch(matchedYarn) : null);
+  
+  if (!swatch) {
+    swatch = getYarnColorSwatch(cleanName !== 'Standard' ? cleanName : (bag.name || ''));
+  }
+
+  const hasColor = Boolean(cleanName && cleanName !== 'Standard' && cleanName.toLowerCase() !== (bag.name || '').toLowerCase());
+  const displayName = hasColor ? cleanName : (cleanName !== 'Standard' ? cleanName : 'As Shown');
+  const isPremium = matchedYarn ? isPremiumYarn(matchedYarn) : false;
+
+  return {
+    colorName: cleanName !== 'Standard' ? cleanName : displayName,
+    displayName,
+    hasColor,
+    swatch: {
+      bg: (swatch as any).bg || (swatch as any).hex || '#D8C3A5',
+      border: (swatch as any).border || '#C2AC8F',
+      isPattern: (swatch as any).isPattern,
+      isLight: (swatch as any).isLight,
+      hex: (swatch as any).hex || (swatch as any).bg
+    },
+    matchedYarn,
+    isPremium
+  };
 }
 
 /**

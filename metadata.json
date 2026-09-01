@@ -1,6 +1,6 @@
 {
-  "name": "Hook & Chain Dashboard",
-  "description": "Inventory, recipe, and order management dashboard for a crochet business.",
+  "name": "Hook & Chain",
+  "description": "Handcrafted crochet bags, custom artisan commissions, and slow fashion atelier.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

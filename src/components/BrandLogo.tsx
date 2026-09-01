@@ -37,11 +37,11 @@ export function BrandLogo({
         src={imageSrc}
         alt={altText}
         referrerPolicy="no-referrer"
-        className={`${heightClasses[size]} object-contain select-none transition-transform hover:scale-[1.02] duration-200`}
+        className={`${heightClasses[size]} object-contain select-none transition-transform hover:scale-[1.02] duration-200 rounded-xl bg-white p-1 shadow-2xs border border-stone-100/90`}
         loading="eager"
       />
       {showSubtitle && (
-        <span className="text-[11px] tracking-widest uppercase font-medium text-stone-400 dark:text-stone-500 mt-1">
+        <span className="text-[11px] tracking-widest uppercase font-medium text-stone-500 mt-1">
           {subtitleText}
         </span>
       )}
@@ -50,7 +50,7 @@ export function BrandLogo({
 }
 
 /**
- * Compact Icon / Favicon badge with smooth border & background
+ * Compact Icon / Favicon badge with pure white background & crisp border
  */
 export function BrandIconBadge({
   size = 36,
@@ -65,7 +65,7 @@ export function BrandIconBadge({
     <div
       onClick={onClick}
       style={{ width: size, height: size }}
-      className={`rounded-xl bg-white/90 dark:bg-stone-800/90 border border-stone-200/80 dark:border-stone-700/80 p-1 flex items-center justify-center shadow-xs shrink-0 overflow-hidden ${
+      className={`rounded-xl bg-white border border-stone-200/90 p-1 flex items-center justify-center shadow-xs shrink-0 overflow-hidden ${
         onClick ? 'cursor-pointer hover:border-teal-400 transition-colors' : ''
       } ${className}`}
     >

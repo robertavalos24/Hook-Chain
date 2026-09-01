@@ -402,14 +402,16 @@ export function Materials() {
   };
 
   const handleBulkUpdateBrand = (newBrand: string, newPremium?: number) => {
+    const finalPrem = newPremium !== undefined && newPremium > 0 ? newPremium : 0;
     selectedMaterialIds.forEach(id => {
       updateMaterial(id, { 
         brand: newBrand || undefined,
-        premiumSurcharge: newPremium !== undefined && newPremium > 0 ? newPremium : undefined,
-        brandPremium: newPremium !== undefined && newPremium > 0 ? newPremium : undefined
+        premiumSurcharge: finalPrem,
+        brandPremium: finalPrem,
+        retailSurcharge: finalPrem
       });
     });
-    setSaveNotification(`✓ Updated brand "${newBrand}" for ${selectedMaterialIds.size} items`);
+    setSaveNotification(`✓ Updated brand "${newBrand}" and synced surcharge ($${finalPrem.toFixed(2)}) for ${selectedMaterialIds.size} items`);
     setTimeout(() => setSaveNotification(null), 3500);
     setSelectedMaterialIds(new Set());
   };
@@ -648,8 +650,9 @@ export function Materials() {
     setYarnType(material.yarnType || inferYarnType(material));
     
     const effPrem = getMaterialBrandPremium(material);
-    setPremiumSurcharge(effPrem > 0 ? effPrem.toString() : (material.premiumSurcharge !== undefined ? material.premiumSurcharge.toString() : ''));
-    setRetailSurcharge(material.retailSurcharge !== undefined ? material.retailSurcharge.toString() : '');
+    const surchargeStr = effPrem > 0 ? effPrem.toString() : (material.premiumSurcharge !== undefined ? material.premiumSurcharge.toString() : (material.retailSurcharge !== undefined ? material.retailSurcharge.toString() : ''));
+    setPremiumSurcharge(surchargeStr);
+    setRetailSurcharge(surchargeStr);
     setLink(material.link || '');
     setDescription(material.description || '');
     setImageUrl(material.imageUrl || '');
@@ -677,6 +680,11 @@ export function Materials() {
     setIsUploadingImage(false);
   };
 
+  const handleSurchargeChange = (val: string) => {
+    setPremiumSurcharge(val);
+    setRetailSurcharge(val);
+  };
+
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !unitCost || !stock || !unit) return;
@@ -693,8 +701,8 @@ export function Materials() {
     const parsedPkgPrice = parseFloat(packagePrice);
     const finalPkgPrice = !isNaN(parsedPkgPrice) && parsedPkgPrice > 0 ? parsedPkgPrice : undefined;
 
-    const parsedPremium = premiumSurcharge !== '' ? parseFloat(premiumSurcharge) || 0 : undefined;
-    const parsedRetailAddon = retailSurcharge !== '' ? parseFloat(retailSurcharge) || 0 : undefined;
+    const rawSurcharge = premiumSurcharge !== '' ? premiumSurcharge : retailSurcharge;
+    const parsedSurcharge = rawSurcharge !== '' ? Math.max(0, parseFloat(rawSurcharge) || 0) : 0;
     
     const parsedGrams = gramsPerUnit !== '' ? parseFloat(gramsPerUnit) : undefined;
     const finalGrams = !isNaN(parsedGrams as number) && parsedGrams! > 0 ? parsedGrams : undefined;
@@ -711,9 +719,9 @@ export function Materials() {
       unit,
       lowStockThreshold: parseFloat(lowStockThreshold) || 5,
       yarnType: finalCategory === 'Yarn' ? yarnType : undefined,
-      premiumSurcharge: parsedPremium,
-      brandPremium: parsedPremium,
-      retailSurcharge: parsedRetailAddon,
+      premiumSurcharge: parsedSurcharge,
+      brandPremium: parsedSurcharge,
+      retailSurcharge: parsedSurcharge,
       link: link.trim() || undefined,
       purchasePackageType: purchasePackageType !== 'single' ? purchasePackageType : undefined,
       packageQuantity: finalPkgQty,
@@ -751,8 +759,9 @@ export function Materials() {
       if (matBrand && matBrand.toLowerCase() === targetBrandForTier.toLowerCase()) {
         updateMaterial(m.id, {
           brand: targetBrandForTier,
-          premiumSurcharge: val > 0 ? val : undefined,
-          brandPremium: val > 0 ? val : undefined
+          premiumSurcharge: val > 0 ? val : 0,
+          brandPremium: val > 0 ? val : 0,
+          retailSurcharge: val > 0 ? val : 0
         });
       }
     });
@@ -1740,14 +1749,7 @@ export function Materials() {
                           type="button"
                           onClick={() => {
                             setBrand(b);
-                            const preset = BRAND_PRESETS[b];
-                            if (preset && preset.suggestedPremium > 0 && (!premiumSurcharge || premiumSurcharge === '0')) {
-                              setPremiumSurcharge(preset.suggestedPremium.toString());
-
-                          }
                           }}
-
-
                           className={`text-[11px] px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer border ${
                             isSelected
                               ? 'bg-amber-900 text-white border-amber-900'
@@ -1761,10 +1763,10 @@ export function Materials() {
                   </div>
                 </div>
 
-                {/* Premium Price Surcharge Input */}
+                {/* Premium Price Surcharge / Retail Add-on Input */}
                 <div>
                   <label className="block text-[11px] font-bold text-stone-700 uppercase tracking-wider mb-1">
-                    Premium Price Surcharge ($)
+                    Premium Surcharge / Retail Add-on Price ($)
                   </label>
                   <div className="relative">
                     <span className="absolute left-3 top-2.5 text-stone-400 font-bold text-xs">$</span>
@@ -1773,19 +1775,19 @@ export function Materials() {
                       step="any"
                       min="0"
                       value={premiumSurcharge}
-                      onChange={e => setPremiumSurcharge(e.target.value)}
+                      onChange={e => handleSurchargeChange(e.target.value)}
                       placeholder="0.00"
                       className="w-full pl-7 pr-3 py-2 bg-white border border-amber-200 rounded-xl text-sm font-bold text-amber-950 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
                     />
                   </div>
                   <p className="text-[11px] text-stone-500 mt-1">
-                    Added to the retail bag price when a customer selects this brand or material.
+                    Directly connects to the retail add-on price and automatically transfers over to the customer ordering & purchasing pages ($0 = included).
                   </p>
 
                   {/* Quick Surcharge Presets */}
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {[
-                      { val: '0', label: '$0.00 (Standard)' },
+                      { val: '0', label: '$0.00 (Basic/Included)' },
                       { val: '5', label: '+$5.00' },
                       { val: '10', label: '+$10.00 (Popular)' },
                       { val: '15', label: '+$15.00 (Luxury)' },
@@ -1794,9 +1796,9 @@ export function Materials() {
                       <button
                         key={p.val}
                         type="button"
-                        onClick={() => setPremiumSurcharge(p.val)}
+                        onClick={() => handleSurchargeChange(p.val)}
                         className={`text-[10px] px-2 py-0.8 rounded-md font-semibold transition-colors cursor-pointer border ${
-                          premiumSurcharge === p.val
+                          (premiumSurcharge === p.val || (p.val === '0' && (!premiumSurcharge || premiumSurcharge === '0')))
                             ? 'bg-amber-800 text-white border-amber-800'
                             : 'bg-white text-amber-900 border-amber-200/80 hover:bg-amber-50'
                         }`}
@@ -1996,11 +1998,11 @@ export function Materials() {
                     step="any"
                     min="0"
                     value={retailSurcharge}
-                    onChange={e => setRetailSurcharge(e.target.value)}
+                    onChange={e => handleSurchargeChange(e.target.value)}
                     placeholder="0.00"
                     className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-stone-500"
                   />
-                  <span className="text-[10px] text-stone-400 mt-1 block">Optional secondary add-on</span>
+                  <span className="text-[10px] text-stone-400 mt-1 block">Automatically linked with Premium Surcharge</span>
                 </div>
 
                 <div>

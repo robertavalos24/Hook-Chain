@@ -87,13 +87,13 @@ export const BRAND_PRESETS: Record<string, BrandPresetInfo> = {
   },
   'Hobbii': {
     name: 'Hobbii',
-    suggestedPremium: 5,
+    suggestedPremium: 0,
     description: 'Imported European luxury cotton & ribbon',
     badge: { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200' }
   },
   'Hook&Chain Studio': {
     name: 'Hook&Chain Studio',
-    suggestedPremium: 10,
+    suggestedPremium: 0,
     description: 'Custom curated atelier luxury materials & metalware',
     badge: { bg: 'bg-amber-100/70', text: 'text-amber-900', border: 'border-amber-300' }
   }
@@ -117,6 +117,7 @@ export function inferBrand(material?: Material | null): string | undefined {
 
 /**
  * Returns the effective premium surcharge for a brand / material.
+ * For raw materials and yarns, this directly represents the retail add-on price.
  */
 export function getMaterialBrandPremium(material?: Material | null, allMaterials?: Material[]): number {
   if (!material) return 0;
@@ -125,17 +126,16 @@ export function getMaterialBrandPremium(material?: Material | null, allMaterials
                       ['bag', 'strap', 'handle'].includes(material.retailType || '') ||
                       (material.name && material.name.toLowerCase().includes('ready-made'));
 
-  if (typeof material.premiumSurcharge === 'number' && material.premiumSurcharge > 0) {
-    return material.premiumSurcharge;
-  }
-  if (typeof material.brandPremium === 'number' && material.brandPremium > 0) {
-    return material.brandPremium;
-  }
-
   // Ready made bags store their retail sale price in retailSurcharge ($80, $100 etc.).
   // This must NEVER be treated as a brand premium surcharge!
   // A ready-made bag only has a premium surcharge if its underlying yarn/materials are premium.
   if (isReadyMade) {
+    if (typeof material.premiumSurcharge === 'number' && material.premiumSurcharge > 0) {
+      return material.premiumSurcharge;
+    }
+    if (typeof material.brandPremium === 'number' && material.brandPremium > 0) {
+      return material.brandPremium;
+    }
     if (allMaterials && allMaterials.length > 0) {
       const desc = material.description || '';
       let yarnName = '';
@@ -163,27 +163,30 @@ export function getMaterialBrandPremium(material?: Material | null, allMaterials
     return 0;
   }
 
-  if (typeof material.retailSurcharge === 'number' && material.retailSurcharge > 0) {
-    return material.retailSurcharge;
+  // Priority for raw materials / yarns / add-ons:
+  // 1. Explicit premiumSurcharge (if set, return it directly — including 0)
+  if (typeof material.premiumSurcharge === 'number') {
+    return Math.max(0, material.premiumSurcharge);
   }
+  // 2. Explicit retailSurcharge (synced as retail add-on price)
+  if (typeof material.retailSurcharge === 'number') {
+    return Math.max(0, material.retailSurcharge);
+  }
+  // 3. Explicit brandPremium
+  if (typeof material.brandPremium === 'number') {
+    return Math.max(0, material.brandPremium);
+  }
+
   return 0;
 }
 
 /**
- * Returns whether a material / yarn is in the Premium tier (has custom customer surcharge or luxury classification).
+ * Returns whether a material / yarn is in the Premium tier.
+ * A material is only premium if it has a configured surcharge > 0.
  */
 export function isPremiumYarn(material?: Material | null): boolean {
   if (!material) return false;
-  if (getMaterialBrandPremium(material) > 0) return true;
-  const lowerName = (material.name || '').toLowerCase();
-  const lowerType = (material.yarnType || '').toLowerCase();
-  if (lowerType.includes('specialty') || lowerType.includes('novelty') || lowerType.includes('luxury')) {
-    return true;
-  }
-  if (lowerName.includes('shimmer') || lowerName.includes('metallic') || lowerName.includes('sequin') || lowerName.includes('gold') || lowerName.includes('silver')) {
-    return true;
-  }
-  return false;
+  return getMaterialBrandPremium(material) > 0;
 }
 
 /**

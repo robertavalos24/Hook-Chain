@@ -33,6 +33,9 @@
     </pattern>
   </defs>
 
+  <!-- Crisp White Background -->
+  <rect width="256" height="160" rx="20" fill="#FFFFFF" />
+
   <!-- Main Knitted Lettering: H & C -->
   <g filter="url(#yarnShadowIcon)">
     <text x="128" y="90" 

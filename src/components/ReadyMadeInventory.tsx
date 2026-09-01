@@ -19,20 +19,40 @@ import {
   EyeOff,
   CheckCircle2,
   AlertCircle,
-  TrendingUp
+  TrendingUp,
+  Bookmark,
+  Clock,
+  User,
+  Mail,
+  Phone,
+  ShieldCheck,
+  Timer,
+  CheckCheck,
+  XCircle,
+  Calendar,
+  MapPin,
+  X
 } from 'lucide-react';
-import { Material } from '../types';
+import { Material, Order } from '../types';
 import { ReadyMadeBagModal } from './ReadyMadeBagModal';
-import { resolveReadyMadeBagPhoto } from '../utils/bagPhotoResolver';
+import { resolveReadyMadeBagPhoto, resolveReadyMadeBagColor } from '../utils/bagPhotoResolver';
 import { cleanImageUrl, handleImageErrorFallback } from '../utils/bagPhotoRegistry';
 import { getReadyMadeBagFinancials, getReadyMadeBagRetailPrice } from '../utils/pricing';
+import { 
+  findActiveReservationForBag, 
+  getReservationStatus, 
+  createReservationExpiry, 
+  RESERVATION_HOLD_HOURS 
+} from '../utils/reservations';
 
 export function ReadyMadeInventory() {
   const { 
     materials, 
     recipes, 
+    orders,
     updateMaterial, 
     deleteMaterial,
+    updateOrder,
     hideSoldOutReadyMadeBags,
     setHideSoldOutReadyMadeBags,
     addOrder
@@ -43,10 +63,25 @@ export function ReadyMadeInventory() {
   const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
   const [materialToDelete, setMaterialToDelete] = useState<Material | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'sold_out'>('all');
+  const [stockFilter, setStockFilter] = useState<'all' | 'in_stock' | 'sold_out' | 'reserved'>('all');
   const [retailTypeFilter, setRetailTypeFilter] = useState<'all' | 'bag' | 'strap' | 'handle'>('all');
+  const [colorFilter, setColorFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'stock_desc' | 'stock_asc' | 'name_asc' | 'price_desc'>('stock_desc');
   const [recentlyAdjustedId, setRecentlyAdjustedId] = useState<string | null>(null);
+
+  // Admin Reservation State
+  const [reserveBagModalMaterial, setReserveBagModalMaterial] = useState<Material | null>(null);
+  const [adminCustomerName, setAdminCustomerName] = useState('');
+  const [adminCustomerEmail, setAdminCustomerEmail] = useState('');
+  const [adminCustomerPhone, setAdminCustomerPhone] = useState('');
+  const [adminDeliveryPreference, setAdminDeliveryPreference] = useState<'pickup' | 'shipping' | 'undecided'>('pickup');
+  const [adminShippingAddress, setAdminShippingAddress] = useState('');
+  const [adminHoldHours, setAdminHoldHours] = useState<number>(48);
+  const [adminCustomHours, setAdminCustomHours] = useState<string>('');
+  const [adminReserveNotes, setAdminReserveNotes] = useState('');
+  const [isSubmittingReservation, setIsSubmittingReservation] = useState(false);
+  const [reservationToast, setReservationToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
+  const [viewingReservationOrder, setViewingReservationOrder] = useState<{ order: Order; bag: Material } | null>(null);
 
   // Extract all Ready-Made finished items from materials
   const readyMadeBags = useMemo(() => {
@@ -58,6 +93,18 @@ export function ReadyMadeInventory() {
     );
   }, [materials]);
 
+  // Unique colors available across ready-made bags
+  const availableColors = useMemo(() => {
+    const colors = new Set<string>();
+    readyMadeBags.forEach(b => {
+      const col = resolveReadyMadeBagColor(b, materials);
+      if (col.hasColor && col.displayName && col.displayName !== 'As Shown' && col.displayName !== 'Standard') {
+        colors.add(col.displayName);
+      }
+    });
+    return Array.from(colors).sort((a, b) => a.localeCompare(b));
+  }, [readyMadeBags, materials]);
+
   // Inventory KPI & Financial metrics
   const inventoryFinancials = useMemo(() => {
     let totalBags = 0;
@@ -65,6 +112,7 @@ export function ReadyMadeInventory() {
     let soldOutStyles = 0;
     let totalRetail = 0;
     let totalCost = 0;
+    let activeHoldsCount = 0;
 
     readyMadeBags.forEach(b => {
       const stock = typeof b.stock === 'number' ? b.stock : 0;
@@ -75,6 +123,11 @@ export function ReadyMadeInventory() {
       const fin = getReadyMadeBagFinancials(b, recipes, materials);
       totalRetail += stock * fin.retailPrice;
       totalCost += stock * fin.cogs;
+
+      const activeRes = findActiveReservationForBag(b.id, orders);
+      if (activeRes) {
+        activeHoldsCount++;
+      }
     });
 
     const totalProfit = Math.max(0, totalRetail - totalCost);
@@ -87,9 +140,10 @@ export function ReadyMadeInventory() {
       totalRetail,
       totalCost,
       totalProfit,
-      avgMargin
+      avgMargin,
+      activeHoldsCount
     };
-  }, [readyMadeBags, recipes, materials]);
+  }, [readyMadeBags, recipes, materials, orders]);
 
   // Filtered & Sorted Bags
   const displayedBags = useMemo(() => {
@@ -101,6 +155,8 @@ export function ReadyMadeInventory() {
       list = list.filter(b => (b.stock || 0) > 0);
     } else if (stockFilter === 'sold_out') {
       list = list.filter(b => (b.stock || 0) <= 0);
+    } else if (stockFilter === 'reserved') {
+      list = list.filter(b => !!findActiveReservationForBag(b.id, orders));
     }
 
     if (retailTypeFilter !== 'all') {
@@ -112,13 +168,22 @@ export function ReadyMadeInventory() {
       });
     }
 
+    if (colorFilter !== 'all') {
+      list = list.filter(b => {
+        const col = resolveReadyMadeBagColor(b, materials);
+        return col.displayName.toLowerCase() === colorFilter.toLowerCase();
+      });
+    }
+
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      list = list.filter(b => 
-        (b.name || '').toLowerCase().includes(q) || 
-        (b.description || '').toLowerCase().includes(q) ||
-        (b.yarnType || '').toLowerCase().includes(q)
-      );
+      list = list.filter(b => {
+        const col = resolveReadyMadeBagColor(b, materials);
+        return (b.name || '').toLowerCase().includes(q) || 
+          (b.description || '').toLowerCase().includes(q) ||
+          (b.yarnType || '').toLowerCase().includes(q) ||
+          col.displayName.toLowerCase().includes(q);
+      });
     }
 
     return [...list].sort((a, b) => {
@@ -139,7 +204,7 @@ export function ReadyMadeInventory() {
       }
       return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
     });
-  }, [readyMadeBags, hideSoldOutReadyMadeBags, stockFilter, retailTypeFilter, searchQuery, sortBy, recipes]);
+  }, [readyMadeBags, hideSoldOutReadyMadeBags, stockFilter, retailTypeFilter, colorFilter, searchQuery, sortBy, recipes, materials, orders]);
 
   // Quick 1-click stock adjustment
   const handleAdjustStock = (bag: Material, delta: number) => {
@@ -150,30 +215,135 @@ export function ReadyMadeInventory() {
     setTimeout(() => setRecentlyAdjustedId(null), 1200);
   };
 
-  
-  const handleMarkAsSold = (bag) => {
+  const handleMarkAsSold = (bag: Material) => {
     if ((bag.stock || 0) <= 0) return;
     
     // Deduct stock
     handleAdjustStock(bag, -1);
     
     // Create an order
-    const retailPrice = bag?.retailSurcharge || 0;
-    const cogs = bag?.unitCost || 0;
-    const profit = Math.max(0, retailPrice - cogs);
+    const financials = getReadyMadeBagFinancials(bag, recipes, materials);
+    const colorInfo = resolveReadyMadeBagColor(bag, materials);
     
     addOrder({
-      customerName: 'In-Person Sale',
+      recipeId: bag.id,
+      customerName: 'In-Person Studio Sale',
       customerEmail: '',
-      recipeName: bag.name,
-      status: 'completed',
-      materialsCost: cogs,
-      finalPrice: retailPrice,
-      profit: profit,
-      imageUrl: bag.imageUrl,
+      date: new Date().toISOString().split('T')[0],
+      status: 'Paid & Complete',
       deliveryMethod: 'pickup',
-      orderNotes: 'Ready-Made Bag Sale'
+      notes: `Ready-Made Direct Studio Sale - ${bag.name}`,
+      yarnColorName: colorInfo.displayName || 'As Shown',
+      actualMaterials: [],
+      customPrice: financials.retailPrice
     });
+
+    setReservationToast({
+      message: `✓ Sold 1x "${bag.name}" and recorded order.`,
+      type: 'success'
+    });
+    setTimeout(() => setReservationToast(null), 3000);
+  };
+
+  // Open Admin Reservation Modal
+  const handleOpenReserveModal = (bag: Material) => {
+    setReserveBagModalMaterial(bag);
+    setAdminCustomerName('');
+    setAdminCustomerEmail('');
+    setAdminCustomerPhone('');
+    setAdminDeliveryPreference('pickup');
+    setAdminShippingAddress('');
+    setAdminHoldHours(48);
+    setAdminCustomHours('');
+    setAdminReserveNotes('');
+  };
+
+  // Submit Admin Reservation
+  const handleConfirmAdminReservation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reserveBagModalMaterial) return;
+    if (!adminCustomerName.trim()) return;
+
+    setIsSubmittingReservation(true);
+    try {
+      const bag = reserveBagModalMaterial;
+      const currentStock = bag.stock || 0;
+      const financials = getReadyMadeBagFinancials(bag, recipes, materials);
+      const colorInfo = resolveReadyMadeBagColor(bag, materials);
+
+      const effectiveHours = adminHoldHours === -1 
+        ? Math.max(1, parseInt(adminCustomHours, 10) || 48)
+        : adminHoldHours;
+
+      const expiryIso = new Date(Date.now() + effectiveHours * 60 * 60 * 1000).toISOString();
+
+      // Deduct 1 stock from inventory
+      if (currentStock > 0) {
+        updateMaterial(bag.id, { stock: Math.max(0, currentStock - 1) });
+      }
+
+      // Add reservation order (this automatically triggers email notifications in store.tsx)
+      await addOrder({
+        recipeId: bag.id,
+        customerName: adminCustomerName.trim(),
+        customerEmail: adminCustomerEmail.trim() || undefined,
+        customerContact: adminCustomerPhone.trim() || adminCustomerEmail.trim() || undefined,
+        date: new Date().toISOString().split('T')[0],
+        status: 'Unpaid & Complete',
+        isReservation: true,
+        reservationExpiresAt: expiryIso,
+        reservationDurationHours: effectiveHours,
+        reservationStatus: 'active',
+        deliveryMethod: adminDeliveryPreference,
+        shippingFee: adminDeliveryPreference === 'shipping' ? 10 : 0,
+        shippingAddress: adminDeliveryPreference === 'shipping' ? adminShippingAddress.trim() : undefined,
+        notes: `[Admin Reservation Hold - ${effectiveHours}h] ${adminReserveNotes.trim()}`,
+        yarnColorName: colorInfo.displayName || 'As Shown',
+        actualMaterials: [],
+        customPrice: financials.retailPrice
+      });
+
+      setReserveBagModalMaterial(null);
+      setReservationToast({
+        message: `✓ 48-Hour Hold confirmed for ${adminCustomerName.trim()}! ${adminCustomerEmail ? 'Confirmation email sent.' : ''}`,
+        type: 'success'
+      });
+      setTimeout(() => setReservationToast(null), 4000);
+    } catch (err) {
+      console.error('Error creating admin reservation:', err);
+    } finally {
+      setIsSubmittingReservation(false);
+    }
+  };
+
+  // Release/Cancel an active reservation hold (restores stock)
+  const handleReleaseHold = (order: Order, bag: Material) => {
+    updateOrder(order.id, {
+      reservationStatus: 'cancelled',
+      status: 'Unpaid & Complete'
+    });
+    // Return item to stock
+    updateMaterial(bag.id, { stock: (bag.stock || 0) + 1 });
+    
+    setReservationToast({
+      message: `✓ Hold released for "${bag.name}". 1 item restored to stock.`,
+      type: 'info'
+    });
+    setTimeout(() => setReservationToast(null), 3000);
+  };
+
+  // Fulfill an active hold (marks as paid & completed)
+  const handleFulfillHold = (order: Order, bag: Material) => {
+    updateOrder(order.id, {
+      reservationStatus: 'fulfilled',
+      status: 'Paid & Complete'
+    });
+
+    setReservationToast({
+      message: `✓ Reservation for "${bag.name}" fulfilled and marked Paid & Complete!`,
+      type: 'success'
+    });
+    setTimeout(() => setReservationToast(null), 3000);
   };
 
   const handleOpenAdd = () => {
@@ -374,6 +544,21 @@ export function ReadyMadeInventory() {
               type="button"
               onClick={() => {
                 setHideSoldOutReadyMadeBags(false);
+                setStockFilter('reserved');
+              }}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
+                stockFilter === 'reserved'
+                  ? 'bg-amber-600 text-white shadow-2xs'
+                  : 'text-amber-800 bg-amber-50 hover:bg-amber-100/80'
+              }`}
+            >
+              <Bookmark size={12} className={stockFilter === 'reserved' ? 'text-white' : 'text-amber-700'} />
+              <span>48h Holds ({inventoryFinancials.activeHoldsCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHideSoldOutReadyMadeBags(false);
                 setStockFilter('sold_out');
               }}
               className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
@@ -386,31 +571,59 @@ export function ReadyMadeInventory() {
             </button>
           </div>
 
-          {/* Sort Dropdown */}
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs text-stone-500 font-medium">Sort:</span>
-            <select
-              value={sortBy}
-              onChange={e => setSortBy(e.target.value as any)}
-              className="bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none cursor-pointer"
-            >
-              <option value="stock_desc">Highest Stock First</option>
-              <option value="stock_asc">Lowest Stock First</option>
-              <option value="name_asc">Name (A to Z)</option>
-              <option value="price_desc">Highest Price First</option>
-            </select>
+          {/* Sort & Color Filter Dropdowns */}
+          <div className="flex items-center gap-3 shrink-0 flex-wrap">
+            {availableColors.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-stone-500 font-medium">Color:</span>
+                <select
+                  value={colorFilter}
+                  onChange={e => setColorFilter(e.target.value)}
+                  className="bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-stone-800 focus:bg-white focus:outline-none cursor-pointer"
+                >
+                  <option value="all">All Colors ({readyMadeBags.length})</option>
+                  {availableColors.map(color => (
+                    <option key={color} value={color}>{color}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-stone-500 font-medium">Sort:</span>
+              <select
+                value={sortBy}
+                onChange={e => setSortBy(e.target.value as any)}
+                className="bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none cursor-pointer"
+              >
+                <option value="stock_desc">Highest Stock First</option>
+                <option value="stock_asc">Lowest Stock First</option>
+                <option value="name_asc">Name (A to Z)</option>
+                <option value="price_desc">Highest Price First</option>
+              </select>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Toast Notification Banner */}
+      {reservationToast && (
+        <div className="fixed top-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-lg border border-stone-700 animate-fadeIn text-xs sm:text-sm font-medium flex items-center gap-2">
+          <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+          <span>{reservationToast.message}</span>
+        </div>
+      )}
 
       {/* 4. Ready-Made Bags Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
         {displayedBags.map((bag) => {
           const resolved = resolveReadyMadeBagPhoto(bag, recipes, materials);
+          const colorInfo = resolveReadyMadeBagColor(bag, materials);
           const currentStock = typeof bag.stock === 'number' ? bag.stock : 0;
           const isSoldOut = currentStock <= 0;
           const financials = getReadyMadeBagFinancials(bag, recipes, materials);
           const isRecentlyAdjusted = recentlyAdjustedId === bag.id;
+          const activeReservation = findActiveReservationForBag(bag.id, orders);
 
           // Parse details from description
           const desc = bag.description || '';
@@ -422,6 +635,8 @@ export function ReadyMadeInventory() {
               className={`bg-white rounded-2xl border transition-all duration-200 overflow-hidden flex flex-col shadow-2xs hover:shadow-md relative group ${
                 isRecentlyAdjusted 
                   ? 'ring-2 ring-emerald-500 border-emerald-300' 
+                  : activeReservation
+                  ? 'border-amber-300 ring-1 ring-amber-400/50 bg-amber-50/15'
                   : isSoldOut 
                   ? 'border-stone-200 bg-stone-50/40' 
                   : 'border-stone-200'
@@ -444,9 +659,13 @@ export function ReadyMadeInventory() {
                   </div>
                 )}
 
-                {/* Stock Status Badge */}
-                <div className="absolute top-2.5 left-2.5 z-10">
-                  {isSoldOut ? (
+                {/* Stock Status / Hold Badge */}
+                <div className="absolute top-2.5 left-2.5 z-10 flex flex-col gap-1">
+                  {activeReservation ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500 text-stone-950 shadow-2xs border border-amber-400">
+                      <Clock size={10} className="stroke-[2.5]" /> 48h Hold: {activeReservation.details.formattedRemaining}
+                    </span>
+                  ) : isSoldOut ? (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-rose-600 text-white shadow-2xs">
                       Sold Out
                     </span>
@@ -456,6 +675,20 @@ export function ReadyMadeInventory() {
                     </span>
                   )}
                 </div>
+
+                {/* Colorway Badge on Photo (Bottom Left) */}
+                {colorInfo.displayName && (
+                  <div className="absolute bottom-2.5 left-2.5 z-10 bg-stone-950/80 backdrop-blur-md text-white text-[10px] font-bold px-2 py-0.5 rounded-md border border-white/20 flex items-center gap-1.5 shadow-sm max-w-[85%] truncate">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/50 shadow-2xs"
+                      style={{ backgroundColor: colorInfo.swatch.bg, borderColor: colorInfo.swatch.border }}
+                    />
+                    <span className="truncate">{colorInfo.displayName}</span>
+                    {colorInfo.isPremium && (
+                      <Sparkles size={10} className="text-amber-400 shrink-0" />
+                    )}
+                  </div>
+                )}
 
                 {/* Card Action Buttons (Top Right) */}
                 <div className="absolute top-2.5 right-2.5 flex items-center gap-1 z-10">
@@ -487,10 +720,25 @@ export function ReadyMadeInventory() {
                     </h3>
                   </div>
 
+                  {/* Explicit Colorway Pill Tag */}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5 mb-2">
+                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200/90 text-stone-800 text-[11px] font-medium shadow-2xs">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/15 shadow-2xs"
+                        style={{ backgroundColor: colorInfo.swatch.bg, borderColor: colorInfo.swatch.border }}
+                      />
+                      <span className="text-stone-500 font-normal">Color:</span>
+                      <strong className="font-semibold text-stone-900">{colorInfo.displayName}</strong>
+                      {colorInfo.isPremium && (
+                        <span className="text-[9px] font-bold text-amber-800 bg-amber-100/80 px-1 rounded">Premium</span>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Fiber / Detail Tags */}
                   {descLines.length > 0 && (
-                    <div className="space-y-0.5 mt-1.5">
-                      {descLines.slice(0, 2).map((line, idx) => (
+                    <div className="space-y-0.5 mt-1">
+                      {descLines.filter(l => !l.toLowerCase().startsWith('color/yarn:') && !l.toLowerCase().startsWith('color:')).slice(0, 2).map((line, idx) => (
                         <p key={idx} className="text-[11px] text-stone-500 truncate" title={line}>
                           {line}
                         </p>
@@ -535,6 +783,54 @@ export function ReadyMadeInventory() {
                   </div>
                 </div>
 
+                {/* Active 48-Hour Hold Banner on Bag Card */}
+                {activeReservation && (
+                  <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-2.5 mb-3 text-xs space-y-2 shadow-2xs">
+                    <div className="flex items-center justify-between font-bold text-amber-950">
+                      <span className="flex items-center gap-1 truncate">
+                        <Bookmark size={13} className="text-amber-700 fill-amber-700 shrink-0" />
+                        <span className="truncate">Held for: {activeReservation.order.customerName}</span>
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-200/70 text-amber-900 font-mono shrink-0">
+                        {activeReservation.details.formattedRemaining}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-amber-800">
+                      <span className="truncate">⏳ Expires: {activeReservation.details.formattedExpiryDate}</span>
+                      <button
+                        type="button"
+                        onClick={() => setViewingReservationOrder({ order: activeReservation.order, bag })}
+                        className="underline hover:text-amber-950 font-semibold cursor-pointer shrink-0 ml-1"
+                      >
+                        Details
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-amber-200/70">
+                      <button
+                        type="button"
+                        onClick={() => handleFulfillHold(activeReservation.order, bag)}
+                        className="py-1 px-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[10px] flex items-center justify-center gap-1 shadow-2xs cursor-pointer transition-colors"
+                        title="Mark customer hold as fulfilled and paid"
+                      >
+                        <CheckCheck size={11} />
+                        <span>Fulfill &amp; Mark Paid</span>
+                      </button>
+                      
+                      <button
+                        type="button"
+                        onClick={() => handleReleaseHold(activeReservation.order, bag)}
+                        className="py-1 px-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10px] flex items-center justify-center gap-1 shadow-2xs cursor-pointer transition-colors"
+                        title="Cancel hold and restore 1 item to stock"
+                      >
+                        <XCircle size={11} />
+                        <span>Release Hold (+1)</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Stock Control Stepper Bar */}
                 <div className="bg-stone-50 p-2 rounded-xl border border-stone-200/80 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-stone-600 pl-1">
@@ -567,15 +863,29 @@ export function ReadyMadeInventory() {
                   </div>
                 </div>
 
+                {/* Quick Action Buttons: Mark Sold & Reserve 48h Hold */}
                 {currentStock > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => handleMarkAsSold(bag)}
-                    className="w-full mt-2 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold text-[11px] border border-emerald-200 transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1.5 uppercase tracking-wide"
-                  >
-                    <ShoppingBag size={12} />
-                    Mark 1 Sold
-                  </button>
+                  <div className="grid grid-cols-2 gap-1.5 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => handleMarkAsSold(bag)}
+                      className="py-2 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold text-[11px] border border-emerald-200 transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1 uppercase tracking-tight"
+                      title="Direct sale: deducts stock and logs Paid & Complete order"
+                    >
+                      <ShoppingBag size={12} />
+                      <span>Mark Sold</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenReserveModal(bag)}
+                      className="py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-[11px] border border-amber-400 transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1 uppercase tracking-tight"
+                      title="Reserve for 48 hours: holds stock and sends hold confirmation email"
+                    >
+                      <Bookmark size={12} className="fill-stone-950 text-stone-950" />
+                      <span>Reserve (48h)</span>
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -622,7 +932,435 @@ export function ReadyMadeInventory() {
         editingMaterial={editingMaterial}
       />
 
-      {/* 7. Delete Confirmation Modal */}
+      {/* 7. Admin 48-Hour Reservation Modal */}
+      {reserveBagModalMaterial && (() => {
+        const bag = reserveBagModalMaterial;
+        const colorInfo = resolveReadyMadeBagColor(bag, materials);
+        const resolved = resolveReadyMadeBagPhoto(bag, recipes, materials);
+        const financials = getReadyMadeBagFinancials(bag, recipes, materials);
+        
+        const effectiveHours = adminHoldHours === -1 
+          ? Math.max(1, parseInt(adminCustomHours, 10) || 48)
+          : adminHoldHours;
+        const calculatedExpiry = new Date(Date.now() + effectiveHours * 60 * 60 * 1000).toLocaleString('en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true
+        });
+
+        return (
+          <div 
+            className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn overflow-y-auto"
+            onClick={() => setReserveBagModalMaterial(null)}
+          >
+            <div 
+              className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-stone-200 overflow-hidden animate-scaleIn max-h-[92vh] flex flex-col my-auto"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="bg-amber-50 border-b border-amber-200/80 p-4 sm:p-5 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center font-bold shadow-xs shrink-0">
+                    <Bookmark size={20} className="fill-stone-950" />
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-serif font-bold text-stone-900">
+                      Reserve Bag for Customer
+                    </h3>
+                    <p className="text-xs text-amber-900/90 font-medium">
+                      Complimentary 48-Hour Hold with email confirmation
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setReserveBagModalMaterial(null)}
+                  className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Bag Snapshot Card */}
+              <div className="px-5 pt-4 pb-3 bg-stone-50 border-b border-stone-200 flex items-center gap-3">
+                {resolved.imageUrl ? (
+                  <img
+                    src={resolved.imageUrl}
+                    alt={bag.name}
+                    className="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0"
+                    referrerPolicy="no-referrer"
+                    onError={handleImageErrorFallback}
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-xl bg-stone-200 flex items-center justify-center text-stone-500 shrink-0">
+                    <ShoppingBag size={20} />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-bold text-stone-900 truncate">{bag.name}</h4>
+                  <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5">
+                    <span>Color: <strong className="text-stone-800">{colorInfo.displayName}</strong></span>
+                    <span>&bull;</span>
+                    <span className="font-bold text-stone-900">${financials.retailPrice.toFixed(2)}</span>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] text-amber-800 font-bold uppercase tracking-wider block bg-amber-100/80 px-2 py-0.5 rounded border border-amber-200">
+                    -1 Stock on Hold
+                  </span>
+                </div>
+              </div>
+
+              {/* Form */}
+              <form onSubmit={handleConfirmAdminReservation} className="p-5 overflow-y-auto space-y-4 flex-1">
+                
+                {/* Customer Full Name */}
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                    Customer Full Name *
+                  </label>
+                  <div className="relative">
+                    <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+                    <input
+                      type="text"
+                      required
+                      value={adminCustomerName}
+                      onChange={e => setAdminCustomerName(e.target.value)}
+                      placeholder="e.g. Jane Doe"
+                      className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-10 pr-4 py-2 text-xs sm:text-sm font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* Customer Email */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider">
+                      Customer Email Address
+                    </label>
+                    <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                      ⚡ Auto-sends hold email
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+                    <input
+                      type="email"
+                      value={adminCustomerEmail}
+                      onChange={e => setAdminCustomerEmail(e.target.value)}
+                      placeholder="e.g. jane@example.com (optional)"
+                      className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-10 pr-4 py-2 text-xs sm:text-sm font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* Customer Phone / Social */}
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                    Phone Number or Instagram Handle (Optional)
+                  </label>
+                  <div className="relative">
+                    <Phone size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+                    <input
+                      type="text"
+                      value={adminCustomerPhone}
+                      onChange={e => setAdminCustomerPhone(e.target.value)}
+                      placeholder="(555) 000-0000 or @instagram"
+                      className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-10 pr-4 py-2 text-xs sm:text-sm font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* Hold Duration Selector */}
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                    Hold Duration
+                  </label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[
+                      { label: '24 Hours', hours: 24 },
+                      { label: '48 Hours (Standard)', hours: 48 },
+                      { label: '72 Hours', hours: 72 },
+                      { label: 'Custom', hours: -1 }
+                    ].map(opt => (
+                      <button
+                        key={opt.hours}
+                        type="button"
+                        onClick={() => setAdminHoldHours(opt.hours)}
+                        className={`py-2 px-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer text-center ${
+                          adminHoldHours === opt.hours
+                            ? 'bg-amber-500 text-stone-950 border-amber-500 shadow-2xs ring-1 ring-amber-400 font-bold'
+                            : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {adminHoldHours === -1 && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <label className="text-xs text-stone-600 font-medium">Custom Hours:</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="720"
+                        value={adminCustomHours}
+                        onChange={e => setAdminCustomHours(e.target.value)}
+                        placeholder="e.g. 120"
+                        className="w-24 bg-stone-50 border border-stone-200 rounded-lg px-2.5 py-1 text-xs font-bold text-stone-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+                      />
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-amber-900 mt-1.5 flex items-center gap-1 font-medium">
+                    <Timer size={13} className="text-amber-700 shrink-0" />
+                    <span>Hold expires: <strong>{calculatedExpiry}</strong></span>
+                  </p>
+                </div>
+
+                {/* Fulfillment Preference */}
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">
+                    Fulfillment Preference
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: 'pickup', label: 'Local Pickup (Free)' },
+                      { id: 'shipping', label: 'Shipping (+$10)' },
+                      { id: 'undecided', label: 'Decide Later' }
+                    ].map(f => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setAdminDeliveryPreference(f.id as any)}
+                        className={`py-2 px-1 rounded-xl text-xs font-semibold border transition-all cursor-pointer text-center ${
+                          adminDeliveryPreference === f.id
+                            ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
+                            : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Shipping Address (Optional if shipping chosen) */}
+                {adminDeliveryPreference === 'shipping' && (
+                  <div>
+                    <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                      Shipping Address (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={adminShippingAddress}
+                      onChange={e => setAdminShippingAddress(e.target.value)}
+                      placeholder="Street Address, City, State, ZIP"
+                      className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3.5 py-2 text-xs font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all resize-none"
+                    />
+                  </div>
+                )}
+
+                {/* Admin Notes */}
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
+                    Staff / Admin Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={adminReserveNotes}
+                    onChange={e => setAdminReserveNotes(e.target.value)}
+                    placeholder="e.g., Meeting at farmer's market booth or client DMed on Instagram"
+                    className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3.5 py-2 text-xs font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"
+                  />
+                </div>
+
+                {/* Actions */}
+                <div className="pt-3 border-t border-stone-200 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setReserveBagModalMaterial(null)}
+                    className="px-4 py-2.5 text-xs font-semibold text-stone-600 hover:bg-stone-100 rounded-xl transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingReservation || !adminCustomerName.trim()}
+                    className="px-5 py-2.5 text-xs font-bold text-stone-950 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer active:scale-98"
+                  >
+                    <Bookmark size={14} className="fill-stone-950" />
+                    <span>{isSubmittingReservation ? 'Reserving...' : 'Confirm 48-Hour Hold'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 8. Reservation Details Modal */}
+      {viewingReservationOrder && (() => {
+        const { order, bag } = viewingReservationOrder;
+        const colorInfo = resolveReadyMadeBagColor(bag, materials);
+        const resolved = resolveReadyMadeBagPhoto(bag, recipes, materials);
+        const statusDetails = getReservationStatus(order);
+
+        return (
+          <div 
+            className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn overflow-y-auto"
+            onClick={() => setViewingReservationOrder(null)}
+          >
+            <div 
+              className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-stone-200 overflow-hidden animate-scaleIn max-h-[90vh] flex flex-col my-auto"
+              onClick={e => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="bg-amber-50 border-b border-amber-200 p-4 sm:p-5 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center font-bold shrink-0">
+                    <Bookmark size={18} className="fill-stone-950" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-serif font-bold text-stone-900">
+                      Active 48-Hour Hold Details
+                    </h3>
+                    <p className="text-xs text-amber-900 font-medium font-mono">
+                      Order #{order.id}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setViewingReservationOrder(null)}
+                  className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="p-5 space-y-4 text-xs overflow-y-auto">
+                {/* Hold Expiration Status Box */}
+                <div className="bg-amber-100/70 border border-amber-300 rounded-xl p-3.5 space-y-1">
+                  <div className="flex items-center justify-between font-bold text-amber-950">
+                    <span className="flex items-center gap-1.5">
+                      <Clock size={14} className="text-amber-800" />
+                      <span>Remaining Hold Time:</span>
+                    </span>
+                    <span className="font-mono text-sm px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-950">
+                      {statusDetails.formattedRemaining}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-amber-800 pt-1">
+                    Expires on: <strong>{statusDetails.formattedExpiryDate}</strong>
+                  </p>
+                </div>
+
+                {/* Customer Information */}
+                <div className="bg-stone-50 border border-stone-200 rounded-xl p-3.5 space-y-2">
+                  <h4 className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">Customer Details</h4>
+                  <div className="space-y-1 text-stone-800">
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500">Name:</span>
+                      <span className="font-bold text-stone-900">{order.customerName}</span>
+                    </div>
+                    {order.customerEmail && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-stone-500">Email:</span>
+                        <a href={`mailto:${order.customerEmail}`} className="font-medium text-amber-800 hover:underline">
+                          {order.customerEmail}
+                        </a>
+                      </div>
+                    )}
+                    {order.customerContact && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-stone-500">Phone / Contact:</span>
+                        <span className="font-medium">{order.customerContact}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500">Fulfillment:</span>
+                      <span className="font-bold capitalize">{order.deliveryMethod || 'pickup'}</span>
+                    </div>
+                    {order.shippingAddress && (
+                      <div className="pt-1 text-stone-600">
+                        <span className="text-stone-500 block">Shipping Address:</span>
+                        <span className="font-mono text-[11px]">{order.shippingAddress}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bag Snapshot */}
+                <div className="bg-stone-50 border border-stone-200 rounded-xl p-3.5 flex items-center gap-3">
+                  {resolved.imageUrl ? (
+                    <img
+                      src={resolved.imageUrl}
+                      alt={bag.name}
+                      className="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0"
+                      referrerPolicy="no-referrer"
+                      onError={handleImageErrorFallback}
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl bg-stone-200 flex items-center justify-center text-stone-500 shrink-0">
+                      <ShoppingBag size={20} />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-bold text-stone-900 truncate">{bag.name}</h4>
+                    <p className="text-[11px] text-stone-500">Color: {colorInfo.displayName}</p>
+                  </div>
+                  <span className="font-bold text-stone-900">${(order.customPrice || bag.retailSurcharge || 0).toFixed(2)}</span>
+                </div>
+
+                {/* Notes */}
+                {order.notes && (
+                  <div className="text-[11px] text-stone-500 bg-stone-50 p-2.5 rounded-xl border border-stone-200">
+                    <strong className="text-stone-700 block mb-0.5">Notes:</strong>
+                    <span>{order.notes}</span>
+                  </div>
+                )}
+
+                {/* Actions */}
+                <div className="space-y-2 pt-2 border-t border-stone-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleFulfillHold(order, bag);
+                      setViewingReservationOrder(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                  >
+                    <CheckCheck size={14} />
+                    <span>Fulfill Hold &amp; Mark as Paid &amp; Complete</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleReleaseHold(order, bag);
+                      setViewingReservationOrder(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+                  >
+                    <XCircle size={14} />
+                    <span>Cancel Hold &amp; Restore 1 Item to Stock</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 9. Delete Confirmation Modal */}
       {materialToDelete && (
         <div 
           className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-fadeIn overflow-y-auto"

@@ -12,49 +12,41 @@ export interface MilestoneStageDef {
 export const CRAFTING_MILESTONE_DEFS: MilestoneStageDef[] = [
   {
     id: 'placed',
-    name: 'Order Received & Confirmed',
-    shortLabel: 'Received',
-    description: 'Custom order request logged and placed into production schedule.',
+    name: 'Order Received & Under Review',
+    shortLabel: 'Reviewing',
+    description: 'Your order has been successfully logged and is currently being reviewed for production scheduling.',
     iconName: 'Sparkles',
     targetStatus: 'Placed'
   },
   {
     id: 'materials_prepped',
-    name: 'Yarn & Materials Sourced',
-    shortLabel: 'Materials',
-    description: 'Selected yarn skeins, custom hardware, chains, and lining reserved.',
+    name: 'Order Accepted & Sourcing Materials',
+    shortLabel: 'Sourcing',
+    description: 'Your order is confirmed. We are currently sourcing and reserving the premium yarns and hardware for your piece.',
     iconName: 'Layers',
     targetStatus: 'Placed'
   },
   {
     id: 'crocheting_body',
-    name: 'Crocheting Main Body',
+    name: 'Artisan Crocheting in Progress',
     shortLabel: 'Crocheting',
-    description: 'Artisan hand-crocheting base structure, walls, and stitch patterns.',
+    description: 'Our artisan is hand-crocheting your item, carefully crafting the base structure and stitch patterns.',
     iconName: 'Scissors',
     targetStatus: 'Crocheting'
   },
   {
-    id: 'hardware_assembly',
-    name: 'Hardware & Lining Assembled',
-    shortLabel: 'Assembly',
-    description: 'Securing top handles, chains, magnetic clasps, and interior lining.',
-    iconName: 'ShieldCheck',
-    targetStatus: 'Crocheting'
-  },
-  {
     id: 'quality_packaging',
-    name: 'Quality Check & Packaging',
-    shortLabel: 'Packaging',
-    description: 'Thorough stitch tension inspection, steaming, dust bag, and thank-you card.',
+    name: 'Order Finished & Ready for Fulfillment',
+    shortLabel: 'Ready',
+    description: 'Your item has passed final quality checks and is packaged, ready for shipment or local pickup.',
     iconName: 'Box',
     targetStatus: 'Completed'
   },
   {
     id: 'shipped_delivered',
-    name: 'Shipped / Staged for Pickup',
-    shortLabel: 'Delivered',
-    description: 'Carrier label generated or ready for local customer pickup.',
+    name: 'Shipped or Locally Picked Up',
+    shortLabel: 'Fulfilled',
+    description: 'Your order has been shipped or picked up. Thank you for your purchase—please enjoy your new handcrafted piece!',
     iconName: 'Truck',
     targetStatus: 'Paid & Complete'
   }

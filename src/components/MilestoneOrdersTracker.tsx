@@ -135,7 +135,7 @@ export function MilestoneOrdersTracker({
             }`}
           >
             <Scissors size={15} className={viewMode === 'crafting_stages' ? 'text-amber-600' : ''} />
-            <span>Crafting Milestone Stages (6 Steps)</span>
+            <span>Crafting Milestone Stages ({CRAFTING_MILESTONE_DEFS.length} Steps)</span>
           </button>
         </div>
 
@@ -243,7 +243,7 @@ export function MilestoneOrdersTracker({
             <div className="mb-4">
               <h4 className="text-sm font-bold text-stone-900">Handcrafted Production Milestones</h4>
               <p className="text-xs text-stone-500 mt-0.5">
-                Every custom bag order progresses through 6 distinct artisanal milestones that sync live with the customer's Order Tracker.
+                Every custom bag order progresses through {CRAFTING_MILESTONE_DEFS.length} distinct artisanal milestones that sync live with the customer's Order Tracker.
               </p>
             </div>
 

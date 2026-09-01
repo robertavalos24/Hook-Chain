@@ -166,6 +166,10 @@ export interface Order {
   milestones?: OrderMilestone[];
   trackingNumber?: string;
   carrier?: string; // e.g. 'USPS', 'UPS', 'FedEx', 'DHL'
+  isReservation?: boolean; // Indicates a 48-hour temporary hold reservation for a ready-made bag
+  reservationExpiresAt?: string; // ISO timestamp when the 48-hour reservation expires
+  reservationStatus?: 'active' | 'expired' | 'fulfilled' | 'cancelled';
+  reservationNotes?: string;
 }
 
 export interface VipSubscriber {
@@ -180,7 +184,7 @@ export interface VipSubscriber {
 
 export interface SocialFeedPost {
   id: string;
-  platform: 'instagram' | 'tiktok';
+  platform: 'instagram' | 'tiktok' | 'customer_review';
   caption: string;
   handle: string;
   imageUrl: string;
@@ -191,4 +195,9 @@ export interface SocialFeedPost {
   bagName?: string;
   yarnColor?: string;
   tags?: string[];
+  rating?: number; // 1 to 5 star rating
+  verifiedCustomer?: boolean;
+  customerName?: string;
+  reviewDate?: string;
+  orderId?: string;
 }

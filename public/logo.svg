@@ -44,6 +44,9 @@
     </pattern>
   </defs>
 
+  <!-- Crisp White Background -->
+  <rect width="800" height="240" rx="20" fill="#FFFFFF" />
+
   <g filter="url(#yarnShadow)">
     <!-- Main Knitted Lettering: Hook & Chain -->
     <text x="400" y="118" 

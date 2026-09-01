@@ -13,7 +13,10 @@ import {
   ArrowUpRight, 
   X,
   MessageCircle,
-  Video
+  Video,
+  Star,
+  ShieldCheck,
+  Camera
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 
@@ -26,9 +29,11 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
   const { socialPosts, socialBrandConfig } = useAppContext();
   const { mode } = useTheme();
 
-  const [activePlatformFilter, setActivePlatformFilter] = useState<'all' | 'instagram' | 'tiktok'>('all');
+  const [activePlatformFilter, setActivePlatformFilter] = useState<'all' | 'instagram' | 'tiktok' | 'customer_review'>('all');
   const [selectedPost, setSelectedPost] = useState<SocialFeedPost | null>(null);
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
+
+  const customerReviewsCount = socialPosts.filter(p => p.platform === 'customer_review').length;
 
   const filteredPosts = socialPosts.filter(post => {
     if (activePlatformFilter === 'all') return true;
@@ -117,6 +122,19 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
 
           <button
             type="button"
+            onClick={() => setActivePlatformFilter('customer_review')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+              activePlatformFilter === 'customer_review'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-200'
+            }`}
+          >
+            <Star size={13} className="fill-current text-amber-300" />
+            <span>Patron Reviews ({customerReviewsCount})</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActivePlatformFilter('instagram')}
             className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
               activePlatformFilter === 'instagram'
@@ -149,13 +167,15 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
           mode === 'dark' ? 'bg-stone-900/60 border-stone-800 text-stone-300' : 'bg-stone-50 border-stone-200 text-stone-600'
         }`}>
           <div className="w-14 h-14 rounded-2xl bg-stone-200 dark:bg-stone-800 flex items-center justify-center mx-auto mb-4 text-stone-500">
-            <Instagram size={28} />
+            <Sparkles size={28} />
           </div>
           <h3 className="text-lg font-serif font-bold text-stone-800 dark:text-stone-100">
-            No Lookbook Posts Yet
+            {activePlatformFilter === 'customer_review' ? 'No Patron Reviews Yet' : 'No Lookbook Posts Yet'}
           </h3>
           <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-1 max-w-sm mx-auto">
-            Connect your social channels above or publish your studio photos in the Admin manager.
+            {activePlatformFilter === 'customer_review' 
+              ? 'Be the first to share a photo of your bag in the wild from your completed order page!' 
+              : 'Connect your social channels above or publish your studio photos in the Atelier manager.'}
           </p>
         </div>
       ) : (
@@ -182,7 +202,12 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
 
                   {/* Platform Badge Overlay */}
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                    {post.platform === 'instagram' ? (
+                    {post.platform === 'customer_review' ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-950/85 backdrop-blur-md text-amber-300 text-[11px] font-bold shadow-sm border border-amber-500/30">
+                        <Star size={11} className="fill-amber-400 text-amber-400" />
+                        Patron Review
+                      </span>
+                    ) : post.platform === 'instagram' ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-bold shadow-sm">
                         <Instagram size={12} className="text-pink-400" />
                         Reel
@@ -196,18 +221,31 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
                   </div>
 
                   {/* Play Icon / Video Indicator */}
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/25 backdrop-blur-2xs">
-                    <div className="w-14 h-14 rounded-full bg-white/90 text-stone-900 flex items-center justify-center shadow-lg transform group-hover:scale-110 transition-transform">
-                      <Play size={22} className="fill-stone-900 ml-1" />
+                  {post.platform !== 'customer_review' && (
+                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/25 backdrop-blur-2xs">
+                      <div className="w-14 h-14 rounded-full bg-white/90 text-stone-900 flex items-center justify-center shadow-lg transform group-hover:scale-110 transition-transform">
+                        <Play size={22} className="fill-stone-900 ml-1" />
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Bottom Engagement stats */}
+                  {/* Bottom Engagement stats / Star Rating */}
                   <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white text-xs font-semibold drop-shadow-md">
-                    <span className="inline-flex items-center gap-1.5 bg-black/40 backdrop-blur-md px-2.5 py-1 rounded-full">
-                      <Heart size={13} className="text-rose-400 fill-rose-400" />
-                      {post.likesCount ? post.likesCount.toLocaleString() : '1.2k'}
-                    </span>
+                    {post.platform === 'customer_review' ? (
+                      <div className="flex items-center gap-1 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full text-amber-300">
+                        <div className="flex items-center">
+                          {[...Array(post.rating || 5)].map((_, i) => (
+                            <Star key={i} size={11} className="fill-amber-400 text-amber-400" />
+                          ))}
+                        </div>
+                        <span className="text-[10px] font-bold ml-1 text-white">5.0</span>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 bg-black/40 backdrop-blur-md px-2.5 py-1 rounded-full">
+                        <Heart size={13} className="text-rose-400 fill-rose-400" />
+                        {post.likesCount ? post.likesCount.toLocaleString() : '1.2k'}
+                      </span>
+                    )}
 
                     {post.bagName && (
                       <span className="inline-flex items-center gap-1 bg-amber-900/80 backdrop-blur-md text-amber-200 border border-amber-500/30 px-2.5 py-1 rounded-full text-[11px]">
@@ -222,9 +260,16 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
                 <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-stone-500 dark:text-stone-400">
-                        {post.handle}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-stone-700 dark:text-stone-200">
+                          {post.customerName || post.handle}
+                        </span>
+                        {post.verifiedCustomer && (
+                          <span title="Verified Patron" className="text-emerald-600 dark:text-emerald-400">
+                            <ShieldCheck size={14} />
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={(e) => handleShare(post, e)}
@@ -266,16 +311,18 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
                       </button>
                     )}
 
-                    <a
-                      href={post.postUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="p-2 rounded-xl border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors cursor-pointer"
-                      title={`Open in ${post.platform === 'instagram' ? 'Instagram' : 'TikTok'}`}
-                    >
-                      <ExternalLink size={15} />
-                    </a>
+                    {post.platform !== 'customer_review' && (
+                      <a
+                        href={post.postUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="p-2 rounded-xl border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+                        title={`Open in ${post.platform === 'instagram' ? 'Instagram' : 'TikTok'}`}
+                      >
+                        <ExternalLink size={15} />
+                      </a>
+                    )}
                   </div>
                 </div>
               </div>

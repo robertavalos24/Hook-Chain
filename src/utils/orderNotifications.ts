@@ -7,6 +7,13 @@ export interface OwnerNotificationData {
   html: string;
 }
 
+export interface CustomerNotificationData {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
 export const DEFAULT_OWNER_EMAILS = ['hookanchain@gmail.com', 'robertavalos24@gmail.com'];
 
 function escapeHtml(str: string): string {
@@ -17,6 +24,204 @@ function escapeHtml(str: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+/**
+ * Builds rich text and HTML email content to notify the customer
+ * when their 48-hour reservation hold is created.
+ */
+export function buildCustomerReservationEmail(
+  order: Order,
+  recipe?: Recipe,
+  material?: Material
+): CustomerNotificationData {
+  const isReadyMade = !recipe && Boolean(material) || order.notes?.toLowerCase().includes('ready-made') || order.yarnColorName === 'As Shown';
+  const bagName = (order as any).bagName || recipe?.name || material?.name || 'Handcrafted Bag';
+  const orderRef = (order.id || '').slice(-6).toUpperCase();
+  const rawCustomerName = order.customerName?.trim() || 'Valued Customer';
+  const customerName = escapeHtml(rawCustomerName);
+  const customerEmail = order.customerEmail?.trim() || (order.customerContact?.includes('@') ? order.customerContact.trim() : '');
+
+  const colorway = order.yarnColorName || (order as any).yarnColor || (isReadyMade ? 'As Shown' : 'Custom');
+  const isShipping = order.deliveryMethod === 'shipping';
+  const shippingFee = Number(order.shippingFee) || (isShipping ? 10 : 0);
+
+  let basePrice = 0;
+  if (order.customPrice !== undefined && order.customPrice !== null) {
+    basePrice = Number(order.customPrice);
+  } else if (material) {
+    basePrice = (material.retailSurcharge || 0) + (material.unitCost || 0);
+  } else if (recipe?.retailPrice) {
+    basePrice = typeof recipe.retailPrice === 'number' ? recipe.retailPrice : (parseFloat(String(recipe.retailPrice)) || 0);
+  }
+  const totalPrice = basePrice + shippingFee;
+
+  const expiryDateFormatted = order.reservationExpiresAt
+    ? new Date(order.reservationExpiresAt).toLocaleString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true
+      })
+    : '48 Hours from now';
+
+  const subject = `⏳ 48-Hour Hold Confirmed: Your Handcrafted ${bagName} is on hold!`;
+
+  const text = `
+========================================
+⏳ 48-HOUR RESERVATION HOLD CONFIRMED
+========================================
+
+Hi ${rawCustomerName},
+
+Thank you for choosing Hook & Chain! We have placed your one-of-a-kind handcrafted bag on a complimentary 48-hour reservation hold.
+
+HOLD SUMMARY:
+• Hold Reference: #${orderRef}
+• Bag Model: ${bagName}
+• Colorway / Selection: ${colorway}
+• Hold Expires: ${expiryDateFormatted}
+• Fulfillment: ${isShipping ? 'Shipping (+$10.00 Flat Rate)' : 'Local Pickup (Free)'}
+• Amount Due Upon Pickup/Checkout: $${totalPrice.toFixed(2)}
+
+ZERO OBLIGATION / NO UPFRONT CHARGE:
+This piece has been set aside exclusively under your name. No payment was collected today. You can pay when picking up in person, or reach out to us if you need to finalize delivery.
+
+${order.notes ? `YOUR NOTES:\n"${order.notes}"\n` : ''}
+If you have any questions or need more time, simply reply to this email!
+
+With care,
+Hook & Chain Handcrafted Studio
+hookanchain@gmail.com
+`.trim();
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f7f6f4; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #292524; -webkit-font-smoothing: antialiased;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f7f6f4; padding: 24px 12px;">
+    <tr>
+      <td align="center">
+        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e7e5e4; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+          
+          <!-- Header Banner -->
+          <tr>
+            <td style="background-color: #78350f; padding: 28px 32px; text-align: left;">
+              <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td>
+                    <span style="display: inline-block; background-color: #fde68a; color: #78350f; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 10px; border-radius: 6px; margin-bottom: 8px;">
+                      48-Hour Reservation Hold
+                    </span>
+                    <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 700; letter-spacing: -0.02em;">
+                      Your Bag is on Hold!
+                    </h1>
+                    <p style="margin: 4px 0 0 0; color: #fef3c7; font-size: 13px;">
+                      Hold Reference <strong style="color: #ffffff;">#${orderRef}</strong> &bull; Held for ${customerName}
+                    </p>
+                  </td>
+                  <td align="right" style="vertical-align: top;">
+                    <span style="font-size: 34px;">⏳</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Expiration Callout Bar -->
+          <tr>
+            <td style="background-color: #fffbeb; padding: 14px 32px; border-bottom: 1px solid #fde68a;">
+              <p style="margin: 0; font-size: 13px; font-weight: 600; color: #92400e;">
+                ⏰ Exclusively reserved for you until: <strong style="color: #78350f;">${escapeHtml(expiryDateFormatted)}</strong>
+              </p>
+            </td>
+          </tr>
+
+          <!-- Main Content Body -->
+          <tr>
+            <td style="padding: 28px 32px;">
+              <p style="margin: 0 0 16px 0; font-size: 15px; line-height: 1.5; color: #44403c;">
+                Hi <strong>${customerName}</strong>,
+              </p>
+              <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #57534e;">
+                Great news! We have set aside your handcrafted <strong>${escapeHtml(bagName)}</strong> in our studio. No upfront payment was required today—your bag is securely locked under your name for the next 48 hours.
+              </p>
+
+              <!-- Bag Details Box -->
+              <div style="background-color: #fafaf9; border: 1px solid #e7e5e4; border-radius: 12px; padding: 18px 20px; margin-bottom: 24px;">
+                <h3 style="margin: 0 0 12px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #78716c; font-weight: 700; border-bottom: 1px solid #e7e5e4; padding-bottom: 6px;">
+                  👜 Reserved Item Details
+                </h3>
+                <table width="100%" border="0" cellspacing="0" cellpadding="0" style="font-size: 14px;">
+                  <tr>
+                    <td style="padding: 5px 0; color: #78716c; width: 140px;">Bag Model:</td>
+                    <td style="padding: 5px 0; color: #1c1917; font-weight: 700;">${escapeHtml(bagName)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 5px 0; color: #78716c;">Colorway:</td>
+                    <td style="padding: 5px 0; color: #1c1917; font-weight: 600;">${escapeHtml(colorway)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 5px 0; color: #78716c;">Fulfillment:</td>
+                    <td style="padding: 5px 0; color: #1c1917; font-weight: 600;">
+                      ${isShipping ? '🚚 Shipping (+$10.00 Flat Rate)' : '🛍️ Local Pickup (Free)'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 8px 0 0 0; color: #78716c; font-weight: 600; border-top: 1px dashed #e7e5e4;">Total Due at Pickup:</td>
+                    <td style="padding: 8px 0 0 0; color: #78350f; font-weight: 800; font-size: 16px; border-top: 1px dashed #e7e5e4;">
+                      $${totalPrice.toFixed(2)}
+                    </td>
+                  </tr>
+                </table>
+              </div>
+
+              <!-- Next Steps -->
+              <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px 18px; margin-bottom: 20px;">
+                <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700; color: #166534; text-transform: uppercase; letter-spacing: 0.05em;">
+                  ✨ Next Steps
+                </p>
+                <p style="margin: 0; font-size: 13px; color: #14532d; line-height: 1.5;">
+                  We will hold this bag until <strong>${escapeHtml(expiryDateFormatted)}</strong>. You can arrange pickup with us, or reply directly to this email to coordinate shipping/payment.
+                </p>
+              </div>
+
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #fafaf9; border-top: 1px solid #e7e5e4; padding: 20px 32px; text-align: center;">
+              <p style="margin: 0 0 4px 0; font-size: 13px; font-weight: 600; color: #44403c;">
+                Hook &amp; Chain Handcrafted Studio
+              </p>
+              <p style="margin: 0; font-size: 12px; color: #a8a29e;">
+                Questions? Reply to this email or reach us at <a href="mailto:hookanchain@gmail.com" style="color: #78350f; text-decoration: none; font-weight: 600;">hookanchain@gmail.com</a>
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+`.trim();
+
+  return {
+    to: customerEmail,
+    subject,
+    text,
+    html
+  };
 }
 
 /**
@@ -59,22 +264,40 @@ export function buildOwnerOrderNotification(
   const colorway = order.yarnColorName || (order as any).yarnColor || (isReadyMade ? 'As Shown' : 'Custom');
   const yarnType = order.yarnType || material?.yarnType || '';
 
-  // Subject line
-  const orderTypeTag = isReadyMade ? 'Ready-Made Bag' : 'Custom Commission';
-  const subject = `🎉 New ${orderTypeTag} Order (#${orderRef}): ${bagName} by ${rawCustomerName}`;
+  // Subject line & type tag
+  const isReservation = Boolean(order.isReservation);
+  const expiryFormatted = order.reservationExpiresAt
+    ? new Date(order.reservationExpiresAt).toLocaleString('en-US', {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true
+      })
+    : '48 Hours';
+
+  const orderTypeTag = isReservation 
+    ? '48-Hour Hold Reservation'
+    : (isReadyMade ? 'Ready-Made Bag' : 'Custom Commission');
+
+  const subject = isReservation
+    ? `⏳ 48-Hour Hold Reservation (#${orderRef}): ${bagName} reserved by ${rawCustomerName}`
+    : `🎉 New ${orderTypeTag} Order (#${orderRef}): ${bagName} by ${rawCustomerName}`;
 
   // Plain text email body
   const text = `
 ========================================
-✨ NEW ORDER RECEIVED — HOOK & CHAIN ✨
+${isReservation ? '⏳ NEW 48-HOUR HOLD RESERVATION — HOOK & CHAIN' : '✨ NEW ORDER RECEIVED — HOOK & CHAIN ✨'}
 ========================================
 
-ORDER SUMMARY:
+${isReservation ? `HOLD STATUS: ACTIVE (Expires: ${expiryFormatted})
+` : ''}ORDER SUMMARY:
 • Order Reference: #${orderRef}
 • Date: ${orderDate}
 • Category: ${orderTypeTag}
-• Initial Status: ${order.status || (order.deliveryMethod === 'pickup' && isReadyMade ? 'Unpaid Complete' : 'Placed')}
-
+• Initial Status: ${order.status || (isReservation ? 'Unpaid & Complete' : (order.deliveryMethod === 'pickup' && isReadyMade ? 'Unpaid Complete' : 'Placed'))}
+${isReservation ? `• Hold Expiration: ${expiryFormatted}\n` : ''}
 CUSTOMER DETAILS:
 • Name: ${customerName}
 • Email: ${customerEmail || 'Not provided'}
@@ -89,11 +312,11 @@ ${order.actualMaterials && order.actualMaterials.length > 0 ? `• Custom Materi
 PRICING:
 • Bag Subtotal: $${basePrice.toFixed(2)}
 • Shipping Fee: $${shippingFee.toFixed(2)}
-• Total Order Amount: $${totalPrice.toFixed(2)}
+• Total Amount: $${totalPrice.toFixed(2)} ${isReservation ? '(Due upon pickup/checkout)' : ''}
 
 ${order.notes ? `CUSTOMER NOTES / INSTRUCTIONS:\n"${order.notes}"\n` : ''}
 ========================================
-You can view and manage this order anytime inside your Hook & Chain Admin Orders dashboard.
+You can view, release, or finalize this reservation anytime inside your Hook & Chain Admin Orders dashboard.
 `.trim();
 
   // Polished responsive HTML email body
@@ -113,35 +336,37 @@ You can view and manage this order anytime inside your Hook & Chain Admin Orders
           
           <!-- Header Banner -->
           <tr>
-            <td style="background-color: #1c1917; padding: 28px 32px; text-align: left;">
+            <td style="background-color: ${isReservation ? '#78350f' : '#1c1917'}; padding: 28px 32px; text-align: left;">
               <table width="100%" border="0" cellspacing="0" cellpadding="0">
                 <tr>
                   <td>
-                    <span style="display: inline-block; background-color: #f59e0b; color: #1c1917; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 10px; border-radius: 6px; margin-bottom: 8px;">
+                    <span style="display: inline-block; background-color: ${isReservation ? '#fde68a' : '#f59e0b'}; color: ${isReservation ? '#78350f' : '#1c1917'}; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 10px; border-radius: 6px; margin-bottom: 8px;">
                       ${orderTypeTag}
                     </span>
                     <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 700; letter-spacing: -0.02em;">
-                      New Order Received!
+                      ${isReservation ? 'New 48-Hour Hold Placed!' : 'New Order Received!'}
                     </h1>
-                    <p style="margin: 4px 0 0 0; color: #a8a29e; font-size: 13px;">
-                      Order Reference <strong style="color: #f5f5f4;">#${orderRef}</strong> &bull; ${orderDate}
+                    <p style="margin: 4px 0 0 0; color: ${isReservation ? '#fef3c7' : '#a8a29e'}; font-size: 13px;">
+                      Order Reference <strong style="color: #ffffff;">#${orderRef}</strong> &bull; ${orderDate}
                     </p>
                   </td>
                   <td align="right" style="vertical-align: top;">
-                    <span style="font-size: 32px;">🧶</span>
+                    <span style="font-size: 32px;">${isReservation ? '⏳' : '🧶'}</span>
                   </td>
                 </tr>
               </table>
             </td>
           </tr>
 
-          <!-- Status Highlight Bar -->
+          <!-- Status / Expiration Highlight Bar -->
           <tr>
-            <td style="background-color: ${order.status === 'Unpaid Complete' ? '#ecfdf5' : '#eff6ff'}; padding: 12px 32px; border-bottom: 1px solid ${order.status === 'Unpaid Complete' ? '#a7f3d0' : '#bfdbfe'};">
-              <p style="margin: 0; font-size: 13px; font-weight: 600; color: ${order.status === 'Unpaid Complete' ? '#065f46' : '#1e40af'};">
-                ${order.status === 'Unpaid Complete' 
-                  ? '📍 Status: Unpaid Complete (Ready for Local Pickup)' 
-                  : `📋 Status: ${order.status || 'Placed'}`}
+            <td style="background-color: ${isReservation ? '#fffbeb' : (order.status === 'Unpaid Complete' ? '#ecfdf5' : '#eff6ff')}; padding: 12px 32px; border-bottom: 1px solid ${isReservation ? '#fde68a' : (order.status === 'Unpaid Complete' ? '#a7f3d0' : '#bfdbfe')};">
+              <p style="margin: 0; font-size: 13px; font-weight: 600; color: ${isReservation ? '#92400e' : (order.status === 'Unpaid Complete' ? '#065f46' : '#1e40af')};">
+                ${isReservation 
+                  ? `⏳ 48-Hour Reservation Hold Active (Expires: ${escapeHtml(expiryFormatted)})` 
+                  : (order.status === 'Unpaid Complete' 
+                    ? '📍 Status: Unpaid Complete (Ready for Local Pickup)' 
+                    : `📋 Status: ${order.status || 'Placed'}`)}
               </p>
             </td>
           </tr>
@@ -237,7 +462,7 @@ You can view and manage this order anytime inside your Hook & Chain Admin Orders
                   </tr>
                   <tr>
                     <td style="padding: 10px 0 0 0; color: #1c1917; font-weight: 700; font-size: 16px; border-top: 1px solid #e7e5e4;">Total Amount:</td>
-                    <td align="right" style="padding: 10px 0 0 0; color: #1c1917; font-weight: 800; font-size: 18px; border-top: 1px solid #e7e5e4;">$${totalPrice.toFixed(2)}</td>
+                    <td align="right" style="padding: 10px 0 0 0; color: #1c1917; font-weight: 800; font-size: 18px; border-top: 1px solid #e7e5e4;">$${totalPrice.toFixed(2)} ${isReservation ? '<span style="font-size: 12px; font-weight: normal; color: #78716c;">(On Hold)</span>' : ''}</td>
                   </tr>
                 </table>
               </div>

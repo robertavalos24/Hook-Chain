@@ -37,7 +37,11 @@ import {
 } from './services/firebaseSync';
 import { db } from './services/firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
-import { buildOwnerOrderNotification, DEFAULT_OWNER_EMAILS } from './utils/orderNotifications';
+import { 
+  buildOwnerOrderNotification, 
+  buildCustomerReservationEmail, 
+  DEFAULT_OWNER_EMAILS 
+} from './utils/orderNotifications';
 
 // Demo starter templates (purged from active database)
 const DEMO_MATERIAL_IDS = new Set(['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8']);
@@ -246,6 +250,17 @@ function normalizeMaterials(raw: any[], currentMaterials?: Material[]): Material
         : (m['Retail Surcharge'] ?? m['retailSurcharge'] ?? m['retail_surcharge'] ?? undefined);
       const cleanRetSurcharge = rawRetSurcharge !== undefined ? (typeof rawRetSurcharge === 'number' ? rawRetSurcharge : parseFloat(String(rawRetSurcharge).replace(/[^0-9.-]+/g, '')) || 0) : undefined;
 
+      const isReadyMade = cat === 'Ready-Made Bags' || m.unit === 'bags';
+      let finalPrem = cleanPrem;
+      let finalRetSurcharge = cleanRetSurcharge;
+      if (!isReadyMade) {
+        if (finalPrem !== undefined && finalRetSurcharge === undefined) {
+          finalRetSurcharge = finalPrem;
+        } else if (finalRetSurcharge !== undefined && finalPrem === undefined) {
+          finalPrem = finalRetSurcharge;
+        }
+      }
+
       const rawLink = m.link ?? m['link'] ?? m['Link'] ?? m['Amazon Link'] ?? m['AmazonLink'] ?? m['amazon_link'] ?? m['amazonLink'] ?? m['Product Link'] ?? m['ProductLink'] ?? m['URL'] ?? m['url'] ?? m['linkUrl'] ?? existing?.link ?? undefined;
       const cleanLink = rawLink ? String(rawLink).trim() : undefined;
 
@@ -278,9 +293,6 @@ function normalizeMaterials(raw: any[], currentMaterials?: Material[]): Material
       const rawImg = m.imageUrl || m['Image URL'] || m['imageUrl'] || m.image || m.photo || existing?.imageUrl || undefined;
       const matId = String(m.id || '');
       const matName = String(m.name || m['Material Name'] || '');
-      const isReadyMade = cat === 'Ready-Made Bags' || m.unit === 'bags';
-      
-
 
       if (isReadyMade) {
         const storedUserPhoto = getReadyMadeBagPhoto(matId, matName);
@@ -314,9 +326,9 @@ function normalizeMaterials(raw: any[], currentMaterials?: Material[]): Material
         lowStockThreshold: m.lowStockThreshold !== undefined && m.lowStockThreshold !== null && m.lowStockThreshold !== '' ? Number(m.lowStockThreshold) : 5,
         imageUrl: cleanImage,
         yarnType: m.yarnType || m['Yarn Type'] || m['yarn_type'] || existing?.yarnType || undefined,
-        premiumSurcharge: cleanPrem,
-        brandPremium: cleanPrem,
-        retailSurcharge: cleanRetSurcharge,
+        premiumSurcharge: finalPrem,
+        brandPremium: finalPrem,
+        retailSurcharge: finalRetSurcharge,
         link: cleanLink || undefined,
         purchasePackageType: rawPkgType,
         packageQuantity: cleanPkgQty,
@@ -1919,8 +1931,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const newId = `m${Date.now()}`;
     const isReadyMade = material.category === 'Ready-Made Bags' || material.unit === 'bags';
     const cleanImg = material.imageUrl ? cleanImageUrl(material.imageUrl) : undefined;
+    
+    const rawSurcharge = material.premiumSurcharge !== undefined 
+      ? material.premiumSurcharge 
+      : (!isReadyMade && material.retailSurcharge !== undefined ? material.retailSurcharge : (material.brandPremium !== undefined ? material.brandPremium : undefined));
+
+    const finalMat: Omit<Material, 'id'> = { ...material };
+    if (!isReadyMade && rawSurcharge !== undefined) {
+      finalMat.premiumSurcharge = rawSurcharge;
+      finalMat.brandPremium = rawSurcharge;
+      finalMat.retailSurcharge = rawSurcharge;
+    }
+
     const payload: Material = { 
-      ...material, 
+      ...finalMat, 
       id: newId,
       imageUrl: cleanImg
     };
@@ -1944,9 +1968,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (m.id === id) {
         const isReadyMade = (updates.category || m.category) === 'Ready-Made Bags' || (updates.unit || m.unit) === 'bags';
         const cleanImg = updates.imageUrl !== undefined ? (updates.imageUrl ? cleanImageUrl(updates.imageUrl) : undefined) : m.imageUrl;
+        
+        const finalUpdates: Partial<Material> = { ...updates };
+        if (!isReadyMade) {
+          const rawSurcharge = updates.premiumSurcharge !== undefined 
+            ? updates.premiumSurcharge 
+            : (updates.retailSurcharge !== undefined ? updates.retailSurcharge : (updates.brandPremium !== undefined ? updates.brandPremium : undefined));
+          if (rawSurcharge !== undefined) {
+            finalUpdates.premiumSurcharge = rawSurcharge;
+            finalUpdates.brandPremium = rawSurcharge;
+            finalUpdates.retailSurcharge = rawSurcharge;
+          }
+        }
+
         const updated = { 
           ...m, 
-          ...updates, 
+          ...finalUpdates, 
           imageUrl: cleanImg
         };
         if (isReadyMade) {
@@ -2122,27 +2159,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveToDirectGoogleSheets('Orders', newId, formatOrderRow(payload));
     syncToGas('addOrder', payload);
     
-    // 1. Auto-send placement confirmation email to customer (if email provided)
+    // 1. Auto-send placement / reservation confirmation email to customer (if email provided)
     const customerRecipient = payload.customerEmail || (payload.customerContact && payload.customerContact.includes('@') ? payload.customerContact.trim() : '');
     if (customerRecipient) {
       setTimeout(async () => {
         try {
           const recipe = recipes.find(r => r.id === payload.recipeId);
           const readyMadeMaterial = materials.find(m => m.id === payload.recipeId || m.name === payload.recipeId);
-          const bagName = recipe?.name || readyMadeMaterial?.name || 'Handcrafted Bag';
-          const subject = `🧶 Order Received: Your Handcrafted ${bagName}!`;
-          const body = emailTemplatePlaced
-            .replace(/\{\{customerName\}\}/g, payload.customerName || 'there')
-            .replace(/\{\{recipeName\}\}/g, bagName)
-            .replace(/\{\{yarnColor\}\}/g, payload.yarnColorName || 'Custom Selection')
-            .replace(/\{\{orderId\}\}/g, payload.id.slice(-6).toUpperCase());
-          
-          await fetch('/api/email/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ to: customerRecipient, subject, body })
-          });
-        } catch(e) { console.error('Failed to send customer placement email', e); }
+
+          if (payload.isReservation) {
+            // Customer 48-Hour Reservation Hold Email
+            const reservationEmail = buildCustomerReservationEmail(payload, recipe, readyMadeMaterial);
+            await fetch('/api/email/send', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                to: customerRecipient,
+                subject: reservationEmail.subject,
+                body: reservationEmail.text,
+                html: reservationEmail.html
+              })
+            });
+          } else {
+            // Standard Placement Confirmation Email
+            const bagName = recipe?.name || readyMadeMaterial?.name || 'Handcrafted Bag';
+            const subject = `🧶 Order Received: Your Handcrafted ${bagName}!`;
+            const body = emailTemplatePlaced
+              .replace(/\{\{customerName\}\}/g, payload.customerName || 'there')
+              .replace(/\{\{recipeName\}\}/g, bagName)
+              .replace(/\{\{yarnColor\}\}/g, payload.yarnColorName || 'Custom Selection')
+              .replace(/\{\{orderId\}\}/g, payload.id.slice(-6).toUpperCase());
+            
+            await fetch('/api/email/send', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ to: customerRecipient, subject, body })
+            });
+          }
+        } catch(e) { console.error('Failed to send customer confirmation email', e); }
       }, 800);
     }
 
@@ -2164,7 +2218,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           })
         });
       } catch(e) {
-        console.error('Failed to send owner order notification email', e);
+        console.error('Failed to send owner notification email', e);
       }
     }, 1200);
     
@@ -2202,21 +2256,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const sendCustomerEmail = async (orderId: string, customOptions?: { to?: string; subject?: string; body?: string; isCrocheting?: boolean; isCompleted?: boolean; isPlaced?: boolean }): Promise<{ success: boolean; message: string; mailtoUrl?: string }> => {
+  const sendCustomerEmail = async (orderId: string, customOptions?: { to?: string; subject?: string; body?: string; isCrocheting?: boolean; isCompleted?: boolean; isPlaced?: boolean; isReservation?: boolean }): Promise<{ success: boolean; message: string; mailtoUrl?: string }> => {
     const order = orders.find(o => o.id === orderId);
     if (!order) return { success: false, message: 'Order not found.' };
 
     const recipe = recipes.find(r => r.id === order.recipeId);
-    const recipeName = recipe?.name || 'Custom Bag';
-    const customerEmail = customOptions?.to || (order.customerContact && order.customerContact.includes('@') ? order.customerContact.trim() : '');
+    const readyMadeMat = materials.find(m => m.id === order.recipeId || m.name === order.recipeId);
+    const recipeName = recipe?.name || readyMadeMat?.name || 'Handcrafted Bag';
+    const customerEmail = customOptions?.to || order.customerEmail || (order.customerContact && order.customerContact.includes('@') ? order.customerContact.trim() : '');
 
+    const isReservation = customOptions?.isReservation || Boolean(order.isReservation);
     const isCompleted = customOptions?.isCompleted || order.status === 'Completed' || order.status === 'Paid & Complete' || order.status === 'Unpaid & Complete';
     const isPlaced = customOptions?.isPlaced || order.status === 'Placed';
 
     let defaultSubject = `🧶 Update on your handcrafted ${recipeName}: We've started crocheting!`;
     let defaultBody = emailTemplateCrocheting;
 
-    if (isCompleted) {
+    if (isReservation) {
+      const resEmail = buildCustomerReservationEmail(order, recipe, readyMadeMat);
+      defaultSubject = resEmail.subject;
+      defaultBody = resEmail.text;
+    } else if (isCompleted) {
       defaultSubject = `✨ Great news! Your handcrafted ${recipeName} is finished and ready!`;
       defaultBody = emailTemplateCompleted;
     } else if (isPlaced) {
@@ -2224,11 +2284,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       defaultBody = emailTemplatePlaced;
     }
 
-    const compiledDefaultBody = defaultBody
-      .replace(/\{\{customerName\}\}/g, order.customerName || 'there')
-      .replace(/\{\{recipeName\}\}/g, recipeName)
-      .replace(/\{\{yarnColor\}\}/g, order.yarnColorName || 'Custom Selection')
-      .replace(/\{\{orderId\}\}/g, order.id.slice(-6).toUpperCase());
+    const compiledDefaultBody = isReservation 
+      ? defaultBody
+      : defaultBody
+        .replace(/\{\{customerName\}\}/g, order.customerName || 'there')
+        .replace(/\{\{recipeName\}\}/g, recipeName)
+        .replace(/\{\{yarnColor\}\}/g, order.yarnColorName || 'Custom Selection')
+        .replace(/\{\{orderId\}\}/g, order.id.slice(-6).toUpperCase());
 
     const subject = customOptions?.subject || defaultSubject;
     const body = customOptions?.body || compiledDefaultBody;
@@ -2375,7 +2437,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const currentTheme = localStorage.getItem('chunky_crochet_app_theme_v3') || localStorage.getItem('hc_store_theme') || 'artisan';
     
     const data = {
-      app: 'Hook & Chain Business Dashboard',
+      app: 'Hook & Chain Atelier Backup',
       version: '1.0',
       theme: currentTheme,
       exportDate: isoString,

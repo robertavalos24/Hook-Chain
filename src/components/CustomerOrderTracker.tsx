@@ -3,12 +3,14 @@ import { useAppContext } from '../store';
 import { 
   Package, Truck, CheckCircle2, Clock, Sparkles, ArrowLeft, 
   Scissors, Box, Search, ExternalLink, ShieldCheck, Layers, 
-  Trophy, Star, Crown, MapPin
+  Trophy, Star, Crown, MapPin, Camera, Heart
 } from 'lucide-react';
 import { Order } from '../types';
 import { ModeToggle } from './ThemeSwitcher';
 import { useTheme } from '../context/ThemeContext';
 import { BrandLogo, BrandIconBadge } from './BrandLogo';
+import { BagCareGuideCard } from './BagCareGuideCard';
+import { CustomerReviewSubmissionModal } from './CustomerReviewSubmissionModal';
 import { 
   getOrderMilestones, 
   getStudioOrderMilestone, 
@@ -16,12 +18,15 @@ import {
   getCarrierTrackingUrl,
   CRAFTING_MILESTONE_DEFS 
 } from '../utils/milestones';
+import { getReservationStatus } from '../utils/reservations';
 
 export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orderId: string, onExit: () => void }) {
   const { orders, recipes, materials } = useAppContext();
   const { mode } = useTheme();
   const [currentLookupId, setCurrentLookupId] = useState(initialOrderId || '');
   const [searchInput, setSearchInput] = useState('');
+  const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
+  const [hasReviewed, setHasReviewed] = useState(false);
   
   // Find order by full ID, short suffix, or case-insensitive match
   const order = orders.find(o => {
@@ -196,6 +201,45 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
               </p>
             </div>
 
+            {/* 48-Hour Reservation Hold Banner if applicable */}
+            {order.isReservation && (() => {
+              const resStatus = getReservationStatus(order);
+              return (
+                <div className={`mb-8 p-5 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm ${
+                  resStatus.isActive
+                    ? 'bg-amber-50/90 border-amber-300 text-amber-950'
+                    : resStatus.isExpired
+                      ? 'bg-stone-100 border-stone-300 text-stone-700'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                }`}>
+                  <div className="flex items-start gap-3">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      resStatus.isActive ? 'bg-amber-100 text-amber-800' : 'bg-stone-200 text-stone-600'
+                    }`}>
+                      <Clock size={20} />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider">
+                          {resStatus.isActive ? '48-Hour Reservation Hold Active' : resStatus.isExpired ? 'Hold Expired' : 'Reservation Fulfilled'}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          resStatus.isActive ? 'bg-amber-200/80 text-amber-900' : 'bg-stone-200 text-stone-700'
+                        }`}>
+                          {resStatus.formattedRemaining}
+                        </span>
+                      </div>
+                      <p className="text-xs mt-1 text-stone-700">
+                        {resStatus.isActive
+                          ? `This ready-made piece is saved exclusively for you until ${new Date(order.reservationExpiresAt || '').toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`
+                          : 'This hold period has concluded.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Carrier / Tracking Banner if available */}
             {order.trackingNumber && (
               <div className="mb-8 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-stone-900 flex items-center justify-between shadow-2xs">
@@ -328,9 +372,72 @@ export function CustomerOrderTracker({ orderId: initialOrderId, onExit }: { orde
               </div>
             </div>
 
+            {/* Bag Care & Fiber Guide Card */}
+            <div className="mt-6">
+              <BagCareGuideCard
+                bagName={recipe?.name || material?.name || 'Handcrafted Bag'}
+                yarnType={order.yarnType}
+                yarnColor={order.yarnColorName}
+                isReadyMade={!recipe}
+                defaultExpanded={false}
+              />
+            </div>
+
+            {/* Customer Photo & Review Submission CTA */}
+            <div className="mt-6 p-6 rounded-2xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/25 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-700 flex items-center justify-center shrink-0 border border-amber-500/30">
+                    <Camera size={20} />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-serif font-bold text-stone-900 flex items-center gap-1.5">
+                      <span>Share Your Bag in the Wild</span>
+                      <span className="text-[10px] font-sans px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 font-bold uppercase tracking-wider">
+                        Community
+                      </span>
+                    </h4>
+                    <p className="text-xs text-stone-600 leading-snug">
+                      Upload a photo of your bag being worn or styled to be featured on our Lookbook gallery!
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {hasReviewed ? (
+                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold flex items-center gap-2 border border-emerald-200">
+                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                  <span>Thank you! Your photo and review are published in the Community Lookbook!</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsReviewModalOpen(true)}
+                  className="w-full py-3 bg-stone-900 hover:bg-stone-800 text-white rounded-xl font-bold text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+                >
+                  <Star size={14} className="fill-amber-400 text-amber-400" />
+                  <span>Submit Photo & 5-Star Review</span>
+                </button>
+              )}
+            </div>
+
           </div>
         </div>
-        
+
+        {/* Review Modal */}
+        <CustomerReviewSubmissionModal
+          orderId={order.id}
+          customerName={order.customerName}
+          bagName={recipe?.name || material?.name || 'Custom Bag'}
+          yarnColor={order.yarnColorName}
+          isOpen={isReviewModalOpen}
+          onClose={() => setIsReviewModalOpen(false)}
+          onSubmitted={() => {
+            setHasReviewed(true);
+            setIsReviewModalOpen(false);
+          }}
+        />
+
         <div className="mt-8 text-center text-xs text-stone-400">
           <p>Questions about your custom crochet order? We're excited to craft this piece for you!</p>
         </div>
