@@ -16,9 +16,11 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { getYarnColorSwatch } from '../utils/imageUtils';
+import { getBagGalleryPhotos, BagGalleryItem, handleImageErrorFallback } from '../utils/bagPhotoRegistry';
 
 interface InteractiveBagVisualizerProps {
   photoUrl: string;
+  galleryPhotos?: BagGalleryItem[];
   bagTitle: string;
   baseFamilyName?: string;
   colorwayName: string;
@@ -36,6 +38,7 @@ interface InteractiveBagVisualizerProps {
 
 export function InteractiveBagVisualizer({
   photoUrl,
+  galleryPhotos,
   bagTitle,
   baseFamilyName = 'Atelier Model',
   colorwayName,
@@ -52,9 +55,35 @@ export function InteractiveBagVisualizer({
 }: InteractiveBagVisualizerProps) {
   const { mode } = useTheme();
   
-  // Interactive View Modes
-  const [viewAngle, setViewAngle] = useState<'front' | 'interior' | 'macro'>('front');
+  // Interactive View Modes: 'front' | 'side' | 'open' | 'interior' | 'macro'
+  const [viewAngle, setViewAngle] = useState<'front' | 'side' | 'open' | 'macro'>('front');
   const [isZoomModalOpen, setIsZoomModalOpen] = useState(false);
+
+  // Compute available gallery photos
+  const effectiveGallery = React.useMemo(() => {
+    if (galleryPhotos && galleryPhotos.length > 0) return galleryPhotos;
+    const isTopHandle = handleStyle !== 'no-handle';
+    return getBagGalleryPhotos(baseFamilyName || bagTitle, colorwayName, {
+      handle: isTopHandle,
+      sequins: hasSequins,
+      fringe: hasFringe
+    });
+  }, [galleryPhotos, baseFamilyName, bagTitle, colorwayName, handleStyle, hasSequins, hasFringe]);
+
+  const sidePhoto = effectiveGallery.find(p => p.angle === 'side');
+  const openPhoto = effectiveGallery.find(p => p.angle === 'open' || p.angle === 'interior');
+  const frontPhoto = effectiveGallery.find(p => p.angle === 'front') || { url: photoUrl };
+
+  // Current displayed image url based on angle
+  const activeImageUrl = 
+    viewAngle === 'side' && sidePhoto?.url ? sidePhoto.url :
+    viewAngle === 'open' && openPhoto?.url ? openPhoto.url :
+    (frontPhoto?.url || photoUrl);
+
+  const isRealPhotoForAngle = 
+    (viewAngle === 'side' && Boolean(sidePhoto?.url)) ||
+    (viewAngle === 'open' && Boolean(openPhoto?.url)) ||
+    viewAngle === 'front';
 
   // 3D Tilt interaction state
   const containerRef = useRef<HTMLDivElement>(null);
@@ -106,20 +135,33 @@ export function InteractiveBagVisualizer({
                 : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-700'
             }`}
           >
-            <span>Exterior</span>
+            <span>Front View</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setViewAngle('interior')}
+            onClick={() => setViewAngle('side')}
             className={`px-2.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-              viewAngle === 'interior'
+              viewAngle === 'side'
+                ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 shadow-2xs'
+                : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-700'
+            }`}
+          >
+            <RotateCw size={12} />
+            <span>Side Profile</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewAngle('open')}
+            className={`px-2.5 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+              viewAngle === 'open'
                 ? 'bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 shadow-2xs'
                 : 'text-stone-600 dark:text-stone-300 hover:bg-stone-200/60 dark:hover:bg-stone-700'
             }`}
           >
             <Layers size={13} />
-            <span>Silk Lining</span>
+            <span>Open / Interior</span>
           </button>
 
           <button
@@ -169,15 +211,15 @@ export function InteractiveBagVisualizer({
             transformStyle: 'preserve-3d'
           }}
         >
-          {viewAngle === 'front' ? (
+          {viewAngle !== 'macro' && (viewAngle !== 'open' || openPhoto?.url) && (viewAngle !== 'side' || sidePhoto?.url) ? (
             <div className="relative w-full h-full flex items-center justify-center">
-              {photoUrl ? (
+              {activeImageUrl ? (
                 <img 
-                  src={photoUrl} 
-                  alt={bagTitle} 
-                  className="w-full h-full object-contain object-center scale-[1.12] transition-all duration-500 drop-shadow-xl"
+                  src={activeImageUrl} 
+                  alt={`${bagTitle} - ${viewAngle}`} 
+                  className="w-full h-full object-contain object-center scale-[1.12] transition-all duration-300 drop-shadow-xl"
                   referrerPolicy="no-referrer"
-                  onError={onImageError}
+                  onError={onImageError || handleImageErrorFallback}
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center text-stone-400">
@@ -186,21 +228,21 @@ export function InteractiveBagVisualizer({
                 </div>
               )}
 
-              {/* Dynamic Color Swatch Filter Overlays */}
-              {effectiveBg && !swatch.isPattern && (
+              {/* Dynamic Color Swatch Filter Overlays if fallback image */}
+              {effectiveBg && !swatch.isPattern && viewAngle === 'front' && (
                 <>
                   <div 
-                    className="absolute inset-0 mix-blend-color opacity-70 pointer-events-none transition-colors duration-500"
+                    className="absolute inset-0 mix-blend-color opacity-60 pointer-events-none transition-colors duration-500"
                     style={{ backgroundColor: effectiveBg }}
                   />
                   <div 
-                    className="absolute inset-0 mix-blend-multiply opacity-25 pointer-events-none transition-colors duration-500"
+                    className="absolute inset-0 mix-blend-multiply opacity-20 pointer-events-none transition-colors duration-500"
                     style={{ backgroundColor: effectiveBg }}
                   />
                 </>
               )}
 
-              {swatch.isPattern && (
+              {swatch.isPattern && viewAngle === 'front' && (
                 <div 
                   className="absolute inset-0 mix-blend-overlay opacity-90 pointer-events-none transition-colors duration-500 bg-repeat"
                   style={{ backgroundImage: swatch.bg, backgroundSize: '150px' }}
@@ -215,17 +257,14 @@ export function InteractiveBagVisualizer({
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(253,224,71,0.25),transparent_70%)] pointer-events-none mix-blend-color-dodge" />
               )}
             </div>
-          ) : viewAngle === 'interior' ? (
-            /* Interior Silk Lining View */
+          ) : viewAngle === 'open' && !openPhoto?.url ? (
+            /* Fallback Interior Silk Lining Diagram if no photo uploaded */
             <div className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center">
               <div className="w-48 h-48 rounded-2xl bg-gradient-to-br from-amber-900/40 via-stone-800 to-stone-950 p-4 border border-amber-500/30 shadow-2xl flex flex-col items-center justify-between text-white relative overflow-hidden">
-                {/* Silk Sheen Texture Effect */}
                 <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.15)_0%,transparent_50%,rgba(255,255,255,0.1)_100%)] pointer-events-none" />
-
                 <div className="w-10 h-10 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center border border-amber-400/40 mt-3">
                   <Layers size={20} />
                 </div>
-
                 <div className="space-y-1 relative z-10">
                   <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300">
                     Interior Lining View
@@ -237,10 +276,33 @@ export function InteractiveBagVisualizer({
                     Protects inner essentials & reinforces bag shape
                   </p>
                 </div>
-
                 <div className="flex items-center gap-2 text-[10px] text-amber-200/90 bg-black/40 px-2.5 py-1 rounded-full border border-amber-500/20">
                   <ShieldCheck size={12} className="text-amber-400" />
                   <span>Smooth & Snag-free Interior</span>
+                </div>
+              </div>
+            </div>
+          ) : viewAngle === 'side' && !sidePhoto?.url ? (
+            /* Fallback Side Profile Diagram */
+            <div className="relative w-full h-full flex flex-col items-center justify-center p-6 text-center">
+              <div className="w-48 h-48 rounded-2xl bg-stone-900 p-4 border border-stone-700 shadow-2xl flex flex-col items-center justify-between text-white relative overflow-hidden">
+                <div className="w-10 h-10 rounded-full bg-blue-500/20 text-blue-300 flex items-center justify-center border border-blue-400/40 mt-3">
+                  <RotateCw size={20} />
+                </div>
+                <div className="space-y-1 relative z-10">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-blue-300">
+                    Side Silhouette
+                  </span>
+                  <p className="text-xs font-serif text-stone-200">
+                    Structured 3.5" Base Gusset
+                  </p>
+                  <p className="text-[10px] text-stone-400">
+                    Engineered to sit upright when set down
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 text-[10px] text-blue-200/90 bg-black/40 px-2.5 py-1 rounded-full border border-blue-500/20">
+                  <ShieldCheck size={12} className="text-blue-400" />
+                  <span>Reinforced Gusset Stitch</span>
                 </div>
               </div>
             </div>
@@ -255,9 +317,7 @@ export function InteractiveBagVisualizer({
                   backgroundSize: '100px'
                 }}
               >
-                {/* Knitted stitch micro-grid pattern */}
                 <div className="absolute inset-0 bg-[radial-gradient(#000_1px,transparent_1px)] dark:bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:12px_12px] opacity-25" />
-                
                 <div className="bg-stone-900/85 backdrop-blur-md text-white p-4 rounded-2xl border border-white/20 text-center max-w-xs shadow-2xl space-y-1.5 relative z-10">
                   <div className="w-8 h-8 rounded-full bg-emerald-500 text-stone-950 flex items-center justify-center mx-auto font-bold shadow-sm">
                     <Leaf size={16} />

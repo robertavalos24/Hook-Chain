@@ -30,8 +30,18 @@ export interface ReservationDetails {
 /**
  * Evaluates the live reservation status and remaining hold time for an order.
  */
-export function getReservationStatus(order?: Partial<Order> | null): ReservationDetails {
-  if (!order || !order.isReservation) {
+export function getReservationStatus(order?: Partial<Order> & { reservationExpiry?: string } | null): ReservationDetails {
+  const isRes = Boolean(
+    order && (
+      order.isReservation || 
+      order.reservationExpiresAt || 
+      order.reservationExpiry || 
+      order.reservationStatus || 
+      (typeof order.notes === 'string' && order.notes.toLowerCase().includes('48-hour hold'))
+    )
+  );
+
+  if (!order || !isRes) {
     return {
       isReservation: false,
       isActive: false,
@@ -52,14 +62,15 @@ export function getReservationStatus(order?: Partial<Order> | null): Reservation
   const isFulfilled = order.status === 'Paid & Complete' || order.status === 'Completed' || order.reservationStatus === 'fulfilled';
   const isCancelled = order.reservationStatus === 'cancelled';
 
-  if (!order.reservationExpiresAt) {
+  let rawExpiry = order.reservationExpiresAt || (order as any).reservationExpiry;
+  if (!rawExpiry) {
     // If no expiration date stored, compute standard 48h from order date
     const orderDate = order.date ? new Date(order.date).getTime() : Date.now();
     const fallbackExpiry = new Date(orderDate + RESERVATION_HOLD_HOURS * 60 * 60 * 1000);
-    order = { ...order, reservationExpiresAt: fallbackExpiry.toISOString() };
+    rawExpiry = fallbackExpiry.toISOString();
   }
 
-  const expiryDate = new Date(order.reservationExpiresAt!);
+  const expiryDate = new Date(rawExpiry);
   const now = new Date();
   const diffMs = expiryDate.getTime() - now.getTime();
   const isExpired = !isFulfilled && !isCancelled && diffMs <= 0;

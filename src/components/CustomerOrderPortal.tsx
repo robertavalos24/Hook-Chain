@@ -1,4 +1,3 @@
-import { loadStripe } from '@stripe/stripe-js';
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAppContext, findMaterial, isDemoRecipe } from '../store';
@@ -19,11 +18,13 @@ import {
   CHELSEA_PHOTO_BEIGE,
   CHELSEA_MINI_PHOTO_BEIGE,
   CHELSEA_DOUBLE_PHOTO_BEIGE,
-  SAM_CLUTCH_PHOTO_HANDLE_BEIGE
+  SAM_CLUTCH_PHOTO_HANDLE_BEIGE,
+  getChelseaPhoto,
+  getSamClutchPhoto
 } from '../utils/clutchVisuals';
 import { useDevice } from '../utils/useDevice';
 import { Tablet, Smartphone, Sparkle } from 'lucide-react';
-import { resolveReadyMadeBagPhoto, resolveReadyMadeBagColor } from '../utils/bagPhotoResolver';
+import { resolveReadyMadeBagPhoto, resolveReadyMadeBagColor, resolveBagGalleryPhotos } from '../utils/bagPhotoResolver';
 import { cleanImageUrl, handleImageErrorFallback } from '../utils/bagPhotoRegistry';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeSwitcher, ModeToggle } from './ThemeSwitcher';
@@ -32,6 +33,7 @@ import { VipDropBanner } from './VipDropBanner';
 import { SocialFeedGallery } from './SocialFeedGallery';
 import { BrandLogo, BrandIconBadge } from './BrandLogo';
 import { InteractiveBagVisualizer } from './InteractiveBagVisualizer';
+import { BagPhotoGallery } from './BagPhotoGallery';
 import { BagCareGuideCard } from './BagCareGuideCard';
 import { CustomerReviewSubmissionModal } from './CustomerReviewSubmissionModal';
 import { Bell, Star, Clock, Bookmark, Calendar, ShieldCheck, Timer } from 'lucide-react';
@@ -89,6 +91,25 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     return Array.from(colors).sort((a, b) => a.localeCompare(b));
   }, [readyMadeBags, materials]);
 
+  // Re-render when photos update via Firestore / registry
+  const [photoTick, setPhotoTick] = useState(0);
+  useEffect(() => {
+    let timeoutId: any = null;
+    const handler = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(() => {
+        setPhotoTick(t => t + 1);
+      }, 150);
+    };
+    window.addEventListener('hc-bag-photos-updated', handler);
+    window.addEventListener('hc-ready-made-photos-updated', handler);
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      window.removeEventListener('hc-bag-photos-updated', handler);
+      window.removeEventListener('hc-ready-made-photos-updated', handler);
+    };
+  }, []);
+
   const displayedReadyMadeBags = useMemo(() => {
     let list = readyMadeBags;
     if (hideSoldOutReadyMade) {
@@ -101,7 +122,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       });
     }
     return list;
-  }, [readyMadeBags, hideSoldOutReadyMade, readyMadeColorFilter, materials]);
+  }, [readyMadeBags, hideSoldOutReadyMade, readyMadeColorFilter, materials, photoTick]);
 
   // Active Recipes (Deduplicated)
   const activeRecipes = useMemo(() => {
@@ -155,9 +176,9 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       // Fallback to default catalog visuals ONLY if no recipe provided a custom photo
       if (!fam.mainImage) {
         if (fam.baseName === 'Chelsea') {
-          fam.mainImage = CHELSEA_PHOTO_BEIGE;
+          fam.mainImage = getChelseaPhoto('standard') || CHELSEA_PHOTO_BEIGE;
         } else if (fam.baseName === 'Sam Clutch') {
-          fam.mainImage = CLUTCH_PHOTO_HANDLE;
+          fam.mainImage = getSamClutchPhoto({ handle: true }) || CLUTCH_PHOTO_HANDLE;
         }
       }
 
@@ -169,7 +190,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       });
     }
     return Array.from(map.values()).sort((a, b) => a.baseName.localeCompare(b.baseName));
-  }, [activeRecipes]);
+  }, [activeRecipes, photoTick]);
 
   // State
   const [selectedFamilyName, setSelectedFamilyName] = useState<string>('');
@@ -632,17 +653,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       shippingFee
     });
 
-    const stripeSuccess = await handleStripePayment(
-      {
-        name: configuredBagTitle,
-        price: finalPrice + shippingFee,
-        image: activeDisplayPhoto?.startsWith('http') ? activeDisplayPhoto : undefined,
-      },
-      createdOrder.id,
-      createdOrder
-    );
-    if (stripeSuccess) return;
-
+    // Stripe payments temporarily disabled
     setSubmittedOrder({
       orderId: createdOrder.id,
       recipeName: configuredBagTitle,
@@ -663,41 +674,6 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     });
     
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  
-  const handleStripePayment = async (orderItem: any, orderId: string, orderData: any) => {
-    try {
-      const stripePubKey = (import.meta as any).env.VITE_STRIPE_PUBLIC_KEY || 'pk_live_51U9SckBYq8fcg4lVQUA0l4qqAwn79Dh5zcPUQo5ngKavERzhI8VUCwnpNKb6VkjS4fLYqLLT1blpWD0GM0G7vnTV00mJbPcfVT';
-      if (!stripePubKey) return false; // Fallback to normal flow if no stripe
-
-      const response = await fetch('/api/create-checkout-session', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          items: [orderItem],
-          successUrl: `${window.location.origin}/?orderSuccess=${orderId}`,
-          cancelUrl: `${window.location.origin}/`,
-        }),
-      });
-
-      const session = await response.json();
-      if (session.error) {
-        console.error('Stripe error:', session.error);
-        return false;
-      }
-
-      if (session.url) {
-        window.location.href = session.url;
-        return true;
-      }
-      return false;
-    } catch (e) {
-      console.error('Failed to initiate stripe checkout', e);
-      return false;
-    }
   };
 
   const handleReadyMadeSubmit = async (e: React.FormEvent) => {
@@ -744,18 +720,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
 
     const resolvedPhoto = resolveReadyMadeBagPhoto(checkoutBag, recipes, materials);
 
-    const rPriceFixed = ((checkoutBag?.retailSurcharge || 0) > 0 ? (checkoutBag?.retailSurcharge || 0) : (checkoutBag?.unitCost || 0));
-    const stripeSuccessRM = await handleStripePayment(
-      {
-        name: checkoutBag.name,
-        price: rPriceFixed + shippingFee,
-        image: checkoutBag.imageUrl?.startsWith('http') ? checkoutBag.imageUrl : undefined,
-      },
-      createdOrder.id,
-      createdOrder
-    );
-    if (stripeSuccessRM) return;
-
+    // Stripe payments temporarily disabled
     setSubmittedOrder({
       orderId: createdOrder.id,
       recipeName: checkoutBag.name,
@@ -2499,20 +2464,24 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
               displayedReadyMadeBags.map(bag => {
                 const resolved = resolveReadyMadeBagPhoto(bag, recipes, materials);
                 const colorInfo = resolveReadyMadeBagColor(bag, materials);
-                const hasPhoto = !!resolved.imageUrl;
+                const gallery = resolveBagGalleryPhotos(bag, colorInfo.displayName, recipes, materials);
+                const hasPhoto = gallery.length > 0 || !!resolved.imageUrl;
                 const activeReservation = findActiveReservationForBag(bag.id, orders);
 
                 return (
                   <div key={bag.id} className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden flex flex-col hover:shadow-md transition-shadow group">
                     <div className="aspect-[4/5] bg-stone-100 relative overflow-hidden flex items-center justify-center">
                       {hasPhoto ? (
-                        <img 
-                          src={resolved.imageUrl || undefined} 
-                          alt={bag.name} 
-                          className={`w-full h-full object-contain transition-transform duration-500 scale-[1.15] group-hover:scale-[1.20] ${resolved.filterClass}`}
-                          referrerPolicy="no-referrer"
-                          onError={handleImageErrorFallback}
-                        />
+                        <div className="w-full h-full relative">
+                          <BagPhotoGallery
+                            photos={gallery.length > 0 ? gallery : [{ id: '1', url: resolved.imageUrl || '', label: 'Front View', angle: 'front' }]}
+                            bagTitle={bag.name}
+                            colorwayName={colorInfo.displayName}
+                            aspectRatio="portrait"
+                            showThumbnails={gallery.length > 1}
+                            showAngleBadges={true}
+                          />
+                        </div>
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-stone-100/70 text-stone-400">
                           <div className="w-16 h-16 rounded-xl bg-white flex items-center justify-center shadow-xs text-stone-400 mb-3 border border-stone-200/80">
@@ -2523,17 +2492,9 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                         </div>
                       )}
 
-                      {/* Photo indicator badge */}
-                      {resolved.isCustom && (
-                        <div className="absolute top-3 left-3 bg-emerald-950/80 backdrop-blur-md text-emerald-300 text-[10px] font-bold px-2.5 py-1 rounded-full border border-emerald-500/30 flex items-center gap-1 shadow-sm z-10">
-                          <Camera size={11} />
-                          <span>Authentic Photo</span>
-                        </div>
-                      )}
-
                       {/* Floating Colorway Badge on Photo (Top Right) */}
                       {colorInfo.displayName && (
-                        <div className="absolute top-3 right-3 bg-stone-900/80 backdrop-blur-md text-white text-[11px] font-semibold px-2.5 py-1 rounded-full border border-white/20 flex items-center gap-1.5 shadow-sm z-10">
+                        <div className="absolute top-3 right-3 bg-stone-900/80 backdrop-blur-md text-white text-[11px] font-semibold px-2.5 py-1 rounded-full border border-white/20 flex items-center gap-1.5 shadow-sm z-10 pointer-events-none">
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/60 shadow-2xs"
                             style={{ backgroundColor: colorInfo.swatch.bg, borderColor: colorInfo.swatch.border }}
@@ -2543,7 +2504,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       )}
 
                       {bag.stock <= 0 && activeReservation && (
-                        <div className="absolute inset-0 bg-stone-950/45 backdrop-blur-[2px] flex items-center justify-center z-20 p-4">
+                        <div className="absolute inset-0 bg-stone-950/45 backdrop-blur-[2px] flex items-center justify-center z-20 p-4 pointer-events-none">
                           <span className="bg-amber-900/90 text-amber-100 font-semibold tracking-wide px-3.5 py-2 rounded-full text-xs shadow-md border border-amber-500/40 flex items-center gap-1.5 text-center">
                             <Timer size={14} className="text-amber-300 shrink-0" />
                             <span>On 48-Hour Hold</span>
@@ -2552,7 +2513,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       )}
 
                       {bag.stock <= 0 && !activeReservation && (
-                        <div className="absolute inset-0 bg-white/60 backdrop-blur-sm flex items-center justify-center z-20">
+                        <div className="absolute inset-0 bg-white/60 backdrop-blur-sm flex items-center justify-center z-20 pointer-events-none">
                           <span className="bg-stone-900 text-white font-semibold tracking-wide px-4 py-2 rounded-full uppercase tracking-wider text-sm shadow-md">Sold Out</span>
                         </div>
                       )}

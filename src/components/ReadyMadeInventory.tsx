@@ -31,10 +31,12 @@ import {
   XCircle,
   Calendar,
   MapPin,
-  X
+  X,
+  Camera
 } from 'lucide-react';
 import { Material, Order } from '../types';
 import { ReadyMadeBagModal } from './ReadyMadeBagModal';
+import { StudioPhotoManager } from './StudioPhotoManager';
 import { resolveReadyMadeBagPhoto, resolveReadyMadeBagColor } from '../utils/bagPhotoResolver';
 import { cleanImageUrl, handleImageErrorFallback } from '../utils/bagPhotoRegistry';
 import { getReadyMadeBagFinancials, getReadyMadeBagRetailPrice } from '../utils/pricing';
@@ -68,6 +70,7 @@ export function ReadyMadeInventory() {
   const [colorFilter, setColorFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'stock_desc' | 'stock_asc' | 'name_asc' | 'price_desc'>('stock_desc');
   const [recentlyAdjustedId, setRecentlyAdjustedId] = useState<string | null>(null);
+  const [isStudioPhotoManagerOpen, setIsStudioPhotoManagerOpen] = useState(false);
 
   // Admin Reservation State
   const [reserveBagModalMaterial, setReserveBagModalMaterial] = useState<Material | null>(null);
@@ -377,6 +380,16 @@ export function ReadyMadeInventory() {
         </div>
 
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsStudioPhotoManagerOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-white hover:bg-stone-50 text-stone-800 border border-stone-200 text-sm font-semibold shadow-2xs transition-all duration-200 cursor-pointer active:scale-95"
+            title="Upload and map multi-angle photos for bags"
+          >
+            <Camera size={18} className="text-purple-600" />
+            <span>Studio Photos &amp; Angles</span>
+          </button>
+
           <button
             type="button"
             onClick={handleOpenAdd}
@@ -1395,6 +1408,13 @@ export function ReadyMadeInventory() {
             </div>
           </div>
         </div>
+      )}
+      {/* Studio Multi-Angle Photo Manager Modal */}
+      {isStudioPhotoManagerOpen && (
+        <StudioPhotoManager
+          isOpen={isStudioPhotoManagerOpen}
+          onClose={() => setIsStudioPhotoManagerOpen(false)}
+        />
       )}
     </div>
   );

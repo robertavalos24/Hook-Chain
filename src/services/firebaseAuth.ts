@@ -16,12 +16,17 @@ let isSigningIn = false;
 
 // Initialize cached token from localStorage if valid (less than 55 mins old)
 const getInitialToken = () => {
-  const savedTime = localStorage.getItem('hc_google_access_token_time');
-  const savedToken = localStorage.getItem('hc_google_access_token');
-  if (savedTime && savedToken) {
-    if (Date.now() - parseInt(savedTime, 10) < 55 * 60 * 1000) {
-      return savedToken;
+  try {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') return null;
+    const savedTime = localStorage.getItem('hc_google_access_token_time');
+    const savedToken = localStorage.getItem('hc_google_access_token');
+    if (savedTime && savedToken) {
+      if (Date.now() - parseInt(savedTime, 10) < 55 * 60 * 1000) {
+        return savedToken;
+      }
     }
+  } catch (e) {
+    // Ignore storage errors
   }
   return null;
 };
@@ -70,12 +75,18 @@ export const getAccessToken = async (): Promise<string | null> => {
 
 export const setCachedAccessToken = (token: string | null) => {
   cachedAccessToken = token;
-  if (token) {
-    localStorage.setItem('hc_google_access_token', token);
-    localStorage.setItem('hc_google_access_token_time', Date.now().toString());
-  } else {
-    localStorage.removeItem('hc_google_access_token');
-    localStorage.removeItem('hc_google_access_token_time');
+  try {
+    if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+      if (token) {
+        localStorage.setItem('hc_google_access_token', token);
+        localStorage.setItem('hc_google_access_token_time', Date.now().toString());
+      } else {
+        localStorage.removeItem('hc_google_access_token');
+        localStorage.removeItem('hc_google_access_token_time');
+      }
+    }
+  } catch (e) {
+    // Ignore storage errors
   }
 };
 

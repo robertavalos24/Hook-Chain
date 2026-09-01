@@ -94,13 +94,11 @@ function MainAppContent() {
       }
     };
     
-    // Check initial admin hash/query
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const hash = window.location.hash;
-      if ((params.get('mode') === 'admin' || hash === '#admin') && !isAdminAuthenticated) {
-        openAdminModal();
-      }
+    // Initial check on mount
+    const params = new URLSearchParams(window.location.search);
+    const hash = window.location.hash;
+    if ((params.get('mode') === 'admin' || hash === '#admin') && !isAdminAuthenticated) {
+      openAdminModal();
     }
 
     window.addEventListener('popstate', handleLocationChange);
@@ -109,7 +107,7 @@ function MainAppContent() {
       window.removeEventListener('popstate', handleLocationChange);
       window.removeEventListener('hashchange', handleLocationChange);
     };
-  }, [isAdminAuthenticated, openAdminModal]);
+  }, []); // Run once on mount to establish listeners
 
   const handleExitTrackingMode = () => {
     setTrackingOrderId(null);

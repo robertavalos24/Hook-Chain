@@ -1,9 +1,19 @@
 import { Recipe, Material } from '../types';
-import { getReadyMadeBagPhoto, saveReadyMadeBagPhoto, cleanImageUrl } from './bagPhotoRegistry';
+import { 
+  getReadyMadeBagPhoto, 
+  saveReadyMadeBagPhoto, 
+  cleanImageUrl, 
+  getBagPhotoUrl, 
+  getBagGalleryPhotos, 
+  getReadyMadeMultiPhotos,
+  BagGalleryItem 
+} from './bagPhotoRegistry';
 import { getYarnColorSwatch, cleanCustomerColorName } from './imageUtils';
 import { getMaterialColorSwatch } from './colorSwatchHelper';
 import { isPremiumYarn } from './pricing';
 import {
+  getChelseaPhoto,
+  getSamClutchPhoto,
   CHELSEA_PHOTO_BEIGE,
   CHELSEA_MINI_PHOTO_BEIGE,
   CHELSEA_DOUBLE_PHOTO_BEIGE,
@@ -57,7 +67,7 @@ const COMMON_COLORS = [
  * Parses bag metadata (Base Bag, Color/Yarn, Additions) from bag description, name, or materials
  */
 export function parseBagDetails(
-  bag: { name?: string; description?: string; usedMaterials?: any[] },
+  bag?: { name?: string; description?: string; usedMaterials?: any[] } | null,
   materials: Material[] = []
 ): {
   baseName: string;
@@ -67,6 +77,10 @@ export function parseBagDetails(
   let baseName = '';
   let colorName = '';
   let additions = '';
+
+  if (!bag) {
+    return { baseName: '', colorName: '', additions: '' };
+  }
 
   // 1. Try parsing structured description
   if (bag.description) {
@@ -148,7 +162,7 @@ export function resolveReadyMadeBagColor(
     const defaultSwatch = getYarnColorSwatch('Beige');
     return {
       colorName: 'Beige',
-      displayName: 'Standard Beige',
+      displayName: 'As Shown',
       hasColor: false,
       swatch: defaultSwatch,
     };
@@ -206,10 +220,19 @@ export function resolveReadyMadeBagColor(
  * Intelligently resolves the authentic product photograph or catalog colorway photo for any ready-made bag
  */
 export function resolveReadyMadeBagPhoto(
-  bag: Partial<Material> | { name?: string; description?: string; imageUrl?: string; category?: string },
+  bag?: Partial<Material> | { name?: string; description?: string; imageUrl?: string; category?: string } | null,
   recipes: Recipe[] = [],
   materials: Material[] = []
 ): ResolvedBagPhoto {
+  if (!bag) {
+    return {
+      imageUrl: '',
+      isCustom: false,
+      filterClass: '',
+      label: 'Ready-Made Bag'
+    };
+  }
+
   const { baseName, colorName, additions } = parseBagDetails(bag);
   const bagId = (bag as any).id;
   const bagName = bag.name || baseName;
@@ -218,11 +241,6 @@ export function resolveReadyMadeBagPhoto(
   if (bag.imageUrl && typeof bag.imageUrl === 'string' && bag.imageUrl.trim() !== '') {
     const directClean = cleanImageUrl(bag.imageUrl);
     if (directClean) {
-      if (directClean.startsWith('data:') || directClean.startsWith('blob:')) {
-        if (bagId || bagName) {
-          saveReadyMadeBagPhoto(bagId || '', bagName || '', directClean);
-        }
-      }
       return {
         imageUrl: directClean,
         isCustom: true,
@@ -277,19 +295,14 @@ export function resolveReadyMadeBagPhoto(
   const nameLower = (bag.name || baseName || '').toLowerCase();
   let defaultCatalogPhoto = '';
   if (nameLower.includes('chelsea')) {
-    if (nameLower.includes('double')) defaultCatalogPhoto = CHELSEA_DOUBLE_PHOTO_BEIGE;
-    else if (nameLower.includes('mini')) defaultCatalogPhoto = CHELSEA_MINI_PHOTO_BEIGE;
-    else defaultCatalogPhoto = CHELSEA_PHOTO_BEIGE;
+    if (nameLower.includes('double')) defaultCatalogPhoto = getChelseaPhoto('double') || CHELSEA_DOUBLE_PHOTO_BEIGE;
+    else if (nameLower.includes('mini')) defaultCatalogPhoto = getChelseaPhoto('mini') || CHELSEA_MINI_PHOTO_BEIGE;
+    else defaultCatalogPhoto = getChelseaPhoto('standard') || CHELSEA_PHOTO_BEIGE;
   } else if (nameLower.includes('clutch') || nameLower.includes('sam')) {
-    if (nameLower.includes('no handle') || nameLower.includes('pouch')) {
-      if (nameLower.includes('sequin')) defaultCatalogPhoto = CLUTCH_PHOTO_NO_HANDLE_SEQUINS;
-      else if (nameLower.includes('fringe')) defaultCatalogPhoto = CLUTCH_PHOTO_FRINGE;
-      else defaultCatalogPhoto = CLUTCH_PHOTO_NO_HANDLE;
-    } else {
-      if (nameLower.includes('sequin')) defaultCatalogPhoto = CLUTCH_PHOTO_SEQUINS;
-      else if (nameLower.includes('fringe')) defaultCatalogPhoto = CLUTCH_PHOTO_FRINGE;
-      else defaultCatalogPhoto = SAM_CLUTCH_PHOTO_HANDLE_BEIGE;
-    }
+    const hasHandle = !(nameLower.includes('no handle') || nameLower.includes('no_handle') || nameLower.includes('pouch'));
+    const hasSeq = nameLower.includes('sequin') || nameLower.includes('sparkle');
+    const hasFringe = nameLower.includes('fringe');
+    defaultCatalogPhoto = getSamClutchPhoto({ handle: hasHandle, sequins: hasSeq, fringe: hasFringe });
   }
 
   if (defaultCatalogPhoto) {
@@ -312,3 +325,72 @@ export function resolveReadyMadeBagPhoto(
     label: bag.name || 'Ready-Made Bag'
   };
 }
+
+/**
+ * Returns complete list of gallery images (with multiple angles) for any bag
+ * (both Custom Commmission designs and Ready-Made finished bags)
+ */
+export function resolveBagGalleryPhotos(
+  bagOrRecipe?: any,
+  selectedColorway?: string,
+  recipes: Recipe[] = [],
+  materials: Material[] = []
+): BagGalleryItem[] {
+  if (!bagOrRecipe) return [];
+  const bagId = bagOrRecipe.id || '';
+  const bagName = bagOrRecipe.name || '';
+
+  // 1. Check if there are stored multi-photos for this specific ready-made bag
+  if (bagId) {
+    const multiReadyMade = getReadyMadeMultiPhotos(bagId);
+    if (multiReadyMade && multiReadyMade.length > 0) {
+      return multiReadyMade.map((url, idx) => ({
+        id: `${bagId}-gallery-${idx}`,
+        url,
+        label: idx === 0 ? 'Front View' : idx === 1 ? 'Side Profile' : idx === 2 ? 'Open / Interior' : `Photo ${idx + 1}`,
+        angle: idx === 0 ? 'front' : idx === 1 ? 'side' : idx === 2 ? 'open' : 'detail',
+        isCustom: true
+      }));
+    }
+  }
+
+  // 2. Check if the object has galleryImages array (from recipe or material)
+  if (Array.isArray(bagOrRecipe.galleryImages) && bagOrRecipe.galleryImages.length > 0) {
+    const valid = bagOrRecipe.galleryImages.map((u: string) => cleanImageUrl(u)).filter(Boolean);
+    if (valid.length > 0) {
+      return valid.map((url: string, idx: number) => ({
+        id: `${bagId || 'bag'}-gallery-${idx}`,
+        url,
+        label: idx === 0 ? 'Front View' : idx === 1 ? 'Side Profile' : idx === 2 ? 'Open / Interior' : `Photo ${idx + 1}`,
+        angle: idx === 0 ? 'front' : idx === 1 ? 'side' : idx === 2 ? 'open' : 'detail',
+        isCustom: true
+      }));
+    }
+  }
+
+  // 3. Determine base family name and effective color
+  const { baseName, colorName } = parseBagDetails(bagOrRecipe, materials);
+  const effectiveColor = selectedColorway || colorName || 'Beige';
+  const effectiveModel = baseName || bagName;
+
+  // 4. Retrieve multi-angle gallery from studio bagPhotoRegistry
+  const registryGallery = getBagGalleryPhotos(effectiveModel, effectiveColor);
+  if (registryGallery && registryGallery.length > 0) {
+    return registryGallery;
+  }
+
+  // 5. Fallback to single resolved photo
+  const single = resolveReadyMadeBagPhoto(bagOrRecipe, recipes, materials);
+  if (single.imageUrl) {
+    return [{
+      id: `${bagId || 'bag'}-main`,
+      url: single.imageUrl,
+      label: 'Main View',
+      angle: 'front',
+      isCustom: single.isCustom
+    }];
+  }
+
+  return [];
+}
+

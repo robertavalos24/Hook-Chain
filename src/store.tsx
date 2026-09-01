@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User } from 'firebase/auth';
 import { Material, Recipe, RecipeMaterial, Order, OrderStatus, VipSubscriber, SocialFeedPost, BagPattern } from './types';
 import { PRESET_SOCIAL_POSTS } from './data/presetSocialData';
@@ -9,7 +9,10 @@ import {
   removeReadyMadeBagPhoto, 
   saveStoredBagPhoto,
   isUserUploadedPhoto,
-  cleanImageUrl
+  cleanImageUrl,
+  syncBagPhotosFromRemote,
+  initBagPhotoFirebaseSync,
+  persistBagPhotosToCloud
 } from './utils/bagPhotoRegistry';
 import {
   initAuth,
@@ -32,6 +35,7 @@ import {
 import {
   fetchFromFirebase,
   pushToFirebase,
+  subscribeToFirebase,
   saveDocument as saveFirebaseDoc,
   deleteDocument as deleteFirebaseDoc
 } from './services/firebaseSync';
@@ -219,7 +223,7 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-function normalizeMaterials(raw: any[], currentMaterials?: Material[]): Material[] {
+export function normalizeMaterials(raw: any[], currentMaterials?: Material[]): Material[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter(m => {
@@ -300,9 +304,6 @@ function normalizeMaterials(raw: any[], currentMaterials?: Material[]): Material
           cleanImage = cleanImageUrl(storedUserPhoto) || undefined;
         } else if (rawImg && typeof rawImg === 'string') {
           cleanImage = cleanImageUrl(rawImg) || undefined;
-          if (cleanImage) {
-            saveReadyMadeBagPhoto(matId, matName, cleanImage);
-          }
         }
       } else {
         if (rawImg && typeof rawImg === 'string') {
@@ -776,7 +777,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const saved = localStorage.getItem('hc_owner_notification_emails');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const list = [...parsed];
+          if (!list.some(e => e.toLowerCase() === 'hookanchain@gmail.com')) {
+            list.push('hookanchain@gmail.com');
+          }
+          if (!list.some(e => e.toLowerCase() === 'robertavalos24@gmail.com')) {
+            list.push('robertavalos24@gmail.com');
+          }
+          return list;
+        }
       }
     } catch (e) {}
     return DEFAULT_OWNER_EMAILS;
@@ -923,57 +933,156 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Initial cloud load from Firebase if local store is empty or on startup
+  // Initial cloud load from Firebase and real-time live synchronization across all devices
   useEffect(() => {
+    initBagPhotoFirebaseSync();
+
     const initFirebaseData = async () => {
       try {
         const remote = await fetchFromFirebase();
         if (remote.materials && remote.materials.length > 0) {
           setMaterials(prev => {
-            if (prev.length === 0) return normalizeMaterials(remote.materials);
-            // Merge in case remote has extra items
-            const localIds = new Set(prev.map(m => m.id));
-            const extra = normalizeMaterials(remote.materials).filter(m => !localIds.has(m.id));
-            return extra.length > 0 ? [...prev, ...extra] : prev;
+            const remoteNormalized = normalizeMaterials(remote.materials);
+            if (prev.length === 0) return remoteNormalized;
+            // Overwrite existing with remote updates and append new ones
+            const remoteMap = new Map(remoteNormalized.map(m => [m.id, m]));
+            const merged = prev.map(m => remoteMap.get(m.id) || m);
+            const prevIds = new Set(prev.map(m => m.id));
+            const newFromRemote = remoteNormalized.filter(m => !prevIds.has(m.id));
+            return [...merged, ...newFromRemote];
           });
         }
+
         if (remote.recipes && remote.recipes.length > 0) {
           setRecipes(prev => {
-            if (prev.length === 0) return normalizeRecipes(remote.recipes, materials);
-            const localIds = new Set(prev.map(r => r.id));
-            const extra = normalizeRecipes(remote.recipes, materials).filter(r => !localIds.has(r.id));
-            return extra.length > 0 ? [...prev, ...extra] : prev;
+            const remoteNormalized = normalizeRecipes(remote.recipes, materials);
+            if (prev.length === 0) return remoteNormalized;
+            const remoteMap = new Map(remoteNormalized.map(r => [r.id, r]));
+            const merged = prev.map(r => remoteMap.get(r.id) || r);
+            const prevIds = new Set(prev.map(r => r.id));
+            const newFromRemote = remoteNormalized.filter(r => !prevIds.has(r.id));
+            return [...merged, ...newFromRemote];
           });
         }
+
         if (remote.orders && remote.orders.length > 0) {
           setOrders(prev => {
-            if (prev.length === 0) return normalizeOrders(remote.orders);
-            const localIds = new Set(prev.map(o => o.id));
-            const extra = normalizeOrders(remote.orders).filter(o => !localIds.has(o.id));
-            return extra.length > 0 ? [...prev, ...extra] : prev;
+            const remoteNormalized = normalizeOrders(remote.orders);
+            if (prev.length === 0) return remoteNormalized;
+            const remoteMap = new Map(remoteNormalized.map(o => [o.id, o]));
+            const merged = prev.map(o => remoteMap.get(o.id) || o);
+            const prevIds = new Set(prev.map(o => o.id));
+            const newFromRemote = remoteNormalized.filter(o => !prevIds.has(o.id));
+            return [...merged, ...newFromRemote];
           });
         }
+
         if (remote.vipSubscribers && remote.vipSubscribers.length > 0) {
           setVipSubscribers(prev => {
-            if (prev.length === 0) return remote.vipSubscribers as VipSubscriber[];
-            const localIds = new Set(prev.map(v => v.id));
-            const extra = (remote.vipSubscribers as VipSubscriber[]).filter(v => !localIds.has(v.id));
-            return extra.length > 0 ? [...prev, ...extra] : prev;
+            const remoteVip = remote.vipSubscribers as VipSubscriber[];
+            if (prev.length === 0) return remoteVip;
+            const remoteMap = new Map(remoteVip.map(v => [v.id, v]));
+            const merged = prev.map(v => remoteMap.get(v.id) || v);
+            const prevIds = new Set(prev.map(v => v.id));
+            const newFromRemote = remoteVip.filter(v => !prevIds.has(v.id));
+            return [...merged, ...newFromRemote];
           });
         }
+
         if (remote.socialPosts && remote.socialPosts.length > 0) {
           setSocialPosts(prev => {
-            if (prev.length === 0) return remote.socialPosts as SocialFeedPost[];
-            const localIds = new Set(prev.map(s => s.id));
-            const extra = (remote.socialPosts as SocialFeedPost[]).filter(s => !localIds.has(s.id));
-            return extra.length > 0 ? [...prev, ...extra] : prev;
+            const remoteSocial = remote.socialPosts as SocialFeedPost[];
+            if (prev.length === 0) return remoteSocial;
+            const remoteMap = new Map(remoteSocial.map(s => [s.id, s]));
+            const merged = prev.map(s => remoteMap.get(s.id) || s);
+            const prevIds = new Set(prev.map(s => s.id));
+            const newFromRemote = remoteSocial.filter(s => !prevIds.has(s.id));
+            return [...merged, ...newFromRemote];
           });
+        }
+
+        if (remote.bagPhotos) {
+          syncBagPhotosFromRemote(remote.bagPhotos);
         }
       } catch (e) {
         console.warn('Initial Firebase check notice:', e);
       }
     };
+
     initFirebaseData();
+
+    // Subscribe to live changes so any visitor / device sees updates in real time
+    const unsubscribeLive = subscribeToFirebase({
+      onMaterials: (remoteMats) => {
+        if (remoteMats && remoteMats.length > 0) {
+          setMaterials(prev => {
+            const normalized = normalizeMaterials(remoteMats);
+            const remoteMap = new Map(normalized.map(m => [m.id, m]));
+            const merged = prev.map(m => remoteMap.get(m.id) || m);
+            const prevIds = new Set(prev.map(m => m.id));
+            const newFromRemote = normalized.filter(m => !prevIds.has(m.id));
+            return [...merged, ...newFromRemote];
+          });
+        }
+      },
+      onRecipes: (remoteRecs) => {
+        if (remoteRecs && remoteRecs.length > 0) {
+          setRecipes(prev => {
+            const normalized = normalizeRecipes(remoteRecs, materials);
+            const remoteMap = new Map(normalized.map(r => [r.id, r]));
+            const merged = prev.map(r => remoteMap.get(r.id) || r);
+            const prevIds = new Set(prev.map(r => r.id));
+            const newFromRemote = normalized.filter(r => !prevIds.has(r.id));
+            return [...merged, ...newFromRemote];
+          });
+        }
+      },
+      onOrders: (remoteOrds) => {
+        if (remoteOrds && remoteOrds.length > 0) {
+          setOrders(prev => {
+            const normalized = normalizeOrders(remoteOrds);
+            const remoteMap = new Map(normalized.map(o => [o.id, o]));
+            const merged = prev.map(o => remoteMap.get(o.id) || o);
+            const prevIds = new Set(prev.map(o => o.id));
+            const newFromRemote = normalized.filter(o => !prevIds.has(o.id));
+            return [...merged, ...newFromRemote];
+          });
+        }
+      },
+      onVipSubscribers: (remoteVips) => {
+        if (remoteVips && remoteVips.length > 0) {
+          setVipSubscribers(prev => {
+            const remoteMap = new Map(remoteVips.map((v: any) => [v.id, v]));
+            const merged = prev.map(v => remoteMap.get(v.id) || v);
+            const prevIds = new Set(prev.map(v => v.id));
+            const newFromRemote = remoteVips.filter((v: any) => !prevIds.has(v.id));
+            return [...merged, ...newFromRemote];
+          });
+        }
+      },
+      onSocialPosts: (remotePosts) => {
+        if (remotePosts && remotePosts.length > 0) {
+          setSocialPosts(prev => {
+            const remoteMap = new Map(remotePosts.map((s: any) => [s.id, s]));
+            const merged = prev.map(s => remoteMap.get(s.id) || s);
+            const prevIds = new Set(prev.map(s => s.id));
+            const newFromRemote = remotePosts.filter((s: any) => !prevIds.has(s.id));
+            return [...merged, ...newFromRemote];
+          });
+        }
+      },
+      onBagPhotos: (photos) => {
+        if (photos) {
+          syncBagPhotosFromRemote(photos);
+        }
+      }
+    });
+
+    return () => {
+      if (typeof unsubscribeLive === 'function') {
+        unsubscribeLive();
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -1016,36 +1125,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [isAdminModalOpen, setIsAdminModalOpen] = useState<boolean>(false);
 
-  const setAdminPin = (newPin: string) => {
+  const setAdminPin = useCallback((newPin: string) => {
     const clean = newPin.trim() || '1234';
     setAdminPinState(clean);
     localStorage.setItem('hc_admin_pin', clean);
-  };
+  }, []);
 
-  const setIsAdminAuthenticated = (auth: boolean) => {
+  const setIsAdminAuthenticated = useCallback((auth: boolean) => {
     setIsAdminAuthenticatedState(auth);
     if (auth) {
       localStorage.setItem('hc_admin_authenticated', 'true');
     } else {
       localStorage.removeItem('hc_admin_authenticated');
     }
-  };
+  }, []);
 
-  const loginAdmin = (enteredPin: string): boolean => {
+  const loginAdmin = useCallback((enteredPin: string): boolean => {
     if (enteredPin === adminPin || (adminPin === '' && enteredPin === '1234')) {
       setIsAdminAuthenticated(true);
       setIsAdminModalOpen(false);
       return true;
     }
     return false;
-  };
+  }, [adminPin, setIsAdminAuthenticated]);
 
-  const logoutAdmin = () => {
+  const logoutAdmin = useCallback(() => {
     setIsAdminAuthenticated(false);
-  };
+  }, [setIsAdminAuthenticated]);
 
-  const openAdminModal = () => setIsAdminModalOpen(true);
-  const closeAdminModal = () => setIsAdminModalOpen(false);
+  const openAdminModal = useCallback(() => setIsAdminModalOpen(true), []);
+  const closeAdminModal = useCallback(() => setIsAdminModalOpen(false), []);
 
   const connectGoogleAccount = async () => {
     try {
@@ -1683,10 +1792,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 preservedImage = cleanImageUrl(storedReadyMadePhoto) || undefined;
               } else if (localMat?.imageUrl) {
                 preservedImage = cleanImageUrl(localMat.imageUrl) || undefined;
-                if (preservedImage) saveReadyMadeBagPhoto(remoteMat.id, remoteMat.name, preservedImage);
               } else if (remoteMat.imageUrl) {
                 preservedImage = cleanImageUrl(remoteMat.imageUrl) || undefined;
-                if (preservedImage) saveReadyMadeBagPhoto(remoteMat.id, remoteMat.name, preservedImage);
               }
             }
 
@@ -1964,42 +2071,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (updates.category && !DEFAULT_CATEGORIES.includes(updates.category)) {
       addCustomCategory(updates.category);
     }
-    setMaterials(prev => prev.map(m => {
-      if (m.id === id) {
-        const isReadyMade = (updates.category || m.category) === 'Ready-Made Bags' || (updates.unit || m.unit) === 'bags';
-        const cleanImg = updates.imageUrl !== undefined ? (updates.imageUrl ? cleanImageUrl(updates.imageUrl) : undefined) : m.imageUrl;
-        
-        const finalUpdates: Partial<Material> = { ...updates };
-        if (!isReadyMade) {
-          const rawSurcharge = updates.premiumSurcharge !== undefined 
-            ? updates.premiumSurcharge 
-            : (updates.retailSurcharge !== undefined ? updates.retailSurcharge : (updates.brandPremium !== undefined ? updates.brandPremium : undefined));
-          if (rawSurcharge !== undefined) {
-            finalUpdates.premiumSurcharge = rawSurcharge;
-            finalUpdates.brandPremium = rawSurcharge;
-            finalUpdates.retailSurcharge = rawSurcharge;
-          }
+    let updatedItem: Material | null = null;
+    setMaterials(prev => {
+      const idx = prev.findIndex(m => m.id === id);
+      if (idx === -1) return prev;
+      const m = prev[idx];
+      const isReadyMade = (updates.category || m.category) === 'Ready-Made Bags' || (updates.unit || m.unit) === 'bags';
+      const cleanImg = updates.imageUrl !== undefined ? (updates.imageUrl ? cleanImageUrl(updates.imageUrl) : undefined) : m.imageUrl;
+      
+      const finalUpdates: Partial<Material> = { ...updates };
+      if (!isReadyMade) {
+        const rawSurcharge = updates.premiumSurcharge !== undefined 
+          ? updates.premiumSurcharge 
+          : (updates.retailSurcharge !== undefined ? updates.retailSurcharge : (updates.brandPremium !== undefined ? updates.brandPremium : undefined));
+        if (rawSurcharge !== undefined) {
+          finalUpdates.premiumSurcharge = rawSurcharge;
+          finalUpdates.brandPremium = rawSurcharge;
+          finalUpdates.retailSurcharge = rawSurcharge;
         }
-
-        const updated = { 
-          ...m, 
-          ...finalUpdates, 
-          imageUrl: cleanImg
-        };
-        if (isReadyMade) {
-          if (updated.imageUrl) {
-            saveReadyMadeBagPhoto(id, updated.name, updated.imageUrl);
-          } else if (updates.imageUrl === '' || updates.imageUrl === undefined || !updated.imageUrl) {
-            removeReadyMadeBagPhoto(id, updated.name);
-          }
-        }
-        saveFirebaseDoc('materials', id, updated);
-        saveToDirectGoogleSheets('Materials', id, formatMaterialRow(updated));
-        syncToGas('updateMaterial', updated);
-        return updated;
       }
-      return m;
-    }));
+
+      updatedItem = { 
+        ...m, 
+        ...finalUpdates, 
+        imageUrl: cleanImg
+      };
+      const next = [...prev];
+      next[idx] = updatedItem;
+      return next;
+    });
+
+    if (updatedItem) {
+      const updated = updatedItem as Material;
+      const isReadyMade = updated.category === 'Ready-Made Bags' || updated.unit === 'bags';
+      if (isReadyMade) {
+        if (updated.imageUrl) {
+          saveReadyMadeBagPhoto(id, updated.name, updated.imageUrl);
+        } else if (updates.imageUrl === '' || updates.imageUrl === undefined || !updated.imageUrl) {
+          removeReadyMadeBagPhoto(id, updated.name);
+        }
+      }
+      saveFirebaseDoc('materials', id, updated);
+      saveToDirectGoogleSheets('Materials', id, formatMaterialRow(updated));
+      syncToGas('updateMaterial', updated);
+    }
   };
 
   const deleteMaterial = (id: string) => {
@@ -2051,66 +2166,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateRecipe = (id: string, updates: Partial<Recipe>) => {
-    setRecipes(prev => prev.map(r => {
-      if (r.id === id) {
-        const priceVal = updates.retailPrice !== undefined
-          ? (typeof updates.retailPrice === 'number' ? updates.retailPrice : (parseFloat(String(updates.retailPrice)) || 0))
-          : r.retailPrice;
+    let updatedItem: Recipe | null = null;
+    setRecipes(prev => {
+      const idx = prev.findIndex(r => r.id === id);
+      if (idx === -1) return prev;
+      const r = prev[idx];
+      const priceVal = updates.retailPrice !== undefined
+        ? (typeof updates.retailPrice === 'number' ? updates.retailPrice : (parseFloat(String(updates.retailPrice)) || 0))
+        : r.retailPrice;
 
-        const updated: Recipe = { 
-          ...r, 
-          ...updates, 
-          retailPrice: priceVal,
-          isHidden: updates.isHidden !== undefined ? Boolean(updates.isHidden) : Boolean(r.isHidden)
-        };
+      updatedItem = { 
+        ...r, 
+        ...updates, 
+        retailPrice: priceVal,
+        isHidden: updates.isHidden !== undefined ? Boolean(updates.isHidden) : Boolean(r.isHidden)
+      };
+      const next = [...prev];
+      next[idx] = updatedItem;
+      return next;
+    });
 
-        const payload = {
-          ...updated,
-          price: priceVal,
-          'Retail Price': priceVal,
-          'RetailPrice': priceVal,
-          'Price': priceVal,
-          retail_price: priceVal,
-          suggestedPrice: priceVal,
-          'Suggested Price': priceVal,
-          hidden: Boolean(updated.isHidden),
-          isHidden: Boolean(updated.isHidden)
-        };
+    if (updatedItem) {
+      const updated = updatedItem as Recipe;
+      const priceVal = updated.retailPrice;
+      const payload = {
+        ...updated,
+        price: priceVal,
+        'Retail Price': priceVal,
+        'RetailPrice': priceVal,
+        'Price': priceVal,
+        retail_price: priceVal,
+        suggestedPrice: priceVal,
+        'Suggested Price': priceVal,
+        hidden: Boolean(updated.isHidden),
+        isHidden: Boolean(updated.isHidden)
+      };
 
-        saveFirebaseDoc('recipes', id, updated);
-        saveToDirectGoogleSheets('Recipes', id, formatRecipeRow(updated));
-        syncToGas('updateRecipe', payload);
-        return updated;
-      }
-      return r;
-    }));
+      saveFirebaseDoc('recipes', id, updated);
+      saveToDirectGoogleSheets('Recipes', id, formatRecipeRow(updated));
+      syncToGas('updateRecipe', payload);
+    }
   };
 
   const toggleHideRecipe = (id: string) => {
-    setRecipes(prev => prev.map(r => {
-      if (r.id === id) {
-        const isHidden = !r.isHidden;
-        const updated: Recipe = { ...r, isHidden };
-        const priceVal = updated.retailPrice;
-        const payload = {
-          ...updated,
-          price: priceVal,
-          'Retail Price': priceVal,
-          'RetailPrice': priceVal,
-          'Price': priceVal,
-          retail_price: priceVal,
-          suggestedPrice: priceVal,
-          'Suggested Price': priceVal,
-          hidden: isHidden,
-          isHidden: isHidden
-        };
-        saveFirebaseDoc('recipes', id, updated);
-        saveToDirectGoogleSheets('Recipes', id, formatRecipeRow(updated));
-        syncToGas('updateRecipe', payload);
-        return updated;
-      }
-      return r;
-    }));
+    let updatedItem: Recipe | null = null;
+    setRecipes(prev => {
+      const idx = prev.findIndex(r => r.id === id);
+      if (idx === -1) return prev;
+      const r = prev[idx];
+      const isHidden = !r.isHidden;
+      updatedItem = { ...r, isHidden };
+      const next = [...prev];
+      next[idx] = updatedItem;
+      return next;
+    });
+
+    if (updatedItem) {
+      const updated = updatedItem as Recipe;
+      const isHidden = updated.isHidden;
+      const priceVal = updated.retailPrice;
+      const payload = {
+        ...updated,
+        price: priceVal,
+        'Retail Price': priceVal,
+        'RetailPrice': priceVal,
+        'Price': priceVal,
+        retail_price: priceVal,
+        suggestedPrice: priceVal,
+        'Suggested Price': priceVal,
+        hidden: isHidden,
+        isHidden: isHidden
+      };
+      saveFirebaseDoc('recipes', id, updated);
+      saveToDirectGoogleSheets('Recipes', id, formatRecipeRow(updated));
+      syncToGas('updateRecipe', payload);
+    }
   };
 
   const deleteRecipe = (id: string) => {
@@ -2131,12 +2261,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const payload: Order = { ...order, id: newId, date };
     
     // Deduct inventory locally
-    setMaterials(prevMats => {
-      const recipe = recipes.find(r => r.id === order.recipeId);
-      if (recipe) {
+    const recipe = recipes.find(r => r.id === order.recipeId);
+    if (recipe) {
+      const materialsToDeduct = order.actualMaterials || recipe.materials;
+      setMaterials(prevMats => {
         const newMaterials = [...prevMats];
-        const materialsToDeduct = order.actualMaterials || recipe.materials;
-        
         materialsToDeduct.forEach(rm => {
           const matIndex = newMaterials.findIndex(m => m.id === rm.materialId);
           if (matIndex >= 0) {
@@ -2146,13 +2275,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ...newMaterials[matIndex],
               stock: newStock
             };
-            saveFirebaseDoc('materials', newMaterials[matIndex].id, newMaterials[matIndex]);
           }
         });
         return newMaterials;
-      }
-      return prevMats;
-    });
+      });
+
+      materialsToDeduct.forEach(rm => {
+        const mat = materials.find(m => m.id === rm.materialId);
+        if (mat) {
+          const currentStock = mat.stock;
+          const newStock = Math.max(0, parseFloat((currentStock - rm.quantity).toFixed(3)));
+          const updatedMat = { ...mat, stock: newStock };
+          saveFirebaseDoc('materials', updatedMat.id, updatedMat);
+        }
+      });
+    }
 
     setOrders(prev => [payload, ...prev]);
     saveFirebaseDoc('orders', newId, payload);
@@ -2164,12 +2301,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (customerRecipient) {
       setTimeout(async () => {
         try {
-          const recipe = recipes.find(r => r.id === payload.recipeId);
+          const rec = recipes.find(r => r.id === payload.recipeId);
           const readyMadeMaterial = materials.find(m => m.id === payload.recipeId || m.name === payload.recipeId);
 
           if (payload.isReservation) {
             // Customer 48-Hour Reservation Hold Email
-            const reservationEmail = buildCustomerReservationEmail(payload, recipe, readyMadeMaterial);
+            const reservationEmail = buildCustomerReservationEmail(payload, rec, readyMadeMaterial);
             await fetch('/api/email/send', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -2182,7 +2319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             });
           } else {
             // Standard Placement Confirmation Email
-            const bagName = recipe?.name || readyMadeMaterial?.name || 'Handcrafted Bag';
+            const bagName = rec?.name || readyMadeMaterial?.name || 'Handcrafted Bag';
             const subject = `🧶 Order Received: Your Handcrafted ${bagName}!`;
             const body = emailTemplatePlaced
               .replace(/\{\{customerName\}\}/g, payload.customerName || 'there')
@@ -2203,9 +2340,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // 2. Auto-send rich owner order notification email to hookanchain@gmail.com and robertavalos24@gmail.com
     setTimeout(async () => {
       try {
-        const recipe = recipes.find(r => r.id === payload.recipeId);
+        const rec = recipes.find(r => r.id === payload.recipeId);
         const readyMadeMaterial = materials.find(m => m.id === payload.recipeId || m.name === payload.recipeId);
-        const ownerNotification = buildOwnerOrderNotification(payload, recipe, readyMadeMaterial, ownerNotificationEmails);
+        const ownerNotification = buildOwnerOrderNotification(payload, rec, readyMadeMaterial, ownerNotificationEmails);
 
         await fetch('/api/email/send', {
           method: 'POST',
@@ -2331,37 +2468,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateOrderStatus = (id: string, status: OrderStatus) => {
-    setOrders(prev => prev.map(o => {
-      if (o.id === id) {
-        const updated = { ...o, status };
-        saveFirebaseDoc('orders', id, updated);
-        saveToDirectGoogleSheets('Orders', id, formatOrderRow(updated));
-        syncToGas('updateOrderStatus', updated);
-        
-        if (status === 'Crocheting' && autoSendCrochetEmail && o.customerContact && o.customerContact.includes('@')) {
-          sendCustomerEmail(id, { isCrocheting: true });
-        }
-        if (status === 'Completed' && autoSendCrochetEmail && o.customerContact && o.customerContact.includes('@')) {
-          sendCustomerEmail(id, { isCompleted: true });
-        }
+    let updatedItem: Order | null = null;
+    setOrders(prev => {
+      const idx = prev.findIndex(o => o.id === id);
+      if (idx === -1) return prev;
+      updatedItem = { ...prev[idx], status };
+      const next = [...prev];
+      next[idx] = updatedItem;
+      return next;
+    });
 
-        return updated;
+    if (updatedItem) {
+      const updated = updatedItem as Order;
+      saveFirebaseDoc('orders', id, updated);
+      saveToDirectGoogleSheets('Orders', id, formatOrderRow(updated));
+      syncToGas('updateOrderStatus', updated);
+      
+      if (status === 'Crocheting' && autoSendCrochetEmail && updated.customerContact && updated.customerContact.includes('@')) {
+        sendCustomerEmail(id, { isCrocheting: true });
       }
-      return o;
-    }));
+      if (status === 'Completed' && autoSendCrochetEmail && updated.customerContact && updated.customerContact.includes('@')) {
+        sendCustomerEmail(id, { isCompleted: true });
+      }
+    }
   };
 
   const updateOrder = (id: string, updates: Partial<Order>) => {
-    setOrders(prev => prev.map(o => {
-      if (o.id === id) {
-        const updated = { ...o, ...updates };
-        saveFirebaseDoc('orders', id, updated);
-        saveToDirectGoogleSheets('Orders', id, formatOrderRow(updated));
-        syncToGas('updateOrder', updated);
-        return updated;
-      }
-      return o;
-    }));
+    let updatedItem: Order | null = null;
+    setOrders(prev => {
+      const idx = prev.findIndex(o => o.id === id);
+      if (idx === -1) return prev;
+      updatedItem = { ...prev[idx], ...updates };
+      const next = [...prev];
+      next[idx] = updatedItem;
+      return next;
+    });
+
+    if (updatedItem) {
+      const updated = updatedItem as Order;
+      saveFirebaseDoc('orders', id, updated);
+      saveToDirectGoogleSheets('Orders', id, formatOrderRow(updated));
+      syncToGas('updateOrder', updated);
+    }
   };
 
   const deleteOrder = (id: string) => {
@@ -2385,8 +2533,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [isRestoreModalOpen, setIsRestoreModalOpen] = useState(false);
-  const openRestoreModal = () => setIsRestoreModalOpen(true);
-  const closeRestoreModal = () => setIsRestoreModalOpen(false);
+  const openRestoreModal = useCallback(() => setIsRestoreModalOpen(true), []);
+  const closeRestoreModal = useCallback(() => setIsRestoreModalOpen(false), []);
 
   const [snapshotTime, setSnapshotTime] = useState<string | null>(() => {
     try {

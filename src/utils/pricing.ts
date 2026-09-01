@@ -506,8 +506,14 @@ export function analyzeRecipePricing(
  */
 export function getReadyMadeBagRetailPrice(bag?: Material | null, recipes?: Recipe[]): number {
   if (!bag) return 0;
-  if (typeof bag.retailSurcharge === 'number' && bag.retailSurcharge > 0) {
-    return bag.retailSurcharge;
+  let surcharge = 0;
+  if (typeof bag.retailSurcharge === 'number') {
+    surcharge = isNaN(bag.retailSurcharge) ? 0 : bag.retailSurcharge;
+  } else if (typeof bag.retailSurcharge === 'string') {
+    surcharge = parseFloat(String(bag.retailSurcharge).replace(/[^0-9.-]+/g, '')) || 0;
+  }
+  if (surcharge > 0) {
+    return surcharge;
   }
   if (recipes && recipes.length > 0) {
     const desc = bag.description || '';
@@ -519,11 +525,15 @@ export function getReadyMadeBagRetailPrice(bag?: Material | null, recipes?: Reci
       const firstPart = bag.name.split(' - ')[0]?.trim();
       matched = recipes.find(r => r.name.toLowerCase() === firstPart.toLowerCase() || bag.name.toLowerCase().startsWith(r.name.toLowerCase()));
     }
-    if (matched && typeof matched.retailPrice === 'number' && matched.retailPrice > 0) {
-      return matched.retailPrice;
+    if (matched) {
+      const recPrice = typeof matched.retailPrice === 'number' ? matched.retailPrice : (parseFloat(String(matched.retailPrice).replace(/[^0-9.-]+/g, '')) || 0);
+      if (recPrice > 0) return recPrice;
     }
   }
-  return bag.unitCost || 0;
+  const rawCost = bag.unitCost;
+  if (typeof rawCost === 'number') return isNaN(rawCost) ? 0 : rawCost;
+  if (typeof rawCost === 'string') return parseFloat(String(rawCost).replace(/[^0-9.-]+/g, '')) || 0;
+  return 0;
 }
 
 /**

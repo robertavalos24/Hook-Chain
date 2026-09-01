@@ -278,12 +278,12 @@ Extract the yarn specifications and return a single raw JSON object:
 
 
 let stripeClient: Stripe | null = null;
-export function getStripe(): Stripe {
+export function getStripe(): Stripe | null {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) {
+    return null;
+  }
   if (!stripeClient) {
-    const key = process.env.STRIPE_SECRET_KEY;
-    if (!key) {
-      throw new Error('STRIPE_SECRET_KEY environment variable is required');
-    }
     stripeClient = new Stripe(key, { apiVersion: '2026-08-26.dahlia' as any });
   }
   return stripeClient;
@@ -293,11 +293,14 @@ app.post('/api/create-checkout-session', async (req, res) => {
   try {
     const { items, successUrl, cancelUrl } = req.body;
     
+    const stripe = getStripe();
+    if (!stripe) {
+      return res.status(200).json({ error: 'Stripe payments are temporarily disabled.' });
+    }
+    
     if (!items || !items.length) {
       return res.status(400).json({ error: 'Items array is required' });
     }
-
-    const stripe = getStripe();
     
     const lineItems = items.map((item: any) => ({
       price_data: {
