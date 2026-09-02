@@ -329,14 +329,17 @@ app.post('/api/create-checkout-session', async (req, res) => {
   }
 });
 
-// Configure Nodemailer Transporter
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.GMAIL_USER || 'hookanchain@gmail.com',
-    pass: process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, ''),
-  },
-});
+// Configure Nodemailer Transporter with fallback support
+function createGmailTransporter(user: string, rawPass?: string) {
+  const cleanPass = rawPass ? rawPass.replace(/\s+/g, '') : '';
+  return nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: user.trim(),
+      pass: cleanPass,
+    },
+  });
+}
 
 app.post("/api/email/send", async (req, res) => {
   const { to, subject, body, text, html, bcc } = req.body;
@@ -345,10 +348,13 @@ app.post("/api/email/send", async (req, res) => {
     return res.status(400).json({ error: "Missing required fields: to, subject, and body/html" });
   }
 
-  if (!process.env.GMAIL_APP_PASSWORD) {
-     console.warn("Email warning: GMAIL_APP_PASSWORD is not configured in environment.");
+  const primaryAppPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '');
+  const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '');
+
+  if (!primaryAppPassword && !backupAppPassword) {
+    console.warn("Email warning: GMAIL_APP_PASSWORD is not configured in environment.");
     return res.status(500).json({ 
-      error: "Email system is not configured. Please add your Gmail App Password to the environment variables." 
+      error: "Email system is not configured. Please add your Gmail 16-character App Password to the environment variables." 
     });
   }
 
@@ -356,21 +362,65 @@ app.post("/api/email/send", async (req, res) => {
   const contentText = body || text || "";
   const contentHtml = html || (contentText ? contentText.replace(/\n/g, "<br>") : undefined);
 
-  try {
-    const info = await transporter.sendMail({
-      from: `"Hook & Chain" <${process.env.GMAIL_USER || 'hookanchain@gmail.com'}>`,
-      to: recipients,
-      bcc,
-      subject,
-      text: contentText,
-      html: contentHtml,
-    });
+  // Build candidate configurations pairing specific accounts with their specific app passwords
+  const primaryUser = process.env.GMAIL_USER || 'hookanchain@gmail.com';
+  const backupUser = process.env.GMAIL_BACKUP_USER || 'robertavalos24@gmail.com';
 
-     console.log("Email sent successfully to:", recipients, "MessageId:", info.messageId);
-    res.json({ success: true, message: "Email sent successfully", messageId: info.messageId });
-  } catch (error: any) {
-     console.error("Error sending email:", error);
-    res.status(500).json({ success: false, error: error.message || "Failed to send email" });
+  const candidates: { user: string, pass: string | undefined }[] = [];
+  
+  // Add primary if it has a password
+  if (primaryAppPassword) {
+    candidates.push({ user: primaryUser, pass: primaryAppPassword });
+  }
+
+  // Add backup if it has a password and is distinct from primary
+  if (backupAppPassword && backupUser !== primaryUser) {
+    candidates.push({ user: backupUser, pass: backupAppPassword });
+  }
+  
+  // Legacy fallback: If no backup password is provided but a primary exists, 
+  // try the primary password on the default backup email just in case (previous behavior)
+  if (!backupAppPassword && primaryAppPassword && primaryUser !== 'robertavalos24@gmail.com') {
+    candidates.push({ user: 'robertavalos24@gmail.com', pass: primaryAppPassword });
+  }
+
+  let lastError: any = null;
+  let sent = false;
+
+  for (const sender of candidates) {
+    try {
+      if (!sender.pass) continue;
+      const transporter = createGmailTransporter(sender.user, sender.pass);
+      const info = await transporter.sendMail({
+        from: `"Hook & Chain" <${sender.user}>`,
+        replyTo: 'hookanchain@gmail.com',
+        to: recipients,
+        bcc,
+        subject,
+        text: contentText,
+        html: contentHtml,
+      });
+
+      console.log(`Email sent successfully via ${sender.user} to:`, recipients, "MessageId:", info.messageId);
+      sent = true;
+      return res.json({ success: true, message: `Email sent successfully via ${sender.user}`, messageId: info.messageId });
+    } catch (error: any) {
+      console.log(`Note: SMTP connection for ${sender.user} was not successful: ${error.message || error}`);
+      lastError = error;
+      // If error is not auth-related, don't try other candidates
+      const isAuthError = error.code === 'EAUTH' || 
+                          error.responseCode === 535 || 
+                          (error.message && (error.message.includes('535') || error.message.includes('Invalid login')));
+      if (!isAuthError) {
+        break;
+      }
+    }
+  }
+
+  if (!sent) {
+    console.log("All SMTP dispatch attempts resolved without success. Last error detail:", lastError);
+    let errorMessage = lastError?.message || "All SMTP options were exhausted";
+    return res.status(500).json({ success: false, error: errorMessage, candidatesTried: candidates.map(c => c.user) });
   }
 });
 
