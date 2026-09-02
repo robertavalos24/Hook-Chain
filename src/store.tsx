@@ -184,6 +184,7 @@ interface AppContextType {
     tiktokUrl: string;
     brandHashtag: string;
     instagramWidgetCode?: string;
+    customInstagramLinks?: string[];
   };
   updateSocialBrandConfig: (config: Partial<{
     instagramHandle: string;
@@ -192,6 +193,7 @@ interface AppContextType {
     tiktokUrl: string;
     brandHashtag: string;
     instagramWidgetCode?: string;
+    customInstagramLinks?: string[];
   }>) => void;
   // Google Sheets Direct OAuth & Sync
   googleUser: User | null;
@@ -773,7 +775,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('hc_payment_link', paymentLink);
   }, [paymentLink]);
 
-  // Owner Order Notification Email List (hookanchain@gmail.com, robertavalos24@gmail.com)
+  // Owner Order Notification Email List (hookanchain@gmail.com, backup: robertavalos24@gmail.com)
   const [ownerNotificationEmails, setOwnerNotificationEmailsState] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('hc_owner_notification_emails');
@@ -782,7 +784,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (Array.isArray(parsed) && parsed.length > 0) {
           const list = [...parsed];
           if (!list.some(e => e.toLowerCase() === 'hookanchain@gmail.com')) {
-            list.push('hookanchain@gmail.com');
+            list.unshift('hookanchain@gmail.com');
           }
           if (!list.some(e => e.toLowerCase() === 'robertavalos24@gmail.com')) {
             list.push('robertavalos24@gmail.com');
@@ -1436,6 +1438,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tiktokUrl: string;
     brandHashtag: string;
     instagramWidgetCode?: string;
+    customInstagramLinks?: string[];
   }>(() => {
     try {
       const saved = localStorage.getItem('hc_social_brand_config');
@@ -1447,7 +1450,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       instagramUrl: 'https://instagram.com',
       tiktokUrl: 'https://tiktok.com',
       brandHashtag: '#HookAndChain',
-      instagramWidgetCode: ''
+      instagramWidgetCode: '',
+      customInstagramLinks: []
     };
   });
 
@@ -1464,6 +1468,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tiktokUrl: string;
     brandHashtag: string;
     instagramWidgetCode?: string;
+    customInstagramLinks?: string[];
   }>) => {
     setSocialBrandConfigState(prev => {
       const updated = { ...prev, ...config };

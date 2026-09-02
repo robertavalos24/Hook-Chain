@@ -185,6 +185,29 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
         </div>
       )}
 
+      {/* Native Custom Instagram Post Embeds (Option 2) */}
+      {socialBrandConfig.customInstagramLinks && socialBrandConfig.customInstagramLinks.length > 0 && (activePlatformFilter === 'all' || activePlatformFilter === 'instagram') && (
+        <div className="mb-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {socialBrandConfig.customInstagramLinks.map((link, idx) => {
+            // Convert standard link to embed link safely
+            const embedUrl = link.endsWith('/') ? `${link}embed` : `${link}/embed`;
+            return (
+              <div key={idx} className="w-full bg-white dark:bg-stone-900 rounded-3xl overflow-hidden shadow-sm border border-stone-200 dark:border-stone-800 flex items-center justify-center min-h-[400px]">
+                <iframe
+                  src={embedUrl}
+                  width="100%"
+                  height="480"
+                  frameBorder="0"
+                  scrolling="no"
+                  allowTransparency={true}
+                  className="w-full h-full max-w-sm mx-auto"
+                ></iframe>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Grid of Social Reels & Posts */}
       {filteredPosts.length === 0 ? (
         <div className={`text-center py-16 px-6 rounded-3xl border ${

@@ -683,6 +683,19 @@ export function VipDropAdminManager() {
                   value={socialBrandConfig.instagramWidgetCode || ''}
                   onChange={e => updateSocialBrandConfig({ instagramWidgetCode: e.target.value })}
                   placeholder='Paste your <iframe> or <script> widget code here to display a live Instagram feed...'
+                  rows={2}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-xs font-mono focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+              <div className="space-y-1.5 md:col-span-2 mt-4 pt-4 border-t border-stone-200 dark:border-stone-800">
+                <label className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                  Native Instagram Post Links (Option 2)
+                </label>
+                <p className="text-[10px] text-stone-400 mb-2">Paste one Instagram Post/Reel link per line to embed them directly.</p>
+                <textarea
+                  value={(socialBrandConfig.customInstagramLinks || []).join('\n')}
+                  onChange={e => updateSocialBrandConfig({ customInstagramLinks: e.target.value.split('\n').filter(l => l.trim()) })}
+                  placeholder={'https://www.instagram.com/p/C_abc123/\nhttps://www.instagram.com/p/C_xyz789/'}
                   rows={3}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-xs font-mono focus:ring-2 focus:ring-amber-500"
                 />

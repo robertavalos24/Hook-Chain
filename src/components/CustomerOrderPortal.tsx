@@ -1216,7 +1216,8 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             <div className="relative lg:sticky lg:top-24 flex flex-col space-y-4">
               
               {/* Interactive 3D & Color Preview Visualizer */}
-              <InteractiveBagVisualizer
+              <div className={activeStep === 4 ? 'block' : 'hidden lg:block'}>
+                <InteractiveBagVisualizer
                 photoUrl={activeDisplayPhoto}
                 bagTitle={configuredBagTitle || 'Custom Bag'}
                 baseFamilyName={selectedFamily?.baseName || 'Atelier Model'}
@@ -1231,6 +1232,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                 estimatedDays="5–7 business days"
                 onImageError={handleImageErrorFallback}
               />
+              </div>
 
               {/* Price & Configuration Card */}
               <div className="p-5 bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 shadow-sm space-y-3.5">
@@ -1307,7 +1309,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                 </div>
 
                 {/* Checkout / Purchase Action Button on Sidebar */}
-                <div className="pt-1">
+                <div className="pt-1 hidden lg:block">
                   {activeStep < 4 ? (
                     <button
                       type="button"
@@ -1337,13 +1339,15 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
               </div>
 
               {/* Expandable Fiber & Care Guide Card */}
-              <BagCareGuideCard
+              <div className={activeStep === 4 ? 'block' : 'hidden lg:block'}>
+                <BagCareGuideCard
                 bagName={configuredBagTitle}
                 yarnType={selectedYarn?.name || 'Recycled T-Shirt Yarn'}
                 yarnColor={currentYarnColorSummary}
                 isReadyMade={false}
                 defaultExpanded={false}
               />
+              </div>
 
             </div>
           </div>
@@ -1351,7 +1355,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
           {/* Right Column: Steps Builder */}
         <div className="w-full lg:w-[58%] flex-1">
           {/* WIZARD TABS */}
-          <div className="flex items-center gap-1 mb-8 p-1.5 bg-white border border-stone-200/80 rounded-xl overflow-x-auto no-scrollbar shrink-0 shadow-sm sticky top-[72px] z-30">
+          <div className="flex items-center gap-1 mb-8 p-1.5 bg-white border border-stone-200/80 rounded-xl overflow-x-auto no-scrollbar shrink-0 shadow-sm relative">
             {[
               { step: 1, label: '1. Model' },
               { step: 2, label: '2. Variations' },

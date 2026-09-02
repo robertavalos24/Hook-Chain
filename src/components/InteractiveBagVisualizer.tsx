@@ -145,7 +145,7 @@ export function InteractiveBagVisualizer({
         onMouseMove={handleMouseMove}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={handleMouseLeave}
-        className="relative w-full h-64 sm:h-72 lg:h-64 bg-stone-100 dark:bg-stone-950 flex items-center justify-center overflow-hidden cursor-crosshair select-none"
+        className="relative w-full h-48 sm:h-72 lg:h-64 bg-stone-100 dark:bg-stone-950 flex items-center justify-center overflow-hidden cursor-crosshair select-none"
         style={{ perspective: '1000px' }}
       >
         {/* Dynamic Studio Ambient Lighting & Subtle Grid */}
