@@ -10,6 +10,7 @@ export const collections = {
   materials: collection(db, 'materials'),
   recipes: collection(db, 'recipes'),
   orders: collection(db, 'orders'),
+  customers: collection(db, 'customers'),
   vipSubscribers: collection(db, 'vipSubscribers'),
   socialPosts: collection(db, 'socialPosts'),
   appSettings: collection(db, 'appSettings')

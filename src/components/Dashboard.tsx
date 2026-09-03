@@ -9,7 +9,7 @@ export function Dashboard() {
   const { 
     materials, recipes, orders, 
     exportBackup, lastBackupTime, openRestoreModal, 
-    pushAllToCloud, gasUrl, isLoadingCloud, forceSync, updateMaterial,
+    isLoadingCloud, updateMaterial,
     saveAllToFirebase, loadAllFromFirebase, isSyncingFirebase, firebaseSyncMessage
   } = useAppContext();
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
@@ -164,36 +164,21 @@ export function Dashboard() {
     .reduce((sum, m) => sum + m.stock, 0);
 
   return (
-    <div className="p-8 max-w-7xl mx-auto w-full">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 sm:mb-8">
         <div>
-          <h2 className="text-3xl font-serif text-stone-800">Financial & Production Overview</h2>
-          <p className="text-stone-500 mt-1">Real-time performance metrics and inventory tracking.</p>
+          <h2 className="text-2xl sm:text-3xl font-serif text-stone-800">Financial &amp; Production Overview</h2>
+          <p className="text-stone-500 text-xs sm:text-sm mt-1">Real-time performance metrics and inventory tracking.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {totalYarnSkeins > 0 && (
-            <div className="inline-flex items-center gap-2 bg-purple-50 border border-purple-200 text-purple-900 px-4 py-2 rounded-xl text-sm font-medium">
+            <div className="inline-flex items-center gap-2 bg-purple-50 border border-purple-200 text-purple-900 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium">
               <span>🧶</span>
-              <span>Active Yarn Inventory: <strong>{totalYarnSkeins.toFixed(1)} skeins</strong></span>
+              <span>Active Yarn: <strong>{totalYarnSkeins.toFixed(1)} sk</strong></span>
             </div>
           )}
           
-          {gasUrl && (
-            <button
-              onClick={async () => {
-                const res = await forceSync();
-                if (res && res.success) {
-                  setSyncMessage(res.message);
-                }
-              }}
-              disabled={isLoadingCloud}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-stone-700 transition-all duration-200 cursor-pointer shadow-xs border border-stone-200 ${isLoadingCloud ? 'bg-stone-100 cursor-not-allowed' : 'bg-white hover:bg-stone-50'}`}
-              title="Pull latest data directly from Google Sheets"
-            >
-              <RotateCcw size={16} className={isLoadingCloud ? "animate-spin" : ""} />
-              <span>{isLoadingCloud ? 'Syncing...' : 'Pull from Sheets'}</span>
-            </button>
-          )}
+          
           
           <button
             onClick={async () => {
@@ -203,18 +188,18 @@ export function Dashboard() {
               }
             }}
             disabled={isSyncingFirebase}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-white transition-all duration-200 cursor-pointer shadow-xs ${
+            className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-white transition-all duration-200 cursor-pointer shadow-xs ${
               isSyncingFirebase ? 'bg-amber-400 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700 active:bg-amber-800'
             }`}
             title="Save everything (materials, recipes, orders, VIP subscribers, social feed, settings) to Firebase Cloud"
           >
-            <CloudUpload size={16} className={isSyncingFirebase ? "animate-bounce" : ""} />
-            <span>{isSyncingFirebase ? 'Saving to Firebase...' : 'Save to Firebase'}</span>
+            <CloudUpload size={15} className={isSyncingFirebase ? "animate-bounce" : ""} />
+            <span>{isSyncingFirebase ? 'Saving...' : 'Save Cloud'}</span>
           </button>
 
           <button
             onClick={handleBackupClick}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer shadow-xs ${
+            className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer shadow-xs ${
               backupSaved 
                 ? 'bg-emerald-600 text-white shadow-sm' 
                 : 'bg-white hover:bg-stone-50 text-stone-800 border border-stone-200 hover:border-stone-300'
@@ -223,83 +208,66 @@ export function Dashboard() {
           >
             {backupSaved ? (
               <>
-                <Check size={16} className="stroke-[2.5]" />
-                <span>Backup Saved!</span>
+                <Check size={15} className="stroke-[2.5]" />
+                <span>Saved!</span>
               </>
             ) : (
               <>
-                <Download size={16} />
-                <span>Save Backup</span>
+                <Download size={15} />
+                <span>Backup</span>
               </>
             )}
           </button>
 
           <button
             onClick={openRestoreModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white transition-all duration-200 cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium bg-stone-900 hover:bg-stone-800 text-white transition-all duration-200 cursor-pointer shadow-xs"
             title="Restore materials, recipes, and orders from a backup JSON or snapshot"
           >
-            <RotateCcw size={16} />
+            <RotateCcw size={15} />
             <span>Restore</span>
           </button>
-          {gasUrl && (
-            <button
-              onClick={async () => {
-                setSyncMessage(null);
-                const res = await pushAllToCloud();
-                if (res && res.message) {
-                  setSyncMessage(res.message);
-                }
-              }}
-              disabled={isLoadingCloud}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-white transition-all duration-200 cursor-pointer shadow-xs ${isLoadingCloud ? 'bg-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'}`}
-              title="Push all local data back to Google Sheets (Safe Sync)"
-            >
-              <Download size={16} className={isLoadingCloud ? "animate-bounce" : "rotate-180"} />
-              <span>{isLoadingCloud ? 'Syncing...' : 'Push to Sheets'}</span>
-            </button>
-          )}
+          
         </div>
       </div>
       
-      
       {syncMessage && (
-        <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800 flex items-start gap-3 shadow-sm animate-in fade-in slide-in-from-top-4">
+        <div className="mb-4 sm:mb-6 p-3 sm:p-4 rounded-xl bg-green-50 border border-green-200 text-green-800 flex items-start gap-3 shadow-sm animate-in fade-in slide-in-from-top-4">
           <div className="mt-0.5"><Download size={18} className="text-green-600" /></div>
-          <div className="flex-1 whitespace-pre-wrap text-sm font-medium">{syncMessage}</div>
+          <div className="flex-1 whitespace-pre-wrap text-xs sm:text-sm font-medium">{syncMessage}</div>
           <button onClick={() => setSyncMessage(null)} className="text-green-600 hover:text-green-800 font-bold px-2">&times;</button>
         </div>
       )}
-      {/* Metrics Row 1: Finances */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+      {/* Metrics Row 1: Finances (2x2 on iPhone, 4-col on desktop) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 lg:gap-6 mb-4 sm:mb-6">
         <StatCard 
           title="Actual Revenue" 
           value={`$${actualRevenue.toFixed(2)}`} 
-          subtitle="From completed orders" 
-          icon={<DollarSign className="text-green-600" size={20} />} 
+          subtitle="Completed orders" 
+          icon={<DollarSign className="text-green-600" size={18} />} 
         />
         <StatCard 
           title="Total COGS" 
           value={`$${actualCogs.toFixed(2)}`} 
           subtitle="Cost of goods sold" 
-          icon={<Package className="text-amber-600" size={20} />} 
+          icon={<Package className="text-amber-600" size={18} />} 
         />
         <StatCard 
           title="Net Profit" 
           value={`$${netProfit.toFixed(2)}`} 
           subtitle="Revenue minus COGS" 
-          icon={<TrendingUp className="text-blue-600" size={20} />} 
+          icon={<TrendingUp className="text-blue-600" size={18} />} 
         />
         <StatCard 
           title="Potential Revenue" 
           value={`$${potentialRevenue.toFixed(2)}`} 
-          subtitle="Based on current stock" 
-          icon={<ShoppingBag className="text-purple-600" size={20} />} 
+          subtitle="Current inventory" 
+          icon={<ShoppingBag className="text-purple-600" size={18} />} 
         />
       </div>
 
       {/* Metrics Row 2: Production */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6 mb-8">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4 lg:gap-6 mb-6 sm:mb-8">
         <StatCard 
           title="Total Orders" 
           value={totalOrders.toString()} 

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User } from 'firebase/auth';
-import { Material, Recipe, RecipeMaterial, Order, OrderStatus, VipSubscriber, SocialFeedPost, BagPattern } from './types';
+import { Material, Recipe, RecipeMaterial, Order, OrderStatus, Customer, VipSubscriber, SocialFeedPost, BagPattern } from './types';
 import { PRESET_SOCIAL_POSTS } from './data/presetSocialData';
 import { DEFAULT_BAG_PATTERNS } from './data/defaultBagPatterns';
 import { 
@@ -8,6 +8,7 @@ import {
   saveReadyMadeBagPhoto, 
   removeReadyMadeBagPhoto, 
   saveStoredBagPhoto,
+  saveReadyMadeMultiPhotos,
   isUserUploadedPhoto,
   cleanImageUrl,
   syncBagPhotosFromRemote,
@@ -44,6 +45,8 @@ import { doc, getDocFromServer } from 'firebase/firestore';
 import { 
   buildOwnerOrderNotification, 
   buildCustomerReservationEmail, 
+  buildCustomerEmailHtml,
+  buildCustomerOrderConfirmationEmail,
   DEFAULT_OWNER_EMAILS 
 } from './utils/orderNotifications';
 
@@ -134,7 +137,12 @@ interface AppContextType {
   updateOrder: (id: string, updates: Partial<Order>) => void;
   updateOrderStatus: (id: string, status: OrderStatus) => void;
   deleteOrder: (id: string) => void;
-  importData: (data: { materials: Material[], recipes: Recipe[], orders: Order[], customCategories?: string[] }) => void;
+  customers: Customer[];
+  addCustomer: (customer: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>) => Customer;
+  updateCustomer: (id: string, updates: Partial<Customer>) => void;
+  deleteCustomer: (id: string) => void;
+  syncCustomersFromOrders: () => { addedCount: number; updatedCount: number };
+  importData: (data: { materials: Material[], recipes: Recipe[], orders: Order[], customers?: Customer[], customCategories?: string[] }) => void;
   exportBackup: () => void;
   lastBackupTime: string | null;
   isRestoreModalOpen: boolean;
@@ -144,15 +152,13 @@ interface AppContextType {
   restoreSnapshot: () => boolean;
   hasSnapshot: boolean;
   snapshotTime: string | null;
-  gasUrl: string;
-  setGasUrl: (url: string) => void;
   paymentLink: string;
   setPaymentLink: (url: string) => void;
+  acceptOnlinePayments: boolean;
+  setAcceptOnlinePayments: (enabled: boolean) => void;
   isLoadingCloud: boolean;
   syncError: string | null;
-  forceSync: () => Promise<{success: boolean, message: string} | void>;
-  pushAllToCloud: () => Promise<{success: boolean, message: string} | void>;
-  autoSendCrochetEmail: boolean;
+    autoSendCrochetEmail: boolean;
   setAutoSendCrochetEmail: (enabled: boolean) => void;
   hideSoldOutReadyMadeBags: boolean;
   setHideSoldOutReadyMadeBags: (enabled: boolean) => void;
@@ -162,7 +168,9 @@ interface AppContextType {
   setEmailTemplateCrocheting: (template: string) => void;
   emailTemplateCompleted: string;
   setEmailTemplateCompleted: (template: string) => void;
-  sendCustomerEmail: (orderId: string, customOptions?: { to?: string; subject?: string; body?: string; isCrocheting?: boolean; isCompleted?: boolean; isPlaced?: boolean }) => Promise<{ success: boolean; message: string; mailtoUrl?: string }>;
+  emailTemplateDelayed: string;
+  setEmailTemplateDelayed: (template: string) => void;
+  sendCustomerEmail: (orderId: string, customOptions?: { to?: string; subject?: string; body?: string; html?: string; isCrocheting?: boolean; isCompleted?: boolean; isPlaced?: boolean; isDelayed?: boolean; isReservation?: boolean; isReceipt?: boolean }) => Promise<{ success: boolean; message: string; mailtoUrl?: string }>;
   // Owner Order Notifications
   ownerNotificationEmails: string[];
   setOwnerNotificationEmails: (emails: string[]) => void;
@@ -184,6 +192,8 @@ interface AppContextType {
     tiktokUrl: string;
     brandHashtag: string;
     instagramWidgetCode?: string;
+    fallbackInstagramWidgetCode?: string;
+    activeWidget?: 'primary' | 'fallback';
     customInstagramLinks?: string[];
   };
   updateSocialBrandConfig: (config: Partial<{
@@ -193,6 +203,8 @@ interface AppContextType {
     tiktokUrl: string;
     brandHashtag: string;
     instagramWidgetCode?: string;
+    fallbackInstagramWidgetCode?: string;
+    activeWidget?: 'primary' | 'fallback';
     customInstagramLinks?: string[];
   }>) => void;
   // Google Sheets Direct OAuth & Sync
@@ -539,13 +551,14 @@ export function normalizeRecipes(raw: any[], availableMaterials?: Material[]): R
       }
 
       let galleryImgs: string[] | undefined = undefined;
-      if (Array.isArray(r.galleryImages)) {
-        galleryImgs = r.galleryImages;
-      } else if (typeof r.galleryImages === 'string') {
+      const rawGallery = r.galleryImages ?? r['Gallery Images'] ?? r['gallery_images'];
+      if (Array.isArray(rawGallery)) {
+        galleryImgs = rawGallery;
+      } else if (typeof rawGallery === 'string') {
         try {
-          galleryImgs = JSON.parse(r.galleryImages);
+          galleryImgs = JSON.parse(rawGallery);
         } catch (e) {
-          galleryImgs = [r.galleryImages];
+          galleryImgs = [rawGallery];
         }
       }
 
@@ -738,14 +751,62 @@ export function normalizeOrders(raw: any[]): Order[] {
     });
 }
 
+export function normalizeCustomers(raw: any[]): Customer[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(c => c && typeof c === 'object' && (c.name || c['Customer Name'] || c.customerName))
+    .map(c => {
+      const id = String(c.id || c['Customer ID'] || `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+      const name = String(c.name || c['Customer Name'] || c.customerName || 'Customer').trim();
+      const email = c.email || c['Email'] || c.customerEmail || undefined;
+      const phone = c.phone || c['Phone'] || c.phoneNumber || undefined;
+      const instagram = c.instagram || c['Instagram'] || c.instagramHandle || undefined;
+      const shippingAddress = String(c.shippingAddress || c['Shipping Address'] || c.address || c['Address'] || '').trim();
+      const addressLine1 = c.addressLine1 || c['Address Line 1'] || undefined;
+      const addressLine2 = c.addressLine2 || c['Address Line 2'] || undefined;
+      const city = c.city || c['City'] || undefined;
+      const state = c.state || c['State'] || undefined;
+      const postalCode = c.postalCode || c['Postal Code'] || c.zip || c['ZIP'] || undefined;
+      const country = c.country || c['Country'] || 'USA';
+      const notes = typeof c.notes === 'string' ? c.notes : (c['Notes'] || undefined);
+      const tags = Array.isArray(c.tags) ? c.tags : (c['Tags'] ? String(c['Tags']).split(',').map(t => t.trim()).filter(Boolean) : []);
+      const createdAt = String(c.createdAt || c['Created At'] || new Date().toISOString());
+      const updatedAt = c.updatedAt ? String(c.updatedAt) : undefined;
+
+      return {
+        id,
+        name,
+        email: email ? String(email).trim() : undefined,
+        phone: phone ? String(phone).trim() : undefined,
+        instagram: instagram ? String(instagram).trim().replace(/^@/, '') : undefined,
+        shippingAddress,
+        addressLine1,
+        addressLine2,
+        city,
+        state,
+        postalCode,
+        country,
+        notes,
+        tags,
+        createdAt,
+        updatedAt
+      };
+    });
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [gasUrl, setGasUrl] = useState<string>(() => {
-    const stored = localStorage.getItem('hc_gas_url');
-    return stored !== null ? stored : "https://script.google.com/macros/s/AKfycby8s0nY4JtUiV8UoDWs0JI0w7tQCz7NvhPjCBEUFVd4ImDDwjp6mievOoVX5L8lrqZN/exec";
-  });
   const [paymentLink, setPaymentLink] = useState<string>(() => {
     return localStorage.getItem('hc_payment_link') || "";
   });
+  
+  const [acceptOnlinePayments, setAcceptOnlinePaymentsState] = useState<boolean>(() => {
+    return localStorage.getItem('hc_accept_online_payments') !== 'false';
+  });
+
+  const setAcceptOnlinePayments = (enabled: boolean) => {
+    setAcceptOnlinePaymentsState(enabled);
+    localStorage.setItem('hc_accept_online_payments', enabled.toString());
+  };
   
   const [emailTemplatePlaced, setEmailTemplatePlaced] = useState<string>(() => {
     return localStorage.getItem('hc_email_placed') || `Hi {{customerName}},\n\nWe have received your order for the handcrafted {{recipeName}} (Color/Yarn: {{yarnColor}})!\n\nOrder ID: #{{orderId}}\n\nWe will reach out with another update as soon as we start crocheting your bag. Thank you so much for your support!\n\nBest,\nHook & Chain`;
@@ -759,9 +820,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return localStorage.getItem('hc_email_completed') || `Hi {{customerName}},\n\nYour handcrafted {{recipeName}} is completely finished and ready for you!\n\nOrder ID: #{{orderId}}\n\nThank you so much for supporting our business. We hope you love your new bag!\n\nBest,\nHook & Chain`;
   });
 
+  const [emailTemplateDelayed, setEmailTemplateDelayed] = useState<string>(() => {
+    return localStorage.getItem('hc_email_delayed') || `Hi {{customerName}},\n\nWe wanted to give you a quick update on your handcrafted {{recipeName}} (Order ID: #{{orderId}}).\n\nWe are currently waiting on some special materials to arrive so we can craft your bag to perfection! This might add a slight delay, but rest assured your order is a top priority as soon as the materials land.\n\nThank you so much for your patience and support.\n\nBest,\nHook & Chain`;
+  });
+
   useEffect(() => {
     localStorage.setItem('hc_email_completed', emailTemplateCompleted);
   }, [emailTemplateCompleted]);
+
+  useEffect(() => {
+    localStorage.setItem('hc_email_delayed', emailTemplateDelayed);
+  }, [emailTemplateDelayed]);
 
   useEffect(() => {
     localStorage.setItem('hc_email_placed', emailTemplatePlaced);
@@ -839,11 +908,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const extraSettings = {
         customCategories,
         deletedBrands,
-        gasUrl,
         paymentLink,
+        acceptOnlinePayments,
         emailTemplatePlaced,
         emailTemplateCrocheting,
         emailTemplateCompleted,
+        emailTemplateDelayed,
         autoSendCrochetEmail,
         hideSoldOutReadyMadeBags,
         ownerNotificationEmails,
@@ -858,10 +928,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         orders,
         vipSubscribers,
         socialPosts,
-        extraSettings
+        extraSettings,
+        customers
       );
 
-      const msg = `Successfully saved everything to Firebase Cloud! (${res.materialsCount} materials, ${res.recipesCount} recipes, ${res.ordersCount} orders, ${res.vipCount} subscribers, ${res.socialCount} posts)`;
+      const msg = `Successfully saved everything to Firebase Cloud! (${res.materialsCount} materials, ${res.recipesCount} recipes, ${res.ordersCount} orders, ${res.customersCount || 0} clients, ${res.vipCount} subscribers, ${res.socialCount} posts)`;
       setFirebaseSyncMessage(msg);
       return { success: true, message: msg };
     } catch (err: any) {
@@ -896,6 +967,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setOrders(norm);
         importedCount += norm.length;
       }
+      if (remote.customers && remote.customers.length > 0) {
+        const norm = normalizeCustomers(remote.customers);
+        setCustomers(norm);
+        importedCount += norm.length;
+      }
       if (remote.vipSubscribers && remote.vipSubscribers.length > 0) {
         setVipSubscribers(remote.vipSubscribers as VipSubscriber[]);
         importedCount += remote.vipSubscribers.length;
@@ -912,11 +988,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (s.deletedBrands && Array.isArray(s.deletedBrands)) {
           setDeletedBrands(s.deletedBrands);
         }
-        if (s.gasUrl) setGasUrl(s.gasUrl);
         if (s.paymentLink) setPaymentLink(s.paymentLink);
+        if (s.acceptOnlinePayments !== undefined) setAcceptOnlinePaymentsState(s.acceptOnlinePayments);
         if (s.emailTemplatePlaced) setEmailTemplatePlaced(s.emailTemplatePlaced);
         if (s.emailTemplateCrocheting) setEmailTemplateCrocheting(s.emailTemplateCrocheting);
         if (s.emailTemplateCompleted) setEmailTemplateCompleted(s.emailTemplateCompleted);
+        if (s.emailTemplateDelayed) setEmailTemplateDelayed(s.emailTemplateDelayed);
         if (s.autoSendCrochetEmail !== undefined) setAutoSendCrochetEmailState(s.autoSendCrochetEmail);
         if (s.hideSoldOutReadyMadeBags !== undefined) setHideSoldOutReadyMadeBagsState(s.hideSoldOutReadyMadeBags);
         if (s.ownerNotificationEmails && Array.isArray(s.ownerNotificationEmails)) setOwnerNotificationEmailsState(s.ownerNotificationEmails);
@@ -953,7 +1030,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(m => remoteMap.get(m.id) || m);
             const prevIds = new Set(prev.map(m => m.id));
             const newFromRemote = remoteNormalized.filter(m => !prevIds.has(m.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
 
@@ -965,7 +1044,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(r => remoteMap.get(r.id) || r);
             const prevIds = new Set(prev.map(r => r.id));
             const newFromRemote = remoteNormalized.filter(r => !prevIds.has(r.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
 
@@ -977,7 +1058,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(o => remoteMap.get(o.id) || o);
             const prevIds = new Set(prev.map(o => o.id));
             const newFromRemote = remoteNormalized.filter(o => !prevIds.has(o.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
 
@@ -989,7 +1072,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(v => remoteMap.get(v.id) || v);
             const prevIds = new Set(prev.map(v => v.id));
             const newFromRemote = remoteVip.filter(v => !prevIds.has(v.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
 
@@ -1001,7 +1086,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(s => remoteMap.get(s.id) || s);
             const prevIds = new Set(prev.map(s => s.id));
             const newFromRemote = remoteSocial.filter(s => !prevIds.has(s.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
 
@@ -1025,7 +1112,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(m => remoteMap.get(m.id) || m);
             const prevIds = new Set(prev.map(m => m.id));
             const newFromRemote = normalized.filter(m => !prevIds.has(m.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
       },
@@ -1037,7 +1126,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(r => remoteMap.get(r.id) || r);
             const prevIds = new Set(prev.map(r => r.id));
             const newFromRemote = normalized.filter(r => !prevIds.has(r.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
       },
@@ -1049,7 +1140,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(o => remoteMap.get(o.id) || o);
             const prevIds = new Set(prev.map(o => o.id));
             const newFromRemote = normalized.filter(o => !prevIds.has(o.id));
+            
             return [...merged, ...newFromRemote];
+
+          });
+        }
+      },
+      onCustomers: (remoteCusts) => {
+        if (remoteCusts && remoteCusts.length > 0) {
+          setCustomers(prev => {
+            const normalized = normalizeCustomers(remoteCusts);
+            const remoteMap = new Map(normalized.map(c => [c.id, c]));
+            const merged = prev.map(c => remoteMap.get(c.id) || c);
+            const prevIds = new Set(prev.map(c => c.id));
+            const newFromRemote = normalized.filter(c => !prevIds.has(c.id));
+            
+            return [...merged, ...newFromRemote];
+
           });
         }
       },
@@ -1060,7 +1167,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(v => remoteMap.get(v.id) || v);
             const prevIds = new Set(prev.map(v => v.id));
             const newFromRemote = remoteVips.filter((v: any) => !prevIds.has(v.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
       },
@@ -1071,7 +1180,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const merged = prev.map(s => remoteMap.get(s.id) || s);
             const prevIds = new Set(prev.map(s => s.id));
             const newFromRemote = remotePosts.filter((s: any) => !prevIds.has(s.id));
+            
             return [...merged, ...newFromRemote];
+
           });
         }
       },
@@ -1270,10 +1381,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (!token || !googleSpreadsheetId) {
-      if (gasUrl) {
-        const gasResult = await pushAllToCloud();
-        return gasResult || { success: true, message: 'Pushed to Google Apps Script' };
-      }
       return { success: false, message: 'No Google Spreadsheet linked. Please create or link a sheet.' };
     }
 
@@ -1403,7 +1510,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setVipSubscribers(updated);
       saveFirebaseDoc('vipSubscribers', updatedItem.id, updatedItem);
       saveToDirectGoogleSheets('MailingList', updatedItem.id, formatMailingListSubscriberRow(updatedItem));
-      syncToGas('updateVipSubscriber', updatedItem);
       return { success: true, message: "Welcome back! Your Mailing List preferences have been updated.", isNew: false };
     }
 
@@ -1415,14 +1521,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setVipSubscribers(prev => [newSub, ...prev]);
     saveFirebaseDoc('vipSubscribers', newSub.id, newSub);
     saveToDirectGoogleSheets('MailingList', newSub.id, formatMailingListSubscriberRow(newSub));
-    syncToGas('addVipSubscriber', newSub);
     return { success: true, message: "You're on the Mailing List list! Look out for exclusive drop alerts.", isNew: true };
   };
 
   const removeVipSubscriber = (id: string) => {
     setVipSubscribers(prev => prev.filter(s => s.id !== id));
     deleteFirebaseDoc('vipSubscribers', id);
-    syncToGas('deleteVipSubscriber', { id });
   };
 
   const clearAllVipSubscribers = () => {
@@ -1438,6 +1542,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tiktokUrl: string;
     brandHashtag: string;
     instagramWidgetCode?: string;
+    fallbackInstagramWidgetCode?: string;
+    activeWidget?: 'primary' | 'fallback';
     customInstagramLinks?: string[];
   }>(() => {
     try {
@@ -1451,6 +1557,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       tiktokUrl: 'https://tiktok.com',
       brandHashtag: '#HookAndChain',
       instagramWidgetCode: '',
+      fallbackInstagramWidgetCode: '',
+      activeWidget: 'primary',
       customInstagramLinks: []
     };
   });
@@ -1468,6 +1576,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tiktokUrl: string;
     brandHashtag: string;
     instagramWidgetCode?: string;
+    fallbackInstagramWidgetCode?: string;
+    activeWidget?: 'primary' | 'fallback';
     customInstagramLinks?: string[];
   }>) => {
     setSocialBrandConfigState(prev => {
@@ -1510,7 +1620,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSocialPosts(prev => [newPost, ...prev]);
     saveFirebaseDoc('socialPosts', newPost.id, newPost);
     saveToDirectGoogleSheets('SocialFeed', newPost.id, formatSocialPostRow(newPost));
-    syncToGas('addSocialPost', newPost);
   };
 
   const updateSocialPost = (id: string, updates: Partial<SocialFeedPost>) => {
@@ -1519,7 +1628,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const updated = { ...p, ...updates };
         saveFirebaseDoc('socialPosts', id, updated);
         saveToDirectGoogleSheets('SocialFeed', id, formatSocialPostRow(updated));
-        syncToGas('updateSocialPost', updated);
         return updated;
       }
       return p;
@@ -1529,7 +1637,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const deleteSocialPost = (id: string) => {
     setSocialPosts(prev => prev.filter(p => p.id !== id));
     deleteFirebaseDoc('socialPosts', id);
-    syncToGas('deleteSocialPost', { id });
   };
 
   const setAutoSendCrochetEmail = (enabled: boolean) => {
@@ -1681,9 +1788,250 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [orders]);
 
+
+
+
+  const [customers, setCustomers] = useState<Customer[]>(() => {
+    try {
+      const saved = localStorage.getItem('hc_customers');
+      if (saved) {
+        return normalizeCustomers(JSON.parse(saved));
+      }
+    } catch (e) {
+      console.warn('Error reading hc_customers from localStorage', e);
+    }
+    return [];
+  });
+
   useEffect(() => {
-    localStorage.setItem('hc_gas_url', gasUrl);
-  }, [gasUrl]);
+    try {
+      localStorage.setItem('hc_customers', JSON.stringify(customers));
+    } catch (e) {
+      console.warn('Failed to persist customers', e);
+    }
+  }, [customers]);
+
+  useEffect(() => {
+    // ONE-TIME CLEANUP of duplicate customers in Firebase
+    if (customers.length > 0) {
+      let hasDeletes = false;
+      const seen = [];
+      const toDelete = [];
+      
+      // Sort oldest first so we keep the oldest record
+      const sorted = [...customers].sort((a,b) => new Date(a.createdAt||0).getTime() - new Date(b.createdAt||0).getTime());
+      
+      for (const c of sorted) {
+        const name = c.name.toLowerCase().trim();
+        const email = (c.email || '').toLowerCase().trim();
+        const phone = (c.phone || '').toLowerCase().trim();
+        
+        let foundExisting = false;
+        for (const ex of seen) {
+          if (ex.name.toLowerCase().trim() === name) {
+            let isDifferent = false;
+            const exEmail = (ex.email || '').toLowerCase().trim();
+            const exPhone = (ex.phone || '').toLowerCase().trim();
+            if (email && exEmail && email !== exEmail) isDifferent = true;
+            if (phone && exPhone && phone !== exPhone) isDifferent = true;
+            
+            if (!isDifferent) {
+              foundExisting = true;
+              break;
+            }
+          }
+        }
+        
+        if (foundExisting) {
+          toDelete.push(c.id);
+        } else {
+          seen.push(c);
+        }
+      }
+      
+      if (toDelete.length > 0) {
+        console.log("Found duplicate customers to delete:", toDelete);
+        toDelete.forEach(id => {
+          deleteFirebaseDoc('customers', id).catch(e => console.error("Error deleting", e));
+        });
+        
+        setCustomers(prev => prev.filter(c => !toDelete.includes(c.id)));
+      }
+    }
+  }, [customers.length]);
+
+  const addCustomer = (customerData: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>): Customer => {
+    const newName = (customerData.name || 'New Client').trim();
+    const newEmail = (customerData.email || '').trim().toLowerCase();
+    const newPhone = (customerData.phone || '').trim().toLowerCase();
+
+    // Check for duplicates
+    const existingMatches = customers.filter(c => c.name.trim().toLowerCase() === newName.toLowerCase());
+    
+    let targetExisting: Customer | undefined = undefined;
+    for (const ex of existingMatches) {
+      const exEmail = (ex.email || '').trim().toLowerCase();
+      const exPhone = (ex.phone || '').trim().toLowerCase();
+      
+      let isDifferent = false;
+      if (newEmail && exEmail && newEmail !== exEmail) isDifferent = true;
+      if (newPhone && exPhone && newPhone !== exPhone) isDifferent = true;
+      
+      if (!isDifferent) {
+        targetExisting = ex;
+        break;
+      }
+    }
+
+    if (targetExisting) {
+      // Merge and update
+      const updated: Customer = {
+        ...targetExisting,
+        email: targetExisting.email || customerData.email,
+        phone: targetExisting.phone || customerData.phone,
+        instagram: targetExisting.instagram || customerData.instagram,
+        shippingAddress: targetExisting.shippingAddress || customerData.shippingAddress,
+        notes: targetExisting.notes || customerData.notes,
+        tags: Array.from(new Set([...(targetExisting.tags || []), ...(customerData.tags || [])])),
+        updatedAt: new Date().toISOString()
+      };
+      updateCustomer(targetExisting.id, updated);
+      return updated;
+    }
+
+    // Otherwise create new
+    const id = `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const now = new Date().toISOString();
+    const newCustomer: Customer = {
+      ...customerData,
+      id,
+      name: newName,
+      shippingAddress: (customerData.shippingAddress || '').trim(),
+      createdAt: now,
+      updatedAt: now
+    };
+
+    setCustomers(prev => {
+      const next = [newCustomer, ...prev];
+      try {
+        localStorage.setItem('hc_customers', JSON.stringify(next));
+      } catch (e) {}
+      return next;
+    });
+
+    saveFirebaseDoc('customers', id, newCustomer);
+    return newCustomer;
+  };
+
+  const updateCustomer = (id: string, updates: Partial<Customer>) => {
+    let updatedItem: Customer | null = null;
+    setCustomers(prev => {
+      const idx = prev.findIndex(c => c.id === id);
+      if (idx === -1) return prev;
+      updatedItem = { ...prev[idx], ...updates, updatedAt: new Date().toISOString() };
+      const next = [...prev];
+      next[idx] = updatedItem;
+      try {
+        localStorage.setItem('hc_customers', JSON.stringify(next));
+      } catch (e) {}
+      return next;
+    });
+
+    if (updatedItem) {
+      saveFirebaseDoc('customers', id, updatedItem);
+    }
+  };
+
+  const deleteCustomer = (id: string) => {
+    setCustomers(prev => {
+      const next = prev.filter(c => c.id !== id);
+      try {
+        localStorage.setItem('hc_customers', JSON.stringify(next));
+      } catch (e) {}
+      return next;
+    });
+    deleteFirebaseDoc('customers', id);
+  };
+
+  const syncCustomersFromOrders = (): { addedCount: number; updatedCount: number } => {
+    let addedCount = 0;
+    let updatedCount = 0;
+
+    setCustomers(prev => {
+      const currentList = [...prev];
+      const now = new Date().toISOString();
+
+      orders.forEach(order => {
+        if (!order.customerName || order.customerName.trim() === '' || order.customerName.toLowerCase() === 'customer') return;
+
+        const cleanName = order.customerName.trim();
+        const contact = order.customerContact?.trim() || '';
+        const email = order.customerEmail?.trim() || (contact.includes('@') ? contact : undefined);
+        const phone = !contact.includes('@') && !contact.startsWith('@') && contact.length > 5 ? contact : undefined;
+        const instagram = contact.startsWith('@') ? contact.replace(/^@/, '') : undefined;
+        const shippingAddress = order.shippingAddress?.trim() || '';
+
+        const existingIdx = currentList.findIndex(c => 
+          (email && c.email && c.email.toLowerCase() === email.toLowerCase()) ||
+          (c.name.toLowerCase() === cleanName.toLowerCase())
+        );
+
+        if (existingIdx >= 0) {
+          const existing = currentList[existingIdx];
+          let changed = false;
+          const updates: Partial<Customer> = {};
+
+          if (!existing.shippingAddress && shippingAddress) {
+            updates.shippingAddress = shippingAddress;
+            changed = true;
+          }
+          if (!existing.email && email) {
+            updates.email = email;
+            changed = true;
+          }
+          if (!existing.phone && phone) {
+            updates.phone = phone;
+            changed = true;
+          }
+          if (!existing.instagram && instagram) {
+            updates.instagram = instagram;
+            changed = true;
+          }
+
+          if (changed) {
+            const updated = { ...existing, ...updates, updatedAt: now };
+            currentList[existingIdx] = updated;
+            saveFirebaseDoc('customers', updated.id, updated);
+            updatedCount++;
+          }
+        } else {
+          const newCust: Customer = {
+            id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            name: cleanName,
+            email,
+            phone,
+            instagram,
+            shippingAddress,
+            notes: order.notes ? `Created from order: ${order.notes.slice(0, 100)}` : undefined,
+            tags: ['From Orders'],
+            createdAt: order.date || now,
+            updatedAt: now
+          };
+          currentList.unshift(newCust);
+          saveFirebaseDoc('customers', newCust.id, newCust);
+          addedCount++;
+        }
+      });
+
+      try {
+        localStorage.setItem('hc_customers', JSON.stringify(currentList));
+      } catch (e) {}
+
+      return currentList;
+    });
+
+    return { addedCount, updatedCount };
+  };
 
   const addCustomCategory = (category: string) => {
     const trimmed = category.trim();
@@ -1726,323 +2074,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  /**
-   * Safely parse responses from Google Apps Script to prevent SyntaxError: Unexpected token '<'
-   * when Google returns HTML error/login/redirect pages.
-   */
-  const parseGasResponse = async (res: Response): Promise<any> => {
-    try {
-      const text = await res.text();
-      if (!text || !text.trim()) return null;
-      const trimmed = text.trim();
-      if (trimmed.startsWith('<') || trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
-        console.warn('Google Apps Script returned an HTML document instead of JSON. Check deployment permissions (Access: Anyone). Response preview:', trimmed.slice(0, 120));
-        return { error: 'Received HTML from Google Apps Script. Please ensure the Web App is deployed with Access set to "Anyone".' };
-      }
-      return JSON.parse(text);
-    } catch (e: any) {
-      console.warn('Failed to parse response from Google Apps Script:', e);
-      return { error: 'Invalid JSON response from Google Apps Script' };
-    }
-  };
-
-  const forceSync = async () => {
-    if (!gasUrl) return;
-    setIsLoadingCloud(true);
-    setSyncError(null);
-    
-    let cleanUrl = gasUrl.trim();
-    if (cleanUrl.startsWith('AKfy')) {
-      cleanUrl = `https://script.google.com/macros/s/${cleanUrl}/exec`;
-    } else if (cleanUrl.includes('script.google.com') && !cleanUrl.endsWith('/exec')) {
-      cleanUrl = cleanUrl + (cleanUrl.endsWith('/') ? 'exec' : '/exec');
-    }
-    
-    try {
-      const [matsRes, recsRes, ordsRes] = await Promise.all([
-        fetch(`${cleanUrl}?action=getMaterials`),
-        fetch(`${cleanUrl}?action=getRecipes`),
-        fetch(`${cleanUrl}?action=getOrders`)
-      ]);
-      const mats = await parseGasResponse(matsRes);
-      const recs = await parseGasResponse(recsRes);
-      const ords = await parseGasResponse(ordsRes);
-      
-      if (mats && mats.error) {
-        setSyncError(mats.error);
-        return;
-      }
-      if (recs && recs.error) {
-        setSyncError(recs.error);
-        return;
-      }
-      if (ords && ords.error) {
-        setSyncError(ords.error);
-        return;
-      }
-      
-      // Non-destructive merge: preserve local items if remote does not have them yet
-      if (Array.isArray(mats) && mats.length > 0) {
-        setMaterials(prev => {
-          const remoteNormalized = normalizeMaterials(mats, prev).filter(m => !isDemoMaterial(m));
-          const cleanPrev = prev.filter(m => !isDemoMaterial(m));
-          // Merge remote items, preserving local links, images, and properties if remote is missing them
-          const merged = remoteNormalized.map(remoteMat => {
-            const localMat = cleanPrev.find(
-              l => l.id === remoteMat.id || (l.name && remoteMat.name && l.name.trim().toLowerCase() === remoteMat.name.trim().toLowerCase())
-            );
-
-            // Ready-made bags: strictly prioritize stored or local user-uploaded photos over any non-uploaded photo
-            const isReadyMade = remoteMat.category === 'Ready-Made Bags' || localMat?.category === 'Ready-Made Bags' || remoteMat.unit === 'bags';
-            const storedReadyMadePhoto = isReadyMade ? getReadyMadeBagPhoto(remoteMat.id, remoteMat.name) : null;
-            
-            let preservedImage: string | undefined = undefined;
-            if (isReadyMade) {
-              if (storedReadyMadePhoto) {
-                preservedImage = cleanImageUrl(storedReadyMadePhoto) || undefined;
-              } else if (localMat?.imageUrl) {
-                preservedImage = cleanImageUrl(localMat.imageUrl) || undefined;
-              } else if (remoteMat.imageUrl) {
-                preservedImage = cleanImageUrl(remoteMat.imageUrl) || undefined;
-              }
-            }
-
-            return {
-              ...remoteMat,
-              brand: remoteMat.brand || localMat?.brand || undefined,
-              link: remoteMat.link || localMat?.link || undefined,
-              imageUrl: preservedImage,
-              description: remoteMat.description || localMat?.description || undefined,
-              yarnType: remoteMat.yarnType || localMat?.yarnType || undefined,
-              premiumSurcharge: remoteMat.premiumSurcharge !== undefined ? remoteMat.premiumSurcharge : localMat?.premiumSurcharge,
-              brandPremium: remoteMat.brandPremium !== undefined ? remoteMat.brandPremium : (remoteMat.premiumSurcharge !== undefined ? remoteMat.premiumSurcharge : localMat?.brandPremium),
-              retailSurcharge: remoteMat.retailSurcharge !== undefined ? remoteMat.retailSurcharge : localMat?.retailSurcharge,
-              purchasePackageType: remoteMat.purchasePackageType || localMat?.purchasePackageType || undefined,
-              packageQuantity: remoteMat.packageQuantity !== undefined ? remoteMat.packageQuantity : localMat?.packageQuantity,
-              packagePrice: remoteMat.packagePrice !== undefined ? remoteMat.packagePrice : localMat?.packagePrice,
-            };
-          });
-
-          // Keep any local materials that don't exist in remote by ID and exact name
-          cleanPrev.forEach(localMat => {
-            const existsInRemote = merged.some(
-              rm => rm.id === localMat.id || (rm.name && localMat.name && rm.name.trim().toLowerCase() === localMat.name.trim().toLowerCase())
-            );
-            if (!existsInRemote) {
-              merged.push(localMat);
-            }
-          });
-
-          // Also pick up any new custom categories from remote and local
-          merged.forEach(m => {
-            if (m.category && !DEFAULT_CATEGORIES.includes(m.category)) {
-              addCustomCategory(m.category);
-            }
-          });
-          return merged;
-        });
-      }
-
-      if (Array.isArray(recs) && recs.length > 0) {
-        setRecipes(prev => {
-          const remoteNormalized = normalizeRecipes(recs, materials).filter(r => !isDemoRecipe(r));
-          const cleanLocal = prev.filter(r => !isDemoRecipe(r));
-          const merged = remoteNormalized.map(remoteRec => {
-            const localRec = cleanLocal.find(l => l.id === remoteRec.id || l.name.trim().toLowerCase() === remoteRec.name.trim().toLowerCase());
-            if (localRec) {
-              // Strictly preserve local recipe materials: DO NOT overwrite or modify recipe materials from Sheets auto-update!
-              // The app holds the local source of truth for blueprint recipe materials.
-              const preservedMaterials = Array.isArray(localRec.materials)
-                ? localRec.materials
-                : (Array.isArray(remoteRec.materials) ? remoteRec.materials : []);
-
-              const preservedPrice = (remoteRec.retailPrice !== undefined && remoteRec.retailPrice > 0)
-                ? remoteRec.retailPrice
-                : (localRec.retailPrice || remoteRec.retailPrice);
-
-              return {
-                ...remoteRec,
-                retailPrice: preservedPrice,
-                materials: preservedMaterials,
-                notes: remoteRec.notes || localRec.notes || '',
-                isLocked: remoteRec.isLocked !== undefined ? remoteRec.isLocked : localRec.isLocked,
-                isHidden: remoteRec.isHidden !== undefined ? remoteRec.isHidden : localRec.isHidden,
-                imageUrl: remoteRec.imageUrl || localRec.imageUrl,
-                colorwayImages: (remoteRec.colorwayImages && Object.keys(remoteRec.colorwayImages).length > 0) ? remoteRec.colorwayImages : localRec.colorwayImages,
-                galleryImages: (remoteRec.galleryImages && remoteRec.galleryImages.length > 0) ? remoteRec.galleryImages : localRec.galleryImages,
-              };
-            }
-            return remoteRec;
-          });
-          
-          cleanLocal.forEach(localRec => {
-            const existsInRemote = merged.some(
-              rr => rr.id === localRec.id || rr.name.trim().toLowerCase() === localRec.name.trim().toLowerCase()
-            );
-            if (!existsInRemote) {
-              merged.push(localRec);
-            }
-          });
-          return merged;
-        });
-      }
-
-      if (Array.isArray(ords) && ords.length > 0) {
-        setOrders(prev => {
-          const remoteNormalized = normalizeOrders(ords).filter(o => !isDemoOrder(o));
-          const cleanPrev = normalizeOrders(prev).filter(o => !isDemoOrder(o));
-          const merged = [...remoteNormalized];
-          cleanPrev.forEach(localOrd => {
-            const existsInRemote = remoteNormalized.some(ro => ro.id === localOrd.id);
-            if (!existsInRemote) {
-              merged.push(localOrd);
-            }
-          });
-          return merged;
-        });
-      }
-      return { success: true, message: `Successfully pulled latest data from Sheets!` };
-    } catch (e: any) {
-      console.warn("Cloud sync failed:", e?.message || e);
-      if (e?.message && e.message.includes("Failed to fetch")) {
-        setSyncError("Network error: Please ensure your Apps Script is deployed as a Web App with access set to 'Anyone'.");
-      } else {
-        setSyncError(e?.message || "An unknown error occurred during sync.");
-      }
-      return { success: false, message: e?.message || "Sync failed" };
-    } finally {
-      setIsLoadingCloud(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!gasUrl) return;
-
-    // Initial sync on mount or URL change
-    forceSync();
-
-    // Auto-sync whenever user returns to or unlocks the iPad / switches back to Safari tab
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
-        forceSync();
-      }
-    };
-
-    window.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    window.addEventListener('focus', handleVisibilityOrFocus);
-
-    // Periodic automatic background sync (every 60s while tab is active)
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible' && !isLoadingCloud) {
-        forceSync();
-      }
-    }, 60000);
-
-    return () => {
-      window.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      clearInterval(interval);
-    };
-  }, [gasUrl]);
-
-  const formatPayloadForSheets = (action: string, originalPayload: any) => {
-    let payload = { ...originalPayload };
-    try {
-      if (action === 'addOrder' || action === 'updateOrder' || action === 'updateOrderStatus') {
-        payload['Customer Contact'] = payload.customerContact || '';
-        payload['Contact'] = payload.customerContact || '';
-        payload['Customer Email'] = payload.customerEmail || '';
-        payload['Email'] = payload.customerEmail || '';
-        payload['Shipping Address'] = payload.shippingAddress || '';
-        payload['Address'] = payload.shippingAddress || '';
-        payload['Delivery Method'] = payload.deliveryMethod || 'shipping';
-        payload['Shipping Fee'] = payload.shippingFee !== undefined ? payload.shippingFee : 0;
-        
-        if (Array.isArray(payload.actualMaterials)) {
-          payload.actualMaterials = payload.actualMaterials.map((rm: any) => {
-            const mat = materials.find(m => m.id === rm.materialId);
-            return {
-              ...rm,
-              name: mat ? mat.name : 'Unknown'
-            };
-          });
-        }
-      }
-      if (action === 'addVipSubscriber' || action === 'updateVipSubscriber') {
-        payload['Email'] = payload.email || '';
-        payload['Name'] = payload.name || '';
-        payload['Interests'] = Array.isArray(payload.interests) ? payload.interests.join(', ') : (payload.interests || '');
-        payload['Date Subscribed'] = payload.dateSubscribed || '';
-        payload['Notes'] = payload.notes || '';
-      }
-      if (action === 'addSocialPost' || action === 'updateSocialPost') {
-        payload['Platform'] = payload.platform || '';
-        payload['Caption'] = payload.caption || '';
-        payload['Handle'] = payload.handle || '';
-        payload['Image URL'] = payload.imageUrl || '';
-        payload['Likes Count'] = payload.likesCount || 0;
-        payload['Bag Name'] = payload.bagName || '';
-      }
-      if (action === 'addMaterial' || action === 'updateMaterial') {
-        payload['Material Name'] = payload.name || '';
-        payload['Brand'] = payload.brand || '';
-        payload['Category'] = payload.category || 'Other';
-        payload['Unit Cost'] = payload.unitCost !== undefined ? payload.unitCost : 0;
-        payload['Stock'] = payload.stock !== undefined ? payload.stock : 0;
-        payload['Unit'] = payload.unit || 'skeins';
-        payload['Low Stock Threshold'] = payload.lowStockThreshold !== undefined ? payload.lowStockThreshold : 5;
-        payload['Yarn Type'] = payload.yarnType || '';
-        payload['Premium Surcharge'] = payload.premiumSurcharge !== undefined ? payload.premiumSurcharge : (payload.brandPremium !== undefined ? payload.brandPremium : 0);
-        payload['Brand Premium'] = payload.brandPremium !== undefined ? payload.brandPremium : (payload.premiumSurcharge !== undefined ? payload.premiumSurcharge : 0);
-        payload['Retail Surcharge'] = payload.retailSurcharge !== undefined ? payload.retailSurcharge : 0;
-        payload['Package Type'] = payload.purchasePackageType || 'single';
-        payload['Package Quantity'] = payload.packageQuantity !== undefined ? payload.packageQuantity : 1;
-        payload['Package Price'] = payload.packagePrice !== undefined ? payload.packagePrice : 0;
-        payload['Link'] = payload.link || '';
-        payload['Product Link'] = payload.link || '';
-        payload['Amazon Link'] = payload.link || '';
-        payload['Image URL'] = payload.imageUrl || '';
-        payload['Grams Per Unit'] = payload.gramsPerUnit || '';
-        payload['Description'] = payload.description || '';
-      }
-    } catch(e) {
-      console.warn("Could not format payload", e);
-    }
-    return payload;
-  };
-
-  const syncToGas = async (action: string, payload: any) => {
-    if (!gasUrl) return { success: false, error: 'No Apps Script URL configured' };
-    
-    let cleanUrl = gasUrl.trim();
-    if (cleanUrl.startsWith('AKfy')) {
-      cleanUrl = `https://script.google.com/macros/s/${cleanUrl}/exec`;
-    } else if (cleanUrl.includes('script.google.com') && !cleanUrl.endsWith('/exec')) {
-      cleanUrl = cleanUrl + (cleanUrl.endsWith('/') ? 'exec' : '/exec');
-    }
-    
-    const formattedPayload = formatPayloadForSheets(action, payload);
-    
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
-    
-    try {
-      const res = await fetch(cleanUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload: formattedPayload }),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-      const data = await parseGasResponse(res);
-      return data || { success: true };
-    } catch (e: any) {
-      clearTimeout(timeoutId);
-      const msg = e?.name === 'AbortError' ? 'Sync timed out' : (e?.message || 'Network error');
-      console.warn(`Cloud sync notice for ${action}:`, msg);
-      return { success: false, error: msg };
-    }
-  };
 
   const addMaterial = (material: Omit<Material, 'id'>) => {
     const newId = `m${Date.now()}`;
@@ -2068,13 +2099,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (payload.category && !DEFAULT_CATEGORIES.includes(payload.category)) {
       addCustomCategory(payload.category);
     }
-    if (isReadyMade && payload.imageUrl) {
-      saveReadyMadeBagPhoto(newId, payload.name, payload.imageUrl);
+    if (isReadyMade) {
+      if (payload.imageUrl) {
+        saveReadyMadeBagPhoto(newId, payload.name, payload.imageUrl);
+      }
+      if (payload.galleryImages && payload.galleryImages.length > 0) {
+        saveReadyMadeMultiPhotos(newId, payload.galleryImages);
+      }
     }
     setMaterials(prev => [...prev, payload]);
     saveFirebaseDoc('materials', newId, payload);
     saveToDirectGoogleSheets('Materials', newId, formatMaterialRow(payload));
-    syncToGas('addMaterial', payload);
   };
 
   const updateMaterial = (id: string, updates: Partial<Material>) => {
@@ -2120,10 +2155,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } else if (updates.imageUrl === '' || updates.imageUrl === undefined || !updated.imageUrl) {
           removeReadyMadeBagPhoto(id, updated.name);
         }
+        
+        if (updates.galleryImages !== undefined) {
+          saveReadyMadeMultiPhotos(id, updates.galleryImages);
+        }
       }
       saveFirebaseDoc('materials', id, updated);
       saveToDirectGoogleSheets('Materials', id, formatMaterialRow(updated));
-      syncToGas('updateMaterial', updated);
     }
   };
 
@@ -2140,7 +2178,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return updated;
     });
     deleteFirebaseDoc('materials', id);
-    syncToGas('deleteMaterial', { id });
   };
 
   const addRecipe = (recipe: Omit<Recipe, 'id'>) => {
@@ -2172,7 +2209,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRecipes(prev => [...prev, newRecipe]);
     saveFirebaseDoc('recipes', newId, newRecipe);
     saveToDirectGoogleSheets('Recipes', newId, formatRecipeRow(newRecipe));
-    syncToGas('addRecipe', payload);
   };
 
   const updateRecipe = (id: string, updates: Partial<Recipe>) => {
@@ -2214,7 +2250,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       saveFirebaseDoc('recipes', id, updated);
       saveToDirectGoogleSheets('Recipes', id, formatRecipeRow(updated));
-      syncToGas('updateRecipe', payload);
     }
   };
 
@@ -2249,7 +2284,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
       saveFirebaseDoc('recipes', id, updated);
       saveToDirectGoogleSheets('Recipes', id, formatRecipeRow(updated));
-      syncToGas('updateRecipe', payload);
     }
   };
 
@@ -2262,16 +2296,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return updated;
     });
     deleteFirebaseDoc('recipes', id);
-    syncToGas('deleteRecipe', { id });
   };
 
   const addOrder = (order: Omit<Order, 'id' | 'date'>) => {
     const newId = `o${Date.now()}`;
     const date = new Date().toISOString().split('T')[0];
-    const payload: Order = { ...order, id: newId, date };
     
     // Deduct inventory locally
     const recipe = recipes.find(r => r.id === order.recipeId);
+    
+    // Automated check for missing or deficit materials
+    let hasDelayedOrMissingMaterials = false;
+    const missingMaterialsList: string[] = [];
+    if (recipe) {
+      const materialsNeeded = order.actualMaterials || recipe.materials || [];
+      materialsNeeded.forEach(rm => {
+        const mat = materials.find(m => m.id === rm.materialId);
+        if (mat) {
+          const availableStock = mat.stock || 0;
+          if (availableStock < rm.quantity) {
+            hasDelayedOrMissingMaterials = true;
+            missingMaterialsList.push(`${mat.name} (Short: ${(rm.quantity - availableStock).toFixed(1)} ${mat.unit || 'units'})`);
+          }
+        } else {
+          hasDelayedOrMissingMaterials = true;
+          missingMaterialsList.push(`Unknown Material ID: ${rm.materialId}`);
+        }
+      });
+    }
+
+    // Set status to 'Delayed' automatically if materials are missing, else use placed/provided status
+    const initialStatus = order.status || (hasDelayedOrMissingMaterials ? 'Delayed' : 'Placed');
+    const payload: Order = { ...order, id: newId, date, status: initialStatus };
+
     if (recipe) {
       const materialsToDeduct = order.actualMaterials || recipe.materials;
       setMaterials(prevMats => {
@@ -2304,7 +2361,58 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setOrders(prev => [payload, ...prev]);
     saveFirebaseDoc('orders', newId, payload);
     saveToDirectGoogleSheets('Orders', newId, formatOrderRow(payload));
-    syncToGas('addOrder', payload);
+
+    // Auto-update or register customer in client directory
+    if (payload.customerName && payload.customerName.trim() && payload.customerName.toLowerCase() !== 'customer') {
+      const cName = payload.customerName.trim();
+      const cEmail = payload.customerEmail || (payload.customerContact?.includes('@') ? payload.customerContact.trim() : undefined);
+      const cPhone = !payload.customerContact?.includes('@') && !payload.customerContact?.startsWith('@') && payload.customerContact && payload.customerContact.length > 5 ? payload.customerContact.trim() : undefined;
+      const cInsta = payload.customerContact?.startsWith('@') ? payload.customerContact.trim().replace(/^@/, '') : undefined;
+      const cAddress = payload.shippingAddress?.trim() || '';
+
+      setCustomers(prev => {
+        const existingIdx = prev.findIndex(c => 
+          (cEmail && c.email && c.email.toLowerCase() === cEmail.toLowerCase()) ||
+          (c.name.toLowerCase() === cName.toLowerCase())
+        );
+        const now = new Date().toISOString();
+        if (existingIdx >= 0) {
+          const existing = prev[existingIdx];
+          const updates: Partial<Customer> = {};
+          let changed = false;
+          if (!existing.shippingAddress && cAddress) { updates.shippingAddress = cAddress; changed = true; }
+          if (!existing.email && cEmail) { updates.email = cEmail; changed = true; }
+          if (!existing.phone && cPhone) { updates.phone = cPhone; changed = true; }
+          if (!existing.instagram && cInsta) { updates.instagram = cInsta; changed = true; }
+
+          if (changed) {
+            const updated = { ...existing, ...updates, updatedAt: now };
+            const next = [...prev];
+            next[existingIdx] = updated;
+            saveFirebaseDoc('customers', updated.id, updated);
+            try { localStorage.setItem('hc_customers', JSON.stringify(next)); } catch (e) {}
+            return next;
+          }
+          return prev;
+        } else if (cAddress || cEmail || cPhone || cInsta) {
+          const newC: Customer = {
+            id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            name: cName,
+            email: cEmail,
+            phone: cPhone,
+            instagram: cInsta,
+            shippingAddress: cAddress,
+            createdAt: now,
+            updatedAt: now
+          };
+          const next = [newC, ...prev];
+          saveFirebaseDoc('customers', newC.id, newC);
+          try { localStorage.setItem('hc_customers', JSON.stringify(next)); } catch (e) {}
+          return next;
+        }
+        return prev;
+      });
+    }
     
     // 1. Auto-send placement / reservation confirmation email to customer (if email provided)
     const customerRecipient = payload.customerEmail || (payload.customerContact && payload.customerContact.includes('@') ? payload.customerContact.trim() : '');
@@ -2315,7 +2423,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const readyMadeMaterial = materials.find(m => m.id === payload.recipeId || m.name === payload.recipeId);
 
           if (payload.isReservation) {
-            // Customer 48-Hour Reservation Hold Email
+            // Customer 48-Hour Reservation Hold Email (Includes Business Logo!)
             const reservationEmail = buildCustomerReservationEmail(payload, rec, readyMadeMaterial);
             await fetch('/api/email/send', {
               method: 'POST',
@@ -2327,20 +2435,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 html: reservationEmail.html
               })
             });
-          } else {
-            // Standard Placement Confirmation Email
+          } else if (payload.status === 'Delayed') {
+            // ⚠️ Automated Delay / Missing Materials Notification Email Trigger!
             const bagName = rec?.name || readyMadeMaterial?.name || 'Handcrafted Bag';
-            const subject = `🧶 Order Received: Your Handcrafted ${bagName}!`;
-            const body = emailTemplatePlaced
+            const subject = `⚠️ Delay Update: Your Handcrafted ${bagName} (Material Sourcing)`;
+            const body = emailTemplateDelayed
               .replace(/\{\{customerName\}\}/g, payload.customerName || 'there')
               .replace(/\{\{recipeName\}\}/g, bagName)
               .replace(/\{\{yarnColor\}\}/g, payload.yarnColorName || 'Custom Selection')
               .replace(/\{\{orderId\}\}/g, payload.id.slice(-6).toUpperCase());
-            
+            const html = buildCustomerEmailHtml(body);
             await fetch('/api/email/send', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ to: customerRecipient, subject, body })
+              body: JSON.stringify({
+                to: customerRecipient,
+                subject,
+                body,
+                html
+              })
+            });
+          } else {
+            // Standard Placement Confirmation Email with Redesigned professional layout and business logo!
+            const confirmationEmail = buildCustomerOrderConfirmationEmail(payload, rec, readyMadeMaterial);
+            await fetch('/api/email/send', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                to: customerRecipient,
+                subject: confirmationEmail.subject,
+                body: confirmationEmail.text,
+                html: confirmationEmail.html
+              })
             });
           }
         } catch(e) { console.error('Failed to send customer confirmation email', e); }
@@ -2352,7 +2478,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const rec = recipes.find(r => r.id === payload.recipeId);
         const readyMadeMaterial = materials.find(m => m.id === payload.recipeId || m.name === payload.recipeId);
-        const ownerNotification = buildOwnerOrderNotification(payload, rec, readyMadeMaterial, ownerNotificationEmails);
+        const ownerNotification = buildOwnerOrderNotification(payload, rec, readyMadeMaterial, ownerNotificationEmails, materials);
 
         await fetch('/api/email/send', {
           method: 'POST',
@@ -2378,7 +2504,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const recipe = recipes.find(r => r.id === order.recipeId);
     const readyMadeMaterial = materials.find(m => m.id === order.recipeId || m.name === order.recipeId);
-    const notification = buildOwnerOrderNotification(order, recipe, readyMadeMaterial, ownerNotificationEmails);
+    const notification = buildOwnerOrderNotification(order, recipe, readyMadeMaterial, ownerNotificationEmails, materials);
 
     try {
       const response = await fetch('/api/email/send', {
@@ -2403,7 +2529,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const sendCustomerEmail = async (orderId: string, customOptions?: { to?: string; subject?: string; body?: string; isCrocheting?: boolean; isCompleted?: boolean; isPlaced?: boolean; isReservation?: boolean }): Promise<{ success: boolean; message: string; mailtoUrl?: string }> => {
+  const sendCustomerEmail = async (orderId: string, customOptions?: { to?: string; subject?: string; body?: string; html?: string; isCrocheting?: boolean; isCompleted?: boolean; isPlaced?: boolean; isDelayed?: boolean; isReservation?: boolean; isReceipt?: boolean }): Promise<{ success: boolean; message: string; mailtoUrl?: string }> => {
     const order = orders.find(o => o.id === orderId);
     if (!order) return { success: false, message: 'Order not found.' };
 
@@ -2415,17 +2541,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const isReservation = customOptions?.isReservation || Boolean(order.isReservation);
     const isCompleted = customOptions?.isCompleted || order.status === 'Completed' || order.status === 'Paid & Complete' || order.status === 'Unpaid & Complete';
     const isPlaced = customOptions?.isPlaced || order.status === 'Placed';
+    const isDelayed = customOptions?.isDelayed || order.status === 'Delayed';
+
+
+    const isReceipt = customOptions?.isReceipt;
 
     let defaultSubject = `🧶 Update on your handcrafted ${recipeName}: We've started crocheting!`;
-    let defaultBody = emailTemplateCrocheting;
 
-    if (isReservation) {
+    let defaultBody = emailTemplateCrocheting;
+    let customHtml = '';
+
+
+    if (isReceipt) {
+      defaultSubject = `🧾 Receipt for your Handcrafted ${recipeName}`;
+      defaultBody = `Thank you for your payment!
+
+Your order for the ${recipeName} is now fully paid and complete.
+
+Order ID: ${order.id}
+Customer: ${order.customerName}
+Amount Paid: $${order.customPrice || recipe?.price || 0}
+
+We appreciate your business!`;
+    } else if (isReservation) {
+
       const resEmail = buildCustomerReservationEmail(order, recipe, readyMadeMat);
       defaultSubject = resEmail.subject;
       defaultBody = resEmail.text;
+      customHtml = resEmail.html;
     } else if (isCompleted) {
       defaultSubject = `✨ Great news! Your handcrafted ${recipeName} is finished and ready!`;
       defaultBody = emailTemplateCompleted;
+    } else if (isDelayed) {
+      defaultSubject = `⚠️ Update on your handcrafted ${recipeName} (Material Sourcing)`;
+      defaultBody = emailTemplateDelayed;
     } else if (isPlaced) {
       defaultSubject = `🧶 Order Received: Your Handcrafted ${recipeName}!`;
       defaultBody = emailTemplatePlaced;
@@ -2441,6 +2590,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const subject = customOptions?.subject || defaultSubject;
     const body = customOptions?.body || compiledDefaultBody;
+    const html = customOptions?.html || customHtml || buildCustomerEmailHtml(body);
+
     const mailtoUrl = customerEmail 
       ? `mailto:${encodeURIComponent(customerEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
       : undefined;
@@ -2454,10 +2605,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
+      // Build branded HTML if customHtml isn't provided (e.g. from reservations which might have their own formatting)
+      const finalHtml = customHtml || (html || buildCustomerEmailHtml(body));
+
       const response = await fetch('/api/email/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: customerEmail, subject, body })
+        body: JSON.stringify({ 
+          to: customerEmail, 
+          bcc: isReceipt && ownerNotificationEmails.length > 0 ? ownerNotificationEmails.join(',') : undefined,
+          subject, 
+          body, 
+          html: finalHtml 
+        })
       });
       
       const data = await response.json();
@@ -2492,13 +2652,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const updated = updatedItem as Order;
       saveFirebaseDoc('orders', id, updated);
       saveToDirectGoogleSheets('Orders', id, formatOrderRow(updated));
-      syncToGas('updateOrderStatus', updated);
       
       if (status === 'Crocheting' && autoSendCrochetEmail && updated.customerContact && updated.customerContact.includes('@')) {
         sendCustomerEmail(id, { isCrocheting: true });
       }
+      if (status === 'Delayed' && autoSendCrochetEmail && updated.customerContact && updated.customerContact.includes('@')) {
+        sendCustomerEmail(id, { isDelayed: true });
+      }
       if (status === 'Completed' && autoSendCrochetEmail && updated.customerContact && updated.customerContact.includes('@')) {
         sendCustomerEmail(id, { isCompleted: true });
+      }
+      
+      if (status === 'Paid & Complete' && updated.customerContact && updated.customerContact.includes('@')) {
+        sendCustomerEmail(id, { isReceipt: true }).then(res => {
+          if (res.success) {
+            updateOrder(id, { receiptEmailSent: true, receiptSentAt: new Date().toISOString() });
+          }
+        });
       }
     }
   };
@@ -2518,7 +2688,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const updated = updatedItem as Order;
       saveFirebaseDoc('orders', id, updated);
       saveToDirectGoogleSheets('Orders', id, formatOrderRow(updated));
-      syncToGas('updateOrder', updated);
+
+      if (updated.customerName && (updated.shippingAddress || updated.customerEmail || updated.customerContact)) {
+        const cName = updated.customerName.trim();
+        const cEmail = updated.customerEmail || (updated.customerContact?.includes('@') ? updated.customerContact.trim() : undefined);
+        const cAddress = updated.shippingAddress?.trim();
+        setCustomers(prev => {
+          const idx = prev.findIndex(c => 
+            (cEmail && c.email && c.email.toLowerCase() === cEmail.toLowerCase()) ||
+            (c.name.toLowerCase() === cName.toLowerCase())
+          );
+          if (idx >= 0) {
+            const existing = prev[idx];
+            const updates: Partial<Customer> = {};
+            let changed = false;
+            if (cAddress && existing.shippingAddress !== cAddress) { updates.shippingAddress = cAddress; changed = true; }
+            if (cEmail && !existing.email) { updates.email = cEmail; changed = true; }
+            if (changed) {
+              const updatedC = { ...existing, ...updates, updatedAt: new Date().toISOString() };
+              const next = [...prev];
+              next[idx] = updatedC;
+              saveFirebaseDoc('customers', updatedC.id, updatedC);
+              try { localStorage.setItem('hc_customers', JSON.stringify(next)); } catch (e) {}
+              return next;
+            }
+          }
+          return prev;
+        });
+      }
     }
   };
 
@@ -2531,7 +2728,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return updated;
     });
     deleteFirebaseDoc('orders', id);
-    syncToGas('deleteOrder', { id });
   };
 
   const [lastBackupTime, setLastBackupTime] = useState<string | null>(() => {
@@ -2573,6 +2769,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         materials,
         recipes,
         orders,
+        customers,
         vipSubscribers,
         socialPosts,
         socialBrandConfig
@@ -2585,7 +2782,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       console.warn('Could not save auto-snapshot', e);
     }
-  }, [materials, recipes, orders, customCategories, vipSubscribers, socialPosts, socialBrandConfig]);
+  }, [materials, recipes, orders, customers, customCategories, vipSubscribers, socialPosts, socialBrandConfig]);
 
   const exportBackup = () => {
     const now = new Date();
@@ -2604,6 +2801,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       materials,
       recipes,
       orders,
+      customers,
       vipSubscribers,
       socialPosts,
       socialBrandConfig
@@ -2628,7 +2826,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const importData = (data: { materials: Material[], recipes: Recipe[], orders: Order[], customCategories?: string[], theme?: string, vipSubscribers?: VipSubscriber[], socialPosts?: SocialFeedPost[], socialBrandConfig?: any }) => {
+  const importData = (data: { materials: Material[], recipes: Recipe[], orders: Order[], customers?: Customer[], customCategories?: string[], theme?: string, vipSubscribers?: VipSubscriber[], socialPosts?: SocialFeedPost[], socialBrandConfig?: any }) => {
     if (data.theme) {
       try {
         localStorage.setItem('chunky_crochet_app_theme_v3', data.theme);
@@ -2645,6 +2843,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (data.materials) setMaterials(normMats);
     if (data.recipes) setRecipes(normalizeRecipes(data.recipes, normMats));
     if (data.orders) setOrders(data.orders);
+    if (data.customers && Array.isArray(data.customers)) {
+      setCustomers(normalizeCustomers(data.customers));
+    }
     if (data.customCategories && Array.isArray(data.customCategories)) {
       setCustomCategories(Array.from(new Set([...DEFAULT_CATEGORIES, ...data.customCategories])));
     }
@@ -2675,76 +2876,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const pushAllToCloud = async () => {
-    if (!gasUrl) return;
-    setIsLoadingCloud(true);
-    try {
-      let cleanUrl = gasUrl.trim();
-      if (cleanUrl.startsWith('AKfy')) {
-        cleanUrl = `https://script.google.com/macros/s/${cleanUrl}/exec`;
-      } else if (cleanUrl.includes('script.google.com') && !cleanUrl.endsWith('/exec')) {
-        cleanUrl = cleanUrl + (cleanUrl.endsWith('/') ? 'exec' : '/exec');
-      }
-
-      // 1. Fetch existing IDs from Google Sheets so we know what to Add vs Update
-      let existingMatIds = new Set();
-      let existingRecIds = new Set();
-      let existingOrdIds = new Set();
-      
-      try {
-        const [matRes, recRes, ordRes] = await Promise.all([
-          fetch(cleanUrl + '?action=getMaterials').then(parseGasResponse).catch(() => []),
-          fetch(cleanUrl + '?action=getRecipes').then(parseGasResponse).catch(() => []),
-          fetch(cleanUrl + '?action=getOrders').then(parseGasResponse).catch(() => [])
-        ]);
-        if (Array.isArray(matRes)) matRes.forEach((m: any) => existingMatIds.add(m.id));
-        if (Array.isArray(recRes)) recRes.forEach((r: any) => existingRecIds.add(r.id));
-        if (Array.isArray(ordRes)) ordRes.forEach((o: any) => existingOrdIds.add(o.id));
-      } catch (e) {
-        console.warn("Could not fetch existing IDs for smart sync. Falling back to upsert.", e);
-      }
-
-      let mAdded = 0, mUpdated = 0, rAdded = 0, rUpdated = 0, oAdded = 0, oUpdated = 0;
-
-      for (const m of materials) {
-        if (existingMatIds.has(m.id)) {
-          await syncToGas('updateMaterial', m);
-          mUpdated++;
-        } else {
-          await syncToGas('addMaterial', m);
-          mAdded++;
-        }
-        await new Promise(r => setTimeout(r, 100));
-      }
-      for (const r of recipes) {
-        if (existingRecIds.has(r.id)) {
-          await syncToGas('updateRecipe', r);
-          rUpdated++;
-        } else {
-          await syncToGas('addRecipe', r);
-          rAdded++;
-        }
-        await new Promise(r => setTimeout(r, 100));
-      }
-      for (const o of orders) {
-        if (existingOrdIds.has(o.id)) {
-          await syncToGas('updateOrder', o);
-          oUpdated++;
-        } else {
-          await syncToGas('addOrder', o);
-          oAdded++;
-        }
-        await new Promise(r => setTimeout(r, 100));
-      }
-      return { success: true, message: `Sync Complete! Materials: ${mAdded} Added, ${mUpdated} Updated. Recipes: ${rAdded} Added, ${rUpdated} Updated. Orders: ${oAdded} Added, ${oUpdated} Updated.` };
-    } catch (e) {
-      console.error('Failed to push all:', e);
-      return { success: false, message: 'Failed to push data. Check console.' };
-    } finally {
-      setIsLoadingCloud(false);
-    }
-  };
-
   const restoreDefaults = () => {
     setMaterials(INITIAL_MATERIALS);
     setRecipes(INITIAL_RECIPES);
@@ -2760,6 +2891,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addRecipe, updateRecipe, deleteRecipe, toggleHideRecipe,
       bagPatterns, addBagPattern, updateBagPattern, deleteBagPattern, resetDefaultPatterns,
       addOrder, updateOrder, updateOrderStatus, deleteOrder,
+      customers, addCustomer, updateCustomer, deleteCustomer, syncCustomersFromOrders,
       importData,
       exportBackup,
       lastBackupTime,
@@ -2770,8 +2902,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       restoreSnapshot,
       hasSnapshot,
       snapshotTime,
-      gasUrl, setGasUrl, paymentLink, setPaymentLink, emailTemplatePlaced, setEmailTemplatePlaced, emailTemplateCrocheting, setEmailTemplateCrocheting, emailTemplateCompleted, setEmailTemplateCompleted, isLoadingCloud, syncError, forceSync, pushAllToCloud,
-      autoSendCrochetEmail, setAutoSendCrochetEmail, hideSoldOutReadyMadeBags, setHideSoldOutReadyMadeBags, sendCustomerEmail,
+      paymentLink, setPaymentLink, acceptOnlinePayments, setAcceptOnlinePayments, emailTemplatePlaced, setEmailTemplatePlaced, emailTemplateCrocheting, setEmailTemplateCrocheting, emailTemplateCompleted, setEmailTemplateCompleted, emailTemplateDelayed, setEmailTemplateDelayed, isLoadingCloud, syncError, autoSendCrochetEmail, setAutoSendCrochetEmail, hideSoldOutReadyMadeBags, setHideSoldOutReadyMadeBags, sendCustomerEmail,
       ownerNotificationEmails, setOwnerNotificationEmails, sendOwnerOrderNotification,
       vipSubscribers, addVipSubscriber, removeVipSubscriber, clearAllVipSubscribers,
       socialPosts, addSocialPost, updateSocialPost, deleteSocialPost,

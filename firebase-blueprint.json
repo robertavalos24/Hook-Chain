@@ -135,6 +135,30 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "dataUrl"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Saved client shipping addresses, contact details, and order history preferences",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "instagram": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "addressLine1": { "type": "string" },
+        "addressLine2": { "type": "string" },
+        "city": { "type": "string" },
+        "state": { "type": "string" },
+        "postalCode": { "type": "string" },
+        "country": { "type": "string" },
+        "notes": { "type": "string" },
+        "tags": { "type": "array" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "name"]
     }
   },
   "firestore": {
@@ -149,6 +173,10 @@
     "/orders/{orderId}": {
       "schema": { "$ref": "entities/Order" },
       "description": "Collection of customer orders and commissions"
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "entities/Customer" },
+      "description": "Collection of saved client contact profiles and shipping addresses"
     },
     "/vipSubscribers/{subscriberId}": {
       "schema": { "$ref": "entities/VipSubscriber" },

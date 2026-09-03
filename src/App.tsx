@@ -15,6 +15,7 @@ import { Orders } from './components/Orders';
 import { Settings } from './components/Settings';
 import { CustomerOrderPortal } from './components/CustomerOrderPortal';
 import { CustomerOrderTracker } from './components/CustomerOrderTracker';
+import { CustomerManager } from './components/CustomerManager';
 import { VipDropAdminManager } from './components/VipDropAdminManager';
 import { RestoreModal } from './components/RestoreModal';
 import { AdminAuthModal } from './components/AdminAuthModal';
@@ -176,13 +177,14 @@ function MainAppContent() {
     <div className="flex h-screen bg-stone-50 overflow-hidden font-sans">
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
       
-      <main className="flex-1 overflow-y-auto relative pt-16 md:pt-0">
+      <main className="flex-1 overflow-y-auto relative pt-16 md:pt-0 pb-20 md:pb-0 scroll-smooth">
         {activeTab === 'dashboard' && <Dashboard />}
         {activeTab === 'ready-made' && <ReadyMadeInventory />}
         {activeTab === 'vip-drops' && <VipDropAdminManager />}
         {activeTab === 'materials' && <Materials />}
         {activeTab === 'recipes' && <Recipes />}
         {activeTab === 'orders' && <Orders />}
+        {activeTab === 'customers' && <CustomerManager onSelectCustomerForOrder={() => setActiveTab('orders')} />}
         {activeTab === 'customer-portal' && <CustomerOrderPortal isStandalone={false} />}
         {activeTab === 'settings' && <Settings />}
         <SyncIndicator />

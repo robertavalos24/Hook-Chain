@@ -35,9 +35,7 @@ export function RestoreModal() {
     restoreSnapshot,
     hasSnapshot,
     snapshotTime,
-    forceSync,
     isLoadingCloud,
-    gasUrl,
     loadAllFromFirebase,
     isSyncingFirebase
   } = useAppContext();
@@ -155,7 +153,6 @@ export function RestoreModal() {
 
   const handlePullCloud = async () => {
     try {
-      await forceSync();
       setStatusMessage({
         type: 'success',
         text: 'Data refreshed and synced from Google Sheets!'
@@ -419,27 +416,7 @@ export function RestoreModal() {
                 </button>
               </div>
 
-              {gasUrl && (
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-4 flex items-center justify-between">
-                  <div>
-                    <h4 className="text-sm font-semibold text-stone-900 flex items-center gap-1.5">
-                      <Database size={15} className="text-stone-700" />
-                      Google Sheets Cloud Pull
-                    </h4>
-                    <p className="text-xs text-stone-500 mt-0.5">
-                      Fetch and restore all active records directly from your Google Sheet.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handlePullCloud}
-                    disabled={isLoadingCloud}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    <RefreshCw size={13} className={isLoadingCloud ? 'animate-spin' : ''} />
-                    <span>{isLoadingCloud ? 'Syncing...' : 'Sync Cloud'}</span>
-                  </button>
-                </div>
-              )}
+              
 
               <div className="bg-stone-50 border border-stone-200 rounded-xl p-4 flex items-center justify-between">
                 <div>
@@ -454,7 +431,6 @@ export function RestoreModal() {
                 <button
                   onClick={() => {
                     restoreDefaults();
-                    if (gasUrl) forceSync();
                     setStatusMessage({ type: 'success', text: 'Cache cleared and cloud re-sync triggered.' });
                     setTimeout(() => setStatusMessage(null), 2500);
                   }}

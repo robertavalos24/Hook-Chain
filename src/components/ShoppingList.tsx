@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ShoppingCart, CheckCircle2, ExternalLink, Check, Link as LinkIcon, Sparkles, Scale, Layers, Plus, Package } from 'lucide-react';
+import { ShoppingCart, CheckCircle2, ExternalLink, Check, Link as LinkIcon, Sparkles, Scale, Layers, Plus, Package, ChevronDown, ChevronUp } from 'lucide-react';
 import { Order, Material, Recipe } from '../types';
 import { findMaterial } from '../store';
 import { getMaterialColorSwatch } from '../utils/colorSwatchHelper';
@@ -12,6 +12,7 @@ interface ShoppingListProps {
 }
 
 export function ShoppingList({ orders, materials, recipes, updateMaterial }: ShoppingListProps) {
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const [editingLinkFor, setEditingLinkFor] = useState<string | null>(null);
   const [tempLink, setTempLink] = useState('');
   
@@ -220,38 +221,60 @@ export function ShoppingList({ orders, materials, recipes, updateMaterial }: Sho
 
   return (
     <div className="bg-white rounded-xl shadow-xs border border-stone-200 overflow-hidden">
-      <div className="p-4 sm:p-5 border-b border-stone-200 bg-stone-50 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-rose-100 text-rose-700 rounded-lg">
-            <ShoppingCart size={20} />
+      <div className="p-4 sm:p-5 border-b border-stone-200 bg-stone-50 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="p-2 bg-rose-100 text-rose-700 rounded-lg shrink-0">
+            <ShoppingCart size={18} />
           </div>
-          <div>
-            <h2 className="font-bold text-stone-800 text-lg">Shopping List &amp; Yarn Purchasing</h2>
-            <p className="text-xs text-stone-500 font-medium">
-              Materials needed for {shoppingData.activeOrderCount} pending orders &bull; Dual-format Leopard Yarn support
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="font-bold text-stone-800 text-base sm:text-lg truncate">Shopping List &amp; Purchasing</h2>
+              {isEverythingStocked ? (
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                  ✓ Fully Stocked
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                  {shoppingData.toBuy.length + (hasLeopardDeficit ? 1 : 0)} needed
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] sm:text-xs text-stone-500 font-medium truncate">
+              {isEverythingStocked ? 'All active order materials in stock' : `Materials needed for ${shoppingData.activeOrderCount} pending orders`}
             </p>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setIsCollapsed(prev => !prev)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-stone-200 text-stone-700 hover:bg-stone-100 shadow-2xs transition-colors cursor-pointer shrink-0"
+          title={isCollapsed ? "Expand shopping list" : "Collapse shopping list"}
+        >
+          <span>{isCollapsed ? 'Show List' : 'Collapse'}</span>
+          {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+        </button>
       </div>
 
-      <div className="p-0">
-        {isEverythingStocked ? (
-          <div className="p-8 text-center flex flex-col items-center">
-            <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-3">
-              <CheckCircle2 size={24} />
+      {!isCollapsed && (
+        <div className="p-0">
+          {isEverythingStocked ? (
+            <div className="p-8 text-center flex flex-col items-center">
+              <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-3">
+                <CheckCircle2 size={24} />
+              </div>
+              <h3 className="font-semibold text-stone-800 mb-1">Fully Stocked!</h3>
+              <p className="text-sm text-stone-500 max-w-sm">
+                You have enough Leopard yarn ({shoppingData.leopardData.totalGramsInStock}g in stock) and hardware to fulfill all your active orders.
+              </p>
             </div>
-            <h3 className="font-semibold text-stone-800 mb-1">Fully Stocked!</h3>
-            <p className="text-sm text-stone-500 max-w-sm">
-              You have enough Leopard yarn ({shoppingData.leopardData.totalGramsInStock}g in stock) and hardware to fulfill all your active orders.
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-stone-100">
-            {/* LEOPARD YARN DUAL PURCHASE CARD */}
-            {hasLeopardDeficit && (
-              <div className="p-5 bg-purple-50/40 border-b border-purple-100/80">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
-                  <div>
+          ) : (
+            <div className="divide-y divide-stone-100">
+              {/* LEOPARD YARN DUAL PURCHASE CARD */}
+              {hasLeopardDeficit && (
+                <div className="p-5 bg-purple-50/40 border-b border-purple-100/80">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
+                    <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xl">🐆</span>
                       <h3 className="text-base font-bold text-stone-900">
@@ -572,7 +595,8 @@ export function ShoppingList({ orders, materials, recipes, updateMaterial }: Sho
             </div>
           </div>
         )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

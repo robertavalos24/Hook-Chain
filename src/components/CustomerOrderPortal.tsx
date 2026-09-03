@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAppContext, findMaterial, isDemoRecipe } from '../store';
 import { Recipe } from '../types';
@@ -36,6 +36,7 @@ import { InteractiveBagVisualizer } from './InteractiveBagVisualizer';
 import { BagPhotoGallery } from './BagPhotoGallery';
 import { BagCareGuideCard } from './BagCareGuideCard';
 import { CustomerReviewSubmissionModal } from './CustomerReviewSubmissionModal';
+import { CustomerOrderTracker } from './CustomerOrderTracker';
 import { Bell, Star, Clock, Bookmark, Calendar, ShieldCheck, Timer } from 'lucide-react';
 import { createReservationExpiry, getReservationStatus, findActiveReservationForBag, RESERVATION_HOLD_HOURS } from '../utils/reservations';
 
@@ -46,7 +47,7 @@ interface CustomerOrderPortalProps {
 }
 
 export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: CustomerOrderPortalProps) {
-  const { recipes, materials, orders, addOrder, paymentLink, updateMaterial, hideSoldOutReadyMadeBags: hideSoldOutReadyMade, setHideSoldOutReadyMadeBags: setHideSoldOutReadyMade, openAdminModal, socialPosts } = useAppContext();
+  const { recipes, materials, orders, addOrder, paymentLink, acceptOnlinePayments, updateMaterial, hideSoldOutReadyMadeBags: hideSoldOutReadyMade, setHideSoldOutReadyMadeBags: setHideSoldOutReadyMade, openAdminModal, socialPosts } = useAppContext();
   const { mode, currentColors, theme } = useTheme();
   const device = useDevice();
   const [portalMode, setPortalMode] = useState<'commission' | 'ready_made' | 'lookbook' | 'track'>('commission');
@@ -225,6 +226,75 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
   const [submittedOrder, setSubmittedOrder] = useState<any>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isVipModalOpen, setIsVipModalOpen] = useState(false);
+  const [isAuthenticGalleryOpen, setIsAuthenticGalleryOpen] = useState(false);
+
+  // Auto-hide header when scrolling down, reveal when scrolling up
+  // Configured with a 100px scroll threshold to prevent flickering from accidental micro-movements
+  const [isHeaderVisible, setIsHeaderVisible] = useState(true);
+  const lastScrollYRef = useRef(0);
+  const scrollAnchorYRef = useRef(0);
+  const lastDirectionRef = useRef<'up' | 'down'>('up');
+
+  useEffect(() => {
+    let ticking = false;
+    const MIN_TOP_THRESHOLD = 100; // Banner will never hide when within 100px of page top
+    const MIN_DELTA_THRESHOLD = 20; // Require intentional 20px drag before toggling visibility
+
+    const handleScroll = (e?: Event) => {
+      if (!ticking) {
+        window.requestAnimationFrame(() => {
+          const target = e?.target as HTMLElement | Document | null;
+          let currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+          
+          // Support scrolling inside parent container (e.g. admin <main>)
+          if (target && 'scrollTop' in target && typeof target.scrollTop === 'number' && target.scrollTop > 0) {
+            currentScrollY = target.scrollTop;
+          }
+
+          const lastScrollY = lastScrollYRef.current;
+          const currentDelta = currentScrollY - lastScrollY;
+
+          // Always reveal and lock when near the top of the page (under 100px threshold)
+          if (currentScrollY <= MIN_TOP_THRESHOLD) {
+            setIsHeaderVisible(true);
+            scrollAnchorYRef.current = currentScrollY;
+            lastDirectionRef.current = 'up';
+          } else {
+            const currentDirection = currentDelta > 0 ? 'down' : 'up';
+
+            // Reset anchor on direction change
+            if (currentDirection !== lastDirectionRef.current) {
+              scrollAnchorYRef.current = currentScrollY;
+              lastDirectionRef.current = currentDirection;
+            }
+
+            const distanceFromAnchor = currentScrollY - scrollAnchorYRef.current;
+
+            // Hide banner only on deliberate downward scroll beyond the 100px threshold
+            if (currentDirection === 'down' && distanceFromAnchor >= MIN_DELTA_THRESHOLD) {
+              setIsHeaderVisible(false);
+            } 
+            // Reveal banner on deliberate upward scroll
+            else if (currentDirection === 'up' && distanceFromAnchor <= -MIN_DELTA_THRESHOLD) {
+              setIsHeaderVisible(true);
+            }
+          }
+
+          lastScrollYRef.current = Math.max(0, currentScrollY);
+          ticking = false;
+        });
+        ticking = true;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      document.removeEventListener('scroll', handleScroll, { capture: true });
+    };
+  }, []);
 
   const openVipModalWithInterest = () => {
     setIsVipModalOpen(true);
@@ -462,6 +532,17 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     return y ? cleanCustomerColorName(y.name) : 'Standard';
   }, [colorMode, customYarnNotes, selectedYarn]);
 
+  // Compute Authentic Gallery Photos for the selected recipe base
+  const authenticGalleryPhotos = useMemo(() => {
+    if (!selectedRecipe || !selectedRecipe.galleryImages || selectedRecipe.galleryImages.length === 0) return [];
+    return selectedRecipe.galleryImages.map((url, idx) => ({
+      id: `gallery-${selectedRecipe.id}-${idx}`,
+      url: cleanImageUrl(url) || url,
+      label: `${selectedRecipe.name} - Example ${idx + 1}`,
+      angle: 'detail'
+    })).filter(img => img.url);
+  }, [selectedRecipe]);
+
   // Compute Active Display Photo
   const activeDisplayPhoto = useMemo(() => {
     if (!selectedRecipe) return '';
@@ -559,9 +640,50 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
+  const triggerStripeCheckout = async (itemName: string, price: number, image?: string) => {
+    try {
+      const response = await fetch('/api/create-checkout-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [{
+            name: itemName,
+            price: price,
+            quantity: 1,
+            image: image || ''
+          }],
+          successUrl: window.location.href,
+          cancelUrl: window.location.href,
+        }),
+      });
+      const data = await response.json();
+      if (data.url) {
+        window.location.href = data.url;
+        return true;
+      }
+      return false;
+    } catch (error) {
+      console.error('Stripe Error:', error);
+      return false;
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRecipe) return;
+
+    if (!customerName.trim()) {
+      alert("Please provide your full name before proceeding.");
+      return;
+    }
+    if (!customerEmail.trim()) {
+      alert("Please provide an email address for your order confirmation and tracking.");
+      return;
+    }
+    if (deliveryMethod === 'shipping' && !shippingAddress.trim()) {
+      alert("Please provide a shipping address.");
+      return;
+    }
     
     let colorName = '';
     let yarnTierInfo = 'Basic (Standard)';
@@ -648,12 +770,23 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       yarnColorName: colorName,
       actualMaterials: computedActualMaterials, 
       notes: finalOrderNotes,
+      customPrice: finalPrice,
+      appliedPremium: selectedYarnPremium,
+      yarnType: selectedYarn?.yarnType,
       source: 'online',
       deliveryMethod,
       shippingFee
     });
 
-    // Stripe payments temporarily disabled
+    if (acceptOnlinePayments) {
+      const stripeSuccess = await triggerStripeCheckout(
+        `${configuredBagTitle} (Commission)`, 
+        finalPrice + shippingFee,
+        activeDisplayPhoto
+      );
+      if (stripeSuccess) return; // Window redirects to Stripe
+    }
+
     setSubmittedOrder({
       orderId: createdOrder.id,
       recipeName: configuredBagTitle,
@@ -680,11 +813,16 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
     e.preventDefault();
     if (!checkoutBag) return;
 
+    if (!customerName.trim()) {
+      alert("Please provide your full name before proceeding.");
+      return;
+    }
+    if (!customerEmail.trim()) {
+      alert("Please provide an email address for your order receipt.");
+      return;
+    }
+
     if (deliveryMethod === 'shipping') {
-      if (!customerEmail.trim()) {
-        alert('Please provide your email address for shipping tracking.');
-        return;
-      }
       if (!shippingAddress.trim()) {
         alert('Please provide your shipping address.');
         return;
@@ -720,7 +858,15 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
 
     const resolvedPhoto = resolveReadyMadeBagPhoto(checkoutBag, recipes, materials);
 
-    // Stripe payments temporarily disabled
+    if (acceptOnlinePayments) {
+      const stripeSuccess = await triggerStripeCheckout(
+        `${checkoutBag.name} (Ready-Made)`, 
+        finalPrice + shippingFee,
+        resolvedPhoto.imageUrl
+      );
+      if (stripeSuccess) return; // Window redirects to Stripe
+    }
+
     setSubmittedOrder({
       orderId: createdOrder.id,
       recipeName: checkoutBag.name,
@@ -966,7 +1112,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
           )}
 
           <div className="space-y-2.5">
-            {paymentLink ? (
+            {acceptOnlinePayments && paymentLink ? (
               <a 
                 href={paymentLink} 
                 target="_blank" 
@@ -977,10 +1123,12 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                 <ExternalLink size={16} />
               </a>
             ) : (
-              <div className="text-xs text-stone-500 bg-stone-100/70 p-3 rounded-lg border border-stone-200 leading-relaxed">
+              <div className="text-xs text-stone-500 bg-stone-100/70 p-3 rounded-lg border border-stone-200 leading-relaxed text-center">
                 {submittedOrder.isReservation
                   ? 'Payment is not required now. You can pay upon pickup or finalize details directly with the artist.'
-                  : 'Payment is not collected here. We will contact you to confirm details and finalize!'}
+                  : !acceptOnlinePayments
+                    ? 'Payment is handled via manual invoice. We will reach out to you directly to confirm payment details before beginning your order.'
+                    : 'Payment is not collected here. We will contact you to confirm details and finalize!'}
               </div>
             )}
             
@@ -1035,8 +1183,12 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
 
   return (
     <div className="min-h-screen bg-stone-50 pb-20 font-sans selection:bg-stone-200">
-      {/* Header */}
-      <header className="bg-white/80 backdrop-blur-md border-b border-stone-200 sticky top-0 z-40 shadow-sm">
+      {/* Header - Auto-hides when scrolling down, reappears when scrolling up */}
+      <header 
+        className={`bg-white/80 dark:bg-stone-900/90 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 sticky top-0 z-40 shadow-sm transition-transform duration-300 ease-in-out will-change-transform ${
+          isHeaderVisible ? 'translate-y-0' : '-translate-y-full'
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <BrandIconBadge size={42} />
@@ -1209,7 +1361,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       </header>
 
       {portalMode === 'commission' && (
-        <form onSubmit={handleSubmit} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row gap-8 lg:gap-12 relative">
+        <form id="commission-form" onSubmit={handleSubmit} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col lg:flex-row gap-8 lg:gap-12 relative">
           
           {/* Left Column: Sticky Visualizer on Desktop, Normal flow on Mobile/Tablet */}
           <div className="w-full lg:w-[42%] lg:max-w-md shrink-0 space-y-4">
@@ -1233,6 +1385,21 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                 onImageError={handleImageErrorFallback}
               />
               </div>
+              
+              {/* Authentic Photo Gallery Button (Visible on all devices, all steps) */}
+              {authenticGalleryPhotos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsAuthenticGalleryOpen(true)}
+                  className="w-full py-3 px-4 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 font-bold text-xs hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors flex items-center justify-center gap-2 shadow-sm border border-stone-200 dark:border-stone-700"
+                >
+                  <Camera size={16} />
+                  <span>View Authentic Real-World Photos</span>
+                  <span className="bg-stone-200 dark:bg-stone-900 px-2 py-0.5 rounded-full text-[10px] ml-1">
+                    {authenticGalleryPhotos.length}
+                  </span>
+                </button>
+              )}
 
               {/* Price & Configuration Card */}
               <div className="p-5 bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 shadow-sm space-y-3.5">
@@ -1328,7 +1495,7 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                       className="w-full py-3.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold text-sm shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <CheckCircle2 size={18} />
-                      <span>Place Order</span>
+                      <span>{acceptOnlinePayments ? 'Place Order' : 'Request Commission'}</span>
                     </button>
                   )}
                   <p className="text-[11px] text-center text-stone-400 mt-2 font-medium">
@@ -2347,10 +2514,10 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                   className="w-full bg-stone-900 text-white rounded-xl py-4 font-bold shadow-md hover:bg-stone-800 transition-all active:scale-[0.98] flex items-center justify-center gap-2 text-lg cursor-pointer"
                 >
                   <ShoppingBag size={20} />
-                  <span>Place Order</span>
+                  <span>{acceptOnlinePayments ? 'Place Order' : 'Request Commission Order'}</span>
                 </button>
                 <p className="text-center text-xs text-stone-400 mt-4 font-medium">
-                  {paymentLink ? 'Instant payment link & order receipt provided immediately upon placement.' : 'Instant order confirmation will be sent to your email and saved for creation!'}
+                  {acceptOnlinePayments && paymentLink ? 'Instant payment link & order receipt provided immediately upon placement.' : 'Instant order confirmation will be sent to your email! We will reach out to organize payment.'}
                 </p>
               </div>
             </div>
@@ -2642,149 +2809,12 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
       )}
 
       {portalMode === 'track' && (
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-          <div className="bg-white rounded-lg shadow-sm border border-stone-200/60 p-8 md:p-12 text-center relative overflow-hidden">
-            <h2 className="text-3xl font-serif tracking-tight text-stone-900 mb-4">Track My Order</h2>
-            
-            {!trackedOrder ? (
-              <>
-                <p className="text-stone-500 mb-8 max-w-md mx-auto">Enter your Order ID (or the last 6 characters) to check the status of your bespoke commission.</p>
-                <form onSubmit={handleTrackOrder} className="max-w-sm mx-auto space-y-4 text-left">
-                  {trackError && (
-                    <div className="p-3 bg-red-50 text-red-600 text-sm font-medium rounded-xl border border-red-100 flex items-start gap-2">
-                      <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                      <span>{trackError}</span>
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">Order ID *</label>
-                    <input 
-                      type="text" 
-                      required
-                      value={trackOrderId}
-                      onChange={e => setTrackOrderId(e.target.value)}
-                      className="w-full bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 text-sm font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-stone-500 focus:border-stone-500" 
-                      placeholder="e.g. 8f2a1b" 
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1.5">Email Address (Optional)</label>
-                    <input 
-                      type="email" 
-                      value={trackEmail}
-                      onChange={e => setTrackEmail(e.target.value)}
-                      className="w-full bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 text-sm font-medium text-stone-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-stone-500 focus:border-stone-500" 
-                      placeholder="e.g. jane@example.com" 
-                    />
-                  </div>
-                  <button type="submit" className="w-full py-3 mt-4 rounded-xl bg-stone-900 text-white font-semibold tracking-wide text-sm hover:bg-stone-800 transition-colors shadow-md">
-                    Track Order
-                  </button>
-                </form>
-              </>
-            ) : (
-              <div className="max-w-md mx-auto text-left space-y-6">
-                <button 
-                  onClick={() => setTrackedOrder(null)} 
-                  className="text-sm font-bold text-stone-500 hover:text-stone-900 flex items-center gap-1 transition-colors"
-                >
-                  <ArrowLeft size={16} /> Back to tracking
-                </button>
-                
-                <div className="bg-stone-50 p-6 rounded-xl border border-stone-200">
-                  <div className="flex items-center gap-3 mb-6">
-                    <div className={`p-2 rounded-xl ${
-                      trackedOrder.status === 'Completed' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/50' :
-                      trackedOrder.status === 'In Progress' ? 'bg-amber-100 text-amber-700' :
-                      'bg-stone-200 text-stone-700'
-                    }`}>
-                      <CheckCircle2 size={24} />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-stone-500 uppercase tracking-wider">Status</div>
-                      <div className="text-lg font-bold text-stone-900">{trackedOrder.status}</div>
-                    </div>
-                  </div>
-                  
-                  <div className="space-y-4">
-                    <div>
-                      <div className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Customer</div>
-                      <div className="text-stone-900 font-medium">{trackedOrder.customerName}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Order Details</div>
-                      <div className="text-stone-900 font-medium">{trackedOrder.notes.split('|')[0] || 'Custom Item'}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-stone-500 uppercase tracking-wider mb-1">Order ID</div>
-                      <div className="text-stone-900 font-mono text-sm">{trackedOrder.id}</div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Bag Care & Fiber Guide Card */}
-                <BagCareGuideCard
-                  bagName={trackedOrder.notes?.split('|')[0] || 'Handcrafted Bag'}
-                  yarnType={trackedOrder.yarnType}
-                  yarnColor={trackedOrder.yarnColorName}
-                  isReadyMade={false}
-                  defaultExpanded={false}
-                />
-
-                {/* Customer Photo & Review Submission */}
-                <div className="p-6 rounded-2xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/25 space-y-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-700 flex items-center justify-center shrink-0 border border-amber-500/30">
-                      <Camera size={20} />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-serif font-bold text-stone-900 flex items-center gap-1.5">
-                        <span>Share Your Bag in the Wild</span>
-                        <span className="text-[10px] font-sans px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 font-bold uppercase tracking-wider">
-                          Community
-                        </span>
-                      </h4>
-                      <p className="text-xs text-stone-600 leading-snug">
-                        Submit a styled photo wearing your bag to be featured in the community lookbook!
-                      </p>
-                    </div>
-                  </div>
-
-                  {portalReviewSuccess ? (
-                    <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold flex items-center gap-2 border border-emerald-200">
-                      <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                      <span>Thank you! Your photo and review are now featured on our Social Feed!</span>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setIsPortalReviewModalOpen(true)}
-                      className="w-full py-3 bg-stone-900 hover:bg-stone-800 text-white rounded-xl font-bold text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-                    >
-                      <Star size={14} className="fill-amber-400 text-amber-400" />
-                      <span>Submit Photo & Review</span>
-                    </button>
-                  )}
-                </div>
-
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Review Submission Modal for Track Order */}
-      {trackedOrder && (
-        <CustomerReviewSubmissionModal
-          orderId={trackedOrder.id}
-          customerName={trackedOrder.customerName}
-          bagName={trackedOrder.notes?.split('|')[0] || 'Custom Bag'}
-          yarnColor={trackedOrder.yarnColorName}
-          isOpen={isPortalReviewModalOpen}
-          onClose={() => setIsPortalReviewModalOpen(false)}
-          onSubmitted={() => {
-            setPortalReviewSuccess(true);
-            setIsPortalReviewModalOpen(false);
+        <CustomerOrderTracker
+          orderId={trackOrderId || ''}
+          onExit={() => {
+            setPortalMode('shop');
+            setTrackOrderId('');
+            setTrackedOrder(null);
           }}
         />
       )}
@@ -2803,19 +2833,28 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              const step4 = document.getElementById('step-4-details');
-              if (step4) {
-                step4.scrollIntoView({ behavior: 'smooth' });
-              }
-            }}
-            className="px-4 py-2.5 bg-stone-900 text-white rounded-xl text-xs font-bold shadow-md hover:bg-stone-800 active:scale-95 transition-all flex items-center gap-1.5 shrink-0 min-h-[44px] cursor-pointer"
-          >
-            <span>Review & Order</span>
-            <ArrowRight size={14} />
-          </button>
+          {activeStep < 4 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveStep(4);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-4 py-2.5 bg-stone-900 text-white rounded-xl text-xs font-bold shadow-md hover:bg-stone-800 active:scale-95 transition-all flex items-center gap-1.5 shrink-0 min-h-[44px] cursor-pointer"
+            >
+              <span>Proceed to Checkout</span>
+              <ArrowRight size={14} />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              form="commission-form"
+              className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-md active:scale-95 transition-all flex items-center gap-1.5 shrink-0 min-h-[44px] cursor-pointer"
+            >
+              <CheckCircle2 size={14} />
+              <span>{acceptOnlinePayments ? 'Place Order' : 'Request Commission'}</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -3027,13 +3066,13 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
                     <span>
                       {deliveryMethod === 'pickup' 
                         ? 'Reserve for Free Local Pickup' 
-                        : `Place Order`}
+                        : acceptOnlinePayments ? 'Place Order' : 'Request Order'}
                     </span>
                   </button>
                   <p className="text-center text-xs text-stone-400 mt-2.5 font-medium">
                     {deliveryMethod === 'pickup'
                       ? 'No upfront payment required. Your bag will be held for pickup.'
-                      : paymentLink 
+                      : acceptOnlinePayments && paymentLink 
                         ? 'Instant payment link and order tracking provided upon confirmation.' 
                         : 'Order confirmation and tracking details will be sent to your email!'}
                   </p>
@@ -3277,6 +3316,35 @@ export function CustomerOrderPortal({ isStandalone = false, onExitStandalone }: 
           </div>
         );
       })()}
+
+      {/* Authentic Photo Gallery Modal */}
+      {isAuthenticGalleryOpen && authenticGalleryPhotos.length > 0 && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-0 sm:p-6 bg-stone-950/80 backdrop-blur-sm">
+          <div className="w-full h-full sm:h-auto max-h-[100vh] sm:max-h-[90vh] sm:w-[500px] bg-stone-900 sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col relative border border-stone-800">
+            <button
+              onClick={() => setIsAuthenticGalleryOpen(false)}
+              className="absolute top-4 right-4 z-50 w-10 h-10 rounded-full bg-black/50 text-white flex items-center justify-center hover:bg-black/80 transition-colors"
+            >
+              <X size={20} />
+            </button>
+            <div className="flex-1 w-full h-full relative aspect-portrait sm:aspect-square">
+              <BagPhotoGallery
+                photos={authenticGalleryPhotos}
+                bagTitle={configuredBagTitle || 'Custom Bag'}
+                colorwayName={currentYarnColorSummary}
+                showAngleBadges={false}
+                showThumbnails={true}
+                showZoomModal={true}
+                aspectRatio="auto"
+              />
+            </div>
+            <div className="p-4 bg-stone-900 border-t border-stone-800 text-center">
+              <h3 className="font-serif text-white font-bold">{selectedFamily?.baseName} Gallery</h3>
+              <p className="text-xs text-stone-400">Authentic handcrafted photos to demonstrate structure and style.</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mailing List & Drop Alert Modal */}
       <VipWaitlistModal

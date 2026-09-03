@@ -640,16 +640,55 @@ export function getReadyMadeBagPhoto(id?: string, name?: string): string | null 
  */
 export function removeReadyMadeBagPhoto(id?: string, name?: string) {
   loadStoredReadyMadePhotos();
+  let urlsToDelete: string[] = [];
+  
   if (id) {
+    if (cachedReadyMadePhotos[id]) urlsToDelete.push(cachedReadyMadePhotos[id]);
+    if (cachedReadyMadePhotos[`id_${id}`]) urlsToDelete.push(cachedReadyMadePhotos[`id_${id}`]);
     delete cachedReadyMadePhotos[id];
     delete cachedReadyMadePhotos[`id_${id}`];
+    
+    // Also check gallery key
+    const galleryKey = `gallery_${id}`;
+    delete cachedReadyMadePhotos[galleryKey];
   }
   if (name) {
     const norm = normalizeReadyMadeKey(name);
     if (norm) {
+      if (cachedReadyMadePhotos[`name_${norm}`]) urlsToDelete.push(cachedReadyMadePhotos[`name_${norm}`]);
       delete cachedReadyMadePhotos[`name_${norm}`];
     }
   }
+
+  urlsToDelete = urlsToDelete.filter(Boolean);
+  
+  if (urlsToDelete.length > 0) {
+    urlsToDelete.forEach(url => {
+      const cleanDelete = cleanImageUrl(url);
+      Object.entries(cachedReadyMadePhotos).forEach(([k, v]) => {
+        if (typeof v === 'string') {
+          const cleanV = cleanImageUrl(v);
+          if (v === url || cleanV === cleanDelete) {
+            delete cachedReadyMadePhotos[k];
+          } else {
+            // Remove from any galleries
+            try {
+              if (v.startsWith('[') && v.endsWith(']')) {
+                const parsed = JSON.parse(v);
+                if (Array.isArray(parsed)) {
+                  const filtered = parsed.filter((p: any) => cleanImageUrl(p) !== cleanDelete && p !== url);
+                  if (filtered.length !== parsed.length) {
+                    cachedReadyMadePhotos[k] = JSON.stringify(filtered);
+                  }
+                }
+              }
+            } catch (e) {}
+          }
+        }
+      });
+    });
+  }
+
   try {
     safeSetItem(READY_MADE_STORAGE_KEY, JSON.stringify(cachedReadyMadePhotos));
     safeDispatchEvent('hc-ready-made-photos-updated', { id, name, dataUrl: null });
@@ -659,7 +698,35 @@ export function removeReadyMadeBagPhoto(id?: string, name?: string) {
 
 export function removeReadyMadeBagPhotoByKey(key: string) {
   loadStoredReadyMadePhotos();
+  const urlToDelete = cachedReadyMadePhotos[key];
+  
   delete cachedReadyMadePhotos[key];
+  
+  if (urlToDelete && typeof urlToDelete === 'string') {
+    const cleanDelete = cleanImageUrl(urlToDelete);
+    
+    Object.entries(cachedReadyMadePhotos).forEach(([k, v]) => {
+      if (typeof v === 'string') {
+        const cleanV = cleanImageUrl(v);
+        if (v === urlToDelete || cleanV === cleanDelete) {
+          delete cachedReadyMadePhotos[k];
+        } else {
+          try {
+            if (v.startsWith('[') && v.endsWith(']')) {
+              const parsed = JSON.parse(v);
+              if (Array.isArray(parsed)) {
+                const filtered = parsed.filter((p: any) => cleanImageUrl(p) !== cleanDelete && p !== urlToDelete);
+                if (filtered.length !== parsed.length) {
+                  cachedReadyMadePhotos[k] = JSON.stringify(filtered);
+                }
+              }
+            }
+          } catch (e) {}
+        }
+      }
+    });
+  }
+
   try {
     safeSetItem(READY_MADE_STORAGE_KEY, JSON.stringify(cachedReadyMadePhotos));
     safeDispatchEvent('hc-ready-made-photos-updated', { id: key, dataUrl: null });
@@ -699,7 +766,7 @@ export function cleanImageUrl(url?: string): string {
     // Check if there is a hash which represents the actual image ID in gallery links
     const hashMatch = trimmed.match(/#([a-zA-Z0-9]+)$/);
     if (hashMatch && hashMatch[1]) {
-      return `https://wsrv.nl/?url=i.imgur.com/${hashMatch[1]}.jpg&default=1`;
+      return `https://wsrv.nl/?url=i.imgur.com/${hashMatch[1]}.jpg&default=1&w=800&q=80`;
     }
 
     // Remove query params and trailing slashes
@@ -710,7 +777,7 @@ export function cleanImageUrl(url?: string): string {
     if (directExtMatch && directExtMatch[1]) {
       const id = directExtMatch[1];
       const ext = directExtMatch[2].toLowerCase();
-      return `https://wsrv.nl/?url=i.imgur.com/${id}.${ext}&default=1`;
+      return `https://wsrv.nl/?url=i.imgur.com/${id}.${ext}&default=1&w=800&q=80`;
     }
 
     // Pattern B: Album, gallery, or bare page link (e.g. imgur.com/a/abc1234, imgur.com/abc1234, i.imgur.com/abc1234)
@@ -719,7 +786,7 @@ export function cleanImageUrl(url?: string): string {
       const id = pageMatch[1];
       const reserved = ['a', 'gallery', 'upload', 'signin', 'register', 'user', 'about', 't', 'delete', 'download', 'tools'];
       if (!reserved.includes(id.toLowerCase())) {
-        return `https://wsrv.nl/?url=i.imgur.com/${id}.jpg&default=1`;
+        return `https://wsrv.nl/?url=i.imgur.com/${id}.jpg&default=1&w=800&q=80`;
       }
     }
   }
@@ -744,7 +811,7 @@ export function cleanImageUrl(url?: string): string {
 
   // 5. ImgBB parsing (ibb.co)
   if (trimmed.includes('ibb.co') && !trimmed.includes('i.ibb.co')) {
-    return `https://wsrv.nl/?url=${encodeURIComponent(trimmed)}&default=1`;
+    return `https://wsrv.nl/?url=${encodeURIComponent(trimmed)}&default=1&w=800&q=80`;
   }
 
   // 6. Protocol sanitation
@@ -807,12 +874,12 @@ export function handleImageErrorFallback(e: React.SyntheticEvent<HTMLImageElemen
     img.setAttribute('data-error-attempts', '3');
     const imgurMatch = currentSrc.match(/i\.imgur\.com\/([a-zA-Z0-9]+)\.(jpg|jpeg|png|gif|webp)/i);
     if (imgurMatch) {
-      img.src = `https://images.weserv.nl/?url=https://i.imgur.com/${imgurMatch[1]}.${imgurMatch[2]}&default=1`;
+      img.src = `https://images.weserv.nl/?url=https://i.imgur.com/${imgurMatch[1]}.${imgurMatch[2]}&default=1&w=800&q=80`;
       return;
     }
     if (currentSrc.startsWith('http://') || currentSrc.startsWith('https://')) {
       const cleanHost = currentSrc.replace(/^https?:\/\//, '');
-      img.src = `https://images.weserv.nl/?url=${encodeURIComponent(cleanHost)}&default=1`;
+      img.src = `https://images.weserv.nl/?url=${encodeURIComponent(cleanHost)}&default=1&w=800&q=80`;
       return;
     }
   }

@@ -179,9 +179,13 @@ export function SocialFeedGallery({ onCustomizeBag, onOpenVipModal }: SocialFeed
       </div>
 
       {/* Live Instagram Embed Widget */}
-      {socialBrandConfig.instagramWidgetCode && (activePlatformFilter === 'all' || activePlatformFilter === 'instagram') && (
+      {(socialBrandConfig.instagramWidgetCode || socialBrandConfig.fallbackInstagramWidgetCode) && (activePlatformFilter === 'all' || activePlatformFilter === 'instagram') && (
         <div className="mb-10 w-full overflow-hidden rounded-3xl border border-stone-200 dark:border-stone-800 shadow-sm bg-white dark:bg-stone-900">
-          <WidgetEmbed html={socialBrandConfig.instagramWidgetCode} />
+          {socialBrandConfig.activeWidget === 'fallback' && socialBrandConfig.fallbackInstagramWidgetCode ? (
+            <WidgetEmbed html={socialBrandConfig.fallbackInstagramWidgetCode} />
+          ) : (
+            <WidgetEmbed html={socialBrandConfig.instagramWidgetCode || socialBrandConfig.fallbackInstagramWidgetCode || ''} />
+          )}
         </div>
       )}
 

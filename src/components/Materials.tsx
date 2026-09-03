@@ -101,9 +101,7 @@ export function Materials() {
     updateMaterial, 
     deleteMaterial,
     orders,
-    forceSync,
     isLoadingCloud,
-    gasUrl,
     lastBackupTime,
     hideSoldOutReadyMadeBags: hideSoldOut,
     setHideSoldOutReadyMadeBags: setHideSoldOut
@@ -789,18 +787,7 @@ export function Materials() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          {gasUrl && (
-            <button
-              type="button"
-              onClick={() => forceSync()}
-              disabled={isLoadingCloud}
-              className="inline-flex items-center gap-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 px-2.5 py-2 rounded-xl font-semibold text-xs transition-colors cursor-pointer"
-              title="Sync inventory changes to Google Sheets backend"
-            >
-              <Cloud size={13} className={isLoadingCloud ? 'animate-pulse text-blue-600' : 'text-stone-500'} />
-              <span>{isLoadingCloud ? 'Syncing...' : 'Sync Cloud'}</span>
-            </button>
-          )}
+          
 
           <button 
             type="button"

@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Order, Recipe, Material } from '../types';
 import { 
   Trophy, Award, Sparkles, Star, TrendingUp, CheckCircle2, 
-  Package, Scissors, Truck, ShieldCheck, Layers, Box, ChevronRight, 
+  Package, Scissors, Truck, ShieldCheck, Layers, Box, ChevronRight, ChevronDown, ChevronUp,
   ExternalLink, Search, Filter, Flame, Crown, Gem
 } from 'lucide-react';
 import { 
@@ -25,6 +25,7 @@ export function MilestoneOrdersTracker({
   materials, 
   onSelectOrder 
 }: MilestoneOrdersTrackerProps) {
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState<'all_milestones' | 'crafting_stages'>('all_milestones');
 
@@ -74,44 +75,59 @@ export function MilestoneOrdersTracker({
             <div className="flex items-center gap-2">
               <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-400 text-stone-950 shadow-xs flex items-center gap-1.5">
                 <Sparkles size={13} />
-                <span>{stats.achievedCount} Studio Milestones Unlocked</span>
+                <span>{stats.achievedCount} Milestones</span>
               </span>
-            </div>
-          </div>
-
-          {/* Next Milestone Progress Bar */}
-          <div className="bg-white/10 backdrop-blur-md rounded-xl p-4 border border-white/10 mt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-stone-100">
-                <Flame size={16} className="text-amber-400" />
-                <span>Next Target: Milestone Order #{stats.nextMilestone}</span>
-              </div>
-              <div className="text-xs text-amber-200 font-mono font-medium">
-                {stats.ordersRemaining === 0 
-                  ? 'Milestone Reached! 🎉' 
-                  : `${stats.ordersRemaining} more order${stats.ordersRemaining === 1 ? '' : 's'} to unlock!`}
-              </div>
-            </div>
-
-            <div className="w-full bg-stone-950/60 rounded-full h-3.5 p-0.5 overflow-hidden border border-white/10 relative">
-              <div 
-                className="bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-300 h-full rounded-full transition-all duration-700 relative shadow-sm"
-                style={{ width: `${Math.max(5, stats.progressPercent)}%` }}
+              <button
+                type="button"
+                onClick={() => setIsCollapsed(prev => !prev)}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/20 text-stone-200 border border-white/20 transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+                title={isCollapsed ? "Expand milestone tracker" : "Minimize milestone tracker"}
               >
-                <div className="absolute inset-0 bg-white/20 animate-pulse rounded-full" />
-              </div>
-            </div>
-
-            <div className="flex justify-between items-center text-[11px] text-stone-300 mt-2 font-medium">
-              <span>{stats.currentCount} Lifetime Orders</span>
-              <span className="text-amber-300 font-bold">{stats.progressPercent}% of Goal</span>
-              <span>Milestone #{stats.nextMilestone}</span>
+                <span>{isCollapsed ? 'Show Progress' : 'Minimize'}</span>
+                {isCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+              </button>
             </div>
           </div>
+
+          {!isCollapsed && (
+            <>
+              {/* Next Milestone Progress Bar */}
+              <div className="bg-white/10 backdrop-blur-md rounded-xl p-4 border border-white/10 mt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-stone-100">
+                    <Flame size={16} className="text-amber-400" />
+                    <span>Next Target: Milestone Order #{stats.nextMilestone}</span>
+                  </div>
+                  <div className="text-xs text-amber-200 font-mono font-medium">
+                    {stats.ordersRemaining === 0 
+                      ? 'Milestone Reached! 🎉' 
+                      : `${stats.ordersRemaining} more order${stats.ordersRemaining === 1 ? '' : 's'} to unlock!`}
+                  </div>
+                </div>
+
+                <div className="w-full bg-stone-950/60 rounded-full h-3.5 p-0.5 overflow-hidden border border-white/10 relative">
+                  <div 
+                    className="bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-300 h-full rounded-full transition-all duration-700 relative shadow-sm"
+                    style={{ width: `${Math.max(5, stats.progressPercent)}%` }}
+                  >
+                    <div className="absolute inset-0 bg-white/20 animate-pulse rounded-full" />
+                  </div>
+                </div>
+
+                <div className="flex justify-between items-center text-[11px] text-stone-300 mt-2 font-medium">
+                  <span>{stats.currentCount} Lifetime Orders</span>
+                  <span className="text-amber-300 font-bold">{stats.progressPercent}% of Goal</span>
+                  <span>Milestone #{stats.nextMilestone}</span>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Navigation Sub-Tabs */}
+      {!isCollapsed && (
+        <>
+          {/* Navigation Sub-Tabs */}
       <div className="border-b border-stone-200 px-6 pt-4 flex items-center justify-between bg-stone-50/50">
         <div className="flex gap-2">
           <button
@@ -275,6 +291,8 @@ export function MilestoneOrdersTracker({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

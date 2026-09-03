@@ -3,262 +3,6 @@ import { useAppContext } from '../store';
 import { Download, Upload, Database, Check, Clock, RotateCcw, Copy, Code2, ChevronDown, ChevronUp, ExternalLink, Camera, Palette, RefreshCw, Link as LinkIcon, CheckCircle2, AlertCircle, LogOut, ShieldCheck, Lock, Mail, Bell, Send, DollarSign, ChevronsUpDown, SlidersHorizontal, Cloud, Radio } from 'lucide-react';
 import { ThemeSwitcher } from './ThemeSwitcher';
 
-const APPS_SCRIPT_TEMPLATE = `// === GOOGLE APPS SCRIPT FOR CROCHET INVENTORY & DATABASE ===
-// Paste this code into Extensions > Apps Script in your Google Sheet.
-// Then click "Deploy" > "New deployment" > Select type: "Web app"
-// Configuration: Execute as: "Me", Who has access: "Anyone"
-
-function doGet(e) {
-  var action = (e && e.parameter && e.parameter.action) || 'getAll';
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  ensureSetup(ss);
-
-  if (action === 'getMaterials') {
-    return responseJSON(getSheetObjects(ss, 'Materials'));
-  }
-  if (action === 'getRecipes') {
-    return responseJSON(getSheetObjects(ss, 'Recipes'));
-  }
-  if (action === 'getOrders') {
-    return responseJSON(getSheetObjects(ss, 'Orders'));
-  }
-  if (action === 'getMailingList') {
-    return responseJSON(getSheetObjects(ss, 'MailingList'));
-  }
-  if (action === 'getSocialFeed') {
-    return responseJSON(getSheetObjects(ss, 'SocialFeed'));
-  }
-
-  return responseJSON({
-    materials: getSheetObjects(ss, 'Materials'),
-    recipes: getSheetObjects(ss, 'Recipes'),
-    orders: getSheetObjects(ss, 'Orders'),
-    mailingList: getSheetObjects(ss, 'MailingList'),
-    socialFeed: getSheetObjects(ss, 'SocialFeed')
-  });
-}
-
-function doPost(e) {
-  try {
-    var body = JSON.parse(e.postData.contents);
-    var action = body.action;
-    var payload = body.payload;
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    ensureSetup(ss);
-
-    if (action === 'addMaterial' || action === 'updateMaterial') {
-      var brand = payload.brand || payload['Brand'] || '';
-      var yarnType = payload.yarnType || payload['Yarn Type'] || '';
-      var premSurcharge = payload.premiumSurcharge !== undefined ? payload.premiumSurcharge : (payload['Premium Surcharge'] !== undefined ? payload['Premium Surcharge'] : (payload.brandPremium || 0));
-      var retSurcharge = payload.retailSurcharge !== undefined ? payload.retailSurcharge : (payload['Retail Surcharge'] || 0);
-      var pkgType = payload.purchasePackageType || payload['Package Type'] || 'single';
-      var pkgQty = payload.packageQuantity !== undefined ? payload.packageQuantity : (payload['Package Quantity'] || 1);
-      var pkgPrice = payload.packagePrice !== undefined ? payload.packagePrice : (payload['Package Price'] || 0);
-      var imgUrl = payload.imageUrl || payload['Image URL'] || '';
-      var link = payload.link || payload['Product Link'] || payload['Amazon Link'] || '';
-      var gramsPerUnit = payload.gramsPerUnit !== undefined ? payload.gramsPerUnit : (payload['Grams Per Unit'] || '');
-      var description = payload.description || payload['Description'] || '';
-
-      upsertRow(ss, 'Materials', payload.id, [
-        payload.id,
-        payload.name || payload['Material Name'] || '',
-        payload.category || payload['Category'] || 'Other',
-        brand,
-        Number(payload.unitCost !== undefined ? payload.unitCost : payload['Unit Cost']) || 0,
-        Number(payload.stock !== undefined ? payload.stock : payload['Stock']) || 0,
-        payload.unit || payload['Unit'] || 'skeins',
-        Number(payload.lowStockThreshold !== undefined ? payload.lowStockThreshold : payload['Low Stock Threshold']) || 5,
-        yarnType,
-        Number(premSurcharge) || 0,
-        Number(retSurcharge) || 0,
-        pkgType,
-        Number(pkgQty) || 1,
-        Number(pkgPrice) || 0,
-        link,
-        imgUrl,
-        gramsPerUnit,
-        description
-      ], ['id', 'name', 'category', 'brand', 'unitCost', 'stock', 'unit', 'lowStockThreshold', 'yarnType', 'premiumSurcharge', 'retailSurcharge', 'purchasePackageType', 'packageQuantity', 'packagePrice', 'link', 'imageUrl', 'gramsPerUnit', 'description']);
-      return responseJSON({ success: true });
-    }
-
-    if (action === 'deleteMaterial') {
-      deleteRowById(ss, 'Materials', payload.id);
-      return responseJSON({ success: true });
-    }
-
-    if (action === 'addRecipe' || action === 'updateRecipe') {
-      var price = Number(payload.retailPrice !== undefined ? payload.retailPrice : (payload.price || payload['Retail Price'] || 0)) || 0;
-      var matsStr = typeof payload.materials === 'string' ? payload.materials : JSON.stringify(payload.materials || []);
-      var isHiddenStr = (payload.isHidden || payload.hidden) ? 'true' : 'false';
-      var isLockedStr = (payload.isLocked || payload.locked) ? 'true' : 'false';
-      var colorwaysStr = payload.colorwayImages ? JSON.stringify(payload.colorwayImages) : '';
-      var galleryStr = payload.galleryImages ? JSON.stringify(payload.galleryImages) : '';
-      
-      upsertRow(ss, 'Recipes', payload.id, [
-        payload.id,
-        payload.name || '',
-        price,
-        matsStr,
-        payload.notes || '',
-        isHiddenStr,
-        isLockedStr,
-        payload.imageUrl || '',
-        colorwaysStr,
-        galleryStr
-      ], ['id', 'name', 'retailPrice', 'materials', 'notes', 'isHidden', 'isLocked', 'imageUrl', 'colorwayImages', 'galleryImages']);
-      return responseJSON({ success: true, savedPrice: price });
-    }
-
-    if (action === 'deleteRecipe') {
-      deleteRowById(ss, 'Recipes', payload.id);
-      return responseJSON({ success: true });
-    }
-
-    if (action === 'addOrder' || action === 'updateOrder' || action === 'updateOrderStatus') {
-      var matsStr = typeof payload.actualMaterials === 'string' ? payload.actualMaterials : JSON.stringify(payload.actualMaterials || []);
-      upsertRow(ss, 'Orders', payload.id, [
-        payload.id,
-        payload.recipeId || '',
-        payload.status || 'Placed',
-        payload.date || new Date().toISOString().split('T')[0],
-        payload.customerName || '',
-        payload.customerContact || '',
-        payload.yarnColorName || '',
-        matsStr,
-        payload.notes || '',
-        payload.source || 'online',
-        payload.yarnType || '',
-        Number(payload.customPrice) || 0,
-        Number(payload.appliedPremium) || 0,
-        payload.deliveryMethod || 'shipping',
-        Number(payload.shippingFee) || 0
-      ], ['id', 'recipeId', 'status', 'date', 'customerName', 'customerContact', 'yarnColorName', 'actualMaterials', 'notes', 'source', 'yarnType', 'customPrice', 'appliedPremium', 'deliveryMethod', 'shippingFee']);
-      return responseJSON({ success: true });
-    }
-
-    if (action === 'deleteOrder') {
-      deleteRowById(ss, 'Orders', payload.id);
-      return responseJSON({ success: true });
-    }
-
-    if (action === 'addVipSubscriber' || action === 'updateVipSubscriber') {
-      var interestsStr = Array.isArray(payload.interests) ? payload.interests.join(', ') : (payload.interests || '');
-      upsertRow(ss, 'MailingList', payload.id, [
-        payload.id,
-        payload.name || '',
-        payload.email || '',
-        interestsStr,
-        payload.dateSubscribed || new Date().toISOString().split('T')[0],
-        payload.notes || ''
-      ], ['id', 'name', 'email', 'interests', 'dateSubscribed', 'notes']);
-      return responseJSON({ success: true });
-    }
-
-    if (action === 'deleteVipSubscriber') {
-      deleteRowById(ss, 'MailingList', payload.id);
-      return responseJSON({ success: true });
-    }
-
-    if (action === 'addSocialPost' || action === 'updateSocialPost') {
-      upsertRow(ss, 'SocialFeed', payload.id, [
-        payload.id,
-        payload.platform || 'instagram',
-        payload.caption || '',
-        payload.handle || '@hookandchain',
-        payload.imageUrl || '',
-        Number(payload.likesCount) || 0,
-        payload.bagName || ''
-      ], ['id', 'platform', 'caption', 'handle', 'imageUrl', 'likesCount', 'bagName']);
-      return responseJSON({ success: true });
-    }
-
-    if (action === 'deleteSocialPost') {
-      deleteRowById(ss, 'SocialFeed', payload.id);
-      return responseJSON({ success: true });
-    }
-
-    return responseJSON({ error: 'Unknown action: ' + action });
-  } catch (err) {
-    return responseJSON({ error: err.toString() });
-  }
-}
-
-function ensureSetup(ss) {
-  var sheets = {
-    'Materials': ['id', 'name', 'category', 'brand', 'unitCost', 'stock', 'unit', 'lowStockThreshold', 'yarnType', 'premiumSurcharge', 'retailSurcharge', 'purchasePackageType', 'packageQuantity', 'packagePrice', 'link', 'imageUrl', 'gramsPerUnit', 'description'],
-    'Recipes': ['id', 'name', 'retailPrice', 'materials', 'notes', 'isHidden', 'isLocked', 'imageUrl', 'colorwayImages', 'galleryImages'],
-    'Orders': ['id', 'recipeId', 'status', 'date', 'customerName', 'customerContact', 'yarnColorName', 'actualMaterials', 'notes', 'source', 'yarnType', 'customPrice', 'appliedPremium', 'deliveryMethod', 'shippingFee'],
-    'MailingList': ['id', 'name', 'email', 'interests', 'dateSubscribed', 'notes'],
-    'SocialFeed': ['id', 'platform', 'caption', 'handle', 'imageUrl', 'likesCount', 'bagName']
-  };
-
-  for (var name in sheets) {
-    var sheet = ss.getSheetByName(name);
-    if (!sheet) {
-      sheet = ss.insertSheet(name);
-      sheet.appendRow(sheets[name]);
-      sheet.setFrozenRows(1);
-    }
-  }
-}
-
-function getSheetObjects(ss, sheetName) {
-  var sheet = ss.getSheetByName(sheetName);
-  if (!sheet) return [];
-  var data = sheet.getDataRange().getValues();
-  if (data.length <= 1) return [];
-  var headers = data[0];
-  var results = [];
-  for (var i = 1; i < data.length; i++) {
-    var row = data[i];
-    var obj = {};
-    for (var j = 0; j < headers.length; j++) {
-      obj[headers[j]] = row[j];
-    }
-    results.push(obj);
-  }
-  return results;
-}
-
-function upsertRow(ss, sheetName, id, rowData, headers) {
-  var sheet = ss.getSheetByName(sheetName);
-  if (!sheet) {
-    sheet = ss.insertSheet(sheetName);
-    sheet.appendRow(headers);
-    sheet.setFrozenRows(1);
-  }
-  var data = sheet.getDataRange().getValues();
-  var foundIndex = -1;
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(id)) {
-      foundIndex = i + 1;
-      break;
-    }
-  }
-  if (foundIndex > 0) {
-    sheet.getRange(foundIndex, 1, 1, rowData.length).setValues([rowData]);
-  } else {
-    sheet.appendRow(rowData);
-  }
-}
-
-function deleteRowById(ss, sheetName, id) {
-  var sheet = ss.getSheetByName(sheetName);
-  if (!sheet) return;
-  var data = sheet.getDataRange().getValues();
-  for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(id)) {
-      sheet.deleteRow(i + 1);
-      break;
-    }
-  }
-}
-
-function responseJSON(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
-}`;
 
 export function Settings() {
   const { 
@@ -272,17 +16,18 @@ export function Settings() {
     exportBackup, 
     lastBackupTime, 
     openRestoreModal,
-    gasUrl, 
-    setGasUrl,
     paymentLink, 
     setPaymentLink,
+    acceptOnlinePayments,
+    setAcceptOnlinePayments,
     emailTemplatePlaced,
     setEmailTemplatePlaced,
     emailTemplateCrocheting,
     setEmailTemplateCrocheting,
     emailTemplateCompleted,
     setEmailTemplateCompleted,
-    forceSync, 
+    emailTemplateDelayed,
+    setEmailTemplateDelayed,
     isLoadingCloud, 
     syncError,
     googleUser,
@@ -304,7 +49,6 @@ export function Settings() {
   } = useAppContext();
   
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [tempUrl, setTempUrl] = useState(gasUrl);
   const [tempSheetId, setTempSheetId] = useState(googleSpreadsheetId);
   const [tempPaymentLink, setTempPaymentLink] = useState(paymentLink);
   const [tempAdminPin, setTempAdminPin] = useState(adminPin);
@@ -316,14 +60,13 @@ export function Settings() {
   const [tempTemplatePlaced, setTempTemplatePlaced] = useState(emailTemplatePlaced);
   const [tempTemplateCrocheting, setTempTemplateCrocheting] = useState(emailTemplateCrocheting);
   const [tempTemplateCompleted, setTempTemplateCompleted] = useState(emailTemplateCompleted);
+  const [tempTemplateDelayed, setTempTemplateDelayed] = useState(emailTemplateDelayed);
   const [templateSaveMessage, setTemplateSaveMessage] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
   const [sheetSaveMessage, setSheetSaveMessage] = useState('');
   const [paymentSaveMessage, setPaymentSaveMessage] = useState('');
   const [backupSaved, setBackupSaved] = useState(false);
   const [importMessage, setImportMessage] = useState('');
-  const [showScript, setShowScript] = useState(false);
-  const [copiedScript, setCopiedScript] = useState(false);
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
     try {
@@ -410,12 +153,6 @@ export function Settings() {
     exportBackup();
     setBackupSaved(true);
     setTimeout(() => setBackupSaved(false), 3000);
-  };
-
-  const handleCopyScript = () => {
-    navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE);
-    setCopiedScript(true);
-    setTimeout(() => setCopiedScript(false), 3000);
   };
 
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -969,13 +706,13 @@ export function Settings() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base sm:text-lg font-medium text-white">Payment Link (Venmo / Square / Stripe)</h3>
+                <h3 className="text-base sm:text-lg font-medium text-white">Online Payments</h3>
                 <span className="bg-purple-500/20 text-purple-300 text-[11px] px-2 py-0.5 rounded-full font-medium border border-purple-500/30">
-                  {paymentLink ? 'Configured' : 'Optional'}
+                  {acceptOnlinePayments ? (paymentLink ? 'Configured' : 'Missing Link') : 'Disabled'}
                 </span>
               </div>
               <p className="text-xs text-stone-400 mt-0.5">
-                Checkout or payment URL shown to customers when reserving ready-made bags.
+                Toggle online payments or paste your direct payment link.
               </p>
             </div>
           </div>
@@ -992,8 +729,31 @@ export function Settings() {
         </button>
 
         {!collapsedSections.paymentLink && (
-          <div className="p-5 sm:p-6 pt-0 border-t border-stone-800 animate-fadeIn space-y-4">
-            <div className="pt-4">
+          <div className="p-5 sm:p-6 pt-0 border-t border-stone-800 animate-fadeIn space-y-5">
+            <div className="pt-4 flex items-center justify-between gap-4">
+              <div>
+                <label className="text-sm font-semibold text-white">Accept Online Payments</label>
+                <p className="text-xs text-stone-400 mt-0.5 max-w-sm">
+                  When enabled, customers can pay directly via your payment link. When disabled, customers will request a commission order instead.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAcceptOnlinePayments(!acceptOnlinePayments)}
+                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  acceptOnlinePayments ? 'bg-purple-600' : 'bg-stone-700'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                    acceptOnlinePayments ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-stone-800/50">
+              <label className="block text-sm font-semibold text-stone-300 mb-2">Payment URL</label>
               <p className="text-xs text-stone-400 mb-3">
                 Paste your direct payment link (e.g. Venmo handle URL, CashApp, Square invoice link, or Stripe payment link).
               </p>
@@ -1100,6 +860,17 @@ export function Settings() {
                   />
                 </div>
 
+                <div>
+                  <label className="block text-xs font-semibold text-stone-300 mb-1">
+                    "Material Delayed" Email (Sent when status changes to Delayed)
+                  </label>
+                  <textarea 
+                    value={tempTemplateDelayed}
+                    onChange={(e) => setTempTemplateDelayed(e.target.value)}
+                    className="w-full bg-stone-950 border border-stone-700 rounded-lg px-4 py-3 text-stone-300 placeholder-stone-600 focus:outline-none focus:border-amber-500 text-xs font-mono h-28 resize-y"
+                  />
+                </div>
+                
                 <div className="flex justify-end items-center gap-3 pt-2">
                   {templateSaveMessage && (
                     <p className="text-emerald-400 text-xs font-medium animate-pulse">{templateSaveMessage}</p>
@@ -1109,6 +880,7 @@ export function Settings() {
                       setEmailTemplatePlaced(tempTemplatePlaced);
                       setEmailTemplateCrocheting(tempTemplateCrocheting);
                       setEmailTemplateCompleted(tempTemplateCompleted);
+                      setEmailTemplateDelayed(tempTemplateDelayed);
                       setTemplateSaveMessage('Email templates saved successfully!');
                       setTimeout(() => setTemplateSaveMessage(''), 3000);
                     }}
@@ -1285,147 +1057,7 @@ export function Settings() {
         )}
       </div>
 
-      {/* 9. Legacy Google Sheets Webhook (Deprecated) */}
-      <div className="bg-stone-900 text-white rounded-2xl border border-stone-800 shadow-md overflow-hidden transition-all">
-        <button
-          type="button"
-          onClick={() => toggleSection('appsScript')}
-          className="w-full p-5 sm:p-6 flex items-center justify-between gap-4 text-left hover:bg-stone-800/50 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-stone-800 text-stone-300 flex items-center justify-center shrink-0">
-              <LinkIcon size={22} />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base sm:text-lg font-medium text-white">Legacy Google Sheets Webhook (Deprecated)</h3>
-                <span className="bg-stone-800 text-stone-300 text-[11px] px-2 py-0.5 rounded-full font-medium border border-stone-700">
-                  {gasUrl ? 'Webhook Set' : 'Optional'}
-                </span>
-              </div>
-              <p className="text-xs text-stone-400 mt-0.5">
-                Alternative webhook endpoint and ready-to-deploy Code.gs Google Apps Script.
-              </p>
-            </div>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs text-stone-400 font-medium hidden sm:inline">
-              {collapsedSections.appsScript ? 'Show' : 'Hide'}
-            </span>
-            <ChevronDown
-              size={18}
-              className={`text-stone-400 transform transition-transform duration-200 ${collapsedSections.appsScript ? '' : 'rotate-180'}`}
-            />
-          </div>
-        </button>
-
-        {!collapsedSections.appsScript && (
-          <div className="p-5 sm:p-6 pt-0 border-t border-stone-800 animate-fadeIn space-y-4">
-            <div className="pt-4">
-              {syncError && (
-                <div className="bg-red-900/50 border border-red-500/50 text-red-200 px-4 py-3 rounded-lg mb-4 text-xs">
-                  <strong className="font-semibold block mb-0.5">Sync Error</strong>
-                  {syncError}
-                </div>
-              )}
-              
-              <div className="flex flex-col sm:flex-row gap-3 mb-3">
-                <input 
-                  type="text" 
-                  value={tempUrl}
-                  onChange={(e) => setTempUrl(e.target.value)}
-                  placeholder="Paste your Google Apps Script Web App URL here..."
-                  className="flex-1 bg-stone-800 border border-stone-700 rounded-lg px-4 py-2 text-white placeholder-stone-500 focus:outline-none focus:border-stone-500 text-xs font-mono"
-                />
-                <button
-                  onClick={() => {
-                    setGasUrl(tempUrl);
-                    setSaveMessage('URL Saved! Syncing...');
-                    setTimeout(() => setSaveMessage(''), 3000);
-                  }}
-                  className="bg-white text-stone-900 px-5 py-2 rounded-lg font-medium hover:bg-stone-100 transition-colors whitespace-nowrap cursor-pointer text-xs"
-                >
-                  Save URL
-                </button>
-                <button
-                  onClick={() => forceSync()}
-                  disabled={isLoadingCloud || !gasUrl}
-                  className="bg-stone-800 text-stone-300 border border-stone-700 px-5 py-2 rounded-lg font-medium hover:bg-stone-700 transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer text-xs"
-                >
-                  Force Sync
-                </button>
-              </div>
-              {saveMessage && (
-                <p className="text-green-400 text-xs mb-3 animate-pulse">{saveMessage}</p>
-              )}
-
-              {/* Quick Help & Script Code Toggle */}
-              <div className="pt-3 border-t border-stone-800 flex flex-col gap-3">
-                <div className="bg-amber-900/40 border border-amber-800/60 rounded-lg p-3 text-xs text-amber-200">
-                  <strong className="block text-amber-400 mb-1">Updated Apps Script</strong>
-                  Creates all 5 database sheets (<code>Materials</code>, <code>Recipes</code>, <code>Orders</code>, <code>MailingList</code>, and <code>SocialFeed</code>) and auto-populates headers.
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div className="text-xs text-stone-400">
-                    <p className="font-semibold text-stone-200 mb-0.5">Database Tables:</p>
-                    <p className="text-[11px]">
-                      <code className="text-amber-300">Materials</code>, <code className="text-amber-300">Recipes</code>, <code className="text-amber-300">Orders</code>, <code className="text-amber-300">MailingList</code>, <code className="text-amber-300">SocialFeed</code>.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowScript(!showScript)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-300 hover:text-white bg-stone-800 hover:bg-stone-700 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
-                  >
-                    <Code2 size={14} />
-                    <span>{showScript ? 'Hide Script Code' : 'View / Copy Script Code'}</span>
-                    {showScript ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  </button>
-                </div>
-
-                {/* Expandable Apps Script Code Block */}
-                {showScript && (
-                  <div className="mt-2 p-4 bg-stone-950 rounded-xl border border-stone-800 animate-fadeIn">
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-xs font-semibold text-stone-300">
-                        Google Apps Script (Code.gs)
-                      </span>
-                      <button
-                        onClick={handleCopyScript}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-stone-800 hover:bg-stone-700 text-white transition-colors cursor-pointer"
-                      >
-                        {copiedScript ? (
-                          <>
-                            <Check size={13} className="text-emerald-400" />
-                            <span className="text-emerald-400">Copied!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={13} />
-                            <span>Copy Script Code</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    <pre className="text-[11px] font-mono text-stone-300 overflow-x-auto max-h-64 p-3 bg-stone-900/90 rounded-lg border border-stone-800">
-                      {APPS_SCRIPT_TEMPLATE}
-                    </pre>
-
-                    <p className="text-[11px] text-stone-500 mt-2">
-                      Tip: In Google Sheets, click <strong>Extensions &gt; Apps Script</strong>, paste this code into <code>Code.gs</code>, then click <strong>Deploy &gt; Manage deployments &gt; New deployment</strong> and set access to <strong>"Anyone"</strong>.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
   );
 }
 

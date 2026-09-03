@@ -6,7 +6,8 @@ import {
   ShieldCheck, Globe, Mail, Phone, MessageSquare, Copy, Check, Camera, DollarSign, 
   Percent, Link as LinkIcon, ArrowUpDown, ArrowUp, ArrowDown, Search, 
   SlidersHorizontal, RefreshCw, X, Zap, Truck, MapPin, Trophy, Crown, 
-  Layers, Box, Scissors, Star, CheckSquare, Square, ChevronRight, ExternalLink
+  Layers, Box, Scissors, Star, CheckSquare, Square, ChevronRight, ChevronDown, ChevronUp, ExternalLink,
+  Users
 } from 'lucide-react';
 import { 
   analyzeRecipePricing, 
@@ -42,8 +43,10 @@ export function Orders() {
     emailTemplatePlaced,
     emailTemplateCrocheting,
     emailTemplateCompleted,
+    emailTemplateDelayed,
     sendOwnerOrderNotification,
-    ownerNotificationEmails
+    ownerNotificationEmails,
+    customers
   } = useAppContext();
 
   const [isAdding, setIsAdding] = useState(false);
@@ -77,6 +80,21 @@ export function Orders() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortToastMessage, setSortToastMessage] = useState<string | null>(null);
   const [highlightOrderId, setHighlightOrderId] = useState<string | null>(null);
+  // Default completed & paid orders to collapsed as requested
+  const [isCompletedOrdersCollapsed, setIsCompletedOrdersCollapsed] = useState<boolean>(true);
+  const [expandedMobileOrderIds, setExpandedMobileOrderIds] = useState<Set<string>>(new Set());
+
+  const toggleMobileOrderExpanded = (orderId: string) => {
+    setExpandedMobileOrderIds(prev => {
+      const next = new Set(prev);
+      if (next.has(orderId)) {
+        next.delete(orderId);
+      } else {
+        next.add(orderId);
+      }
+      return next;
+    });
+  };
 
   // Persist sort preferences
   useEffect(() => {
@@ -156,7 +174,7 @@ export function Orders() {
   };
 
   // Load specific template into Email Modal
-  const loadTemplateIntoEmailModal = (type: 'placed' | 'crocheting' | 'completed', ord?: Order) => {
+  const loadTemplateIntoEmailModal = (type: 'placed' | 'crocheting' | 'completed' | 'delayed', ord?: Order) => {
     const targetOrder = ord || emailModalOrder;
     if (!targetOrder) return;
     const recipe = recipes.find(r => r.id === targetOrder.recipeId);
@@ -176,6 +194,13 @@ export function Orders() {
     } else if (type === 'placed') {
       tSubject = `🧶 Order Received: Your Handcrafted ${recipeName}!`;
       tBody = emailTemplatePlaced
+        .replace(/\{\{customerName\}\}/g, targetOrder.customerName || 'there')
+        .replace(/\{\{recipeName\}\}/g, recipeName)
+        .replace(/\{\{yarnColor\}\}/g, colorway)
+        .replace(/\{\{orderId\}\}/g, targetOrder.id.slice(-6).toUpperCase());
+    } else if (type === 'delayed') {
+      tSubject = `⚠️ Update on your handcrafted ${recipeName} (Material Sourcing)`;
+      tBody = emailTemplateDelayed
         .replace(/\{\{customerName\}\}/g, targetOrder.customerName || 'there')
         .replace(/\{\{recipeName\}\}/g, recipeName)
         .replace(/\{\{yarnColor\}\}/g, colorway)
@@ -202,6 +227,8 @@ export function Orders() {
       loadTemplateIntoEmailModal('completed', order);
     } else if (order.status === 'Placed') {
       loadTemplateIntoEmailModal('placed', order);
+    } else if (order.status === 'Delayed') {
+      loadTemplateIntoEmailModal('delayed', order);
     } else {
       loadTemplateIntoEmailModal('crocheting', order);
     }
@@ -221,6 +248,13 @@ export function Orders() {
 
     setIsSendingEmail(false);
     if (result.success) {
+      updateOrder(emailModalOrder.id, {
+        lastEmailSentAt: new Date().toISOString(),
+        lastEmailType: emailSubject.includes('Order Received') ? 'placed' 
+                     : emailSubject.includes('Material Sourcing') ? 'delayed'
+                     : emailSubject.includes('finished') ? 'completed'
+                     : 'crocheting'
+      });
       setEmailSendStatus({ type: 'success', message: result.message });
       setSortToastMessage(`✓ Email notification sent to ${emailModalOrder.customerContact}!`);
       setTimeout(() => {
@@ -299,9 +333,10 @@ export function Orders() {
         const statusWeight: Record<OrderStatus | string, number> = {
           'Crocheting': 1,
           'In Progress': 1,
-          'Placed': 2,
-          'Unpaid & Complete': 3,
-          'Paid & Complete': 4
+          'Delayed': 2,
+          'Placed': 3,
+          'Unpaid & Complete': 4,
+          'Paid & Complete': 5
         };
         const aWeight = statusWeight[a.status] || 99;
         const bWeight = statusWeight[b.status] || 99;
@@ -353,9 +388,10 @@ export function Orders() {
         const statusWeight: Record<OrderStatus | string, number> = {
           'Crocheting': 1,
           'In Progress': 1,
-          'Placed': 2,
-          'Unpaid & Complete': 3,
-          'Paid & Complete': 4
+          'Delayed': 2,
+          'Placed': 3,
+          'Unpaid & Complete': 4,
+          'Paid & Complete': 5
         };
         const aWeight = statusWeight[a.status] || 99;
         const bWeight = statusWeight[b.status] || 99;
@@ -371,6 +407,38 @@ export function Orders() {
     return result;
   }, [orders, statusFilter, searchQuery, sortKey, sortDirection, recipes, materials]);
 
+  // Helper to check if an order is completed and paid
+  const isCompletedAndPaid = (order: Order) => 
+    order.status === 'Paid & Complete' || (order.status as string) === 'Completed';
+
+  // Partition sorted orders into active vs completed & paid
+  const activeOrders = useMemo(() => {
+    if (statusFilter === 'all') {
+      return sortedOrders.filter(o => !isCompletedAndPaid(o));
+    }
+    if (statusFilter === 'Paid & Complete') {
+      return [];
+    }
+    return sortedOrders;
+  }, [sortedOrders, statusFilter]);
+
+  const completedPaidOrders = useMemo(() => {
+    if (statusFilter === 'all') {
+      return sortedOrders.filter(o => isCompletedAndPaid(o));
+    }
+    if (statusFilter === 'Paid & Complete') {
+      return sortedOrders;
+    }
+    return [];
+  }, [sortedOrders, statusFilter]);
+
+  // Total revenue of completed & paid orders
+  const completedPaidRevenue = useMemo(() => {
+    return orders
+      .filter(isCompletedAndPaid)
+      .reduce((sum, o) => sum + getOrderRetailPrice(o), 0);
+  }, [orders, recipes, materials]);
+
   // Counts for status tabs
   const orderCounts = useMemo(() => {
     return {
@@ -385,11 +453,31 @@ export function Orders() {
 
   const [customerName, setCustomerName] = useState('');
   const [customerContact, setCustomerContact] = useState('');
+  const [shippingAddress, setShippingAddress] = useState('');
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [recipeId, setRecipeId] = useState('');
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [orderMaterials, setOrderMaterials] = useState<RecipeMaterial[]>([]);
   const [notes, setNotes] = useState('');
   const [customPriceInput, setCustomPriceInput] = useState<string>('');
+
+  const handleSelectCustomer = (customerId: string) => {
+    setSelectedCustomerId(customerId);
+    if (!customerId) return;
+    const client = customers.find(c => c.id === customerId);
+    if (client) {
+      setCustomerName(client.name || '');
+      const contact = client.email || client.phone || (client.instagram ? `@${client.instagram}` : '');
+      setCustomerContact(contact);
+      const addr = client.shippingAddress || [
+        client.addressLine1,
+        client.addressLine2,
+        [client.city, client.state, client.postalCode].filter(Boolean).join(' '),
+        client.country !== 'USA' ? client.country : ''
+      ].filter(Boolean).join(', ');
+      setShippingAddress(addr);
+    }
+  };
 
   const handleCopyCustomerLink = () => {
     const baseUrl = window.location.href.split('?')[0].split('#')[0];
@@ -546,24 +634,22 @@ export function Orders() {
     const appliedPrem = orderPricingAnalysis ? orderPricingAnalysis.selectedYarnPremium : 0;
     const yarnType = orderPricingAnalysis ? orderPricingAnalysis.selectedYarnType : undefined;
 
-    if (false) {
-    } else {
-      addOrder({
-        customerName,
-        customerContact: customerContact.trim() || undefined,
-        recipeId,
-        status: 'Placed',
-        yarnColorName: yarnName,
-        actualMaterials: orderMaterials,
-        notes,
-        source: 'manual',
-        customPrice: finalPrice,
-        appliedPremium: appliedPrem,
-        yarnType
-      });
-      setSortToastMessage('✓ New Order Added & Auto-Sorted');
-      setTimeout(() => setSortToastMessage(null), 2500);
-    }
+    addOrder({
+      customerName,
+      customerContact: customerContact.trim() || undefined,
+      shippingAddress: shippingAddress.trim() || undefined,
+      recipeId,
+      status: 'Placed',
+      yarnColorName: yarnName,
+      actualMaterials: orderMaterials,
+      notes,
+      source: 'manual',
+      customPrice: finalPrice,
+      appliedPremium: appliedPrem,
+      yarnType
+    });
+    setSortToastMessage('✓ New Order Added & Auto-Sorted');
+    setTimeout(() => setSortToastMessage(null), 2500);
 
     resetForm();
   };
@@ -575,6 +661,8 @@ export function Orders() {
   const resetForm = () => {
     setCustomerName('');
     setCustomerContact('');
+    setShippingAddress('');
+    setSelectedCustomerId('');
     setRecipeId('');
     setSelectedVariantId('');
     setOrderMaterials([]);
@@ -631,6 +719,730 @@ export function Orders() {
       // Fallback
     }
     return cleanStr;
+  };
+
+  const renderMobileOrderCard = (order: Order) => {
+    const recipe = recipes.find(r => r.id === order.recipeId);
+    const material = !recipe ? materials.find(m => m.id === order.recipeId) : null;
+    const orderPrice = getOrderRetailPrice(order);
+    const isHighlighted = highlightOrderId === order.id;
+    const colorDisplay = getOrderColorDisplay(order);
+    const isExpanded = expandedMobileOrderIds.has(order.id);
+
+    const studioMilestone = getStudioOrderMilestone(order.id, orders);
+    const currentMilestones = getOrderMilestones(order);
+    const completedMilestonesCount = currentMilestones.filter(m => m.completed).length;
+
+    const actualOrderCogs = (order.actualMaterials || recipe?.materials || []).reduce((sum, rm) => {
+      const m = findMaterial(materials, rm.materialId);
+      return sum + (m?.unitCost || 0) * (rm.quantity || 0);
+    }, 0);
+    const marginPct = orderPrice > 0 ? ((orderPrice - actualOrderCogs) / orderPrice) * 100 : 0;
+
+    const rawPhoto = recipe?.imageUrl || (material?.category === 'Ready-Made Bags' || material?.unit === 'bags' ? material?.imageUrl : undefined);
+    const orderBagPhoto = rawPhoto ? cleanImageUrl(rawPhoto) : undefined;
+    const primaryEmail = order.customerEmail || (order.customerContact && order.customerContact.includes('@') ? order.customerContact : null);
+    const phoneDigits = (order.customerContact || '').replace(/\D/g, '');
+    const hasPhone = phoneDigits.length >= 7;
+
+    return (
+      <div 
+        key={order.id}
+        className={`bg-white rounded-xl border transition-all shadow-sm overflow-hidden shrink-0 snap-center flex flex-col min-w-[280px] w-[85vw] max-w-sm ${
+          isHighlighted ? 'border-purple-400 ring-2 ring-purple-300' : 'border-stone-200'
+        }`}
+      >
+        <div className="p-3">
+          {/* Top Row: Date, Customer, Status */}
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[11px] font-mono text-stone-500 font-medium">
+                {formatOrderDate(order.date)}
+              </span>
+              <span className="text-stone-300">&bull;</span>
+              <span className="font-bold text-stone-900 text-sm truncate max-w-[130px]" title={order.customerName}>
+                {order.customerName}
+              </span>
+              {order.status === 'Placed' && (
+                <span className="text-[9px] font-bold text-emerald-700 bg-emerald-100/90 px-1 py-0.5 rounded border border-emerald-200 uppercase tracking-wider shrink-0">
+                  New
+                </span>
+              )}
+              {studioMilestone && (
+                <span className="text-[10px] px-1 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-300 shrink-0" title={studioMilestone.description}>
+                  {studioMilestone.iconEmoji}
+                </span>
+              )}
+              {order.lastEmailSentAt && (
+                <span className="text-[10px] px-1 py-0.2 rounded bg-blue-50 text-blue-900 border border-blue-300 shrink-0 inline-flex items-center gap-0.5" title={`Email: ${order.lastEmailType}`}>
+                  <Mail size={10} />
+                </span>
+              )}
+            </div>
+
+            <select
+              value={order.status}
+              onChange={(e) => {
+                handleStatusChange(order.id, e.target.value);
+                if (autoSortEnabled && sortKey === 'smart') {
+                  setSortToastMessage('✓ Status Updated & Re-Sorted');
+                  setTimeout(() => setSortToastMessage(null), 2000);
+                }
+              }}
+              className={`text-[11px] font-semibold rounded-full px-2.5 py-1 border cursor-pointer outline-none shrink-0 ${
+                order.status === 'Paid & Complete'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : order.status === 'Unpaid & Complete'
+                  ? 'bg-rose-100 text-rose-700 border-rose-200'
+                  : order.status === 'Crocheting' || (order.status as any) === 'In Progress'
+                  ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
+                  : 'bg-stone-100 text-stone-700 border-stone-200'
+              }`}
+            >
+              <option value="Placed">Placed</option>
+              <option value="Crocheting">🧶 Crocheting</option>
+              <option value="Delayed">⚠️ Delayed</option>
+              <option value="Paid & Complete">Paid & Complete</option>
+              <option value="Unpaid & Complete">Unpaid & Complete</option>
+            </select>
+          </div>
+
+          {/* Middle Row: Product Thumbnail, Model, Yarn, Price */}
+          <div className="flex items-center justify-between gap-2.5 pt-1">
+            <div className="flex items-center gap-2 min-w-0">
+              {orderBagPhoto ? (
+                <img 
+                  src={orderBagPhoto} 
+                  alt={recipe?.name || 'Bag'} 
+                  className="w-10 h-10 rounded-lg object-cover border border-stone-200 shrink-0"
+                  referrerPolicy="no-referrer"
+                  onError={handleImageErrorFallback}
+                />
+              ) : (
+                <div className="w-10 h-10 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-400 shrink-0">
+                  <ShoppingBag size={16} />
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-stone-900 truncate leading-tight">
+                  {recipe?.name || material?.name || 'Custom Handcrafted Bag'}
+                </p>
+                <p className="text-[11px] text-purple-700 font-medium truncate mt-0.5">
+                  🎨 {colorDisplay || 'Custom Color'}
+                </p>
+              </div>
+            </div>
+
+            <div className="text-right shrink-0">
+              <span className="text-sm font-bold text-stone-900 font-mono">
+                ${orderPrice.toFixed(2)}
+              </span>
+              <div className="text-[10px] text-stone-500 font-medium">
+                Margin: <span className={marginPct >= 70 ? 'text-emerald-700 font-bold' : marginPct >= 40 ? 'text-amber-700 font-bold' : 'text-rose-600 font-bold'}>{marginPct.toFixed(0)}%</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Action & Expand Bar */}
+          <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-stone-100 text-xs">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {order.deliveryMethod === 'shipping' && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200">
+                  <Truck size={10} /> Ship
+                </span>
+              )}
+              {order.shippingAddress && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                  <MapPin size={10} /> Address
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setMilestoneOrderModal(order)}
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-stone-600 bg-stone-100 hover:bg-stone-200 px-1.5 py-0.5 rounded border border-stone-200 cursor-pointer"
+              >
+                <Trophy size={11} className="text-amber-600" />
+                <span>{completedMilestonesCount}/{CRAFTING_MILESTONE_DEFS.length} stages</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => toggleMobileOrderExpanded(order.id)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-700 hover:text-stone-900 bg-stone-50 hover:bg-stone-100 px-2 py-1 rounded-md border border-stone-200/80 cursor-pointer transition-colors"
+            >
+              <span>{isExpanded ? 'Less' : 'Details'}</span>
+              {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            </button>
+          </div>
+        </div>
+
+        {/* Expandable Details Drawer */}
+        {isExpanded && (
+          <div className="p-3 bg-stone-50 border-t border-stone-200 space-y-2.5 text-xs">
+            {/* Customer Contact */}
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase text-stone-400 tracking-wider">Contact</span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {primaryEmail && (
+                  <a 
+                    href={`mailto:${primaryEmail}`}
+                    className="inline-flex items-center gap-1 text-xs text-amber-900 bg-white px-2 py-1 rounded border border-stone-200 hover:bg-amber-50"
+                  >
+                    <Mail size={12} className="text-amber-700" />
+                    <span>{primaryEmail}</span>
+                  </a>
+                )}
+                {hasPhone && (
+                  <div className="flex items-center gap-1">
+                    <a 
+                      href={`tel:${phoneDigits}`} 
+                      className="inline-flex items-center gap-1 text-xs text-emerald-900 bg-white px-2 py-1 rounded border border-stone-200 hover:bg-emerald-50"
+                    >
+                      <Phone size={12} className="text-emerald-700" />
+                      <span>{order.customerContact}</span>
+                    </a>
+                    <a 
+                      href={`sms:${phoneDigits}`}
+                      className="text-[11px] font-bold text-sky-700 bg-sky-50 px-2 py-1 rounded border border-sky-200 hover:bg-sky-100"
+                    >
+                      SMS
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Shipping Address */}
+            {order.shippingAddress && (
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold uppercase text-stone-400 tracking-wider">Shipping Address</span>
+                <div className="flex items-center justify-between gap-2 p-2 bg-white rounded border border-stone-200">
+                  <div className="flex items-start gap-1.5 text-xs text-stone-700 min-w-0">
+                    <MapPin size={13} className="text-amber-700 shrink-0 mt-0.5" />
+                    <span className="break-words leading-tight">{order.shippingAddress}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(`${order.customerName}\n${order.shippingAddress}`);
+                      setSortToastMessage(`✓ Copied shipping address for ${order.customerName}`);
+                      setTimeout(() => setSortToastMessage(null), 2500);
+                    }}
+                    className="p-1 text-stone-500 hover:text-stone-900 hover:bg-stone-100 rounded border border-stone-200 shrink-0 cursor-pointer"
+                    title="Copy address"
+                  >
+                    <Copy size={13} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Notes */}
+            {order.notes && (
+              <div className="p-2 bg-amber-50/80 border border-amber-300/80 rounded-lg text-[11px] text-stone-700 shadow-2xs">
+                <span className="font-bold text-amber-900 uppercase tracking-wider text-[9px] block mb-0.5">Add-ons & Notes</span>
+                {order.notes}
+              </div>
+            )}
+
+            {/* Cost & Profit Breakdown */}
+            <div className="flex items-center justify-between text-[11px] text-stone-500 bg-white p-2 rounded border border-stone-200">
+              <span>Material Cost (COGS): <strong>${actualOrderCogs.toFixed(2)}</strong></span>
+              <span>Net Profit: <strong className="text-emerald-700">${(orderPrice - actualOrderCogs).toFixed(2)}</strong></span>
+            </div>
+
+            {/* Action Buttons Strip */}
+            <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+              <button
+                type="button"
+                onClick={() => openEmailModal(order)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 bg-amber-100/70 hover:bg-amber-200 text-amber-900 rounded-lg font-semibold text-xs border border-amber-200 cursor-pointer"
+              >
+                <Mail size={13} />
+                <span>Email Customer</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('mode', 'track');
+                  url.searchParams.set('orderId', order.id);
+                  navigator.clipboard.writeText(url.toString());
+                  setCopiedOrderId(order.id);
+                  setTimeout(() => setCopiedOrderId(null), 2000);
+                }}
+                className="inline-flex items-center gap-1 py-1.5 px-2.5 bg-purple-50 hover:bg-purple-100 text-purple-800 rounded-lg font-semibold text-xs border border-purple-200 cursor-pointer"
+              >
+                {copiedOrderId === order.id ? <Check size={13} /> : <LinkIcon size={13} />}
+                <span>{copiedOrderId === order.id ? 'Copied' : 'Tracker Link'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSimpleEditOrder(order)}
+                className="inline-flex items-center gap-1 py-1.5 px-2 bg-white hover:bg-stone-100 text-stone-700 rounded-lg font-semibold text-xs border border-stone-200 cursor-pointer"
+                title="Edit Order"
+              >
+                <Pencil size={13} />
+                <span>Edit</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOrderToDelete(order)}
+                className="inline-flex items-center justify-center p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg border border-transparent hover:border-red-200 cursor-pointer"
+                title="Delete Order"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderTableHeader = () => (
+    <thead className="bg-stone-50/90 text-stone-600">
+      <tr>
+        {/* Date Column Header (Clickable Sort) */}
+        <th 
+          onClick={() => handleColumnHeaderSort('date')}
+          className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[60px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
+          title="Click to sort by Date"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className={sortKey === 'date' ? 'text-stone-900 font-bold' : ''}>Date</span>
+            {sortKey === 'date' ? (
+              sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
+            ) : (
+              <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
+            )}
+          </div>
+        </th>
+
+        {/* Customer Column Header (Clickable Sort) */}
+        <th 
+          onClick={() => handleColumnHeaderSort('customer')}
+          className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[60px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
+          title="Click to sort by Customer Name"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className={sortKey === 'customer' ? 'text-stone-900 font-bold' : ''}>Customer</span>
+            {sortKey === 'customer' ? (
+              sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
+            ) : (
+              <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
+            )}
+          </div>
+        </th>
+
+        {/* Bag Model Column Header (Clickable Sort) */}
+        <th 
+          onClick={() => handleColumnHeaderSort('model')}
+          className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[60px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
+          title="Click to sort by Bag Model"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className={sortKey === 'model' ? 'text-stone-900 font-bold' : ''}>Bag Model</span>
+            {sortKey === 'model' ? (
+              sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
+            ) : (
+              <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
+            )}
+          </div>
+        </th>
+
+        {/* Yarn Color Column Header (Clickable Sort) */}
+        <th 
+          onClick={() => handleColumnHeaderSort('color')}
+          className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[70px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
+          title="Click to sort by Yarn Color"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className={sortKey === 'color' ? 'text-stone-900 font-bold' : ''}>Yarn Color</span>
+            {sortKey === 'color' ? (
+              sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
+            ) : (
+              <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
+            )}
+          </div>
+        </th>
+
+        {/* Retail Value Column Header (Clickable Sort) */}
+        <th 
+          onClick={() => handleColumnHeaderSort('price')}
+          className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[60px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
+          title="Click to sort by Retail Price"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className={sortKey === 'price' ? 'text-stone-900 font-bold' : ''}>Retail Value</span>
+            {sortKey === 'price' ? (
+              sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
+            ) : (
+              <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
+            )}
+          </div>
+        </th>
+
+        {/* Status Column Header (Clickable Sort) */}
+        <th 
+          onClick={() => handleColumnHeaderSort('status')}
+          className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[70px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
+          title="Click to sort by Status"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className={sortKey === 'status' ? 'text-stone-900 font-bold' : ''}>Status</span>
+            {sortKey === 'status' ? (
+              sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
+            ) : (
+              <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
+            )}
+          </div>
+        </th>
+
+        <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wider min-w-[60px]">
+          Actions
+        </th>
+      </tr>
+    </thead>
+  );
+
+  const renderTableRow = (order: Order) => {
+    const recipe = recipes.find(r => r.id === order.recipeId);
+    const material = !recipe ? materials.find(m => m.id === order.recipeId) : null;
+    const orderPrice = getOrderRetailPrice(order);
+    const isHighlighted = highlightOrderId === order.id;
+    const colorDisplay = getOrderColorDisplay(order);
+
+    const studioMilestone = getStudioOrderMilestone(order.id, orders);
+    const customerMilestone = getCustomerOrderMilestone(order, orders);
+    const currentMilestones = getOrderMilestones(order);
+    const completedMilestonesCount = currentMilestones.filter(m => m.completed).length;
+
+    const actualOrderCogs = (order.actualMaterials || recipe?.materials || []).reduce((sum, rm) => {
+      const m = findMaterial(materials, rm.materialId);
+      return sum + (m?.unitCost || 0) * (rm.quantity || 0);
+    }, 0);
+
+    const marginPct = orderPrice > 0 ? ((orderPrice - actualOrderCogs) / orderPrice) * 100 : 0;
+
+    return (
+      <tr 
+        key={order.id} 
+        className={`transition-colors ${
+          isHighlighted 
+            ? 'bg-purple-50/90 ring-2 ring-purple-400/50' 
+            : 'hover:bg-stone-50/70'
+        }`}
+      >
+        {/* Date */}
+        <td className="px-3 py-3 text-xs sm:text-sm text-stone-600 font-medium font-mono">
+          {formatOrderDate(order.date)}
+        </td>
+
+        {/* Customer */}
+        <td className="px-3 py-3 text-sm">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-semibold text-stone-900">{order.customerName}</span>
+            {order.status === 'Placed' && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-100/90 px-1.5 py-0.5 rounded border border-emerald-200 uppercase tracking-wider">
+                New
+              </span>
+            )}
+            {studioMilestone && (
+              <span 
+                className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border shadow-2xs bg-amber-50 text-amber-900 border-amber-300"
+                title={studioMilestone.description}
+              >
+                <span>{studioMilestone.iconEmoji}</span>
+                <span>{studioMilestone.title}</span>
+              </span>
+            )}
+            {customerMilestone && (
+              <span 
+                className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200"
+                title={customerMilestone.label}
+              >
+                <span>{customerMilestone.badge}</span>
+              </span>
+            )}
+            {order.source === 'online' && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-purple-700 bg-purple-100/90 px-1.5 py-0.5 rounded border border-purple-200">
+                <Globe size={10} />
+                <span>Online</span>
+              </span>
+            )}
+            {order.deliveryMethod === 'shipping' && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded border border-sky-200" title={`Shipping Fee: $${order.shippingFee || 0}${order.trackingNumber ? ` | Tracking: ${order.trackingNumber}` : ''}`}>
+                <Truck size={10} />
+                <span>Ship</span>
+              </span>
+            )}
+            {order.deliveryMethod === 'pickup' && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200">
+                <MapPin size={10} />
+                <span>Pickup</span>
+              </span>
+            )}
+            {order.lastEmailSentAt && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200" title={`Last email sent: ${new Date(order.lastEmailSentAt).toLocaleDateString()}`}>
+                <Mail size={10} />
+                <span className="capitalize">{order.lastEmailType || 'Sent'}</span>
+              </span>
+            )}
+            {isHighlighted && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded border border-amber-300 animate-pulse">
+                ✨ Updated
+              </span>
+            )}
+          </div>
+          {(order.customerContact || order.customerEmail) && (() => {
+            const primaryEmail = order.customerEmail || (order.customerContact && order.customerContact.includes('@') ? order.customerContact : null);
+            const phoneDigits = (order.customerContact || '').replace(/\D/g, '');
+            const hasPhone = phoneDigits.length >= 7;
+
+            return (
+              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                {primaryEmail && (
+                  <span className="text-xs text-stone-600 flex items-center gap-1 font-sans">
+                    <Mail size={11} className="text-amber-700" />
+                    <span>{primaryEmail}</span>
+                  </span>
+                )}
+                {hasPhone && (
+                  <span className="text-xs text-stone-600 flex items-center gap-1 font-sans">
+                    <Phone size={11} className="text-emerald-700" />
+                    <span>{order.customerContact}</span>
+                  </span>
+                )}
+                {hasPhone && (
+                  <div className="flex items-center gap-1">
+                    <a 
+                      href={`tel:${phoneDigits}`} 
+                      className="text-[10px] text-emerald-800 bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                      title={`Call ${order.customerContact}`}
+                    >
+                      Call
+                    </a>
+                    <a 
+                      href={`sms:${phoneDigits}`} 
+                      className="text-[10px] text-sky-800 bg-sky-50 px-1 py-0.5 rounded border border-sky-200 hover:bg-sky-100 transition-colors"
+                      title={`SMS / Text ${order.customerContact}`}
+                    >
+                      SMS
+                    </a>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {order.shippingAddress && (
+            <div className="flex items-center gap-1.5 text-[11px] text-stone-600 mt-1 bg-stone-50 px-1.5 py-0.5 rounded border border-stone-200/80 w-fit" title={order.shippingAddress}>
+              <MapPin size={11} className="text-amber-700 shrink-0" />
+              <span className="line-clamp-1 max-w-[170px] font-sans">{order.shippingAddress}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigator.clipboard.writeText(`${order.customerName}\n${order.shippingAddress}`);
+                  setSortToastMessage(`✓ Copied shipping address for ${order.customerName}`);
+                  setTimeout(() => setSortToastMessage(null), 2500);
+                }}
+                className="p-0.5 text-stone-400 hover:text-stone-800 hover:bg-stone-200 rounded cursor-pointer"
+                title="Copy shipping address to clipboard"
+              >
+                <Copy size={10} />
+              </button>
+            </div>
+          )}
+          {order.notes && (
+            <div className="mt-1 p-1.5 bg-amber-50/80 border border-amber-200/70 rounded text-[10px] text-stone-700 max-w-xs break-words" title={order.notes}>
+              <span className="font-semibold text-stone-800">Add-ons / Notes: </span>
+              {order.notes}
+            </div>
+          )}
+        </td>
+
+        {/* Bag Model */}
+        <td className="px-3 py-3 text-sm text-stone-700 font-medium">
+          {(() => {
+            const rawPhoto = recipe?.imageUrl || (material?.category === 'Ready-Made Bags' || material?.unit === 'bags' ? material?.imageUrl : undefined);
+            const orderBagPhoto = rawPhoto ? cleanImageUrl(rawPhoto) : undefined;
+            return (
+              <div className="flex items-center gap-2.5">
+                {orderBagPhoto ? (
+                  <img 
+                    src={orderBagPhoto || undefined} 
+                    alt={recipe?.name || material?.name || 'Bag'} 
+                    className="w-9 h-9 rounded-lg object-cover border border-stone-200 shadow-2xs flex-shrink-0"
+                    referrerPolicy="no-referrer"
+                    onError={handleImageErrorFallback}
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-400 flex-shrink-0">
+                    <ShoppingBag size={15} />
+                  </div>
+                )}
+                <span className="leading-tight">{recipe?.name || material?.name || 'Custom Bag'}</span>
+              </div>
+            );
+          })()}
+        </td>
+
+        {/* Yarn Color & Type */}
+        <td className="px-3 py-3 text-sm">
+          <div className="flex flex-col gap-1">
+            {colorDisplay ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 w-fit">
+                🎨 {colorDisplay}
+              </span>
+            ) : (
+              <span className="text-xs text-stone-400 italic">Standard</span>
+            )}
+            {order.yarnType && (
+              <span className="text-[10px] text-stone-500 font-medium">
+                Fiber: <strong>{order.yarnType}</strong>
+              </span>
+            )}
+          </div>
+        </td>
+
+        {/* Price & Yarn Premium */}
+        <td className="px-3 py-3 text-sm">
+          <div className="flex flex-col">
+            <span className="font-semibold text-stone-900">${orderPrice.toFixed(2)}</span>
+            {order.appliedPremium && order.appliedPremium > 0 ? (
+              <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded w-fit border border-purple-200 mt-0.5">
+                +${order.appliedPremium.toFixed(2)} prem
+              </span>
+            ) : null}
+            <div className="flex items-center gap-1 mt-1">
+              <span className="text-[10px] font-medium text-stone-500" title={`Material Cost: $${actualOrderCogs.toFixed(2)}`}>
+                Cost: ${actualOrderCogs.toFixed(2)}
+              </span>
+              <span className={`text-[10px] font-bold px-1 py-0.5 rounded ${
+                marginPct >= 70 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/50' : 
+                marginPct >= 40 ? 'bg-amber-100 text-amber-700' : 
+                'bg-rose-100 text-rose-700'
+              }`} title={`${marginPct.toFixed(1)}% Profit Margin`}>
+                {marginPct.toFixed(0)}%
+              </span>
+            </div>
+          </div>
+        </td>
+
+        {/* Status Dropdown */}
+        <td className="px-3 py-3 text-sm">
+          <div className="flex flex-col items-start gap-1">
+          <select
+            value={order.status}
+            onChange={(e) => {
+              handleStatusChange(order.id, e.target.value);
+              if (autoSortEnabled && sortKey === 'smart') {
+                setSortToastMessage('✓ Status Updated & Re-Sorted');
+                setTimeout(() => setSortToastMessage(null), 2000);
+              }
+            }}
+            className={`text-xs font-semibold rounded-full px-3 py-1.5 border cursor-pointer outline-none focus:ring-2 focus:ring-stone-300 transition-colors shadow-2xs ${
+              order.status === 'Paid & Complete'
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/50 border-emerald-200'
+                : order.status === 'Unpaid & Complete'
+                ? 'bg-rose-100 text-rose-700 border-rose-200'
+                : order.status === 'Crocheting' || (order.status as any) === 'In Progress'
+                ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
+                : 'bg-stone-100 text-stone-700 border-stone-200'
+            }`}
+          >
+            <option value="Placed">Placed</option>
+            <option value="Crocheting">🧶 Crocheting</option>
+            <option value="Delayed">⚠️ Delayed (Sourcing)</option>
+            <option value="Paid & Complete">Paid & Complete</option>
+            <option value="Unpaid & Complete">Unpaid & Complete</option>
+          </select>
+
+          {order.receiptEmailSent && (
+            <div className="mt-1 flex items-center justify-center gap-1 text-[10px] text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full border border-emerald-100" title={`Receipt sent at ${order.receiptSentAt ? new Date(order.receiptSentAt).toLocaleDateString() : 'recently'}`}>
+              <Check size={10} />
+              <span>Receipt Sent</span>
+            </div>
+          )}
+
+          </div>
+        </td>
+
+        {/* Actions */}
+        <td className="px-3 py-3 text-right text-sm font-medium">
+          <div className="flex items-center justify-end gap-1.5">
+            {/* Milestone & Tracking Stages Button */}
+            <button
+              type="button"
+              onClick={() => setMilestoneOrderModal(order)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer shadow-2xs ${
+                completedMilestonesCount === CRAFTING_MILESTONE_DEFS.length
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200/50 border-emerald-200 hover:bg-emerald-100'
+                  : completedMilestonesCount > 0
+                  ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                  : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
+              }`}
+              title={`Milestones & Crafting Progress: ${completedMilestonesCount}/${CRAFTING_MILESTONE_DEFS.length} steps completed`}
+            >
+              <Trophy size={13} className={completedMilestonesCount === CRAFTING_MILESTONE_DEFS.length ? 'text-emerald-600' : 'text-amber-600'} />
+              <span className="hidden sm:inline">Stages</span>
+              <span className="text-[10px] font-bold px-1 py-0.2 rounded-full bg-white/70">
+                {completedMilestonesCount}/{CRAFTING_MILESTONE_DEFS.length}
+              </span>
+            </button>
+
+            {/* Email Customer Button */}
+            <button
+              type="button"
+              onClick={() => openEmailModal(order)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-amber-900 hover:text-amber-950 transition-colors bg-amber-50 rounded-lg border border-amber-200 hover:bg-amber-100 cursor-pointer shadow-2xs"
+              title="Send update or notification email to customer"
+            >
+              <Mail size={13} className="text-amber-700" />
+              <span className="hidden xl:inline">Email</span>
+            </button>
+
+            {/* Customer Tracker Link */}
+            <button 
+              onClick={() => {
+                const url = new URL(window.location.href);
+                url.searchParams.set('mode', 'track');
+                url.searchParams.set('orderId', order.id);
+                navigator.clipboard.writeText(url.toString());
+                setCopiedOrderId(order.id);
+                setTimeout(() => setCopiedOrderId(null), 2000);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-purple-700 hover:text-purple-900 transition-colors bg-purple-50 rounded-lg border border-purple-200 hover:bg-purple-100 cursor-pointer shadow-2xs"
+              title="Copy Customer Tracking Link"
+            >
+              {copiedOrderId === order.id ? <Check size={13} /> : <LinkIcon size={13} />}
+              <span className="hidden xl:inline">{copiedOrderId === order.id ? 'Copied' : 'Tracker'}</span>
+            </button>
+
+            <button 
+              onClick={() => setSimpleEditOrder(order)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-stone-700 hover:text-stone-900 transition-colors bg-stone-50 rounded-lg border border-stone-200 hover:bg-stone-100 cursor-pointer shadow-2xs"
+              title="Quick Edit Order"
+            >
+              <Pencil size={13} />
+              <span className="hidden xl:inline">Edit</span>
+            </button>
+            <button 
+              onClick={() => setOrderToDelete(order)}
+              className="inline-flex items-center justify-center p-1 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+              title={`Delete order for "${order.customerName}"`}
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
   };
 
   return (
@@ -700,7 +1512,37 @@ export function Orders() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Customer & Contact & Bag Selection */}
+            {/* Quick Client Auto-Fill Selector */}
+            {customers && customers.length > 0 && (
+              <div className="bg-amber-50/80 p-3 rounded-lg border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <div className="p-1 rounded bg-amber-200/80 text-amber-900">
+                    <Users size={15} />
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-stone-900">Auto-fill from Saved Client</p>
+                    <p className="text-[11px] text-stone-500">Pulls client name, contact, and shipping address instantly</p>
+                  </div>
+                </div>
+                <select
+                  value={selectedCustomerId}
+                  onChange={(e) => handleSelectCustomer(e.target.value)}
+                  className="text-xs bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-600 w-full sm:w-64"
+                >
+                  <option value="">-- Choose saved client (optional) --</option>
+                  {customers
+                    .slice()
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.shippingAddress ? '📍' : ''} {c.email ? `(${c.email})` : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            {/* Customer & Contact & Shipping & Bag Selection */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               <div>
                 <label className="block text-sm font-medium text-stone-700 mb-1">Customer Name</label>
@@ -758,6 +1600,24 @@ export function Orders() {
                   )}
                 </select>
               </div>
+            </div>
+
+            {/* Shipping Address Row */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-sm font-medium text-stone-700 flex items-center gap-1.5">
+                  <MapPin size={14} className="text-amber-800" />
+                  <span>Client Shipping Address (Optional)</span>
+                </label>
+                <span className="text-xs text-stone-400">Street, Apt/Suite, City, State, ZIP</span>
+              </div>
+              <input 
+                type="text" 
+                value={shippingAddress} 
+                onChange={e => setShippingAddress(e.target.value)} 
+                className="w-full border-stone-300 rounded-md shadow-sm focus:border-stone-500 focus:ring-stone-500 px-3 py-2 border text-sm" 
+                placeholder="e.g. 742 Evergreen Terrace, Apt 4B, Springfield, OR 97477" 
+              />
             </div>
 
             {/* Bag Variant / Construction Option Selector */}
@@ -1252,446 +2112,140 @@ export function Orders() {
         </div>
       </div>
 
-      {/* Orders Table Container */}
-      <div className="bg-white rounded-xl border border-stone-200 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-stone-200 text-left">
-            <thead className="bg-stone-50/90 text-stone-600">
-              <tr>
-                {/* Date Column Header (Clickable Sort) */}
-                <th 
-                  onClick={() => handleColumnHeaderSort('date')}
-                  className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[60px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
-                  title="Click to sort by Date"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className={sortKey === 'date' ? 'text-stone-900 font-bold' : ''}>Date</span>
-                    {sortKey === 'date' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
-                    ) : (
-                      <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
-                    )}
+      {/* Orders List Container: Responsive Mobile Cards & Desktop Table */}
+      {statusFilter === 'all' ? (
+        <div className="space-y-4">
+          {/* Active Orders Section */}
+          {activeOrders.length === 0 ? (
+            <div className="bg-white rounded-xl border border-stone-200 p-8 text-center text-stone-500 shadow-xs">
+              <CheckCircle2 size={32} className="mx-auto text-emerald-500 mb-2" />
+              <p className="font-semibold text-stone-800 text-sm">No active orders right now!</p>
+              <p className="text-xs text-stone-400 mt-1">
+                All orders are completed and archived in the section below. Click &quot;Log New Order&quot; to add a new project.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Mobile Cards for Active Orders */}
+              <div className="md:hidden flex overflow-x-auto snap-x snap-mandatory gap-4 pb-4 -mx-4 px-4 pt-1 items-stretch" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+                {activeOrders.map(renderMobileOrderCard)}
+              </div>
+
+              {/* Desktop Table for Active Orders */}
+              <div className="hidden md:block bg-white rounded-xl border border-stone-200 overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-stone-200 text-left">
+                    {renderTableHeader()}
+                    <tbody className="bg-white divide-y divide-stone-200/70">
+                      {activeOrders.map(renderTableRow)}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Collapsed by Default: Completed & Paid Orders Accordion */}
+          {completedPaidOrders.length > 0 && (
+            <div className="bg-stone-50 rounded-xl border border-stone-200 overflow-hidden shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setIsCompletedOrdersCollapsed(prev => !prev)}
+                className="w-full flex items-center justify-between px-4 py-3 bg-stone-100/90 hover:bg-stone-200/60 transition-colors text-left cursor-pointer select-none"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs shrink-0">
+                    <CheckCircle2 size={16} />
                   </div>
-                </th>
-
-                {/* Customer Column Header (Clickable Sort) */}
-                <th 
-                  onClick={() => handleColumnHeaderSort('customer')}
-                  className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[60px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
-                  title="Click to sort by Customer Name"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className={sortKey === 'customer' ? 'text-stone-900 font-bold' : ''}>Customer</span>
-                    {sortKey === 'customer' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
-                    ) : (
-                      <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
-                    )}
-                  </div>
-                </th>
-
-                {/* Bag Model Column Header (Clickable Sort) */}
-                <th 
-                  onClick={() => handleColumnHeaderSort('model')}
-                  className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[60px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
-                  title="Click to sort by Bag Model"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className={sortKey === 'model' ? 'text-stone-900 font-bold' : ''}>Bag Model</span>
-                    {sortKey === 'model' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
-                    ) : (
-                      <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
-                    )}
-                  </div>
-                </th>
-
-                {/* Yarn Color Column Header (Clickable Sort) */}
-                <th 
-                  onClick={() => handleColumnHeaderSort('color')}
-                  className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[70px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
-                  title="Click to sort by Yarn Color"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className={sortKey === 'color' ? 'text-stone-900 font-bold' : ''}>Yarn Color</span>
-                    {sortKey === 'color' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
-                    ) : (
-                      <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
-                    )}
-                  </div>
-                </th>
-
-                {/* Retail Value Column Header (Clickable Sort) */}
-                <th 
-                  onClick={() => handleColumnHeaderSort('price')}
-                  className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[60px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
-                  title="Click to sort by Retail Price"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className={sortKey === 'price' ? 'text-stone-900 font-bold' : ''}>Retail Value</span>
-                    {sortKey === 'price' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
-                    ) : (
-                      <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
-                    )}
-                  </div>
-                </th>
-
-                {/* Status Column Header (Clickable Sort) */}
-                <th 
-                  onClick={() => handleColumnHeaderSort('status')}
-                  className="px-3 py-3 text-xs font-semibold uppercase tracking-wider min-w-[70px] cursor-pointer hover:bg-stone-100/70 transition-colors select-none group"
-                  title="Click to sort by Status"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className={sortKey === 'status' ? 'text-stone-900 font-bold' : ''}>Status</span>
-                    {sortKey === 'status' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-purple-600" /> : <ArrowDown size={13} className="text-purple-600" />
-                    ) : (
-                      <ArrowUpDown size={12} className="text-stone-300 group-hover:text-stone-500 transition-colors" />
-                    )}
-                  </div>
-                </th>
-
-                <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wider min-w-[60px]">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-stone-200/70">
-              {sortedOrders.map((order) => {
-                const recipe = recipes.find(r => r.id === order.recipeId);
-                const material = !recipe ? materials.find(m => m.id === order.recipeId) : null;
-                const orderPrice = getOrderRetailPrice(order);
-                const isHighlighted = highlightOrderId === order.id;
-                
-                // Extract yarn color from order or actualMaterials
-                const colorDisplay = getOrderColorDisplay(order);
-
-                // Milestone calculations
-                const studioMilestone = getStudioOrderMilestone(order.id, orders);
-                const customerMilestone = getCustomerOrderMilestone(order.id, orders);
-                const currentMilestones = getOrderMilestones(order);
-                const completedMilestonesCount = currentMilestones.filter(m => m.completed).length;
-
-                // Compute order COGS to evaluate actual gross margin
-                const actualOrderCogs = (order.actualMaterials || recipe?.materials || []).reduce((sum, rm) => {
-                  const m = findMaterial(materials, rm.materialId);
-                  return sum + (m?.unitCost || 0) * (rm.quantity || 0);
-                }, 0);
-
-                const marginPct = orderPrice > 0 ? ((orderPrice - actualOrderCogs) / orderPrice) * 100 : 0;
-
-                return (
-                  <tr 
-                    key={order.id} 
-                    className={`transition-colors ${
-                      isHighlighted 
-                        ? 'bg-purple-50/90 ring-2 ring-purple-400/50' 
-                        : 'hover:bg-stone-50/70'
-                    }`}
-                  >
-                    {/* Date */}
-                    <td className="px-3 py-3 text-xs sm:text-sm text-stone-600 font-medium font-mono">
-                      {formatOrderDate(order.date)}
-                    </td>
-
-                    {/* Customer */}
-                    <td className="px-3 py-3 text-sm">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-semibold text-stone-900">{order.customerName}</span>
-                        {studioMilestone && (
-                          <span 
-                            className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded border shadow-2xs bg-amber-50 text-amber-900 border-amber-300"
-                            title={studioMilestone.description}
-                          >
-                            <span>{studioMilestone.iconEmoji}</span>
-                            <span>{studioMilestone.title}</span>
-                          </span>
-                        )}
-                        {customerMilestone && (
-                          <span 
-                            className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200"
-                            title={customerMilestone.label}
-                          >
-                            <span>{customerMilestone.badge}</span>
-                          </span>
-                        )}
-                        {order.source === 'online' && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-purple-700 bg-purple-100/90 px-1.5 py-0.5 rounded border border-purple-200">
-                            <Globe size={10} />
-                            <span>Online</span>
-                          </span>
-                        )}
-                        {order.deliveryMethod === 'shipping' && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded border border-sky-200" title={`Shipping Fee: $${order.shippingFee || 0}${order.trackingNumber ? ` | Tracking: ${order.trackingNumber}` : ''}`}>
-                            <Truck size={10} />
-                            <span>Ship</span>
-                          </span>
-                        )}
-                        {order.deliveryMethod === 'pickup' && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200">
-                            <MapPin size={10} />
-                            <span>Pickup</span>
-                          </span>
-                        )}
-                        {isHighlighted && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded border border-amber-300 animate-pulse">
-                            ✨ Updated
-                          </span>
-                        )}
-                      </div>
-                      {(order.customerContact || order.customerEmail) && (() => {
-                        const primaryEmail = order.customerEmail || (order.customerContact && order.customerContact.includes('@') ? order.customerContact : null);
-                        const phoneDigits = (order.customerContact || '').replace(/\D/g, '');
-                        const hasPhone = phoneDigits.length >= 7;
-
-                        return (
-                          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                            {primaryEmail && (
-                              <span className="text-xs text-stone-600 flex items-center gap-1 font-sans">
-                                <Mail size={11} className="text-amber-700" />
-                                <span>{primaryEmail}</span>
-                              </span>
-                            )}
-                            {hasPhone && (
-                              <span className="text-xs text-stone-600 flex items-center gap-1 font-sans">
-                                <Phone size={11} className="text-emerald-700" />
-                                <span>{order.customerContact}</span>
-                              </span>
-                            )}
-                            {hasPhone && (
-                              <div className="flex items-center gap-1">
-                                <a 
-                                  href={`tel:${phoneDigits}`} 
-                                  className="text-[10px] text-emerald-800 bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200 hover:bg-emerald-100 transition-colors"
-                                  title={`Call ${order.customerContact}`}
-                                >
-                                  Call
-                                </a>
-                                <a 
-                                  href={`sms:${phoneDigits}`} 
-                                  className="text-[10px] text-sky-800 bg-sky-50 px-1 py-0.5 rounded border border-sky-200 hover:bg-sky-100 transition-colors"
-                                  title={`SMS / Text ${order.customerContact}`}
-                                >
-                                  SMS
-                                </a>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-                      {order.shippingAddress && (
-                        <div className="flex items-center gap-1 text-[11px] text-stone-500 mt-0.5" title={order.shippingAddress}>
-                          <MapPin size={10} className="text-stone-400 shrink-0" />
-                          <span className="line-clamp-1 max-w-[200px]">{order.shippingAddress}</span>
-                        </div>
-                      )}
-                      {order.notes && (
-                        <p className="text-[11px] text-stone-400 line-clamp-1 max-w-xs mt-0.5" title={order.notes}>
-                          {order.notes}
-                        </p>
-                      )}
-                    </td>
-
-                    {/* Bag Model */}
-                    <td className="px-3 py-3 text-sm text-stone-700 font-medium">
-                      {(() => {
-                        const rawPhoto = recipe?.imageUrl || (material?.category === 'Ready-Made Bags' || material?.unit === 'bags' ? material?.imageUrl : undefined);
-                        const orderBagPhoto = rawPhoto ? cleanImageUrl(rawPhoto) : undefined;
-                        return (
-                          <div className="flex items-center gap-2.5">
-                            {orderBagPhoto ? (
-                              <img 
-                                src={orderBagPhoto || undefined} 
-                                alt={recipe?.name || material?.name || 'Bag'} 
-                                className="w-9 h-9 rounded-lg object-cover border border-stone-200 shadow-2xs flex-shrink-0"
-                                referrerPolicy="no-referrer"
-                                onError={handleImageErrorFallback}
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-lg bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-400 flex-shrink-0">
-                                <ShoppingBag size={15} />
-                              </div>
-                            )}
-                            <span className="leading-tight">{recipe?.name || material?.name || 'Custom Bag'}</span>
-                          </div>
-                        );
-                      })()}
-                    </td>
-
-                    {/* Yarn Color & Type */}
-                    <td className="px-3 py-3 text-sm">
-                      <div className="flex flex-col gap-1">
-                        {colorDisplay ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 w-fit">
-                            🎨 {colorDisplay}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-stone-400 italic">Standard</span>
-                        )}
-                        {order.yarnType && (
-                          <span className="text-[10px] text-stone-500 font-medium">
-                            Fiber: <strong>{order.yarnType}</strong>
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Price & Yarn Premium */}
-                    <td className="px-3 py-3 text-sm">
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-stone-900">${orderPrice.toFixed(2)}</span>
-                        {order.appliedPremium && order.appliedPremium > 0 ? (
-                          <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded w-fit border border-purple-200 mt-0.5">
-                            +${order.appliedPremium.toFixed(2)} prem
-                          </span>
-                        ) : null}
-                        <div className="flex items-center gap-1 mt-1">
-                          <span className="text-[10px] font-medium text-stone-500" title={`Material Cost: $${actualOrderCogs.toFixed(2)}`}>
-                            Cost: ${actualOrderCogs.toFixed(2)}
-                          </span>
-                          <span className={`text-[10px] font-bold px-1 py-0.5 rounded ${
-                            marginPct >= 70 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/50' : 
-                            marginPct >= 40 ? 'bg-amber-100 text-amber-700' : 
-                            'bg-rose-100 text-rose-700'
-                          }`} title={`${marginPct.toFixed(1)}% Profit Margin`}>
-                            {marginPct.toFixed(0)}%
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Status Dropdown */}
-                    <td className="px-3 py-3 text-sm">
-                      <select
-                        value={order.status}
-                        onChange={(e) => {
-                          handleStatusChange(order.id, e.target.value);
-                          if (autoSortEnabled && sortKey === 'smart') {
-                            setSortToastMessage('✓ Status Updated & Re-Sorted');
-                            setTimeout(() => setSortToastMessage(null), 2000);
-                          }
-                        }}
-                        className={`text-xs font-semibold rounded-full px-3 py-1.5 border cursor-pointer outline-none focus:ring-2 focus:ring-stone-300 transition-colors shadow-2xs ${
-                          order.status === 'Paid & Complete'
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/50 border-emerald-200'
-                            : order.status === 'Unpaid & Complete'
-                            ? 'bg-rose-100 text-rose-700 border-rose-200'
-                            : order.status === 'Crocheting' || (order.status as any) === 'In Progress'
-                            ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
-                            : 'bg-stone-100 text-stone-700 border-stone-200'
-                        }`}
-                      >
-                        <option value="Placed">Placed</option>
-                        <option value="Crocheting">🧶 Crocheting</option>
-                        
-                        <option value="Paid & Complete">Paid & Complete</option>
-                        <option value="Unpaid & Complete">Unpaid & Complete</option>
-                      </select>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="px-3 py-3 text-right text-sm font-medium">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {/* Milestone & Tracking Stages Button */}
-                        <button
-                          type="button"
-                          onClick={() => setMilestoneOrderModal(order)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer shadow-2xs ${
-                            completedMilestonesCount === CRAFTING_MILESTONE_DEFS.length
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                              : completedMilestonesCount > 0
-                              ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
-                              : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
-                          }`}
-                          title={`Milestones & Crafting Progress: ${completedMilestonesCount}/${CRAFTING_MILESTONE_DEFS.length} steps completed`}
-                        >
-                          <Trophy size={13} className={completedMilestonesCount === CRAFTING_MILESTONE_DEFS.length ? 'text-emerald-600' : 'text-amber-600'} />
-                          <span className="hidden sm:inline">Stages</span>
-                          <span className="text-[10px] font-bold px-1 py-0.2 rounded-full bg-white/70">
-                            {completedMilestonesCount}/6
-                          </span>
-                        </button>
-
-                        {/* Email Customer Button */}
-                        <button
-                          type="button"
-                          onClick={() => openEmailModal(order)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-amber-900 hover:text-amber-950 transition-colors bg-amber-50 rounded-lg border border-amber-200 hover:bg-amber-100 cursor-pointer shadow-2xs"
-                          title="Send update or notification email to customer"
-                        >
-                          <Mail size={13} className="text-amber-700" />
-                          <span className="hidden xl:inline">Email</span>
-                        </button>
-
-                        {/* Customer Tracker Link */}
-                        <button 
-                          onClick={() => {
-                            const url = new URL(window.location.href);
-                            url.searchParams.set('mode', 'track');
-                            url.searchParams.set('orderId', order.id);
-                            navigator.clipboard.writeText(url.toString());
-                            setCopiedOrderId(order.id);
-                            setTimeout(() => setCopiedOrderId(null), 2000);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-purple-700 hover:text-purple-900 transition-colors bg-purple-50 rounded-lg border border-purple-200 hover:bg-purple-100 cursor-pointer shadow-2xs"
-                          title="Copy Customer Tracking Link"
-                        >
-                          {copiedOrderId === order.id ? <Check size={13} /> : <LinkIcon size={13} />}
-                          <span className="hidden xl:inline">{copiedOrderId === order.id ? 'Copied' : 'Tracker'}</span>
-                        </button>
-
-                        <button 
-                          onClick={() => setSimpleEditOrder(order)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-stone-700 hover:text-stone-900 transition-colors bg-stone-50 rounded-lg border border-stone-200 hover:bg-stone-100 cursor-pointer shadow-2xs"
-                          title="Quick Edit Order"
-                        >
-                          <Pencil size={13} />
-                          <span className="hidden xl:inline">Edit</span>
-                        </button>
-                        <button 
-                          onClick={() => setOrderToDelete(order)}
-                          className="inline-flex items-center justify-center p-1 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                          title={`Delete order for "${order.customerName}"`}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-
-              {sortedOrders.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-6 py-12 text-center text-stone-500">
-                    <ShoppingBag className="mx-auto text-stone-300 mb-2" size={32} />
-                    <p className="text-sm font-medium">
-                      {searchQuery || statusFilter !== 'all' ? 'No orders match your filter criteria.' : 'No orders recorded yet.'}
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs sm:text-sm font-bold text-stone-800">
+                        Completed &amp; Paid Orders
+                      </span>
+                      <span className="text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.2 rounded-full border border-emerald-200">
+                        {completedPaidOrders.length}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      ${completedPaidRevenue.toFixed(2)} total revenue &bull; {isCompletedOrdersCollapsed ? 'Collapsed by default (tap to view)' : 'Tap to collapse'}
                     </p>
-                    <p className="text-xs text-stone-400 mt-1">
-                      {searchQuery || statusFilter !== 'all' ? 'Try resetting filters or searching for another term.' : 'Click "Log New Order" to record customer sales!'}
-                    </p>
-                    {(searchQuery || statusFilter !== 'all') && (
-                      <button
-                        onClick={() => {
-                          setSearchQuery('');
-                          setStatusFilter('all');
-                        }}
-                        className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-900 underline cursor-pointer"
-                      >
-                        Reset All Filters
-                      </button>
-                    )}
-                  </td>
-                </tr>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-700 bg-white px-2.5 py-1 rounded-lg border border-stone-200 shadow-2xs shrink-0">
+                  <span>{isCompletedOrdersCollapsed ? `Show (${completedPaidOrders.length})` : 'Collapse'}</span>
+                  {isCompletedOrdersCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                </div>
+              </button>
+
+              {!isCompletedOrdersCollapsed && (
+                <div className="p-2 sm:p-3 border-t border-stone-200 bg-stone-50/40">
+                  {/* Mobile Cards for Completed Orders */}
+                  <div className="md:hidden flex overflow-x-auto snap-x snap-mandatory gap-4 pb-4 -mx-4 px-4 pt-1 items-stretch" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+                    {completedPaidOrders.map(renderMobileOrderCard)}
+                  </div>
+
+                  {/* Desktop Table for Completed Orders */}
+                  <div className="hidden md:block bg-white rounded-xl border border-stone-200 overflow-hidden shadow-xs">
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-stone-200 text-left">
+                        {renderTableHeader()}
+                        <tbody className="bg-white divide-y divide-stone-200/70">
+                          {completedPaidOrders.map(renderTableRow)}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
               )}
-            </tbody>
-          </table>
+            </div>
+          )}
         </div>
-      </div>
+      ) : (
+        <div className="space-y-4">
+          {sortedOrders.length === 0 ? (
+            <div className="bg-white rounded-xl border border-stone-200 p-8 text-center text-stone-500 shadow-xs">
+              <ShoppingBag className="mx-auto text-stone-300 mb-2" size={32} />
+              <p className="text-sm font-medium">
+                {searchQuery || statusFilter !== 'all' ? 'No orders match your filter criteria.' : 'No orders recorded yet.'}
+              </p>
+              <p className="text-xs text-stone-400 mt-1">
+                Try resetting filters or searching for another term.
+              </p>
+              {(searchQuery || statusFilter !== 'all') && (
+                <button
+                  onClick={() => {
+                    setSearchQuery('');
+                    setStatusFilter('all');
+                  }}
+                  className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-900 underline cursor-pointer"
+                >
+                  Reset All Filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* Mobile Cards for Filtered Orders */}
+              <div className="md:hidden flex overflow-x-auto snap-x snap-mandatory gap-4 pb-4 -mx-4 px-4 pt-1 items-stretch" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+                {sortedOrders.map(renderMobileOrderCard)}
+              </div>
+
+              {/* Desktop Table for Filtered Orders */}
+              <div className="hidden md:block bg-white rounded-xl border border-stone-200 overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-stone-200 text-left">
+                    {renderTableHeader()}
+                    <tbody className="bg-white divide-y divide-stone-200/70">
+                      {sortedOrders.map(renderTableRow)}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Confirmation Modal for Order Deletion */}
       {orderToDelete && (
@@ -1814,6 +2368,7 @@ export function Orders() {
                   >
                     <option value="Placed">Placed</option>
                     <option value="Crocheting">🧶 Crocheting</option>
+                    <option value="Delayed">⚠️ Delayed (Sourcing)</option>
                     <option value="Paid & Complete">✓ Paid & Complete</option>
                     <option value="Unpaid & Complete">⏳ Unpaid & Complete</option>
                   </select>
@@ -1870,6 +2425,17 @@ export function Orders() {
               </div>
 
               <div>
+                <label className="block text-stone-700 font-semibold mb-1">Shipping Address</label>
+                <input 
+                  type="text" 
+                  value={simpleEditOrder.shippingAddress || ''}
+                  onChange={e => setSimpleEditOrder({...simpleEditOrder, shippingAddress: e.target.value})}
+                  placeholder="e.g. 742 Evergreen Terrace, Springfield, OR 97477"
+                  className="w-full border-stone-300 rounded-lg px-3 py-2 border text-xs focus:ring-1 focus:ring-stone-500"
+                />
+              </div>
+
+              <div>
                 <label className="block text-stone-700 font-semibold mb-1">Yarn / Colorway</label>
                 <input 
                   type="text" 
@@ -1915,6 +2481,7 @@ export function Orders() {
                         yarnColorName: simpleEditOrder.yarnColorName,
                         customerName: simpleEditOrder.customerName,
                         customerContact: simpleEditOrder.customerContact,
+                        shippingAddress: simpleEditOrder.shippingAddress,
                         notes: simpleEditOrder.notes
                       });
                       setSimpleEditOrder(null);
@@ -1965,26 +2532,33 @@ export function Orders() {
             </div>
 
             {/* Quick Template Switcher */}
-            <div className="mt-3 flex items-center gap-1.5 bg-stone-50 p-1.5 rounded-lg border border-stone-200">
+            <div className="mt-3 flex items-center gap-1.5 bg-stone-50 p-1.5 rounded-lg border border-stone-200 overflow-x-auto">
               <span className="text-[11px] font-semibold text-stone-500 px-1">Template:</span>
               <button
                 type="button"
                 onClick={() => loadTemplateIntoEmailModal('placed')}
-                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-white hover:bg-stone-100 text-stone-700 border border-stone-200 transition-colors cursor-pointer"
+                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-white hover:bg-stone-100 text-stone-700 border border-stone-200 transition-colors cursor-pointer shrink-0"
               >
                 📋 Placed
               </button>
               <button
                 type="button"
                 onClick={() => loadTemplateIntoEmailModal('crocheting')}
-                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition-colors cursor-pointer"
+                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition-colors cursor-pointer shrink-0"
               >
                 🧶 Crocheting
               </button>
               <button
                 type="button"
+                onClick={() => loadTemplateIntoEmailModal('delayed')}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 transition-colors cursor-pointer shrink-0"
+              >
+                ⚠️ Delayed
+              </button>
+              <button
+                type="button"
                 onClick={() => loadTemplateIntoEmailModal('completed')}
-                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer"
+                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors cursor-pointer shrink-0"
               >
                 ✨ Completed
               </button>

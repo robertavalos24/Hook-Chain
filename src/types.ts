@@ -22,6 +22,7 @@ export interface Material {
   unit: string;
   lowStockThreshold?: number;
   imageUrl?: string;
+  galleryImages?: string[];
   colorHex?: string;
   yarnType?: string; // 'Standard Cotton / Acrylic' | 'Chunky Mooaske' | 'Velvet & Chenille' | 'Sequins, Shimmer & Metallic' | 'Luxury Silk / Wool Blend' | etc.
   premiumSurcharge?: number; // Custom brand / yarn premium surcharge in $ added for this material
@@ -134,7 +135,7 @@ export interface ReadyMadeBag {
   status?: string; // 'Available', 'Sold Out'
 }
 
-export type OrderStatus = 'Placed' | 'Crocheting' | 'Completed' | 'Paid & Complete' | 'Unpaid & Complete' | 'Unpaid Complete';
+export type OrderStatus = 'Placed' | 'Crocheting' | 'Delayed' | 'Completed' | 'Paid & Complete' | 'Unpaid & Complete' | 'Unpaid Complete';
 
 export interface OrderMilestone {
   id: string;
@@ -165,11 +166,15 @@ export interface Order {
   shippingFee?: number;
   milestones?: OrderMilestone[];
   trackingNumber?: string;
+  receiptEmailSent?: boolean;
+  receiptSentAt?: string;
   carrier?: string; // e.g. 'USPS', 'UPS', 'FedEx', 'DHL'
   isReservation?: boolean; // Indicates a 48-hour temporary hold reservation for a ready-made bag
   reservationExpiresAt?: string; // ISO timestamp when the 48-hour reservation expires
   reservationStatus?: 'active' | 'expired' | 'fulfilled' | 'cancelled';
   reservationNotes?: string;
+  lastEmailSentAt?: string; // ISO timestamp
+  lastEmailType?: string; // e.g. 'placed', 'crocheting', 'delayed', 'completed'
 }
 
 export interface VipSubscriber {
@@ -200,4 +205,23 @@ export interface SocialFeedPost {
   customerName?: string;
   reviewDate?: string;
   orderId?: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  instagram?: string;
+  shippingAddress: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+  notes?: string;
+  tags?: string[];
+  createdAt: string;
+  updatedAt?: string;
 }

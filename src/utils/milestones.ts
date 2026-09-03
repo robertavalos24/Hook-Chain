@@ -204,43 +204,20 @@ export function getCustomerOrderMilestone(order: Order, orders: Order[]): {
   const sortedCustomerOrders = getChronologicalOrders(customerOrders);
   const orderIndex = sortedCustomerOrders.findIndex(o => o.id === order.id);
   const count = orderIndex !== -1 ? orderIndex + 1 : 1;
+  
+  let label = 'Customer';
+  if (count === 1) label = 'New Customer';
+  else if (count === 2) label = 'Returning Customer';
+  else if (count === 3) label = 'Loyal Collector';
+  else if (count >= 5) label = 'VIP Patron';
+  else label = 'Repeat Customer';
 
-  if (count === 1) {
-    return {
-      orderCountForCustomer: count,
-      isFirstOrder: true,
-      badge: '🌟 1st Order',
-      label: 'New Customer'
-    };
-  } else if (count === 2) {
-    return {
-      orderCountForCustomer: count,
-      isFirstOrder: false,
-      badge: '💖 2nd Order',
-      label: 'Returning Customer'
-    };
-  } else if (count === 3) {
-    return {
-      orderCountForCustomer: count,
-      isFirstOrder: false,
-      badge: '✨ 3rd Order',
-      label: 'Loyal Collector'
-    };
-  } else if (count >= 5) {
-    return {
-      orderCountForCustomer: count,
-      isFirstOrder: false,
-      badge: `👑 ${count}th Order`,
-      label: 'VIP Patron'
-    };
-  } else {
-    return {
-      orderCountForCustomer: count,
-      isFirstOrder: false,
-      badge: `⭐ ${count}th Order`,
-      label: 'Repeat Customer'
-    };
-  }
+  return {
+    orderCountForCustomer: count,
+    isFirstOrder: count === 1,
+    badge: `🛍️ ${count} Order${count === 1 ? '' : 's'}`,
+    label
+  };
 }
 
 /**

@@ -97,6 +97,9 @@ Hook & Chain Handcrafted Studio
 hookanchain@gmail.com
 `.trim();
 
+  const logoUrl = "https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/LOGO.jpg";
+  const iconUrl = "https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/ICON.jpg";
+
   const html = `
 <!DOCTYPE html>
 <html>
@@ -111,6 +114,18 @@ hookanchain@gmail.com
       <td align="center">
         <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e7e5e4; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
           
+          <!-- Logo Brand Header -->
+          <tr>
+            <td style="background-color: #ffffff; padding: 24px 32px; text-align: center; border-bottom: 1px solid #f5f5f4;">
+              <a href="#" style="text-decoration: none; display: inline-block;">
+                <img src="${logoUrl}" onerror="this.src='https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/logo.svg'" alt="Hook &amp; Chain" style="display: block; max-height: 52px; height: 52px; width: auto; margin: 0 auto; border: 0;" />
+              </a>
+              <div style="font-family: Georgia, serif; font-size: 13px; font-weight: 600; letter-spacing: 0.15em; color: #78350f; text-transform: uppercase; margin-top: 6px;">
+                Handcrafted Studio
+              </div>
+            </td>
+          </tr>
+
           <!-- Header Banner -->
           <tr>
             <td style="background-color: #78350f; padding: 28px 32px; text-align: left;">
@@ -193,12 +208,30 @@ hookanchain@gmail.com
                 </p>
               </div>
 
+              <!-- Live Order Progress Tracker Button -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 24px; text-align: center;">
+                <tr>
+                  <td align="center">
+                    <a href="https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/?mode=track&orderId=${order.id}" target="_blank" style="display: inline-block; background-color: #78350f; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 28px; border-radius: 10px; box-shadow: 0 2px 5px rgba(120,53,15,0.2);">
+                      🔍 Track Your Reservation &amp; Hold Live &rarr;
+                    </a>
+                    <p style="margin: 8px 0 0 0; font-size: 12px; color: #78716c;">
+                      Reference Code: <strong style="color: #1c1917; font-family: monospace;">#${orderRef}</strong>
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
             </td>
           </tr>
 
           <!-- Footer -->
           <tr>
             <td style="background-color: #fafaf9; border-top: 1px solid #e7e5e4; padding: 20px 32px; text-align: center;">
+              
+              <div style="margin-bottom: 12px;">
+                <img src="${iconUrl}" onerror="this.src='https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/icon.svg'" alt="H&C" style="display: inline-block; height: 32px; width: 32px; border-radius: 50%;" />
+              </div>
               <p style="margin: 0 0 4px 0; font-size: 13px; font-weight: 600; color: #44403c;">
                 Hook &amp; Chain Handcrafted Studio
               </p>
@@ -232,7 +265,8 @@ export function buildOwnerOrderNotification(
   order: Order,
   recipe?: Recipe,
   material?: Material,
-  ownerEmails: string[] = DEFAULT_OWNER_EMAILS
+  ownerEmails: string[] = DEFAULT_OWNER_EMAILS,
+  materials?: Material[]
 ): OwnerNotificationData {
   const isReadyMade = !recipe && Boolean(material) || order.notes?.toLowerCase().includes('ready-made') || order.yarnColorName === 'As Shown';
   const bagName = (order as any).bagName || recipe?.name || material?.name || 'Handcrafted Bag';
@@ -281,13 +315,45 @@ export function buildOwnerOrderNotification(
     ? '48-Hour Hold Reservation'
     : (isReadyMade ? 'Ready-Made Bag' : 'Custom Commission');
 
+  // Check material deficits for owner warning alert
+  let deficitAlertHtml = '';
+  let deficitAlertText = '';
+  if (recipe && materials && materials.length > 0) {
+    const materialsNeeded = order.actualMaterials || recipe.materials || [];
+    const missing: string[] = [];
+    materialsNeeded.forEach(rm => {
+      const mat = materials.find(m => m.id === rm.materialId);
+      if (mat) {
+        const availableStock = mat.stock || 0;
+        if (availableStock < rm.quantity) {
+          missing.push(`${mat.name} (Short by ${(rm.quantity - availableStock).toFixed(1)} ${mat.unit || 'units'})`);
+        }
+      } else {
+        missing.push(`Unknown Material: ${rm.materialId}`);
+      }
+    });
+    if (missing.length > 0) {
+      deficitAlertText = `⚠️ WARNING: This order has missing/deficit materials:\n${missing.map(m => `  - ${m}`).join('\n')}\n\n`;
+      deficitAlertHtml = `
+        <div style="background-color: #fef2f2; border: 1px solid #fca5a5; border-left: 4px solid #ef4444; border-radius: 8px; padding: 12px 16px; margin-bottom: 24px;">
+          <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #b91c1c; letter-spacing: 0.05em;">
+            ⚠️ Missing / Deficit Materials Alert
+          </p>
+          <ul style="margin: 0; padding-left: 20px; font-size: 13px; color: #991b1b; line-height: 1.5; margin-top: 6px;">
+            ${missing.map(m => `<li>${escapeHtml(m)}</li>`).join('')}
+          </ul>
+        </div>
+      `;
+    }
+  }
+
   const subject = isReservation
     ? `⏳ 48-Hour Hold Reservation (#${orderRef}): ${bagName} reserved by ${rawCustomerName}`
     : `🎉 New ${orderTypeTag} Order (#${orderRef}): ${bagName} by ${rawCustomerName}`;
 
   // Plain text email body
   const text = `
-========================================
+${deficitAlertText}========================================
 ${isReservation ? '⏳ NEW 48-HOUR HOLD RESERVATION — HOOK & CHAIN' : '✨ NEW ORDER RECEIVED — HOOK & CHAIN ✨'}
 ========================================
 
@@ -374,7 +440,7 @@ You can view, release, or finalize this reservation anytime inside your Hook & C
           <!-- Main Content Body -->
           <tr>
             <td style="padding: 28px 32px;">
-              
+              ${deficitAlertHtml}
               <!-- Customer Section -->
               <h2 style="margin: 0 0 12px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #78716c; font-weight: 700; border-bottom: 1px solid #f5f5f4; padding-bottom: 6px;">
                 👤 Customer Information
@@ -489,6 +555,300 @@ You can view, release, or finalize this reservation anytime inside your Hook & C
 
   return {
     to: ownerEmails,
+    subject,
+    text,
+    html
+  };
+}
+
+export function buildCustomerEmailHtml(bodyText: string): string {
+  const formattedBody = escapeHtml(bodyText).replace(/\n/g, '<br>');
+  const logoUrl = "https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/LOGO.jpg";
+  const iconUrl = "https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/ICON.jpg";
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Hook & Chain Atelier</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f5f5f4; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f5f5f4; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        <table width="100%" max-width="600" border="0" cellspacing="0" cellpadding="0" style="background-color: #ffffff; max-width: 600px; margin: 0 auto; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03); border: 1px solid #e7e5e4;">
+          <!-- Logo Brand Header -->
+          <tr>
+            <td style="background-color: #ffffff; padding: 24px 32px; text-align: center; border-bottom: 1px solid #f5f5f4;">
+              <a href="#" style="text-decoration: none; display: inline-block;">
+                <img src="${logoUrl}" onerror="this.src='https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/logo.svg'" alt="Hook &amp; Chain" style="display: block; max-height: 52px; height: 52px; width: auto; margin: 0 auto; border: 0;" />
+              </a>
+              <div style="font-family: Georgia, serif; font-size: 13px; font-weight: 600; letter-spacing: 0.15em; color: #78350f; text-transform: uppercase; margin-top: 6px;">
+                Handcrafted Studio
+              </div>
+            </td>
+          </tr>
+          <!-- Main Content Body -->
+          <tr>
+            <td style="padding: 32px; font-size: 15px; line-height: 1.6; color: #44403c;">
+              ${formattedBody}
+            </td>
+          </tr>
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #fafaf9; border-top: 1px solid #e7e5e4; padding: 24px 32px; text-align: center;">
+              
+              <div style="margin-bottom: 12px;">
+                <img src="${iconUrl}" onerror="this.src='https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/icon.svg'" alt="H&C" style="display: inline-block; height: 32px; width: 32px; border-radius: 50%;" />
+              </div>
+              <p style="margin: 0 0 12px 0; font-size: 13px; color: #78716c; font-weight: 600;">
+                Thank you for supporting handmade craftsmanship!
+              </p>
+              <p style="margin: 0; font-size: 12px; color: #a8a29e;">
+                &copy; ${new Date().getFullYear()} Hook & Chain Atelier. All rights reserved.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+/**
+ * Builds a rich, professional HTML email for standard order placement confirmations
+ * featuring the business logo and formatted order receipt details.
+ */
+export function buildCustomerOrderConfirmationEmail(
+  order: Order,
+  recipe?: Recipe,
+  material?: Material
+): CustomerNotificationData {
+  const isReadyMade = !recipe && Boolean(material) || order.notes?.toLowerCase().includes('ready-made') || order.yarnColorName === 'As Shown';
+  const bagName = (order as any).bagName || recipe?.name || material?.name || 'Handcrafted Bag';
+  const orderRef = (order.id || '').slice(-6).toUpperCase();
+  const rawCustomerName = order.customerName?.trim() || 'Valued Customer';
+  const customerName = escapeHtml(rawCustomerName);
+  const customerEmail = order.customerEmail?.trim() || (order.customerContact?.includes('@') ? order.customerContact.trim() : '');
+
+  const colorway = order.yarnColorName || (order as any).yarnColor || (isReadyMade ? 'As Shown' : 'Custom Selection');
+  const isShipping = order.deliveryMethod === 'shipping';
+  const shippingFee = Number(order.shippingFee) || (isShipping ? 10 : 0);
+
+  let basePrice = 0;
+  if (order.customPrice !== undefined && order.customPrice !== null) {
+    basePrice = Number(order.customPrice);
+  } else if (material) {
+    basePrice = (material.retailSurcharge || 0) + (material.unitCost || 0);
+  } else if (recipe?.retailPrice) {
+    basePrice = typeof recipe.retailPrice === 'number' ? recipe.retailPrice : (parseFloat(String(recipe.retailPrice)) || 0);
+  }
+  const totalPrice = basePrice + shippingFee;
+
+  const subject = `🧶 Order Confirmed: Your handcrafted ${bagName} is in our queue!`;
+
+  const text = `
+========================================
+🧶 ORDER PLACED SUCCESSFULLY
+========================================
+
+Hi ${rawCustomerName},
+
+Thank you for your order with Hook & Chain! We are thrilled to handcrafted your customized piece.
+
+ORDER SUMMARY:
+• Order Reference: #${orderRef}
+• Bag Model: ${bagName}
+• Colorway: ${colorway}
+• Fulfillment: ${isShipping ? 'Shipping (+$10.00 Flat Rate)' : 'Local Pickup (Free)'}
+• Total Cost: $${totalPrice.toFixed(2)}
+
+${order.notes ? `YOUR NOTES:\n"${order.notes}"\n` : ''}
+We take pride in every single stitch. We will automatically notify you with another email update as soon as we start crocheting your bag!
+
+If you have any questions or need to make adjustments, reply to this email!
+
+With care,
+Hook & Chain Handcrafted Studio
+hookanchain@gmail.com
+`.trim();
+
+  const logoUrl = "https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/LOGO.jpg";
+  const iconUrl = "https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/ICON.jpg";
+
+  const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f7f6f4; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #292524; -webkit-font-smoothing: antialiased;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f7f6f4; padding: 24px 12px;">
+    <tr>
+      <td align="center">
+        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; background-color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e7e5e4; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+          
+          <!-- Logo Brand Header -->
+          <tr>
+            <td style="background-color: #ffffff; padding: 24px 32px; text-align: center; border-bottom: 1px solid #f5f5f4;">
+              <a href="#" style="text-decoration: none; display: inline-block;">
+                <img src="${logoUrl}" onerror="this.src='https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/logo.svg'" alt="Hook &amp; Chain" style="display: block; max-height: 52px; height: 52px; width: auto; margin: 0 auto; border: 0;" />
+              </a>
+              <div style="font-family: Georgia, serif; font-size: 13px; font-weight: 600; letter-spacing: 0.15em; color: #78350f; text-transform: uppercase; margin-top: 6px;">
+                Handcrafted Studio
+              </div>
+            </td>
+          </tr>
+
+          <!-- Banner -->
+          <tr>
+            <td style="background-color: #1c1917; padding: 28px 32px; text-align: left;">
+              <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td>
+                    <span style="display: inline-block; background-color: #fde68a; color: #78350f; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 10px; border-radius: 6px; margin-bottom: 8px;">
+                      Order Received
+                    </span>
+                    <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 700; letter-spacing: -0.02em;">
+                      Your Order is Confirmed!
+                    </h1>
+                    <p style="margin: 4px 0 0 0; color: #d6d3d1; font-size: 13px;">
+                      Reference ID: <strong style="color: #ffffff;">#${orderRef}</strong> &bull; Thank you for your support
+                    </p>
+                  </td>
+                  <td align="right" style="vertical-align: top;">
+                    <span style="font-size: 34px;">🧶</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main Content Body -->
+          <tr>
+            <td style="padding: 28px 32px;">
+              <p style="margin: 0 0 16px 0; font-size: 15px; line-height: 1.5; color: #44403c;">
+                Hi <strong>${customerName}</strong>,
+              </p>
+              <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #57534e;">
+                Thank you so much for shopping with us! We have received your order for the handcrafted <strong>${escapeHtml(bagName)}</strong>. We're getting our yarn and crochet hooks ready to weave your bag to absolute perfection.
+              </p>
+
+              <!-- Progress Workflow Tracker -->
+              <div style="background-color: #fafaf9; border: 1px solid #e7e5e4; border-radius: 12px; padding: 16px 20px; margin-bottom: 24px; text-align: center;">
+                <table width="100%" border="0" cellspacing="0" cellpadding="0">
+                  <tr>
+                    <td align="center" style="width: 25%;">
+                      <div style="width: 24px; height: 24px; line-height: 24px; border-radius: 50%; background-color: #78350f; color: #ffffff; font-size: 11px; font-weight: bold; margin-bottom: 6px;">1</div>
+                      <span style="font-size: 11px; font-weight: 700; color: #78350f;">Placed</span>
+                    </td>
+                    <td style="vertical-align: middle; padding-bottom: 18px;"><div style="height: 2px; background-color: #e7e5e4;"></div></td>
+                    <td align="center" style="width: 25%;">
+                      <div style="width: 24px; height: 24px; line-height: 24px; border-radius: 50%; background-color: #e7e5e4; color: #78716c; font-size: 11px; font-weight: bold; margin-bottom: 6px;">2</div>
+                      <span style="font-size: 11px; font-weight: 500; color: #78716c;">Crocheting</span>
+                    </td>
+                    <td style="vertical-align: middle; padding-bottom: 18px;"><div style="height: 2px; background-color: #e7e5e4;"></div></td>
+                    <td align="center" style="width: 25%;">
+                      <div style="width: 24px; height: 24px; line-height: 24px; border-radius: 50%; background-color: #e7e5e4; color: #78716c; font-size: 11px; font-weight: bold; margin-bottom: 6px;">3</div>
+                      <span style="font-size: 11px; font-weight: 500; color: #78716c;">Finished</span>
+                    </td>
+                  </tr>
+                </table>
+              </div>
+
+              <!-- Bag Details Box -->
+              <div style="background-color: #fafaf9; border: 1px solid #e7e5e4; border-radius: 12px; padding: 18px 20px; margin-bottom: 24px;">
+                <h3 style="margin: 0 0 12px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #78716c; font-weight: 700; border-bottom: 1px solid #e7e5e4; padding-bottom: 6px;">
+                  👜 Order Details
+                </h3>
+                <table width="100%" border="0" cellspacing="0" cellpadding="0" style="font-size: 14px;">
+                  <tr>
+                    <td style="padding: 5px 0; color: #78716c; width: 140px;">Bag Model:</td>
+                    <td style="padding: 5px 0; color: #1c1917; font-weight: 700;">${escapeHtml(bagName)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 5px 0; color: #78716c;">Colorway:</td>
+                    <td style="padding: 5px 0; color: #1c1917; font-weight: 600;">${escapeHtml(colorway)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 5px 0; color: #78716c;">Fulfillment:</td>
+                    <td style="padding: 5px 0; color: #1c1917; font-weight: 600;">
+                      ${isShipping ? '🚚 Shipping (+$10.00 Flat Rate)' : '🛍️ Local Pickup (Free)'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 8px 0 0 0; color: #78716c; font-weight: 600; border-top: 1px dashed #e7e5e4;">Total Cost:</td>
+                    <td style="padding: 8px 0 0 0; color: #78350f; font-weight: 800; font-size: 16px; border-top: 1px dashed #e7e5e4;">
+                      $${totalPrice.toFixed(2)}
+                    </td>
+                  </tr>
+                </table>
+              </div>
+
+              ${order.notes ? `
+              <!-- Notes -->
+              <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 14px 18px; margin-bottom: 20px; font-style: italic;">
+                <p style="margin: 0 0 4px 0; font-size: 11px; font-weight: 700; color: #92400e; text-transform: uppercase;">Your Notes:</p>
+                <p style="margin: 0; font-size: 13px; color: #78350f;">"${escapeHtml(order.notes)}"</p>
+              </div>` : ''}
+
+              <!-- What's next info card -->
+              <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 14px 18px; margin-bottom: 20px;">
+                <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700; color: #1e40af; text-transform: uppercase; letter-spacing: 0.05em;">
+                  ✨ Handcrafting Quality
+                </p>
+                <p style="margin: 0; font-size: 13px; color: #1e3a8a; line-height: 1.5;">
+                  We craft each piece stitch-by-stitch to ensure robust, luxury durability. We will email you automatically once we begin working on your piece and when it is finished!
+                </p>
+              </div>
+
+              <!-- Live Order Progress Tracker Button -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 24px; text-align: center;">
+                <tr>
+                  <td align="center">
+                    <a href="https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/?mode=track&orderId=${order.id}" target="_blank" style="display: inline-block; background-color: #1c1917; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 14px 28px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.15);">
+                      🔍 Track Your Order Live &rarr;
+                    </a>
+                    <p style="margin: 8px 0 0 0; font-size: 12px; color: #78716c;">
+                      Order Reference: <strong style="color: #1c1917; font-family: monospace;">#${orderRef}</strong>
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color: #fafaf9; border-top: 1px solid #e7e5e4; padding: 20px 32px; text-align: center;">
+              
+              <div style="margin-bottom: 12px;">
+                <img src="${iconUrl}" onerror="this.src='https://ais-dev-bbr3tiojen6w2sctdfavxa-154756525770.us-west2.run.app/icon.svg'" alt="H&C" style="display: inline-block; height: 32px; width: 32px; border-radius: 50%;" />
+              </div>
+              <p style="margin: 0 0 4px 0; font-size: 13px; font-weight: 600; color: #44403c;">
+                Hook &amp; Chain Handcrafted Studio
+              </p>
+              <p style="margin: 0; font-size: 12px; color: #a8a29e;">
+                Questions or changes? Simply reply to this email or contact <a href="mailto:hookanchain@gmail.com" style="color: #78350f; text-decoration: none; font-weight: 600;">hookanchain@gmail.com</a>
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+`.trim();
+
+  return {
+    to: customerEmail,
     subject,
     text,
     html

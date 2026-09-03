@@ -20,7 +20,8 @@ import {
   Package,
   Bell,
   Sparkles,
-  Lock
+  Lock,
+  Users
 } from 'lucide-react';
 import { useAppContext } from '../store';
 import { useDevice } from '../utils/useDevice';
@@ -34,13 +35,17 @@ interface SidebarProps {
 }
 
 export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
-  const { materials, exportBackup, lastBackupTime, openRestoreModal, vipSubscribers, logoutAdmin } = useAppContext();
+  const { materials, orders, exportBackup, lastBackupTime, openRestoreModal, vipSubscribers, logoutAdmin, customers } = useAppContext();
   const { currentColors, mode } = useTheme();
   const device = useDevice();
   const [justSaved, setJustSaved] = useState(false);
   const [copiedStoreLink, setCopiedStoreLink] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
+
+  const activeOrdersCount = (orders || []).filter(
+    o => o.status !== 'Paid & Complete' && (o.status as string) !== 'Completed'
+  ).length;
 
   const readyMadeStockCount = materials
     .filter(m => m.category === 'Ready-Made Bags' || m.unit === 'bags')
@@ -67,6 +72,7 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
     { id: 'materials', label: 'Materials', icon: Scissors },
     { id: 'recipes', label: 'Recipes', icon: BookHeart },
     { id: 'orders', label: 'Orders', icon: Package },
+    { id: 'customers', label: 'Customers', icon: Users, badge: customers?.length > 0 ? customers.length : undefined },
     { id: 'customer-portal', label: 'Customer Form', icon: Globe },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ];
@@ -229,6 +235,72 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
           </div>
         </div>
       )}
+      {/* Native Mobile / iPhone Bottom Navigation Bar */}
+      <nav 
+        aria-label="Mobile Navigation Bar"
+        className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-stone-900/95 backdrop-blur-md border-t border-stone-800 flex items-center justify-around z-40 px-1 select-none"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      >
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex flex-col items-center justify-center flex-1 py-1 cursor-pointer transition-colors ${
+            activeTab === 'dashboard' ? 'text-amber-400 font-semibold' : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <LayoutDashboard size={20} />
+          <span className="text-[10px] mt-0.5">Overview</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('orders')}
+          className={`flex flex-col items-center justify-center flex-1 py-1 cursor-pointer transition-colors relative ${
+            activeTab === 'orders' ? 'text-amber-400 font-semibold' : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <div className="relative">
+            <Package size={20} />
+            {activeOrdersCount > 0 && (
+              <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-stone-950 text-[9px] font-black flex items-center justify-center">
+                {activeOrdersCount}
+              </span>
+            )}
+          </div>
+          <span className="text-[10px] mt-0.5">Orders</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('materials')}
+          className={`flex flex-col items-center justify-center flex-1 py-1 cursor-pointer transition-colors ${
+            activeTab === 'materials' ? 'text-amber-400 font-semibold' : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <Scissors size={20} />
+          <span className="text-[10px] mt-0.5">Materials</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('recipes')}
+          className={`flex flex-col items-center justify-center flex-1 py-1 cursor-pointer transition-colors ${
+            activeTab === 'recipes' ? 'text-amber-400 font-semibold' : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <BookHeart size={20} />
+          <span className="text-[10px] mt-0.5">Recipes</span>
+        </button>
+
+        <button
+          onClick={() => setMobileDrawerOpen(true)}
+          className={`flex flex-col items-center justify-center flex-1 py-1 cursor-pointer transition-colors ${
+            ['customers', 'ready-made', 'vip-drops', 'customer-portal', 'settings'].includes(activeTab)
+              ? 'text-amber-400 font-semibold'
+              : 'text-stone-400 hover:text-stone-200'
+          }`}
+          title="Open studio menu for customers, ready-made shop, settings"
+        >
+          <Menu size={20} />
+          <span className="text-[10px] mt-0.5">More</span>
+        </button>
+      </nav>
 
       {/* Desktop / iPad Landscape Sidebar */}
       <aside 

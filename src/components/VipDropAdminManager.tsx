@@ -677,7 +677,7 @@ export function VipDropAdminManager() {
               </div>
               <div className="space-y-1.5 md:col-span-2">
                 <label className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
-                  Instagram Live Widget Embed Code (Elfsight, etc.)
+                  Instagram Live Widget Embed Code (Primary)
                 </label>
                 <textarea
                   value={socialBrandConfig.instagramWidgetCode || ''}
@@ -686,6 +686,36 @@ export function VipDropAdminManager() {
                   rows={2}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-xs font-mono focus:ring-2 focus:ring-amber-500"
                 />
+              </div>
+              <div className="space-y-1.5 md:col-span-2 mt-2">
+                <label className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">
+                  Instagram Live Widget Embed Code (Fallback)
+                </label>
+                <textarea
+                  value={socialBrandConfig.fallbackInstagramWidgetCode || ''}
+                  onChange={e => updateSocialBrandConfig({ fallbackInstagramWidgetCode: e.target.value })}
+                  placeholder='Paste your secondary <iframe> or <script> widget code here...'
+                  rows={2}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-950 text-xs font-mono focus:ring-2 focus:ring-amber-500"
+                />
+                <div className="flex items-center gap-2 mt-2">
+                  <span className="text-xs text-stone-600 dark:text-stone-400 font-semibold">Active Widget:</span>
+                  <button
+                    type="button"
+                    onClick={() => updateSocialBrandConfig({ activeWidget: 'primary' })}
+                    className={`px-3 py-1 rounded-lg text-[10px] font-bold uppercase transition-colors ${socialBrandConfig.activeWidget !== 'fallback' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-stone-100 text-stone-500'}`}
+                  >
+                    Primary
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateSocialBrandConfig({ activeWidget: 'fallback' })}
+                    className={`px-3 py-1 rounded-lg text-[10px] font-bold uppercase transition-colors ${socialBrandConfig.activeWidget === 'fallback' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-stone-100 text-stone-500'}`}
+                  >
+                    Fallback
+                  </button>
+                </div>
+                <p className="text-[10px] text-stone-400">If your primary widget runs out of monthly views, you can activate the fallback widget here.</p>
               </div>
               <div className="space-y-1.5 md:col-span-2 mt-4 pt-4 border-t border-stone-200 dark:border-stone-800">
                 <label className="text-[11px] font-bold text-stone-500 uppercase tracking-wider">

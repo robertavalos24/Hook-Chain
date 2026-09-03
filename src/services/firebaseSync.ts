@@ -16,6 +16,7 @@ export interface FirebaseSyncData {
   materials: any[];
   recipes: any[];
   orders: any[];
+  customers: any[];
   vipSubscribers: any[];
   socialPosts: any[];
   bagPhotos?: {
@@ -56,13 +57,14 @@ function handleFirebaseError(err: any, context: string) {
 
 export async function fetchFromFirebase(): Promise<FirebaseSyncData> {
   if (isFirestoreQuotaExhausted) {
-    return { materials: [], recipes: [], orders: [], vipSubscribers: [], socialPosts: [], bagPhotos: null, settings: null };
+    return { materials: [], recipes: [], orders: [], customers: [], vipSubscribers: [], socialPosts: [], bagPhotos: null, settings: null };
   }
 
-  const [matsSnap, recsSnap, ordsSnap, vipSnap, socialSnap, bagPhotosSnap, settingsSnap] = await Promise.all([
+  const [matsSnap, recsSnap, ordsSnap, custsSnap, vipSnap, socialSnap, bagPhotosSnap, settingsSnap] = await Promise.all([
     getDocs(collections.materials).catch((err) => { handleFirebaseError(err, 'fetch materials'); return null; }),
     getDocs(collections.recipes).catch((err) => { handleFirebaseError(err, 'fetch recipes'); return null; }),
     getDocs(collections.orders).catch((err) => { handleFirebaseError(err, 'fetch orders'); return null; }),
+    getDocs(collections.customers).catch((err) => { handleFirebaseError(err, 'fetch customers'); return null; }),
     getDocs(collections.vipSubscribers).catch((err) => { handleFirebaseError(err, 'fetch vipSubscribers'); return null; }),
     getDocs(collections.socialPosts).catch((err) => { handleFirebaseError(err, 'fetch socialPosts'); return null; }),
     getDoc(doc(db, 'bagPhotos', 'registry')).catch((err) => { handleFirebaseError(err, 'fetch bagPhotos'); return null; }),
@@ -73,6 +75,7 @@ export async function fetchFromFirebase(): Promise<FirebaseSyncData> {
     materials: matsSnap ? matsSnap.docs.map(d => ({ ...d.data(), id: d.id })) : [],
     recipes: recsSnap ? recsSnap.docs.map(d => ({ ...d.data(), id: d.id })) : [],
     orders: ordsSnap ? ordsSnap.docs.map(d => ({ ...d.data(), id: d.id })) : [],
+    customers: custsSnap ? custsSnap.docs.map(d => ({ ...d.data(), id: d.id })) : [],
     vipSubscribers: vipSnap ? vipSnap.docs.map(d => ({ ...d.data(), id: d.id })) : [],
     socialPosts: socialSnap ? socialSnap.docs.map(d => ({ ...d.data(), id: d.id })) : [],
     bagPhotos: bagPhotosSnap && bagPhotosSnap.exists() ? bagPhotosSnap.data() as any : null,
@@ -112,6 +115,7 @@ export function subscribeToFirebase(callbacks: {
   onMaterials?: (materials: any[]) => void;
   onRecipes?: (recipes: any[]) => void;
   onOrders?: (orders: any[]) => void;
+  onCustomers?: (customers: any[]) => void;
   onVipSubscribers?: (vip: any[]) => void;
   onSocialPosts?: (posts: any[]) => void;
   onBagPhotos?: (photos: any) => void;
@@ -166,6 +170,15 @@ export function subscribeToFirebase(callbacks: {
       );
     }
 
+    if (callbacks.onCustomers) {
+      unsubscribers.push(
+        onSnapshot(collections.customers, (snap) => {
+          const custs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+          callbacks.onCustomers?.(custs);
+        }, (err) => handleListenerError(err, 'customers'))
+      );
+    }
+
     if (callbacks.onVipSubscribers) {
       unsubscribers.push(
         onSnapshot(collections.vipSubscribers, (snap) => {
@@ -200,13 +213,31 @@ export function subscribeToFirebase(callbacks: {
   return cleanupAll;
 }
 
+
+/**
+ * Strip undefined values to prevent Firebase WriteBatch errors.
+ */
+function sanitizeForFirebase(obj: any): any {
+  if (obj === undefined) return null;
+  if (obj === null || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(sanitizeForFirebase);
+  const result: any = {};
+  for (const key in obj) {
+    if (obj[key] !== undefined) {
+      result[key] = sanitizeForFirebase(obj[key]);
+    }
+  }
+  return result;
+}
+
 export async function pushToFirebase(
   materials: any[], 
   recipes: any[], 
   orders: any[], 
   vipSubscribers: any[], 
   socialPosts: any[],
-  extraSettings?: any
+  extraSettings?: any,
+  customers?: any[]
 ) {
   if (isFirestoreQuotaExhausted) {
     throw new Error('Firestore daily quota limit reached. Data is saved locally in browser memory.');
@@ -216,6 +247,7 @@ export async function pushToFirebase(
     ...materials.map(m => ({ ref: doc(collections.materials, String(m.id)), data: { ...m } })),
     ...recipes.map(r => ({ ref: doc(collections.recipes, String(r.id)), data: { ...r } })),
     ...orders.map(o => ({ ref: doc(collections.orders, String(o.id)), data: { ...o } })),
+    ...(customers || []).map(c => ({ ref: doc(collections.customers, String(c.id)), data: { ...c } })),
     ...vipSubscribers.map(v => ({ ref: doc(collections.vipSubscribers, String(v.id)), data: { ...v } })),
     ...socialPosts.map(s => ({ ref: doc(collections.socialPosts, String(s.id)), data: { ...s } }))
   ];
@@ -223,7 +255,7 @@ export async function pushToFirebase(
   if (extraSettings) {
     allDocs.push({
       ref: doc(db, 'settings', 'studioConfig'),
-      data: { ...extraSettings, lastUpdated: new Date().toISOString() }
+      data: sanitizeForFirebase({ ...extraSettings, lastUpdated: new Date().toISOString() })
     });
   }
 
@@ -236,7 +268,7 @@ export async function pushToFirebase(
     for (const chunk of chunks) {
       const batch = writeBatch(db);
       for (const item of chunk) {
-        batch.set(item.ref, item.data, { merge: true });
+        batch.set(item.ref, sanitizeForFirebase(item.data), { merge: true });
       }
       await batch.commit();
     }
@@ -249,6 +281,7 @@ export async function pushToFirebase(
     materialsCount: materials.length,
     recipesCount: recipes.length,
     ordersCount: orders.length,
+    customersCount: (customers || []).length,
     vipCount: vipSubscribers.length,
     socialCount: socialPosts.length
   };
@@ -257,7 +290,7 @@ export async function pushToFirebase(
 export async function saveDocument(collectionName: string, id: string, data: any) {
   if (isFirestoreQuotaExhausted) return;
   try {
-    await setDoc(doc(db, collectionName, id), data, { merge: true });
+    await setDoc(doc(db, collectionName, id), sanitizeForFirebase(data), { merge: true });
   } catch (err) {
     handleFirebaseError(err, `save doc in ${collectionName}/${id}`);
   }

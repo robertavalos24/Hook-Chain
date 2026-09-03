@@ -33,7 +33,9 @@ import {
   getReadyMadeBagPhoto, 
   removeReadyMadeBagPhoto, 
   cleanImageUrl, 
-  handleImageErrorFallback 
+  handleImageErrorFallback,
+  getReadyMadeMultiPhotos,
+  saveReadyMadeMultiPhotos
 } from '../utils/bagPhotoRegistry';
 import { BagPhotoPickerModal, SelectablePhotoItem } from './BagPhotoPickerModal';
 
@@ -68,6 +70,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
   const [cogsInput, setCogsInput] = useState('');
   const [stock, setStock] = useState('1');
   const [imageUrl, setImageUrl] = useState('');
+  const [galleryUrls, setGalleryUrls] = useState<string[]>([]);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [isPhotoPickerOpen, setIsPhotoPickerOpen] = useState(false);
   const [showDeductPrompt, setShowDeductPrompt] = useState(false);
@@ -247,6 +250,8 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
         setStock(editingMaterial.stock?.toString() || '1');
         const storedPhoto = getReadyMadeBagPhoto(editingMaterial.id, editingMaterial.name);
         setImageUrl(storedPhoto || editingMaterial.imageUrl || '');
+        const storedGallery = getReadyMadeMultiPhotos(editingMaterial.id);
+        setGalleryUrls(storedGallery || []);
         
         // Infer retailType
         const editNameLower = (editingMaterial.name || '').toLowerCase();
@@ -366,6 +371,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
         setCogsInput('');
         setStock('1');
         setImageUrl('');
+        setGalleryUrls([]);
         setUsedMaterials([]);
       }
     }
@@ -582,6 +588,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
         brandPremium: hasPremiumMaterials ? yarnPremium : 0,
         description: generatedDescription,
         imageUrl: finalImageUrl,
+        galleryImages: galleryUrls,
         retailType: retailType,
         usedMaterials: usedMaterials,
       });
@@ -598,6 +605,7 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
         brandPremium: hasPremiumMaterials ? yarnPremium : 0,
         description: generatedDescription,
         imageUrl: finalImageUrl,
+        galleryImages: galleryUrls,
         lowStockThreshold: 0,
         retailType: retailType,
         usedMaterials: usedMaterials,
@@ -1140,6 +1148,52 @@ export function ReadyMadeBagModal({ isOpen, onClose, onSaveSuccess, editingMater
                   className="flex-1 bg-transparent border-b border-stone-200 focus:border-stone-500 outline-none text-stone-700 px-1 py-0.5 text-xs font-medium"
                 />
               </div>
+
+              {/* Gallery Images */}
+              <div className="flex flex-col gap-2 border-t border-stone-100 pt-4 mt-4">
+                <label className="text-xs font-bold text-stone-700 flex items-center gap-1.5">
+                  <Layers size={14} className="text-stone-400" />
+                  Additional Gallery Photos (Angles)
+                </label>
+                
+                <div className="flex flex-wrap gap-2">
+                  {galleryUrls.map((url, idx) => (
+                    <div key={idx} className="relative w-16 h-16 rounded-lg border border-stone-200 overflow-hidden group bg-white">
+                      <img src={cleanImageUrl(url)} className="w-full h-full object-cover" />
+                      <button 
+                        type="button" 
+                        onClick={() => setGalleryUrls(prev => prev.filter((_, i) => i !== idx))} 
+                        className="absolute inset-0 bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        title="Remove photo"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Paste additional Cloudinary / image URL here and press Enter"
+                    className="flex-1 bg-stone-50 border border-stone-200 rounded-lg px-3 py-1.5 text-xs focus:border-amber-400 outline-none"
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const val = e.currentTarget.value.trim();
+                        if (val) {
+                          setGalleryUrls(prev => [...prev, val]);
+                          e.currentTarget.value = '';
+                        }
+                      }
+                    }}
+                  />
+                </div>
+                <p className="text-[10px] text-stone-500 leading-tight">
+                  You can add multiple photos of different angles here. They will be displayed in the customer portal gallery.
+                </p>
+              </div>
+
             </div>
 
           </form>

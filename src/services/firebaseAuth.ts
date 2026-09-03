@@ -63,6 +63,13 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     return { user: result.user, accessToken: credential.accessToken };
   } catch (error: any) {
     console.error('Sign in error:', error);
+    if (error.code === 'auth/unauthorized-domain') {
+      alert(`Firebase Auth Error: The domain ${window.location.hostname} is not authorized.\n\nTo fix this for the live version, please add this domain to the Authorized Domains list in your Firebase Console -> Authentication -> Settings.`);
+    } else if (error.code === 'auth/popup-closed-by-user') {
+      console.log('Popup closed by user.');
+    } else {
+      alert(`Sign-in failed: ${error.message}\n\nIf you are on the live version, please ensure the domain ${window.location.hostname} is added to your Firebase Auth Authorized Domains.`);
+    }
     throw error;
   } finally {
     isSigningIn = false;

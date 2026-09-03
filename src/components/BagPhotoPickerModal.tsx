@@ -23,12 +23,14 @@ import {
   loadStoredReadyMadePhotos,
   saveReadyMadeBagPhoto,
   removeReadyMadeBagPhotoByKey,
+  removeReadyMadeBagPhoto,
   cleanImageUrl, 
   handleImageErrorFallback,
   isUserUploadedPhoto
 } from '../utils/bagPhotoRegistry';
 import { compressAndReadImage } from '../utils/imageUtils';
 import { Material, Recipe } from '../types';
+import { useAppContext } from '../store';
 
 export interface SelectablePhotoItem {
   id: string;
@@ -67,6 +69,7 @@ export function BagPhotoPickerModal({
   materials = [],
   recipes = []
 }: BagPhotoPickerModalProps) {
+  const { updateMaterial, updateRecipe } = useAppContext();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedColor, setSelectedColor] = useState<string>('All');
@@ -326,8 +329,40 @@ export function BagPhotoPickerModal({
   const handleDeletePhoto = (e: React.MouseEvent, photo: SelectablePhotoItem) => {
     e.stopPropagation();
     if (photo.source === 'custom') {
-      setUploadedPhotos(prev => prev.filter(p => p.url !== photo.url));
+      if (photo.id.startsWith('mat-')) {
+        const materialId = photo.key;
+        const mat = materials.find(m => m.id === materialId);
+        if (mat) {
+          const cleanPhotoUrl = cleanImageUrl(photo.url);
+          const isMainImage = cleanImageUrl(mat.imageUrl) === cleanPhotoUrl;
+          
+          let updatedGallery = mat.galleryImages || [];
+          if (updatedGallery.length > 0) {
+            updatedGallery = updatedGallery.filter(url => cleanImageUrl(url) !== cleanPhotoUrl);
+          }
+          
+          updateMaterial(materialId, {
+            imageUrl: isMainImage ? '' : mat.imageUrl,
+            galleryImages: updatedGallery
+          });
+          
+          removeReadyMadeBagPhoto(materialId, mat.name);
+        }
+      } else {
+        setUploadedPhotos(prev => prev.filter(p => p.url !== photo.url));
+      }
       if (selectedUrl === photo.url) setSelectedUrl('');
+      setRefreshTrigger(prev => prev + 1);
+    } else if (photo.source === 'recipe') {
+      const recipeId = photo.key;
+      const rec = recipes.find(r => r.id === recipeId);
+      if (rec) {
+        updateRecipe(recipeId, {
+          imageUrl: ''
+        });
+      }
+      if (selectedUrl === photo.url) setSelectedUrl('');
+      setRefreshTrigger(prev => prev + 1);
     } else if (photo.source === 'ready-made-upload') {
       removeReadyMadeBagPhotoByKey(photo.key);
       if (selectedUrl === photo.url) setSelectedUrl('');
@@ -572,7 +607,7 @@ export function BagPhotoPickerModal({
                       )}
 
                       {/* Delete Button (Top Right) */}
-                      {(photo.source === 'custom' || photo.source === 'ready-made-upload') && (
+                      {(photo.source === 'custom' || photo.source === 'ready-made-upload' || photo.source === 'recipe') && (
                         <button
                           type="button"
                           onClick={(e) => handleDeletePhoto(e, photo)}

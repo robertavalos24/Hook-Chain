@@ -17,7 +17,8 @@ import {
   AlertTriangle,
   Copy,
   Search,
-  BookOpen
+  BookOpen,
+  ArrowLeft
 } from 'lucide-react';
 import { Recipe, RecipeMaterial, Material } from '../types';
 import { compressAndReadImage } from '../utils/imageUtils';
@@ -75,6 +76,10 @@ export function Recipes() {
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
+  const [selectedFamilyView, setSelectedFamilyView] = useState<string | null>(null);
+  const [syncToFamily, setSyncToFamily] = useState(false);
+
+
   const [name, setName] = useState('');
   const [retailPrice, setRetailPrice] = useState('');
   const [notes, setNotes] = useState('');
@@ -89,6 +94,7 @@ export function Recipes() {
 
   // Image State
   const [imageUrl, setImageUrl] = useState('');
+  const [galleryImages, setGalleryImages] = useState<string[]>([]);
   const [isPhotoPickerOpen, setIsPhotoPickerOpen] = useState(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
   const [recipeToDelete, setRecipeToDelete] = useState<Recipe | null>(null);
@@ -159,6 +165,15 @@ export function Recipes() {
   const activeCount = useMemo(() => recipes.filter(r => !r.isHidden).length, [recipes]);
   const hiddenCount = useMemo(() => recipes.filter(r => Boolean(r.isHidden)).length, [recipes]);
 
+  const getFamilyName = (recipeName: string) => {
+    if (!recipeName) return 'Other';
+    const n = recipeName.toLowerCase();
+    if (n.includes('chelsea')) return 'Chelsea';
+    if (n.includes('sam') || n.includes('clutch')) return 'Sam Clutch';
+    return recipeName.split(/(w\/|with)/i)[0].trim();
+  };
+
+
   const displayedRecipes = useMemo(() => {
     let list = recipes;
     if (filterMode === 'active') {
@@ -174,6 +189,16 @@ export function Recipes() {
 
     return [...list].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
   }, [recipes, filterMode, searchQuery]);
+  const families = useMemo(() => {
+    const map = new Map<string, Recipe[]>();
+    displayedRecipes.forEach(r => {
+      const base = getFamilyName(r.name);
+      if (!map.has(base)) map.set(base, []);
+      map.get(base)!.push(r);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [displayedRecipes]);
+
 
   // Handle Cover Image Upload
   const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -226,28 +251,43 @@ export function Recipes() {
       : (craftableMaterials[0]?.id ? [{ materialId: craftableMaterials[0].id, quantity: 1.5 }] : []);
 
     const finalImageUrl = cleanImageUrl(imageUrl) || undefined;
+    const finalGalleryImages = galleryImages.map(url => cleanImageUrl(url)).filter(Boolean);
+    const finalRecipeData = {
+      name: name.trim(),
+      retailPrice: validRetailPrice,
+      materials: finalMaterials,
+      notes: notes.trim(),
+      isHidden,
+      isLocked,
+      imageUrl: finalImageUrl,
+      galleryImages: finalGalleryImages
+    };
 
     if (editingId) {
-      updateRecipe(editingId, {
-        name: name.trim(),
-        retailPrice: validRetailPrice,
-        materials: finalMaterials,
-        notes: notes.trim(),
-        isHidden,
-        isLocked,
-        imageUrl: finalImageUrl
-      });
+      updateRecipe(editingId, finalRecipeData);
+      
+      if (syncToFamily) {
+        const familyBase = getFamilyName(finalRecipeData.name);
+        recipes.forEach(r => {
+          if (r.id !== editingId && getFamilyName(r.name) === familyBase) {
+            updateRecipe(r.id, { materials: finalMaterials });
+          }
+        });
+      }
+
       setSaveSuccessMessage(`Recipe "${name.trim()}" updated successfully! (Price: $${validRetailPrice.toFixed(2)})`);
     } else {
-      addRecipe({
-        name: name.trim(),
-        retailPrice: validRetailPrice,
-        materials: finalMaterials,
-        notes: notes.trim(),
-        isHidden,
-        isLocked,
-        imageUrl: finalImageUrl
-      });
+      addRecipe(finalRecipeData);
+      
+      if (syncToFamily) {
+        const familyBase = getFamilyName(finalRecipeData.name);
+        recipes.forEach(r => {
+          if (getFamilyName(r.name) === familyBase) {
+            updateRecipe(r.id, { materials: finalMaterials });
+          }
+        });
+      }
+
       setSaveSuccessMessage(`Recipe "${name.trim()}" created successfully! (Price: $${validRetailPrice.toFixed(2)})`);
     }
 
@@ -259,6 +299,7 @@ export function Recipes() {
     setEditingId(null);
     setName(recipe.name + ' (Copy)');
     setImageUrl(recipe.imageUrl || '');
+    setGalleryImages(recipe.galleryImages || []);
     const cleanRecipeMats = (recipe.materials && recipe.materials.length > 0)
       ? recipe.materials
           .filter(m => {
@@ -291,6 +332,7 @@ export function Recipes() {
     setIsHidden(Boolean(recipe.isHidden));
     setIsLocked(Boolean(recipe.isLocked));
     setImageUrl(recipe.imageUrl || '');
+    setGalleryImages(recipe.galleryImages || []);
 
     const matList = Array.isArray(recipe.materials) 
       ? recipe.materials.filter(m => {
@@ -327,6 +369,7 @@ export function Recipes() {
     setIsHidden(false);
     setIsLocked(false);
     setImageUrl('');
+    setGalleryImages([]);
     setRecipeMaterials([
       { materialId: craftableMaterials[0]?.id || '', quantity: '1.5' }
     ]);
@@ -605,6 +648,20 @@ export function Recipes() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Gallery Images Textarea */}
+                  <div className="pt-4 border-t border-stone-200 mt-4 mb-2">
+                    <label className="block text-xs font-semibold text-stone-700 mb-2">Authentic Photo Gallery (Optional)</label>
+                    <p className="text-[10px] text-stone-500 mb-2 leading-relaxed">
+                      Add a list of photo URLs to show actual customer photos or specific examples of this exact base model in a gallery when a customer is commissioning a bag. Paste one URL per line. Works with Imgur, Cloudinary, etc.
+                    </p>
+                    <textarea 
+                      value={galleryImages.join('\n')} 
+                      onChange={e => setGalleryImages(e.target.value.split('\n'))}
+                      placeholder="https://imgur.com/photo1.jpg&#10;https://imgur.com/photo2.png"
+                      className="w-full border-stone-300 rounded-lg px-3 py-2 border text-xs bg-white min-h-[80px]"
+                    />
+                  </div>
                 </div>
 
                 {/* Material Requirements */}
@@ -795,8 +852,42 @@ export function Recipes() {
       )}
 
       {/* Recipes Catalog Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6">
-        {displayedRecipes.map(recipe => {
+      {!selectedFamilyView ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+          {families.map(([familyName, familyRecipes]) => (
+            <button 
+              key={familyName}
+              onClick={() => setSelectedFamilyView(familyName)}
+              className="bg-white border border-stone-200 rounded-2xl p-6 flex flex-col items-center justify-center text-center hover:border-stone-400 hover:shadow-md transition-all group cursor-pointer"
+            >
+              <div className="w-16 h-16 rounded-full bg-stone-50 border border-stone-100 flex items-center justify-center text-stone-400 mb-4 group-hover:scale-110 group-hover:bg-purple-50 group-hover:text-purple-600 group-hover:border-purple-200 transition-all">
+                <BookOpen size={28} />
+              </div>
+              <h4 className="text-xl font-bold text-stone-900 mb-1">{familyName}</h4>
+              <p className="text-stone-500 text-sm font-medium">
+                {familyRecipes.length} variation{familyRecipes.length !== 1 ? 's' : ''}
+              </p>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between border-b border-stone-200 pb-4">
+            <div className="flex items-center gap-3">
+              <button 
+                onClick={() => setSelectedFamilyView(null)}
+                className="p-2 -ml-2 hover:bg-stone-100 rounded-xl text-stone-600 transition-colors cursor-pointer"
+              >
+                <ArrowLeft size={20} />
+              </button>
+              <h3 className="text-xl font-bold text-stone-900">{selectedFamilyView} Variations</h3>
+            </div>
+            <span className="bg-stone-100 text-stone-600 px-3 py-1 rounded-full text-xs font-bold">
+              {displayedRecipes.filter(r => getFamilyName(r.name) === selectedFamilyView).length} Recipes
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6">
+            {displayedRecipes.filter(r => getFamilyName(r.name) === selectedFamilyView).map(recipe => {
           const retailPriceVal = typeof recipe.retailPrice === 'number' ? recipe.retailPrice : (parseFloat(String(recipe.retailPrice)) || 0);
           const cogs = calculateCogs(recipe.materials || []);
           const profit = retailPriceVal - cogs;
@@ -1062,7 +1153,9 @@ export function Recipes() {
             </div>
           );
         })}
-      </div>
+          </div>
+        </div>
+      )}
       </>
       )}
 
