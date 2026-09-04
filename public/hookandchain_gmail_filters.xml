@@ -1,0 +1,87 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns='http://www.w3.org/2005/Atom' xmlns:apps='http://schemas.google.com/apps/2012'>
+  <title>Mail Filters</title>
+  <id>tag:mail.google.com,2008:filters:</id>
+  <updated>2026-09-04T12:00:00Z</updated>
+  <author>
+    <name>Hook &amp; Chain Studio</name>
+    <email>hookanchain@gmail.com</email>
+  </author>
+
+  <!-- Filter 1: H&C - Orders & Alerts (Owner notifications, reservations, new purchases) -->
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <id>tag:mail.google.com,2008:filter:1710000000001</id>
+    <updated>2026-09-04T12:00:00Z</updated>
+    <content></content>
+    <apps:property name='hasTheWord' value='("Hook &amp; Chain" OR "Hook and Chain" OR "hookanchain" OR "H&amp;C") AND ("[H&amp;C Order]" OR "[H&amp;C Hold]" OR "New Order Received" OR "48-Hour Hold Reservation" OR "Missing / Deficit Materials Alert" OR "NEW ORDER RECEIVED — HOOK &amp; CHAIN")'/>
+    <apps:property name='label' value='H&amp;C - Orders &amp; Alerts'/>
+    <apps:property name='shouldStar' value='true'/>
+    <apps:property name='shouldAlwaysMarkAsImportant' value='true'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+
+  <!-- Filter 2: H&C - Customer Inquiries (Customer replies & inquiries sent to or about Hook & Chain) -->
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <id>tag:mail.google.com,2008:filter:1710000000002</id>
+    <updated>2026-09-04T12:00:00Z</updated>
+    <content></content>
+    <apps:property name='hasTheWord' value='(to:hookanchain@gmail.com OR "hookanchain@gmail.com" OR "[H&amp;C Inquiry]") -from:hookanchain@gmail.com -subject:("[H&amp;C Test]" OR "[TEST]") -subject:("[H&amp;C Order]" OR "[H&amp;C Hold]") -from:(stripe.com OR squareup.com OR square.com)'/>
+    <apps:property name='label' value='H&amp;C - Customer Inquiries'/>
+    <apps:property name='shouldAlwaysMarkAsImportant' value='true'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+
+  <!-- Filter 3: H&C - Customer Receipts (Outgoing order receipts, shipment notices, and review requests) -->
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <id>tag:mail.google.com,2008:filter:1710000000003</id>
+    <updated>2026-09-04T12:00:00Z</updated>
+    <content></content>
+    <apps:property name='hasTheWord' value='from:hookanchain@gmail.com AND ("[H&amp;C Order]" OR "[H&amp;C Hold]" OR "[H&amp;C Shipment]" OR "[H&amp;C Review]" OR "[H&amp;C Receipt]" OR "ORDER PLACED SUCCESSFULLY" OR "has officially shipped" OR "48-HOUR RESERVATION HOLD") -subject:("[H&amp;C Test]" OR "[TEST]")'/>
+    <apps:property name='label' value='H&amp;C - Customer Receipts'/>
+    <apps:property name='shouldArchive' value='true'/>
+  </entry>
+
+  <!-- Filter 4: H&C - Payments & Payouts (STRICTLY Hook & Chain Square and Stripe payment receipts & payouts) -->
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <id>tag:mail.google.com,2008:filter:1710000000004</id>
+    <updated>2026-09-04T12:00:00Z</updated>
+    <content></content>
+    <apps:property name='hasTheWord' value='from:(squareup.com OR square.com OR messaging.squareup.com OR stripe.com OR stripe.dev) AND ("Hook &amp; Chain" OR "Hook and Chain" OR "hookanchain" OR "H&amp;C")'/>
+    <apps:property name='label' value='H&amp;C - Payments &amp; Payouts'/>
+    <apps:property name='shouldAlwaysMarkAsImportant' value='true'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+
+  <!-- Filter 5: H&C - VIP Drops (Exclusive studio updates and subscriber drops) -->
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <id>tag:mail.google.com,2008:filter:1710000000005</id>
+    <updated>2026-09-04T12:00:00Z</updated>
+    <content></content>
+    <apps:property name='hasTheWord' value='(from:hookanchain@gmail.com OR "hookanchain@gmail.com") AND ("[H&amp;C Drop]" OR "VIP Drop" OR "Inventory Update" OR "Hook &amp; Chain Inventory")'/>
+    <apps:property name='label' value='H&amp;C - VIP Drops'/>
+    <apps:property name='shouldNeverSpam' value='true'/>
+  </entry>
+
+  <!-- Filter 6: H&C - Test Emails (Studio template & dispatch tests, archived safely without affecting other websites) -->
+  <entry>
+    <category term='filter'></category>
+    <title>Mail Filter</title>
+    <id>tag:mail.google.com,2008:filter:1710000000006</id>
+    <updated>2026-09-04T12:00:00Z</updated>
+    <content></content>
+    <apps:property name='hasTheWord' value='subject:("[H&amp;C Test]" OR "[TEST]") AND ("Hook &amp; Chain" OR "Hook and Chain" OR "hookanchain@gmail.com" OR "H&amp;C")'/>
+    <apps:property name='label' value='H&amp;C - Test Emails'/>
+    <apps:property name='shouldArchive' value='true'/>
+    <apps:property name='shouldMarkAsRead' value='false'/>
+  </entry>
+</feed>

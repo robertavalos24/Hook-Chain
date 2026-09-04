@@ -1,198 +1,125 @@
 {
   "entities": {
-    "Material": {
+    "materials": {
       "title": "Material",
-      "description": "Raw wholesale inventory material or yarn item",
+      "description": "Artisan crochet yarns, fabrics, straps, and hardware",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
-        "category": { "type": "string" },
         "brand": { "type": "string" },
-        "stock": { "type": "number" },
-        "unit": { "type": "string" },
-        "costPerUnit": { "type": "number" },
         "color": { "type": "string" },
-        "link": { "type": "string" },
-        "gramsPerUnit": { "type": "number" },
-        "purchasePackageType": { "type": "string" },
-        "packageQuantity": { "type": "number" },
-        "packagePrice": { "type": "number" },
-        "premiumSurcharge": { "type": "number" },
-        "retailSurcharge": { "type": "number" },
-        "supplier": { "type": "string" }
+        "colorHex": { "type": "string" },
+        "type": { "type": "string" },
+        "quantity": { "type": "number" },
+        "costPerUnit": { "type": "number" }
       },
-      "required": ["id", "name", "category", "stock", "unit", "costPerUnit"]
+      "required": ["id", "name"]
     },
-    "Recipe": {
+    "recipes": {
       "title": "Recipe",
-      "description": "Handcrafted bag blueprint, BOM specification, and catalog item",
+      "description": "Bag design patterns, construction blueprints, and time estimates",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
         "description": { "type": "string" },
-        "materials": { "type": "array" },
-        "laborHours": { "type": "number" },
-        "hourlyRate": { "type": "number" },
-        "markupPercentage": { "type": "number" },
-        "retailPrice": { "type": "number" },
-        "imageUrl": { "type": "string" },
-        "galleryImages": { "type": "array" },
-        "colorwayImages": { "type": "object" },
-        "yarnVariants": { "type": "array" },
-        "category": { "type": "string" },
-        "isHidden": { "type": "boolean" },
-        "isLocked": { "type": "boolean" },
-        "stitchCount": { "type": "number" },
-        "dimensions": { "type": "string" }
-      },
-      "required": ["id", "name", "materials"]
-    },
-    "Order": {
-      "title": "Order",
-      "description": "Customer commission or ready-made bag reservation",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "recipeId": { "type": "string" },
-        "status": { "type": "string" },
-        "date": { "type": "string" },
-        "customerName": { "type": "string" },
-        "customerContact": { "type": "string" },
-        "customerEmail": { "type": "string" },
-        "shippingAddress": { "type": "string" },
-        "yarnColorName": { "type": "string" },
-        "yarnType": { "type": "string" },
-        "customPrice": { "type": "number" },
-        "appliedPremium": { "type": "number" },
-        "actualMaterials": { "type": "array" },
-        "notes": { "type": "string" },
-        "source": { "type": "string" }
-      },
-      "required": ["id", "customerName", "date", "status"]
-    },
-    "VipSubscriber": {
-      "title": "VipSubscriber",
-      "description": "Mailing list subscriber for drop alerts and early access",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "email": { "type": "string" },
-        "phone": { "type": "string" },
-        "instagramHandle": { "type": "string" },
-        "interests": { "type": "array" },
-        "dateSubscribed": { "type": "string" },
-        "notes": { "type": "string" }
-      },
-      "required": ["id", "email", "dateSubscribed"]
-    },
-    "SocialFeedPost": {
-      "title": "SocialFeedPost",
-      "description": "Social media showcase post and photo",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "platform": { "type": "string" },
-        "mediaUrl": { "type": "string" },
-        "caption": { "type": "string" },
-        "likes": { "type": "number" },
-        "postUrl": { "type": "string" },
-        "featuredBagName": { "type": "string" },
-        "date": { "type": "string" }
-      },
-      "required": ["id", "mediaUrl"]
-    },
-    "StudioSettings": {
-      "title": "StudioSettings",
-      "description": "Studio global configuration, themes, PIN, email templates, and alerts",
-      "type": "object",
-      "properties": {
-        "adminPin": { "type": "string" },
-        "paymentLink": { "type": "string" },
-        "ownerNotificationEmails": { "type": "array" },
-        "emailTemplatePlaced": { "type": "string" },
-        "emailTemplateCrocheting": { "type": "string" },
-        "emailTemplateCompleted": { "type": "string" },
-        "customCategories": { "type": "array" },
-        "deletedBrands": { "type": "array" },
-        "socialBrandConfig": { "type": "object" },
-        "autoSendCrochetEmail": { "type": "boolean" },
-        "hideSoldOutReadyMadeBags": { "type": "boolean" },
-        "activeTheme": { "type": "string" },
-        "lastUpdated": { "type": "string" }
-      }
-    },
-    "BagPhoto": {
-      "title": "BagPhoto",
-      "description": "High-res uploaded bag imagery cache",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "dataUrl": { "type": "string" },
-        "name": { "type": "string" },
-        "updatedAt": { "type": "string" }
-      },
-      "required": ["id", "dataUrl"]
-    },
-    "Customer": {
-      "title": "Customer",
-      "description": "Saved client shipping addresses, contact details, and order history preferences",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "email": { "type": "string" },
-        "phone": { "type": "string" },
-        "instagram": { "type": "string" },
-        "shippingAddress": { "type": "string" },
-        "addressLine1": { "type": "string" },
-        "addressLine2": { "type": "string" },
-        "city": { "type": "string" },
-        "state": { "type": "string" },
-        "postalCode": { "type": "string" },
-        "country": { "type": "string" },
-        "notes": { "type": "string" },
-        "tags": { "type": "array" },
-        "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "targetPrice": { "type": "number" },
+        "baseTimeHours": { "type": "number" }
       },
       "required": ["id", "name"]
+    },
+    "orders": {
+      "title": "Order",
+      "description": "Customer bespoke crochet commissions and ready-made orders",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "status": { "type": "string" },
+        "totalPrice": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "orderNumber", "customerName", "status"]
+    },
+    "customers": {
+      "title": "Customer",
+      "description": "Client directory with commission history and delivery preferences",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "notes": { "type": "string" }
+      },
+      "required": ["id", "name", "email"]
+    },
+    "vipSubscribers": {
+      "title": "VipSubscriber",
+      "description": "Subscribers receiving exclusive drop notifications",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "email"]
+    },
+    "socialPosts": {
+      "title": "SocialPost",
+      "description": "Lookbook gallery and social inspiration posts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "caption": { "type": "string" }
+      },
+      "required": ["id", "title"]
+    },
+    "markets": {
+      "title": "Market",
+      "description": "In-person pop-up events and vendor market inventory tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "date": { "type": "string" },
+        "location": { "type": "string" }
+      },
+      "required": ["id", "name"]
+    },
+    "expenses": {
+      "title": "Expense",
+      "description": "Studio operational costs, packaging, tools, and vendor booth fees",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "number" },
+        "category": { "type": "string" },
+        "date": { "type": "string" },
+        "isRecurring": { "type": "boolean" },
+        "recurringInterval": { "type": "string" }
+      },
+      "required": ["id", "amount"]
+    },
+    "appSettings": {
+      "title": "AppSettings",
+      "description": "Store configuration, email templates, and automated snapshot settings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "theme": { "type": "string" }
+      },
+      "required": ["id"]
     }
   },
   "firestore": {
-    "/materials/{materialId}": {
-      "schema": { "$ref": "entities/Material" },
-      "description": "Collection of raw inventory materials"
-    },
-    "/recipes/{recipeId}": {
-      "schema": { "$ref": "entities/Recipe" },
-      "description": "Collection of bag blueprint recipes"
-    },
-    "/orders/{orderId}": {
-      "schema": { "$ref": "entities/Order" },
-      "description": "Collection of customer orders and commissions"
-    },
-    "/customers/{customerId}": {
-      "schema": { "$ref": "entities/Customer" },
-      "description": "Collection of saved client contact profiles and shipping addresses"
-    },
-    "/vipSubscribers/{subscriberId}": {
-      "schema": { "$ref": "entities/VipSubscriber" },
-      "description": "Collection of mailing list subscribers"
-    },
-    "/socialPosts/{postId}": {
-      "schema": { "$ref": "entities/SocialFeedPost" },
-      "description": "Collection of social media posts"
-    },
-    "/settings/{settingId}": {
-      "schema": { "$ref": "entities/StudioSettings" },
-      "description": "Studio global settings and configuration documents"
-    },
-    "/bagPhotos/{photoId}": {
-      "schema": { "$ref": "entities/BagPhoto" },
-      "description": "Bag photo registry and custom uploaded imagery"
-    }
+    "rules": "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isOwner() {\n      return request.auth != null && (request.auth.token.email.lower() == 'robertavalos24@gmail.com');\n    }\n\n    match /materials/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /recipes/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /bagPatterns/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /customers/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /expenses/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /markets/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /appSettings/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /orders/{document=**} {\n      allow create: if true;\n      allow read, update, delete: if isOwner();\n    }\n\n    match /vipSubscribers/{document=**} {\n      allow create: if true;\n      allow read, update, delete: if isOwner();\n    }\n\n    match /socialPosts/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /{document=**} {\n      allow read, write: if isOwner();\n    }\n  }\n}"
   }
 }

@@ -1,47 +1,58 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Helper functions
-    function isValidString(val, minLen, maxLen) {
-      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    function isOwner() {
+      return request.auth != null && (request.auth.token.email.lower() == 'robertavalos24@gmail.com');
     }
 
-    match /materials/{materialId} {
-      allow read, write: if true;
+    match /materials/{document=**} {
+      allow read: if true;
+      allow write: if isOwner();
     }
 
-    match /recipes/{recipeId} {
-      allow read, write: if true;
+    match /recipes/{document=**} {
+      allow read: if true;
+      allow write: if isOwner();
     }
 
-    match /orders/{orderId} {
-      allow read, write: if true;
+    match /bagPatterns/{document=**} {
+      allow read: if true;
+      allow write: if isOwner();
     }
 
-    match /customers/{customerId} {
-      allow read, write: if true;
+    match /customers/{document=**} {
+      allow read, write: if isOwner();
     }
 
-    match /vipSubscribers/{subscriberId} {
-      allow read, write: if true;
+    match /expenses/{document=**} {
+      allow read, write: if isOwner();
     }
 
-    match /socialPosts/{postId} {
-      allow read, write: if true;
+    match /markets/{document=**} {
+      allow read, write: if isOwner();
     }
 
-    match /settings/{settingId} {
-      allow read, write: if true;
+    match /appSettings/{document=**} {
+      allow read, write: if isOwner();
     }
 
-    match /bagPhotos/{photoId} {
-      allow read, write: if true;
+    match /orders/{document=**} {
+      allow create: if true;
+      allow read, update, delete: if isOwner();
     }
 
-    // Default fallback rule
+    match /vipSubscribers/{document=**} {
+      allow create: if true;
+      allow read, update, delete: if isOwner();
+    }
+
+    match /socialPosts/{document=**} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if isOwner();
     }
   }
 }
