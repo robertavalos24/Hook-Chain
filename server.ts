@@ -31,7 +31,7 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
-const PORT = 3000;
+const PORT = process.env.APPLET_ID ? 3000 : (process.env.PORT ? parseInt(process.env.PORT, 10) : 3000);
 
 function getAIClient() {
   if (!process.env.GEMINI_API_KEY) {
