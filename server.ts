@@ -7,16 +7,17 @@ import crypto from 'crypto';
 import express from "express";
 import path from "path";
 import fs from "fs";
+import https from "https";
 import { exec } from "child_process";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
+import QRCode from "qrcode";
 
 dotenv.config();
 
 const app = express();
-  app.use(express.json({ limit: "25mb" }));
 
 // Universal CORS & Preflight Support
 app.use((req, res, next) => {
@@ -27,6 +28,36 @@ app.use((req, res, next) => {
     return res.sendStatus(200);
   }
   next();
+});
+
+// Firebase Auth Same-Origin Reverse Proxy
+// Enables seamless Google authentication on Mobile Safari and Mobile Chrome (bypassing ITP / third-party storage restrictions)
+app.all("/__/auth/*", (req, res) => {
+  const targetUrl = `https://gen-lang-client-0912438138.firebaseapp.com${req.originalUrl}`;
+  const parsed = new URL(targetUrl);
+
+  const headers: Record<string, any> = { ...req.headers };
+  delete headers.host;
+  headers["x-forwarded-host"] = req.headers.host || "";
+  headers["x-forwarded-proto"] = "https";
+
+  const proxyReq = https.request({
+    hostname: parsed.hostname,
+    port: 443,
+    path: parsed.pathname + parsed.search,
+    method: req.method,
+    headers: headers,
+  }, (proxyRes) => {
+    res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
+    proxyRes.pipe(res);
+  });
+
+  proxyReq.on("error", (err) => {
+    console.error("Firebase auth proxy error:", err);
+    res.status(502).send("Firebase auth proxy error");
+  });
+
+  req.pipe(proxyReq);
 });
 
 app.use(express.json({ limit: '25mb' }));
@@ -42,6 +73,40 @@ function getAIClient() {
 
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
+});
+
+// Dynamic QR Code Generator for Bag Tags, Care Guides, and Orders
+app.get("/api/qr-code", async (req, res) => {
+  try {
+    const url = (req.query.url as string) || (req.query.text as string);
+    if (!url) {
+      return res.status(400).json({ error: "Missing url parameter" });
+    }
+    const size = parseInt(req.query.size as string, 10) || 280;
+    const format = (req.query.format as string) || "dataUrl";
+
+    if (format === "svg") {
+      const svg = await QRCode.toString(url, {
+        type: "svg",
+        width: size,
+        margin: 2,
+        color: { dark: "#1c1917", light: "#ffffff" }
+      });
+      res.setHeader("Content-Type", "image/svg+xml");
+      return res.send(svg);
+    }
+
+    const dataUrl = await QRCode.toDataURL(url, {
+      width: size,
+      margin: 2,
+      color: { dark: "#1c1917", light: "#ffffff" }
+    });
+
+    return res.json({ success: true, qrDataUrl: dataUrl, dataUrl, url });
+  } catch (err: any) {
+    console.error("QR generation error:", err);
+    return res.status(500).json({ error: err.message || "Failed to generate QR code" });
+  }
 });
 
 // Direct download and view endpoints for Gmail Filters XML
@@ -420,22 +485,28 @@ app.post('/api/create-checkout-session', async (req, res) => {
 });
 
 // Configure Nodemailer Transporter with fallback support
-function createGmailTransporter(user: string, rawPass?: string) {
-  const cleanPass = rawPass ? rawPass.replace(/\s+/g, '') : '';
+function createGmailTransporter(user: string, rawPass?: string, port = 587) {
+  const cleanPass = rawPass ? rawPass.replace(/\s+/g, '').trim() : '';
+  const isSsl = port === 465;
   return nodemailer.createTransport({
     host: "smtp.gmail.com",
-    port: 465,
-    secure: true,
-    connectionTimeout: 6000,
-    greetingTimeout: 6000,
-    socketTimeout: 10000,
-    dnsTimeout: 3000,
+    port,
+    secure: isSsl,
+    requireTLS: !isSsl,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+    dnsTimeout: 5000,
     auth: {
       user: user.trim(),
       pass: cleanPass,
     },
   });
 }
+
+// Cache verified working SMTP sender to avoid retrying invalid accounts
+let cachedWorkingSender: { user: string; pass: string; port: number } | null = null;
+const badCredentialSenders = new Set<string>();
 
 app.post("/api/email/send", async (req, res) => {
   try {
@@ -445,8 +516,8 @@ app.post("/api/email/send", async (req, res) => {
       return res.status(400).json({ error: "Missing required fields: to, subject, and body/html" });
     }
 
-    const primaryAppPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '');
-    const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '');
+    const primaryAppPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '').trim();
+    const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '').trim();
 
     if (!primaryAppPassword && !backupAppPassword) {
       console.warn("Email warning: GMAIL_APP_PASSWORD is not configured in environment.");
@@ -546,26 +617,35 @@ app.post("/api/email/send", async (req, res) => {
       });
     }
 
-    // Build candidate configurations pairing specific accounts with their specific app passwords
+    // Build candidate configurations pairing specific accounts with their specific app passwords and ports
     const primaryUser = (process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
     const backupUser = (process.env.GMAIL_BACKUP_USER || 'robertavalos24@gmail.com').toLowerCase().trim();
 
-    const candidates: { user: string, pass: string | undefined }[] = [];
+    const candidates: { user: string; pass: string; port: number }[] = [];
     
-    // Add primary if it has a password
-    if (primaryAppPassword) {
-      candidates.push({ user: primaryUser, pass: primaryAppPassword });
+    // Put cached working sender first if present
+    if (cachedWorkingSender && cachedWorkingSender.pass) {
+      candidates.push(cachedWorkingSender);
     }
 
-    // Add backup if it has a password and is distinct from primary
-    if (backupAppPassword && backupUser !== primaryUser) {
-      candidates.push({ user: backupUser, pass: backupAppPassword });
+    // Add primary account: port 587 (ultra-fast STARTTLS) first, then port 465 as fallback
+    if (primaryAppPassword && !badCredentialSenders.has(`${primaryUser}:${primaryAppPassword}`)) {
+      if (!candidates.some(c => c.user === primaryUser && c.port === 587)) {
+        candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 587 });
+      }
+      if (!candidates.some(c => c.user === primaryUser && c.port === 465)) {
+        candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 465 });
+      }
     }
-    
-    // Legacy fallback: If no backup password is provided but a primary exists, 
-    // try the primary password on the default backup email just in case (previous behavior)
-    if (!backupAppPassword && primaryAppPassword && primaryUser !== 'robertavalos24@gmail.com') {
-      candidates.push({ user: 'robertavalos24@gmail.com', pass: primaryAppPassword });
+
+    // Add backup if it has a password, is distinct from primary, and hasn't been flagged as bad credentials
+    if (backupAppPassword && backupUser !== primaryUser && !badCredentialSenders.has(`${backupUser}:${backupAppPassword}`)) {
+      if (!candidates.some(c => c.user === backupUser && c.port === 587)) {
+        candidates.push({ user: backupUser, pass: backupAppPassword, port: 587 });
+      }
+      if (!candidates.some(c => c.user === backupUser && c.port === 465)) {
+        candidates.push({ user: backupUser, pass: backupAppPassword, port: 465 });
+      }
     }
 
     let lastError: any = null;
@@ -574,7 +654,7 @@ app.post("/api/email/send", async (req, res) => {
     for (const sender of candidates) {
       try {
         if (!sender.pass) continue;
-        const transporter = createGmailTransporter(sender.user, sender.pass);
+        const transporter = createGmailTransporter(sender.user, sender.pass, sender.port);
         const sendMailPromise = transporter.sendMail({
           from: `"Hook & Chain" <${sender.user}>`,
           replyTo: 'hookanchain@gmail.com',
@@ -587,31 +667,34 @@ app.post("/api/email/send", async (req, res) => {
         });
 
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`SMTP connection timed out after 8s for ${sender.user}`)), 8000)
+          setTimeout(() => reject(new Error(`SMTP connection timed out after 25s for ${sender.user} on port ${sender.port}`)), 25000)
         );
 
         const info: any = await Promise.race([sendMailPromise, timeoutPromise]);
 
-        console.log(`Email sent successfully via ${sender.user} to:`, recipients, "MessageId:", info.messageId);
+        console.log(`Email sent successfully via ${sender.user}:${sender.port} to:`, recipients, "MessageId:", info.messageId);
+        cachedWorkingSender = sender;
         sent = true;
         return res.json({ success: true, message: `Email sent successfully via ${sender.user}`, messageId: info.messageId });
       } catch (error: any) {
-        console.log(`Note: SMTP connection for ${sender.user} was not successful: ${error.message || error}`);
-        lastError = error;
-        // If error is not auth-related, don't try other candidates
-        const isAuthError = error.code === 'EAUTH' || 
-                            error.responseCode === 535 || 
-                            (error.message && (error.message.includes('535') || error.message.includes('Invalid login')));
-        if (!isAuthError) {
-          break;
+        const msg = error.message || String(error);
+        if (msg.includes("535") || msg.includes("BadCredentials") || msg.includes("Username and Password not accepted")) {
+          console.warn(`Note: Bad SMTP credentials for ${sender.user}, marking as invalid.`);
+          badCredentialSenders.add(`${sender.user}:${sender.pass}`);
+          if (cachedWorkingSender?.user === sender.user) {
+            cachedWorkingSender = null;
+          }
+        } else {
+          console.log(`Note: SMTP dispatch via ${sender.user}:${sender.port} was not successful: ${msg}`);
         }
+        lastError = error;
       }
     }
 
     if (!sent) {
       console.log("All SMTP dispatch attempts resolved without success. Last error detail:", lastError);
       let errorMessage = lastError?.message || "All SMTP options were exhausted";
-      return res.status(500).json({ success: false, error: errorMessage, candidatesTried: candidates.map(c => c.user) });
+      return res.status(500).json({ success: false, error: errorMessage, candidatesTried: candidates.map(c => `${c.user}:${c.port}`) });
     }
   } catch (outerErr: any) {
     console.error("Unhandled error in /api/email/send:", outerErr);
@@ -781,12 +864,13 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
           location_id: config.locationId
         },
         payment_note: `Hook & Chain Order - ${firstItem.name}`,
-        redirect_url: successUrl || `${req.headers.origin}/customer/checkout/success`
+        redirect_url: successUrl || `${req.headers.origin || 'http://localhost:3000'}/customer/checkout/success`
       };
 
-      if (customerEmail) {
+      const trimmedEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
+      if (trimmedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
         payload.pre_populated_data = {
-          buyer_email: customerEmail
+          buyer_email: trimmedEmail
         };
       }
 
@@ -802,7 +886,18 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
 
       const data = await response.json();
       if (response.ok && data.payment_link?.url) {
-        return res.json({ url: data.payment_link.url, orderId: data.payment_link.order_id });
+        let qrCodeDataUrl: string | null = null;
+        try {
+          qrCodeDataUrl = await QRCode.toDataURL(data.payment_link.url, { width: 320, margin: 1 });
+        } catch (qrErr) {
+          console.warn('QR Code generation failed:', qrErr);
+        }
+
+        return res.json({ 
+          url: data.payment_link.url, 
+          orderId: data.payment_link.order_id,
+          qrCode: qrCodeDataUrl
+        });
       } else {
         console.warn('Square API Payment Link returned non-OK:', data);
         const errMsg = data.errors?.[0]?.detail || 'Could not create Square payment link.';
@@ -810,10 +905,17 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
       }
     }
 
-    // If Square credentials are not set, return simulated/sandbox flow
+    // If Square credentials are not set, return simulated/sandbox flow with QR
+    const demoUrl = `https://square.link/u/demo-${Date.now().toString(36)}`;
+    let demoQr: string | null = null;
+    try {
+      demoQr = await QRCode.toDataURL(demoUrl, { width: 320, margin: 1 });
+    } catch {}
+
     res.json({
-      url: null,
+      url: demoUrl,
       demoMode: true,
+      qrCode: demoQr,
       message: 'Square Access Token & Location ID are not configured yet in .env. Order recorded as pending payment.'
     });
   } catch (err: any) {
