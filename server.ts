@@ -1067,8 +1067,7 @@ app.post("/api/parse-invoice", async (req, res) => {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    // Note: express v5 uses *all instead of *
-    app.get("*all", (req, res) => {
+    app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
