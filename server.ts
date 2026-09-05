@@ -459,6 +459,41 @@ app.post("/api/email/send", async (req, res) => {
     const contentText = body || text || "";
     let contentHtml = html || (contentText ? contentText.replace(/\n/g, "<br>") : undefined);
 
+    if (contentHtml) {
+      // Fix double-escaped HTML entity tags (e.g. &lt;br&gt;, &lt;strong&gt;)
+      contentHtml = contentHtml
+        .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
+        .replace(/&lt;strong&gt;/gi, '<strong>')
+        .replace(/&lt;\/strong&gt;/gi, '</strong>')
+        .replace(/&lt;b&gt;/gi, '<b>')
+        .replace(/&lt;\/b&gt;/gi, '</b>')
+        .replace(/&lt;em&gt;/gi, '<em>')
+        .replace(/&lt;\/em&gt;/gi, '</em>')
+        .replace(/&lt;i&gt;/gi, '<i>')
+        .replace(/&lt;\/i&gt;/gi, '</i>')
+        .replace(/&lt;p&gt;/gi, '<p>')
+        .replace(/&lt;\/p&gt;/gi, '</p>')
+        .replace(/&lt;div([^&]*)&gt;/gi, '<div$1>')
+        .replace(/&lt;\/div&gt;/gi, '</div>')
+        .replace(/&lt;span([^&]*)&gt;/gi, '<span$1>')
+        .replace(/&lt;\/span&gt;/gi, '</span>')
+        .replace(/&lt;a\s+href=(&quot;|&#039;|'|")([^"']+)&quot;\s*&gt;/gi, '<a href="$2">')
+        .replace(/&lt;\/a&gt;/gi, '</a>');
+    }
+
+    // Clean plain-text fallback
+    const plainText = contentText
+      ? contentText
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<\/p>/gi, '\n\n')
+          .replace(/<[^>]+>/g, '')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&quot;/g, '"')
+          .trim()
+      : '';
+
     // Auto-resolve inline brand assets for CID embedding
     const publicDir = path.join(process.cwd(), 'public');
     const distDir = path.join(process.cwd(), 'dist');
@@ -496,7 +531,8 @@ app.post("/api/email/send", async (req, res) => {
         filename: 'LOGO.jpg',
         path: logoPath,
         cid: 'hookandchain_logo',
-        contentDisposition: 'inline'
+        contentDisposition: 'inline',
+        contentType: 'image/jpeg'
       });
     }
 
@@ -505,7 +541,8 @@ app.post("/api/email/send", async (req, res) => {
         filename: 'ICON.jpg',
         path: iconPath,
         cid: 'hookandchain_icon',
-        contentDisposition: 'inline'
+        contentDisposition: 'inline',
+        contentType: 'image/jpeg'
       });
     }
 
@@ -544,7 +581,7 @@ app.post("/api/email/send", async (req, res) => {
           to: recipients,
           bcc,
           subject,
-          text: contentText,
+          text: plainText || contentText,
           html: contentHtml,
           attachments: emailAttachments,
         });
