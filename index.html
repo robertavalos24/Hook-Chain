@@ -52,6 +52,13 @@
               }
             }
           }
+          // Lock master Google Cloud Spreadsheet Database ID across all devices
+          var masterSheetId = '1l1YknknvgjwcCwY8BH5-4bqnhrWhEcjqyy3JVc1xNMI';
+          var currentSheetId = localStorage.getItem('hc_google_spreadsheet_id');
+          if (!currentSheetId || currentSheetId !== masterSheetId) {
+            localStorage.setItem('hc_google_spreadsheet_id', masterSheetId);
+            localStorage.setItem('hc_google_spreadsheet_url', 'https://docs.google.com/spreadsheets/d/' + masterSheetId + '/edit');
+          }
         } catch (e) {
           console.warn('LocalStorage migration error:', e);
         }
@@ -64,16 +71,20 @@
       @keyframes adminPageEnter {
         0% {
           opacity: 0;
-          transform: translateY(8px);
         }
         100% {
           opacity: 1;
-          transform: translateY(0);
         }
       }
       .admin-page-transition {
-        animation: adminPageEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        will-change: opacity, transform;
+        animation: adminPageEnter 0.15s ease-out;
+        transform: none !important;
+        will-change: opacity !important;
+      }
+      /* Ensure all fixed modal dialogs center reliably in current screen viewport */
+      div[class*="fixed"][class*="inset-0"][class*="items-center"]:not([class*="justify-end"]) > div {
+        margin-top: auto;
+        margin-bottom: auto;
       }
     </style>
   </head>

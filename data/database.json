@@ -1,0 +1,16 @@
+{
+  "materials": [],
+  "recipes": [],
+  "orders": [],
+  "expenses": [],
+  "customers": [],
+  "markets": [],
+  "bagPatterns": [],
+  "vipSubscribers": [],
+  "socialPosts": [],
+  "appSettings": {
+    "maxCommissionSlots": 10,
+    "acceptingCommissions": true,
+    "commissionDepositPercent": 50
+  }
+}

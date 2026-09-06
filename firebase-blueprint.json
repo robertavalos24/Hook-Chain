@@ -40,7 +40,13 @@
         "customerEmail": { "type": "string" },
         "status": { "type": "string" },
         "totalPrice": { "type": "number" },
-        "createdAt": { "type": "string" }
+        "createdAt": { "type": "string" },
+        "isDeposit": { "type": "boolean" },
+        "depositAmount": { "type": "number" },
+        "balanceDue": { "type": "number" },
+        "depositPaid": { "type": "boolean" },
+        "isWaitlist": { "type": "boolean" },
+        "waitlistPosition": { "type": "number" }
       },
       "required": ["id", "orderNumber", "customerName", "status"]
     },
@@ -108,13 +114,30 @@
       },
       "required": ["id", "amount"]
     },
+    "bagPatterns": {
+      "title": "BagPattern",
+      "description": "Custom crochet bag blueprints, measurements, and hardware specifications",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "modelCode": { "type": "string" },
+        "yarnWeights": { "type": "string" },
+        "estimatedHours": { "type": "number" },
+        "lastUpdated": { "type": "string" }
+      },
+      "required": ["id", "name"]
+    },
     "appSettings": {
       "title": "AppSettings",
       "description": "Store configuration, email templates, and automated snapshot settings",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "theme": { "type": "string" }
+        "theme": { "type": "string" },
+        "maxCommissionSlots": { "type": "number" },
+        "acceptingCommissions": { "type": "boolean" },
+        "commissionDepositPercent": { "type": "number" }
       },
       "required": ["id"]
     }

@@ -75,6 +75,116 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
+// Server-side persistent database for complete bookkeeping and application data persistence
+const DB_DIR = path.join(process.cwd(), "data");
+const DB_FILE = path.join(DB_DIR, "database.json");
+
+function getStoredDatabase() {
+  try {
+    if (!fs.existsSync(DB_DIR)) {
+      fs.mkdirSync(DB_DIR, { recursive: true });
+    }
+    if (fs.existsSync(DB_FILE)) {
+      const content = fs.readFileSync(DB_FILE, "utf-8");
+      return JSON.parse(content);
+    }
+  } catch (err) {
+    console.error("Error reading server database:", err);
+  }
+  return {
+    materials: [],
+    recipes: [],
+    orders: [],
+    expenses: [],
+    customers: [],
+    markets: [],
+    bagPatterns: [],
+    vipSubscribers: [],
+    socialPosts: [],
+    appSettings: {}
+  };
+}
+
+function saveStoredDatabase(data: any) {
+  try {
+    if (!fs.existsSync(DB_DIR)) {
+      fs.mkdirSync(DB_DIR, { recursive: true });
+    }
+    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+    return true;
+  } catch (err) {
+    console.error("Error writing server database:", err);
+    return false;
+  }
+}
+
+app.get("/api/db/state", (req, res) => {
+  const data = getStoredDatabase();
+  res.json({ success: true, data });
+});
+
+app.post("/api/db/sync", (req, res) => {
+  try {
+    const { collection, id, data, action } = req.body;
+    if (!collection) {
+      return res.status(400).json({ error: "Missing collection name" });
+    }
+    const current = getStoredDatabase();
+
+    if (collection === "settings" || collection === "appSettings") {
+      current.appSettings = { ...current.appSettings, ...(data || {}) };
+    } else {
+      if (!Array.isArray(current[collection])) {
+        current[collection] = [];
+      }
+      if (action === "delete") {
+        current[collection] = current[collection].filter((item: any) => String(item.id) !== String(id));
+      } else if (data) {
+        const idx = current[collection].findIndex((item: any) => String(item.id) === String(id || data.id));
+        if (idx >= 0) {
+          current[collection][idx] = { ...current[collection][idx], ...data };
+        } else {
+          current[collection].unshift({ ...data, id: id || data.id });
+        }
+      }
+    }
+
+    saveStoredDatabase(current);
+    res.json({ success: true, count: Array.isArray(current[collection]) ? current[collection].length : 1 });
+  } catch (err: any) {
+    console.error("Error in /api/db/sync:", err);
+    res.status(500).json({ error: err.message || "Failed to sync" });
+  }
+});
+
+app.post("/api/db/save-all", (req, res) => {
+  try {
+    const snapshot = req.body;
+    if (!snapshot || typeof snapshot !== "object") {
+      return res.status(400).json({ error: "Invalid snapshot payload" });
+    }
+    const current = getStoredDatabase();
+    const merged = {
+      ...current,
+      materials: snapshot.materials || current.materials || [],
+      recipes: snapshot.recipes || current.recipes || [],
+      orders: snapshot.orders || current.orders || [],
+      expenses: snapshot.expenses || current.expenses || [],
+      customers: snapshot.customers || current.customers || [],
+      markets: snapshot.markets || current.markets || [],
+      bagPatterns: snapshot.bagPatterns || current.bagPatterns || [],
+      vipSubscribers: snapshot.vipSubscribers || current.vipSubscribers || [],
+      socialPosts: snapshot.socialPosts || current.socialPosts || [],
+      appSettings: { ...current.appSettings, ...(snapshot.settings || snapshot.appSettings || {}) }
+    };
+    saveStoredDatabase(merged);
+    res.json({ success: true, message: "Server database updated successfully" });
+  } catch (err: any) {
+    console.error("Error in /api/db/save-all:", err);
+    res.status(500).json({ error: err.message || "Failed to save all" });
+  }
+});
+
 // Dynamic QR Code Generator for Bag Tags, Care Guides, and Orders
 app.get("/api/qr-code", async (req, res) => {
   try {
