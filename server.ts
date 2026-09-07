@@ -556,7 +556,7 @@ export function getStripe(): Stripe | null {
 
 app.post('/api/create-checkout-session', async (req, res) => {
   try {
-    const { items, successUrl, cancelUrl } = req.body;
+    const { items, customerEmail, successUrl, cancelUrl } = req.body;
     
     const stripe = getStripe();
     if (!stripe) {
@@ -579,13 +579,19 @@ app.post('/api/create-checkout-session', async (req, res) => {
       quantity: item.quantity || 1,
     }));
 
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ['card'],
+    const origin = req.headers.origin || 'http://localhost:3000';
+    const sessionParams: any = {
       line_items: lineItems,
       mode: 'payment',
-      success_url: successUrl || `${req.headers.origin}/customer/checkout/success`,
-      cancel_url: cancelUrl || `${req.headers.origin}/customer`,
-    });
+      success_url: successUrl || `${origin}/customer/checkout/success`,
+      cancel_url: cancelUrl || `${origin}/customer`,
+    };
+
+    if (customerEmail && typeof customerEmail === 'string' && customerEmail.includes('@')) {
+      sessionParams.customer_email = customerEmail.trim();
+    }
+
+    const session = await stripe.checkout.sessions.create(sessionParams);
 
     res.json({ url: session.url });
   } catch (error: any) {
@@ -974,6 +980,17 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
           location_id: config.locationId
         },
         payment_note: `Hook & Chain Order - ${firstItem.name}`,
+        checkout_options: {
+          allow_tipping: false,
+          enable_coupon: false,
+          enable_loyalty: false,
+          accepted_payment_methods: {
+            apple_pay: true,
+            google_pay: true,
+            cash_app_pay: true,
+            afterpay_clearpay: true
+          }
+        },
         redirect_url: successUrl || `${req.headers.origin || 'http://localhost:3000'}/customer/checkout/success`
       };
 
