@@ -78,6 +78,63 @@ app.get("/api/health", (req, res) => {
 // Server-side persistent database for complete bookkeeping and application data persistence
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DB_DIR, "database.json");
+const BACKUP_DIR = path.join(DB_DIR, "backups");
+
+function mergeCollections(existingList: any[], incomingList: any[]): any[] {
+  if (!Array.isArray(incomingList) || incomingList.length === 0) {
+    return Array.isArray(existingList) ? existingList : [];
+  }
+  if (!Array.isArray(existingList) || existingList.length === 0) {
+    return incomingList;
+  }
+  const map = new Map<string, any>();
+  for (const item of existingList) {
+    if (item && item.id) {
+      map.set(String(item.id), { ...item });
+    }
+  }
+  for (const item of incomingList) {
+    if (item && item.id) {
+      const existing = map.get(String(item.id));
+      map.set(String(item.id), existing ? { ...existing, ...item } : { ...item });
+    }
+  }
+  return Array.from(map.values());
+}
+
+function rotateBackups() {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) {
+      fs.mkdirSync(BACKUP_DIR, { recursive: true });
+      return;
+    }
+    const files = fs.readdirSync(BACKUP_DIR)
+      .filter(f => f.startsWith("backup-") && f.endsWith(".json"))
+      .sort((a, b) => b.localeCompare(a));
+    // Keep max 20 backups
+    if (files.length > 20) {
+      for (const oldFile of files.slice(20)) {
+        try { fs.unlinkSync(path.join(BACKUP_DIR, oldFile)); } catch {}
+      }
+    }
+  } catch (err) {
+    console.warn("Notice: backup rotation check:", err);
+  }
+}
+
+function createAutomaticBackup(data: any) {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) {
+      fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    }
+    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backupPath = path.join(BACKUP_DIR, `backup-${timestamp}.json`);
+    fs.writeFileSync(backupPath, JSON.stringify(data, null, 2), "utf-8");
+    rotateBackups();
+  } catch (err) {
+    console.warn("Notice: automatic backup creation:", err);
+  }
+}
 
 function getStoredDatabase() {
   try {
@@ -101,16 +158,23 @@ function getStoredDatabase() {
     bagPatterns: [],
     vipSubscribers: [],
     socialPosts: [],
-    appSettings: {}
+    appSettings: {
+      activeEnvironment: "live",
+      googleSpreadsheetIdLive: "1l1YknknvgjwcCwY8BH5-4bqnhrWhEcjqyy3JVc1xNMI",
+      googleSpreadsheetIdTest: ""
+    }
   };
 }
 
-function saveStoredDatabase(data: any) {
+function saveStoredDatabase(data: any, makeBackup = true) {
   try {
     if (!fs.existsSync(DB_DIR)) {
       fs.mkdirSync(DB_DIR, { recursive: true });
     }
     fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+    if (makeBackup) {
+      createAutomaticBackup(data);
+    }
     return true;
   } catch (err) {
     console.error("Error writing server database:", err);
@@ -121,6 +185,99 @@ function saveStoredDatabase(data: any) {
 app.get("/api/db/state", (req, res) => {
   const data = getStoredDatabase();
   res.json({ success: true, data });
+});
+
+// Environment Configuration (Dedicated Live vs. Testing Google Sheets and Database)
+app.get("/api/db/environment", (req, res) => {
+  const data = getStoredDatabase();
+  const settings = data.appSettings || {};
+  res.json({
+    success: true,
+    activeEnvironment: settings.activeEnvironment || "live",
+    googleSpreadsheetIdLive: settings.googleSpreadsheetIdLive || settings.googleSpreadsheetId || "1l1YknknvgjwcCwY8BH5-4bqnhrWhEcjqyy3JVc1xNMI",
+    googleSpreadsheetIdTest: settings.googleSpreadsheetIdTest || "",
+    masterDatabaseTotalOrders: Array.isArray(data.orders) ? data.orders.length : 0,
+    masterDatabaseTotalMaterials: Array.isArray(data.materials) ? data.materials.length : 0
+  });
+});
+
+app.post("/api/db/environment", (req, res) => {
+  try {
+    const { activeEnvironment, googleSpreadsheetIdLive, googleSpreadsheetIdTest } = req.body;
+    const current = getStoredDatabase();
+    current.appSettings = current.appSettings || {};
+
+    if (activeEnvironment) {
+      current.appSettings.activeEnvironment = activeEnvironment === "test" ? "test" : "live";
+    }
+    if (googleSpreadsheetIdLive !== undefined) {
+      const cleanLive = String(googleSpreadsheetIdLive).trim().replace(/^https:\/\/docs\.google\.com\/spreadsheets\/d\//, "").split("/")[0];
+      current.appSettings.googleSpreadsheetIdLive = cleanLive;
+      if (current.appSettings.activeEnvironment === "live") {
+        current.appSettings.googleSpreadsheetId = cleanLive;
+      }
+    }
+    if (googleSpreadsheetIdTest !== undefined) {
+      const cleanTest = String(googleSpreadsheetIdTest).trim().replace(/^https:\/\/docs\.google\.com\/spreadsheets\/d\//, "").split("/")[0];
+      current.appSettings.googleSpreadsheetIdTest = cleanTest;
+      if (current.appSettings.activeEnvironment === "test") {
+        current.appSettings.googleSpreadsheetId = cleanTest;
+      }
+    }
+
+    saveStoredDatabase(current);
+    res.json({
+      success: true,
+      message: "Environment settings updated successfully.",
+      activeEnvironment: current.appSettings.activeEnvironment,
+      googleSpreadsheetIdLive: current.appSettings.googleSpreadsheetIdLive,
+      googleSpreadsheetIdTest: current.appSettings.googleSpreadsheetIdTest
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to update environment" });
+  }
+});
+
+// View and Restore Automated Backups
+app.get("/api/db/backups", (req, res) => {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) {
+      return res.json({ success: true, backups: [] });
+    }
+    const files = fs.readdirSync(BACKUP_DIR)
+      .filter(f => f.startsWith("backup-") && f.endsWith(".json"))
+      .sort((a, b) => b.localeCompare(a));
+    const backups = files.map(filename => {
+      const stat = fs.statSync(path.join(BACKUP_DIR, filename));
+      return {
+        filename,
+        createdAt: stat.mtime.toISOString(),
+        sizeBytes: stat.size
+      };
+    });
+    res.json({ success: true, backups });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to list backups" });
+  }
+});
+
+app.post("/api/db/restore-backup", (req, res) => {
+  try {
+    const { filename } = req.body;
+    if (!filename || typeof filename !== "string") {
+      return res.status(400).json({ error: "Missing filename parameter" });
+    }
+    const cleanName = path.basename(filename);
+    const targetPath = path.join(BACKUP_DIR, cleanName);
+    if (!fs.existsSync(targetPath)) {
+      return res.status(404).json({ error: "Backup file not found" });
+    }
+    const backupContent = JSON.parse(fs.readFileSync(targetPath, "utf-8"));
+    saveStoredDatabase(backupContent, true);
+    res.json({ success: true, message: `Successfully restored database from ${cleanName}` });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to restore backup" });
+  }
 });
 
 app.post("/api/db/sync", (req, res) => {
@@ -164,21 +321,29 @@ app.post("/api/db/save-all", (req, res) => {
       return res.status(400).json({ error: "Invalid snapshot payload" });
     }
     const current = getStoredDatabase();
+    
+    // CRITICAL: Non-destructive merge prevents accidental overrides or data wipes
+    // Existing orders, materials, and records are preserved, updated by ID, and never blindly deleted.
     const merged = {
       ...current,
-      materials: snapshot.materials || current.materials || [],
-      recipes: snapshot.recipes || current.recipes || [],
-      orders: snapshot.orders || current.orders || [],
-      expenses: snapshot.expenses || current.expenses || [],
-      customers: snapshot.customers || current.customers || [],
-      markets: snapshot.markets || current.markets || [],
-      bagPatterns: snapshot.bagPatterns || current.bagPatterns || [],
-      vipSubscribers: snapshot.vipSubscribers || current.vipSubscribers || [],
-      socialPosts: snapshot.socialPosts || current.socialPosts || [],
+      materials: mergeCollections(current.materials, snapshot.materials),
+      recipes: mergeCollections(current.recipes, snapshot.recipes),
+      orders: mergeCollections(current.orders, snapshot.orders),
+      expenses: mergeCollections(current.expenses, snapshot.expenses),
+      customers: mergeCollections(current.customers, snapshot.customers),
+      markets: mergeCollections(current.markets, snapshot.markets),
+      bagPatterns: mergeCollections(current.bagPatterns, snapshot.bagPatterns),
+      vipSubscribers: mergeCollections(current.vipSubscribers, snapshot.vipSubscribers),
+      socialPosts: mergeCollections(current.socialPosts, snapshot.socialPosts),
       appSettings: { ...current.appSettings, ...(snapshot.settings || snapshot.appSettings || {}) }
     };
     saveStoredDatabase(merged);
-    res.json({ success: true, message: "Server database updated successfully" });
+    res.json({
+      success: true,
+      message: "Server database updated safely with non-destructive merge.",
+      ordersCount: merged.orders.length,
+      materialsCount: merged.materials.length
+    });
   } catch (err: any) {
     console.error("Error in /api/db/save-all:", err);
     res.status(500).json({ error: err.message || "Failed to save all" });
@@ -554,9 +719,33 @@ export function getStripe(): Stripe | null {
   return stripeClient;
 }
 
+// Check active environment (live vs test)
+function getActiveEnvironment(): "live" | "test" {
+  try {
+    const data = getStoredDatabase();
+    return (data.appSettings?.activeEnvironment === "test") ? "test" : "live";
+  } catch {
+    return "live";
+  }
+}
+
 app.post('/api/create-checkout-session', async (req, res) => {
   try {
-    const { items, customerEmail, successUrl, cancelUrl } = req.body;
+    const { items, customerEmail, customerName, successUrl, cancelUrl, paymentMethod, forceTest } = req.body;
+    const activeEnv = getActiveEnvironment();
+    const isTestMode = forceTest || activeEnv === "test";
+
+    if (isTestMode) {
+      const origin = req.headers.origin || 'http://localhost:3000';
+      const testOrderId = `test_klarna_${Date.now().toString(36)}`;
+      const redirectSuccess = `${origin}/customer/checkout/success?test_mode=1&simulation=1&provider=${paymentMethod || 'klarna'}&order_ref=${testOrderId}`;
+      return res.json({
+        url: redirectSuccess,
+        orderId: testOrderId,
+        isSandboxTest: true,
+        message: "Klarna Sandbox Test Mode: Simulated checkout — no real charge will occur."
+      });
+    }
     
     const stripe = getStripe();
     if (!stripe) {
@@ -591,7 +780,21 @@ app.post('/api/create-checkout-session', async (req, res) => {
       sessionParams.customer_email = customerEmail.trim();
     }
 
-    const session = await stripe.checkout.sessions.create(sessionParams);
+    if (paymentMethod === 'klarna') {
+      sessionParams.payment_method_types = ['card', 'klarna'];
+    }
+
+    let session;
+    try {
+      session = await stripe.checkout.sessions.create(sessionParams);
+    } catch (createErr: any) {
+      if (sessionParams.payment_method_types) {
+        delete sessionParams.payment_method_types;
+        session = await stripe.checkout.sessions.create(sessionParams);
+      } else {
+        throw createErr;
+      }
+    }
 
     res.json({ url: session.url });
   } catch (error: any) {
@@ -624,6 +827,8 @@ function createGmailTransporter(user: string, rawPass?: string, port = 587) {
 let cachedWorkingSender: { user: string; pass: string; port: number } | null = null;
 const badCredentialSenders = new Set<string>();
 
+const emailSentCache = new Map<string, number>();
+
 app.post("/api/email/send", async (req, res) => {
   try {
     const { to, subject, body, text, html, bcc } = req.body;
@@ -643,6 +848,18 @@ app.post("/api/email/send", async (req, res) => {
     }
 
     const recipients = Array.isArray(to) ? to.filter(Boolean).join(", ") : to;
+    
+    // Deduplication check to prevent spamming customers with identical emails
+    const dedupKey = `${recipients}|${subject}`;
+    const now = Date.now();
+    const lastSent = emailSentCache.get(dedupKey);
+    // Block duplicate emails to the same recipient with the same subject within 12 hours
+    if (lastSent && (now - lastSent) < 12 * 60 * 60 * 1000) {
+      console.log(`[Email Deduplication] Blocked duplicate email to ${recipients} with subject: "${subject}"`);
+      return res.json({ success: true, message: "Email suppressed by deduplication cache.", deduplicated: true });
+    }
+    emailSentCache.set(dedupKey, now);
+
     const contentText = body || text || "";
     let contentHtml = html || (contentText ? contentText.replace(/\n/g, "<br>") : undefined);
 
@@ -823,9 +1040,10 @@ app.post("/api/email/send", async (req, res) => {
 // ==========================================
 
 function getSquareConfig() {
+  const activeEnv = getActiveEnvironment();
   const accessToken = process.env.SQUARE_ACCESS_TOKEN?.trim();
   const locationId = process.env.SQUARE_LOCATION_ID?.trim();
-  const env = (process.env.SQUARE_ENVIRONMENT || 'sandbox').toLowerCase();
+  const env = activeEnv === "test" ? "sandbox" : (process.env.SQUARE_ENVIRONMENT || 'sandbox').toLowerCase();
   const baseUrl = env === 'production' 
     ? 'https://connect.squareup.com' 
     : 'https://connect.squareupsandbox.com';
@@ -837,7 +1055,8 @@ function getSquareConfig() {
     env,
     baseUrl,
     webhookKey,
-    isConfigured: Boolean(accessToken && locationId)
+    isConfigured: Boolean(accessToken && locationId),
+    activeEnvironment: activeEnv
   };
 }
 
@@ -954,8 +1173,9 @@ app.get('/api/square/test-connection', async (req, res) => {
 // Create Square Online Checkout Link (Square alternative to Stripe)
 app.post('/api/square/create-checkout-link', async (req, res) => {
   try {
-    const { items, customerName, customerEmail, successUrl, cancelUrl } = req.body;
+    const { items, customerName, customerEmail, successUrl, cancelUrl, forceTest } = req.body;
     const config = getSquareConfig();
+    const isTestMode = forceTest || config.activeEnvironment === "test";
 
     if (!items || !items.length) {
       return res.status(400).json({ error: 'Items array is required' });
@@ -965,8 +1185,28 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
     const totalAmount = items.reduce((sum: number, it: any) => sum + ((it.price || 0) * (it.quantity || 1)), 0);
     const amountInCents = Math.round(totalAmount * 100);
 
-    // If Square is configured, make real API call to Square Payment Links
-    if (config.isConfigured && config.accessToken) {
+    // If in Testing Mode, guarantee zero real charges occur
+    if (isTestMode) {
+      const origin = req.headers.origin || 'http://localhost:3000';
+      const testOrderId = `test_sq_${Date.now().toString(36)}`;
+      const redirectUrl = successUrl || `${origin}/customer/checkout/success?test_mode=1&simulation=1&order_ref=${testOrderId}&item=${encodeURIComponent(firstItem.name || 'Handcrafted Bag')}`;
+      
+      let demoQr: string | null = null;
+      try {
+        demoQr = await QRCode.toDataURL(redirectUrl, { width: 320, margin: 1 });
+      } catch {}
+
+      return res.json({
+        url: redirectUrl,
+        orderId: testOrderId,
+        qrCode: demoQr,
+        isSandboxTest: true,
+        message: "Square Sandbox Test Mode: Order processed in test simulation. No real money or card was charged."
+      });
+    }
+
+    // If Square is configured in LIVE mode, make real API call to Square Payment Links
+    if (config.isConfigured && config.accessToken && config.env === 'production') {
       const idempotencyKey = `hc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       
       const payload: any = {
@@ -1137,6 +1377,13 @@ app.post('/api/square/webhook', async (req, res) => {
           syncedToClient: true
         }
       });
+    }
+
+    // Prevent duplicates from multiple webhook events for the same transaction
+    const existingSale = recentSquareSales.find(s => s.transactionId === transactionId);
+    if (existingSale) {
+      console.log(`[Square Webhook] Duplicate transaction ${transactionId} ignored.`);
+      return res.json({ success: true, processed: false, message: 'Duplicate transaction ignored' });
     }
 
     const newSale: RecentSquareSale = {
@@ -1322,6 +1569,15 @@ app.post("/api/parse-invoice", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+  // Legal & Studio Policies child page routes
+  app.get(["/policies", "/legal", "/policies.html"], (req, res) => {
+    const policiesPath = path.join(process.cwd(), "public", "policies.html");
+    res.sendFile(policiesPath);
+  });
+  app.get("/terms", (req, res) => res.redirect("/policies#terms"));
+  app.get("/refund-policy", (req, res) => res.redirect("/policies#refund"));
+  app.get("/fee-notice", (req, res) => res.redirect("/policies#fees"));
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {

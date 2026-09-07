@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 180" width="100%" height="100%">
+  <rect x="1" y="1" width="538" height="178" rx="10" fill="#FAFAF9" stroke="#E7E5E4" stroke-width="1.5"/>
+  
+  <!-- Header Bar -->
+  <path d="M1 11 C1 5.5 5.5 1 11 1 L529 1 C534.5 1 539 5.5 539 11 L539 36 L1 36 Z" fill="#F5F5F4"/>
+  <text x="18" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="800" fill="#1C1917" letter-spacing="0.4">HOOK &amp; CHAIN — STUDIO POLICIES &amp; PAYMENT DISCLAIMERS</text>
+  <line x1="1" y1="36" x2="539" y2="36" stroke="#E7E5E4" stroke-width="1"/>
+
+  <!-- Policy 1: No Refunds -->
+  <g transform="translate(18, 52)">
+    <circle cx="10" cy="10" r="10" fill="#FEE2E2"/>
+    <text x="10" y="14" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11" font-weight="900" fill="#991B1B" text-anchor="middle">✕</text>
+    <text x="28" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#1C1917">Strict No-Refunds Policy:</text>
+    <text x="28" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="400" fill="#44403C">All sales of handcrafted bags and custom orders are strictly final upon purchase.</text>
+  </g>
+
+  <!-- Policy 2: Non-Refundable Deposit -->
+  <g transform="translate(18, 92)">
+    <circle cx="10" cy="10" r="10" fill="#FEF3C7"/>
+    <text x="10" y="14" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10" font-weight="900" fill="#92400E" text-anchor="middle">★</text>
+    <text x="28" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#1C1917">Non-Refundable Deposit Requirement:</text>
+    <text x="28" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="400" fill="#44403C">A deposit is required to source materials (custom yarn &amp; hardware) and is 100% non-refundable.</text>
+  </g>
+
+  <!-- Policy 3: Credit Card Fee Notice -->
+  <g transform="translate(18, 132)">
+    <circle cx="10" cy="10" r="10" fill="#E0E7FF"/>
+    <text x="10" y="14" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10" font-weight="900" fill="#3730A3" text-anchor="middle">%</text>
+    <text x="28" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#1C1917">Credit Card Fee Notice (2%):</text>
+    <text x="28" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="400" fill="#44403C">If you use a credit card, we charge an additional 2% fee to help offset processing costs.</text>
+  </g>
+</svg>

@@ -29,6 +29,7 @@
         "characteristics": "Offers a flexible bag with more storage using the same amount of yarn. Relaxed stitch tension creates a pliable, expanding body.",
         "yarnConsumption": "Standard yarn amount (identical to tight)"
       }
-    ]
+    ],
+    "activeEnvironment": "live"
   }
 }

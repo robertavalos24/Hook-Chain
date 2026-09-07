@@ -34,7 +34,7 @@ const statusTarget = 'V==="Paid & Complete"&&se.customerContact&&se.customerCont
 const statusIdx = bundle.indexOf(statusTarget);
 if (statusIdx !== -1) {
   console.log("Found updateOrderStatus receipt trigger at index:", statusIdx);
-  const updatedStatusBlock = `V==="Paid & Complete"&&se.customerContact&&se.customerContact.includes("@")&&fa(v,{isReceipt:!0}).then(he=>{he.success&&Xo(v,{receiptEmailSent:!0,receiptSentAt:new Date().toISOString()})}),V==="Paid & Complete"&&setTimeout(async()=>{try{const un=Xt.find(Ns=>Ns.id===se.recipeId),ys=qt.find(Ns=>Ns.id===se.recipeId||Ns.name===se.recipeId),Ut=d4(se,un,ys,Ft,qt);await fetch("/api/email/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({to:Ut.to,subject:Ut.subject,body:Ut.text,html:Ut.html})});}catch(e){}},1000)`;
+  const updatedStatusBlock = `V==="Paid & Complete"&&!se.receiptEmailSent&&se.customerContact&&se.customerContact.includes("@")&&fa(v,{isReceipt:!0}).then(he=>{he.success&&Xo(v,{receiptEmailSent:!0,receiptSentAt:new Date().toISOString()})}),V==="Paid & Complete"&&!se.ownerEmailSent&&setTimeout(async()=>{try{const un=Xt.find(Ns=>Ns.id===se.recipeId),ys=qt.find(Ns=>Ns.id===se.recipeId||Ns.name===se.recipeId),Ut=d4(se,un,ys,Ft,qt);await fetch("/api/email/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({to:Ut.to,subject:Ut.subject,body:Ut.text,html:Ut.html,orderId:v,emailType:"owner_payment_notification"})}).then(()=>Xo(v,{ownerEmailSent:!0,ownerSentAt:new Date().toISOString()}));}catch(e){}},1000)`;
   bundle = bundle.substring(0, statusIdx) + updatedStatusBlock + bundle.substring(statusIdx + statusTarget.length);
   console.log("Successfully patched updateOrderStatus owner notification on payment completion!");
 }

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 135" width="100%" height="100%">
+  <defs>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#000" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+
+  <!-- Left Side: Square Primary -->
+  <g transform="translate(10, 15)">
+    <rect x="0" y="0" width="280" height="105" rx="8" fill="#F9FAFB" stroke="#E5E7EB" stroke-width="1"/>
+    
+    <!-- Primary badge -->
+    <rect x="12" y="10" width="84" height="18" rx="4" fill="#111827"/>
+    <text x="54" y="22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.5">PRIMARY GATEWAY</text>
+
+    <!-- Square Brand -->
+    <g transform="translate(12, 36)">
+      <rect x="0" y="0" width="28" height="28" rx="6" fill="none" stroke="#111827" stroke-width="4"/>
+      <rect x="8" y="8" width="12" height="12" rx="2" fill="#111827"/>
+      <text x="36" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="800" fill="#111827">Square</text>
+    </g>
+
+    <!-- Square Method Badges -->
+    <g transform="translate(12, 72)">
+      <!-- Cards / Apple / GPay / Afterpay pills -->
+      <rect x="0" y="0" width="60" height="24" rx="4" fill="#FFFFFF" stroke="#D1D5DB" filter="url(#cardShadow)"/>
+      <text x="30" y="15" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" font-weight="700" fill="#111827" text-anchor="middle"> Pay</text>
+
+      <rect x="65" y="0" width="60" height="24" rx="4" fill="#FFFFFF" stroke="#D1D5DB" filter="url(#cardShadow)"/>
+      <text x="95" y="15" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9.5" font-weight="700" fill="#111827" text-anchor="middle"><tspan fill="#4285F4">G</tspan> Pay</text>
+
+      <rect x="130" y="0" width="60" height="24" rx="4" fill="#FFFFFF" stroke="#D1D5DB" filter="url(#cardShadow)"/>
+      <text x="160" y="15" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9" font-weight="700" fill="#111827" text-anchor="middle">Cards</text>
+
+      <rect x="195" y="0" width="68" height="24" rx="4" fill="#B2FCE4" stroke="#8FE7CA" filter="url(#cardShadow)"/>
+      <text x="229" y="15" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="8.5" font-weight="800" fill="#000000" text-anchor="middle">afterpay<tspan fill="#000">✦</tspan></text>
+    </g>
+  </g>
+
+  <!-- Right Side: Klarna via Stripe -->
+  <g transform="translate(305, 15)">
+    <rect x="0" y="0" width="225" height="105" rx="8" fill="#FDF2F8" stroke="#FBCFE8" stroke-width="1"/>
+    
+    <!-- Stripe badge -->
+    <rect x="12" y="10" width="96" height="18" rx="4" fill="#635BFF"/>
+    <text x="60" y="22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9" font-weight="700" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.5">POWERED BY STRIPE</text>
+
+    <!-- Klarna Brand -->
+    <g transform="translate(12, 36)">
+      <rect x="0" y="0" width="86" height="28" rx="5" fill="#FFB3C7"/>
+      <text x="43" y="18" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="900" fill="#0A0A0A" text-anchor="middle" letter-spacing="-0.5">Klarna.</text>
+      <text x="96" y="20" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#9D174D">Pay in 4</text>
+    </g>
+
+    <!-- Subtitle -->
+    <text x="12" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="500" fill="#831843">Split into 4 interest-free payments</text>
+    <text x="12" y="99" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9" font-weight="400" fill="#9D174D">No hidden fees • Instant approval</text>
+  </g>
+</svg>
