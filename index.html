@@ -370,196 +370,9 @@
         window.location.reload();
       };
 
-      function renderEnvironmentUI() {
-        var isTest = state.mode === "test";
-        var adminAuth = isAdminLoggedIn();
-
-        // If NOT an authenticated admin, remove all test/live bars & badges completely!
-        if (!adminAuth) {
-          var bar = document.getElementById("hc-environment-top-bar");
-          if (bar) bar.remove();
-          var badge = document.getElementById("hc-environment-floating-badge");
-          if (badge) badge.remove();
-          document.title = document.title.replace(/^\[TEST MODE\]\s*/, "");
-          return;
-        }
-
-        // --- ONLY VISIBLE TO AUTHENTICATED ADMINS ---
-        if (isTest) {
-          if (!document.title.startsWith("[TEST MODE]")) {
-            document.title = "[TEST MODE] " + document.title;
-          }
-        } else {
-          document.title = document.title.replace(/^\[TEST MODE\]\s*/, "");
-        }
-
-        // TOP ENVIRONMENT BAR (Admin Only)
-        var existingBanner = document.getElementById("hc-environment-top-bar");
-        if (existingBanner) existingBanner.remove();
-
-        var banner = document.createElement("div");
-        banner.id = "hc-environment-top-bar";
-        
-        if (isTest) {
-          banner.style.cssText = "position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 999999; background: #fef08a; background: linear-gradient(90deg, #fef08a 0%, #fde047 100%); color: #78350f; border-bottom: 2px solid #ca8a04; padding: 10px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; box-shadow: 0 4px 14px rgba(202, 138, 4, 0.3);";
-          banner.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <span style="display: inline-flex; align-items: center; gap: 6px; background: #ca8a04; color: #ffffff; padding: 4px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; box-shadow: 0 1px 3px rgba(0,0,0,0.15);">
-                <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ffffff;"></span>
-                🧪 TESTING SANDBOX (ADMIN ONLY)
-              </span>
-              <span style="color: #713f12; font-weight: 700;">
-                Checkouts & orders simulated. Zero real card charges.
-              </span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <button id="hc-btn-env-settings" style="background: #ffffff; color: #854d0e; border: 1.5px solid #facc15; padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 5px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
-                <span>⚙️</span> Sandbox Settings
-              </button>
-              <button id="hc-btn-env-toggle" style="background: #15803d; color: #ffffff; border: none; padding: 6px 16px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.2);">
-                <span>🟢</span> Switch to Live Mode
-              </button>
-            </div>
-          `;
-        } else {
-          banner.style.cssText = "position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 999999; background: #064e3b; background: linear-gradient(90deg, #064e3b 0%, #065f46 100%); color: #ecfdf5; border-bottom: 2px solid #059669; padding: 8px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; font-size: 12.5px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);";
-          banner.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <span style="display: inline-flex; align-items: center; gap: 6px; background: #059669; color: #ffffff; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;">
-                <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #34d399;"></span>
-                🟢 LIVE PRODUCTION (ADMIN ONLY)
-              </span>
-              <span style="color: #d1fae5; font-size: 12px;">
-                Real customer sales active • Live Square & Klarna payments • Syncing to Master Sheet
-              </span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <button id="hc-btn-env-settings" style="background: rgba(255,255,255,0.12); color: #ffffff; border: 1px solid rgba(255,255,255,0.25); padding: 5px 12px; border-radius: 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;">
-                <span>⚙️</span> Env Settings
-              </button>
-              <button id="hc-btn-env-toggle" style="background: #fef08a; color: #854d0e; border: 1px solid #ca8a04; padding: 5px 14px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">
-                <span>🧪</span> Switch to Testing Sandbox
-              </button>
-            </div>
-          `;
-        }
-        
-        document.body.prepend(banner);
-
-        document.getElementById("hc-btn-env-settings").addEventListener("click", function() {
-          window.__showEnvironmentModal();
-        });
-
-        document.getElementById("hc-btn-env-toggle").addEventListener("click", function() {
-          var targetMode = isTest ? "live" : "test";
-          var confirmPrompt = isTest 
-            ? "Switch to LIVE PRODUCTION MODE?\n\nReal orders will be processed and real payment cards will be charged."
-            : "Switch to TESTING SANDBOX MODE?\n\nCheckouts will become simulated test transactions with zero real card charges.";
-          if (confirm(confirmPrompt)) {
-            window.__switchEnvironment(targetMode);
-          }
-        });
-
-        // FLOATING CORNER BADGE (Admin Only)
-        var existingBadge = document.getElementById("hc-environment-floating-badge");
-        if (existingBadge) existingBadge.remove();
-
-        var badge = document.createElement("div");
-        badge.id = "hc-environment-floating-badge";
-        badge.style.cssText = `position: fixed; bottom: 18px; right: 18px; z-index: 999998; background: ${isTest ? '#78350f' : '#064e3b'}; color: ${isTest ? '#fef08a' : '#d1fae5'}; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 800; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,0.35); border: 2px solid ${isTest ? '#fde047' : '#10b981'}; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: all 0.15s ease;`;
-        badge.innerHTML = `
-          <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${isTest ? '#fde047' : '#34d399'};"></span>
-          <span>${isTest ? '🧪 TEST MODE' : '🟢 LIVE PRODUCTION'}</span>
-          <span style="background: rgba(255,255,255,0.2); padding: 2px 7px; border-radius: 6px; font-size: 10px; margin-left: 2px;">TOGGLE</span>
-        `;
-        badge.addEventListener("click", function() {
-          window.__showEnvironmentModal();
-        });
-        document.body.appendChild(badge);
-      }
-
-      // Check admin status every second so UI updates immediately when admin logs in/out
-      setInterval(renderEnvironmentUI, 1000);
-      window.addEventListener("storage", function(e) {
-        if (e.key === "hc_admin_authenticated") {
-          renderEnvironmentUI();
-        }
-      });
-
-      // DOM Observer for Settings Page & Customer Footer Link
-      var observer = new MutationObserver(function() {
-        var adminAuth = isAdminLoggedIn();
-
-        // 1. Inject Environment Card into Settings Page if on Settings view (Admin only)
-        if (adminAuth) {
-          var settingsHeadings = document.querySelectorAll("h2, h3, span");
-          for (var i = 0; i < settingsHeadings.length; i++) {
-            var h = settingsHeadings[i];
-            if (h.textContent && h.textContent.includes("Master Google Database Ready") && !document.getElementById("hc-settings-env-card")) {
-              var parentSection = h.closest(".bg-stone-800\\/40") || h.parentElement.parentElement;
-              if (parentSection && parentSection.parentElement) {
-                var envCard = document.createElement("div");
-                envCard.id = "hc-settings-env-card";
-                envCard.className = "bg-stone-800/40 border border-stone-800 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4";
-                var isT = state.mode === "test";
-                envCard.innerHTML = `
-                  <div>
-                    <div class="flex items-center gap-2">
-                      <span class="text-sm font-medium text-stone-200 block">Store Environment & Testing Sandbox</span>
-                      <span class="px-2 py-0.5 text-[10px] font-bold rounded-full ${isT ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'}">
-                        ${isT ? '🧪 TESTING SANDBOX' : '🟢 LIVE PRODUCTION'}
-                      </span>
-                    </div>
-                    <span class="text-xs text-stone-400 block mt-1">
-                      ${isT 
-                        ? 'Simulated checkouts are active. No real credit card charges will occur.' 
-                        : 'Live Square and Klarna customer payments enabled. Syncing to Master Sheet.'}
-                    </span>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <button id="hc-settings-toggle-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${isT ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-500 hover:bg-amber-400 text-stone-950'}">
-                      ${isT ? '🟢 Switch to Live Mode' : '🧪 Switch to Test Mode'}
-                    </button>
-                    <button id="hc-settings-config-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-stone-700 hover:bg-stone-600 text-stone-200 cursor-pointer">
-                      ⚙️ Configure
-                    </button>
-                  </div>
-                `;
-                parentSection.parentElement.insertBefore(envCard, parentSection);
-
-                document.getElementById("hc-settings-toggle-btn").addEventListener("click", function() {
-                  var target = state.mode === "test" ? "live" : "test";
-                  window.__switchEnvironment(target);
-                });
-                document.getElementById("hc-settings-config-btn").addEventListener("click", function() {
-                  window.__showEnvironmentModal();
-                });
-              }
-              break;
-            }
-          }
-        }
-
-        // 2. Add discreet "Studio Admin Sign-In" link to Customer Footer
-        var customerFooterLinks = document.querySelector("footer .flex.items-center.gap-6");
-        if (customerFooterLinks && !document.getElementById("hc-footer-studio-login-btn")) {
-          var studioBtn = document.createElement("button");
-          studioBtn.id = "hc-footer-studio-login-btn";
-          studioBtn.type = "button";
-          studioBtn.className = "hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer text-xs flex items-center gap-1 opacity-75 hover:opacity-100";
-          studioBtn.innerHTML = `<span>🔒</span><span>Artisan Studio Sign-In</span>`;
-          studioBtn.addEventListener("click", function() {
-            window.location.hash = "#admin";
-            window.location.reload();
-          });
-          customerFooterLinks.appendChild(studioBtn);
-        }
-      });
-
-      observer.observe(document.body, { childList: true, subtree: true });
-
-      // Environment Management Modal
+      // Environment Management Modal defined upfront
       window.__showEnvironmentModal = function() {
+        if (!document.body) return;
         var existing = document.getElementById("hc-env-modal-root");
         if (existing) existing.remove();
 
@@ -573,7 +386,6 @@
 
         var originUrl = window.location.origin;
         var testUrl = originUrl + "/?env=test";
-        var liveUrl = originUrl + "/?env=live";
 
         card.innerHTML = `
           <div style="padding: 18px 22px; border-bottom: 1px solid #e7e5e4; display: flex; align-items: center; justify-content: space-between; background: #fafaf9;">
@@ -702,49 +514,278 @@
           setTimeout(function() { modalRoot.remove(); }, 180);
         }
 
-        document.getElementById("hc-env-close-btn").addEventListener("click", closeEnvModal);
+        var closeBtn = document.getElementById("hc-env-close-btn");
+        if (closeBtn) closeBtn.addEventListener("click", closeEnvModal);
+
         modalRoot.addEventListener("click", function(e) {
           if (e.target === modalRoot) closeEnvModal();
         });
 
-        document.getElementById("hc-env-toggle-mode-btn").addEventListener("click", function() {
-          var targetMode = isTest ? "live" : "test";
-          if (confirm(`Switch application to ${targetMode.toUpperCase()} mode?`)) {
-            closeEnvModal();
-            window.__switchEnvironment(targetMode);
-          }
-        });
-
-        document.getElementById("hc-copy-test-link").addEventListener("click", function() {
-          navigator.clipboard.writeText(testUrl).then(function() {
-            alert("Copied testing URL to clipboard!\n\n" + testUrl);
+        var toggleBtn = document.getElementById("hc-env-toggle-mode-btn");
+        if (toggleBtn) {
+          toggleBtn.addEventListener("click", function() {
+            var targetMode = isTest ? "live" : "test";
+            if (confirm("Switch application to " + targetMode.toUpperCase() + " mode?")) {
+              closeEnvModal();
+              window.__switchEnvironment(targetMode);
+            }
           });
-        });
+        }
 
-        document.getElementById("hc-env-save-btn").addEventListener("click", function() {
-          var liveVal = document.getElementById("hc-input-sheet-live").value.trim();
-          var testVal = document.getElementById("hc-input-sheet-test").value.trim();
-          
-          fetch("/api/db/environment", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              googleSpreadsheetIdLive: liveVal,
-              googleSpreadsheetIdTest: testVal
+        var copyBtn = document.getElementById("hc-copy-test-link");
+        if (copyBtn) {
+          copyBtn.addEventListener("click", function() {
+            navigator.clipboard.writeText(testUrl).then(function() {
+              alert("Copied testing URL to clipboard!\n\n" + testUrl);
+            });
+          });
+        }
+
+        var saveBtn = document.getElementById("hc-env-save-btn");
+        if (saveBtn) {
+          saveBtn.addEventListener("click", function() {
+            var liveInput = document.getElementById("hc-input-sheet-live");
+            var testInput = document.getElementById("hc-input-sheet-test");
+            var liveVal = liveInput ? liveInput.value.trim() : "";
+            var testVal = testInput ? testInput.value.trim() : "";
+            
+            fetch("/api/db/environment", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                googleSpreadsheetIdLive: liveVal,
+                googleSpreadsheetIdTest: testVal
+              })
             })
-          })
-          .then(function(res) { return res.json(); })
-          .then(function() {
-            state.googleSpreadsheetIdLive = liveVal;
-            state.googleSpreadsheetIdTest = testVal;
-            alert("Spreadsheet and Environment settings successfully saved!");
-            closeEnvModal();
-          })
-          .catch(function(e) {
-            alert("Error saving settings: " + e.message);
+            .then(function(res) { return res.json(); })
+            .then(function() {
+              state.googleSpreadsheetIdLive = liveVal;
+              state.googleSpreadsheetIdTest = testVal;
+              alert("Spreadsheet and Environment settings successfully saved!");
+              closeEnvModal();
+            })
+            .catch(function(e) {
+              alert("Error saving settings: " + e.message);
+            });
           });
-        });
+        }
       };
+
+      function renderEnvironmentUI() {
+        if (!document.body) {
+          document.addEventListener("DOMContentLoaded", renderEnvironmentUI);
+          return;
+        }
+
+        var isTest = state.mode === "test";
+        var adminAuth = isAdminLoggedIn();
+
+        // If NOT an authenticated admin, remove all test/live bars & badges completely!
+        if (!adminAuth) {
+          var bar = document.getElementById("hc-environment-top-bar");
+          if (bar) bar.remove();
+          var badge = document.getElementById("hc-environment-floating-badge");
+          if (badge) badge.remove();
+          document.title = document.title.replace(/^\[TEST MODE\]\s*/, "");
+          return;
+        }
+
+        // --- ONLY VISIBLE TO AUTHENTICATED ADMINS ---
+        if (isTest) {
+          if (!document.title.startsWith("[TEST MODE]")) {
+            document.title = "[TEST MODE] " + document.title;
+          }
+        } else {
+          document.title = document.title.replace(/^\[TEST MODE\]\s*/, "");
+        }
+
+        // TOP ENVIRONMENT BAR (Admin Only)
+        var existingBanner = document.getElementById("hc-environment-top-bar");
+        if (existingBanner) existingBanner.remove();
+
+        var banner = document.createElement("div");
+        banner.id = "hc-environment-top-bar";
+        
+        if (isTest) {
+          banner.style.cssText = "position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 999999; background: #fef08a; background: linear-gradient(90deg, #fef08a 0%, #fde047 100%); color: #78350f; border-bottom: 2px solid #ca8a04; padding: 10px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; box-shadow: 0 4px 14px rgba(202, 138, 4, 0.3);";
+          banner.innerHTML = `
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <span style="display: inline-flex; align-items: center; gap: 6px; background: #ca8a04; color: #ffffff; padding: 4px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; box-shadow: 0 1px 3px rgba(0,0,0,0.15);">
+                <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ffffff;"></span>
+                🧪 TESTING SANDBOX (ADMIN ONLY)
+              </span>
+              <span style="color: #713f12; font-weight: 700;">
+                Checkouts & orders simulated. Zero real card charges.
+              </span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <button id="hc-btn-env-settings" style="background: #ffffff; color: #854d0e; border: 1.5px solid #facc15; padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 5px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
+                <span>⚙️</span> Sandbox Settings
+              </button>
+              <button id="hc-btn-env-toggle" style="background: #15803d; color: #ffffff; border: none; padding: 6px 16px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.2);">
+                <span>🟢</span> Switch to Live Mode
+              </button>
+            </div>
+          `;
+        } else {
+          banner.style.cssText = "position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 999999; background: #064e3b; background: linear-gradient(90deg, #064e3b 0%, #065f46 100%); color: #ecfdf5; border-bottom: 2px solid #059669; padding: 8px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; font-size: 12.5px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);";
+          banner.innerHTML = `
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <span style="display: inline-flex; align-items: center; gap: 6px; background: #059669; color: #ffffff; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;">
+                <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #34d399;"></span>
+                🟢 LIVE PRODUCTION (ADMIN ONLY)
+              </span>
+              <span style="color: #d1fae5; font-size: 12px;">
+                Real customer sales active • Live Square & Klarna payments • Syncing to Master Sheet
+              </span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <button id="hc-btn-env-settings" style="background: rgba(255,255,255,0.12); color: #ffffff; border: 1px solid rgba(255,255,255,0.25); padding: 5px 12px; border-radius: 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;">
+                <span>⚙️</span> Env Settings
+              </button>
+              <button id="hc-btn-env-toggle" style="background: #fef08a; color: #854d0e; border: 1px solid #ca8a04; padding: 5px 14px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">
+                <span>🧪</span> Switch to Testing Sandbox
+              </button>
+            </div>
+          `;
+        }
+        
+        document.body.prepend(banner);
+
+        var settingsBtn = document.getElementById("hc-btn-env-settings");
+        if (settingsBtn) {
+          settingsBtn.addEventListener("click", function() {
+            window.__showEnvironmentModal();
+          });
+        }
+
+        var envToggleBtn = document.getElementById("hc-btn-env-toggle");
+        if (envToggleBtn) {
+          envToggleBtn.addEventListener("click", function() {
+            var targetMode = isTest ? "live" : "test";
+            var confirmPrompt = isTest 
+              ? "Switch to LIVE PRODUCTION MODE?\n\nReal orders will be processed and real payment cards will be charged."
+              : "Switch to TESTING SANDBOX MODE?\n\nCheckouts will become simulated test transactions with zero real card charges.";
+            if (confirm(confirmPrompt)) {
+              window.__switchEnvironment(targetMode);
+            }
+          });
+        }
+
+        // FLOATING CORNER BADGE (Admin Only)
+        var existingBadge = document.getElementById("hc-environment-floating-badge");
+        if (existingBadge) existingBadge.remove();
+
+        var badge = document.createElement("div");
+        badge.id = "hc-environment-floating-badge";
+        badge.style.cssText = `position: fixed; bottom: 18px; right: 18px; z-index: 999998; background: ${isTest ? '#78350f' : '#064e3b'}; color: ${isTest ? '#fef08a' : '#d1fae5'}; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 800; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,0.35); border: 2px solid ${isTest ? '#fde047' : '#10b981'}; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: all 0.15s ease;`;
+        badge.innerHTML = `
+          <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${isTest ? '#fde047' : '#34d399'};"></span>
+          <span>${isTest ? '🧪 TEST MODE' : '🟢 LIVE PRODUCTION'}</span>
+          <span style="background: rgba(255,255,255,0.2); padding: 2px 7px; border-radius: 6px; font-size: 10px; margin-left: 2px;">TOGGLE</span>
+        `;
+        badge.addEventListener("click", function() {
+          window.__showEnvironmentModal();
+        });
+        document.body.appendChild(badge);
+      }
+
+      // Check admin status every second so UI updates immediately when admin logs in/out
+      setInterval(renderEnvironmentUI, 1000);
+      window.addEventListener("storage", function(e) {
+        if (e.key === "hc_admin_authenticated") {
+          renderEnvironmentUI();
+        }
+      });
+
+      // DOM Observer for Settings Page & Customer Footer Link
+      var observer = new MutationObserver(function() {
+        var adminAuth = isAdminLoggedIn();
+
+        // 1. Inject Environment Card into Settings Page if on Settings view (Admin only)
+        if (adminAuth) {
+          var settingsHeadings = document.querySelectorAll("h2, h3, span");
+          for (var i = 0; i < settingsHeadings.length; i++) {
+            var h = settingsHeadings[i];
+            if (h.textContent && h.textContent.includes("Master Google Database Ready") && !document.getElementById("hc-settings-env-card")) {
+              var parentSection = h.closest(".bg-stone-800\\/40") || h.parentElement.parentElement;
+              if (parentSection && parentSection.parentElement) {
+                var envCard = document.createElement("div");
+                envCard.id = "hc-settings-env-card";
+                envCard.className = "bg-stone-800/40 border border-stone-800 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4";
+                var isT = state.mode === "test";
+                envCard.innerHTML = `
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-medium text-stone-200 block">Store Environment & Testing Sandbox</span>
+                      <span class="px-2 py-0.5 text-[10px] font-bold rounded-full ${isT ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'}">
+                        ${isT ? '🧪 TESTING SANDBOX' : '🟢 LIVE PRODUCTION'}
+                      </span>
+                    </div>
+                    <span class="text-xs text-stone-400 block mt-1">
+                      ${isT 
+                        ? 'Simulated checkouts are active. No real credit card charges will occur.' 
+                        : 'Live Square and Klarna customer payments enabled. Syncing to Master Sheet.'}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button id="hc-settings-toggle-btn" class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${isT ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-500 hover:bg-amber-400 text-stone-950'}">
+                      ${isT ? '🟢 Switch to Live Mode' : '🧪 Switch to Test Mode'}
+                    </button>
+                    <button id="hc-settings-config-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-stone-700 hover:bg-stone-600 text-stone-200 cursor-pointer">
+                      ⚙️ Configure
+                    </button>
+                  </div>
+                `;
+                parentSection.parentElement.insertBefore(envCard, parentSection);
+
+                var sToggleBtn = document.getElementById("hc-settings-toggle-btn");
+                if (sToggleBtn) {
+                  sToggleBtn.addEventListener("click", function() {
+                    var target = state.mode === "test" ? "live" : "test";
+                    window.__switchEnvironment(target);
+                  });
+                }
+                var sConfigBtn = document.getElementById("hc-settings-config-btn");
+                if (sConfigBtn) {
+                  sConfigBtn.addEventListener("click", function() {
+                    window.__showEnvironmentModal();
+                  });
+                }
+              }
+              break;
+            }
+          }
+        }
+
+        // 2. Add discreet "Studio Admin Sign-In" link to Customer Footer
+        var customerFooterLinks = document.querySelector("footer .flex.items-center.gap-6");
+        if (customerFooterLinks && !document.getElementById("hc-footer-studio-login-btn")) {
+          var studioBtn = document.createElement("button");
+          studioBtn.id = "hc-footer-studio-login-btn";
+          studioBtn.type = "button";
+          studioBtn.className = "hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer text-xs flex items-center gap-1 opacity-75 hover:opacity-100";
+          studioBtn.innerHTML = `<span>🔒</span><span>Artisan Studio Sign-In</span>`;
+          studioBtn.addEventListener("click", function() {
+            window.location.hash = "#admin";
+            window.location.reload();
+          });
+          customerFooterLinks.appendChild(studioBtn);
+        }
+      });
+
+      function startObserver() {
+        if (document.body) {
+          observer.observe(document.body, { childList: true, subtree: true });
+        } else {
+          document.addEventListener("DOMContentLoaded", function() {
+            if (document.body) {
+              observer.observe(document.body, { childList: true, subtree: true });
+            }
+          });
+        }
+      }
+      startObserver();
 
       // Initial render check
       if (document.readyState === "loading") {

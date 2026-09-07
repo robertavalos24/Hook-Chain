@@ -29,4 +29,20 @@
     <text x="28" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#1C1917">Credit Card Fee Notice (2%):</text>
     <text x="28" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="400" fill="#44403C">If you use a credit card, we charge an additional 2% fee to help offset processing costs.</text>
   </g>
+
+  <!-- Policy 4: Privacy Policy for Hook and Chain -->
+  <g transform="translate(18, 132)">
+    <circle cx="10" cy="10" r="10" fill="#E0E7FF"/>
+    <text x="10" y="14" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="10" font-weight="900" fill="#3730A3" text-anchor="middle">★</text>
+    <text x="28" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#1C1917">Data Collection & Use:</text>
+    <text x="28" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="400" fill="#44403C">We collect your name, email, and specific bag selections strictly to fulfill your custom order and send order updates or digital receipts. We do not use your information for unsolicited marketing.</text>
+    <text x="28" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#1C1917">Secure Payment Processing:</text>
+    <text x="28" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="400" fill="#44403C">All online payments are handled securely through third-party gateways. We use Square as our primary payment processor and Stripe as our secondary processor. Hook and Chain never directly accesses, collects, or stores your payment card numbers.</text>
+    <text x="28" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#1C1917">Data Storage & Sharing:</text>
+    <text x="28" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="400" fill="#44403C">Your order details are securely recorded in our private Google Sheets database solely for fulfillment and inventory tracking. We do not sell, rent, or trade your personal information, sharing data only with necessary third-party platforms (including Square, Stripe, and automation tools) strictly as required to process your transaction.</text>
+    <text x="28" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="400" fill="#44403C">Contact Us:</text>
+    <text x="28" y="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#1C1917">For questions regarding your personal information, please visit hookandchain.co or email us directly at hookanchain@gmail.com.</text>
+    
+  </g>
+
 </svg>
