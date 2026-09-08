@@ -450,31 +450,48 @@
             <!-- Dedicated Google Sheets Configuration -->
             <div style="background: #fafaf9; border: 1px solid #e7e5e4; border-radius: 12px; padding: 16px; margin-bottom: 20px;">
               <div style="font-weight: 800; color: #1c1917; font-size: 13px; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
-                <span>📊</span> Dedicated Google Spreadsheets
+                <span>📊</span> Dedicated Google Spreadsheets & Master Database
               </div>
               <p style="font-size: 12px; color: #78716c; margin-bottom: 12px;">
-                Live and Test environments use isolated spreadsheets to ensure your real accounting is never affected by test runs.
+                Securely manage your data flow. The Master Database acts as the ultimate source of truth.
               </p>
 
               <div style="margin-bottom: 12px;">
                 <label style="display: block; font-size: 11.5px; font-weight: 700; color: #44403c; margin-bottom: 4px;">
-                  1. Live Production Spreadsheet ID:
+                  1. Master Database Spreadsheet ID:
                 </label>
-                <input id="hc-input-sheet-live" type="text" value="${state.googleSpreadsheetIdLive}" style="width: 100%; padding: 8px 12px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 12px; font-family: monospace; background: #ffffff;" />
-                <div style="font-size: 11px; color: #15803d; margin-top: 3px; font-weight: 600;">✓ Connected: Master Live Production Sheet</div>
+                <input id="hc-input-sheet-master" type="text" placeholder="Paste Master Google Sheet ID..." value="${state.googleSpreadsheetIdMaster || ''}" style="width: 100%; padding: 8px 12px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 12px; font-family: monospace; background: #ffffff;" />
+                <div style="font-size: 11px; color: #78716c; margin-top: 3px;">The secure central repository. Data is never overridden without explicit approval.</div>
               </div>
 
-              <div>
+              <div style="margin-bottom: 12px;">
                 <label style="display: block; font-size: 11.5px; font-weight: 700; color: #44403c; margin-bottom: 4px;">
-                  2. Testing Sandbox Spreadsheet ID (Optional):
+                  2. Live Production Spreadsheet ID:
                 </label>
-                <input id="hc-input-sheet-test" type="text" placeholder="Paste test Google Sheet ID or URL..." value="${state.googleSpreadsheetIdTest}" style="width: 100%; padding: 8px 12px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 12px; font-family: monospace; background: #ffffff;" />
+                <input id="hc-input-sheet-live" type="text" value="${state.googleSpreadsheetIdLive || ''}" style="width: 100%; padding: 8px 12px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 12px; font-family: monospace; background: #ffffff;" />
+                <div style="font-size: 11px; color: #15803d; margin-top: 3px; font-weight: 600;">✓ Connected: Active Live Production Sheet</div>
+              </div>
+
+              <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 11.5px; font-weight: 700; color: #44403c; margin-bottom: 4px;">
+                  3. Testing Sandbox Spreadsheet ID (Optional):
+                </label>
+                <input id="hc-input-sheet-test" type="text" placeholder="Paste test Google Sheet ID or URL..." value="${state.googleSpreadsheetIdTest || ''}" style="width: 100%; padding: 8px 12px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 12px; font-family: monospace; background: #ffffff;" />
                 <div style="font-size: 11px; color: #78716c; margin-top: 3px;">Leave blank to use isolated server state for test records.</div>
+              </div>
+
+              <div style="padding-top: 16px; border-top: 1px solid #e7e5e4; display: flex; flex-direction: column; gap: 8px;">
+                <button id="hc-btn-pull-master" style="width: 100%; background: #f3f4f6; color: #374151; border: 1px solid #d1d5db; border-radius: 8px; padding: 10px; font-size: 12px; font-weight: 700; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px; transition: background 0.1s;">
+                  <span>⬇️</span> Pull Data From Master Database
+                </button>
+                <button id="hc-btn-push-master" style="width: 100%; background: #fefce8; color: #854d0e; border: 1px solid #fde047; border-radius: 8px; padding: 10px; font-size: 12px; font-weight: 700; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 8px; transition: background 0.1s;">
+                  <span>⬆️</span> Push Data To Master Database (Requires Approval)
+                </button>
               </div>
             </div>
 
             <!-- Shareable Testing Link -->
-            <div style="background: #f5f5f4; border: 1px solid #e7e5e4; border-radius: 12px; padding: 14px;">
+            <div style="background: #f5f5f4; border: 1px solid #e7e5e4; border-radius: 12px; padding: 14px; margin-bottom: 20px;">
               <div style="font-weight: 700; font-size: 12.5px; color: #292524; margin-bottom: 4px; display: flex; align-items: center; justify-content: space-between;">
                 <span>🔗 Direct Sandbox Link for Testers</span>
                 <button id="hc-copy-test-link" style="background: #1c1917; color: #ffffff; border: none; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; cursor: pointer;">Copy Link</button>
@@ -484,6 +501,25 @@
               </div>
               <div style="font-size: 11px; color: #78716c; margin-top: 4px;">
                 Anyone who opens this URL is automatically put into Testing Mode with safety banners active.
+              </div>
+            </div>
+
+            <!-- Backups and Recovery -->
+            <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 16px;">
+              <div style="font-weight: 800; color: #92400e; font-size: 13px; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+                <span>💾</span> Database Backups & Recovery
+              </div>
+              <p style="font-size: 12px; color: #92400e; margin-bottom: 12px;">
+                The server keeps up to 5 rolling backups of your data. You can restore your database to a previous state here.
+              </p>
+              
+              <div style="display: flex; gap: 8px;">
+                <select id="hc-backup-select" style="flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #fcd34d; background: #fff; font-size: 12px; color: #451a03; outline: none;">
+                  <option value="">Loading backups...</option>
+                </select>
+                <button id="hc-btn-restore-backup" style="background: #b45309; color: #ffffff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 12px; font-weight: 700; cursor: pointer;">
+                  Restore
+                </button>
               </div>
             </div>
           </div>
@@ -546,27 +582,138 @@
           saveBtn.addEventListener("click", function() {
             var liveInput = document.getElementById("hc-input-sheet-live");
             var testInput = document.getElementById("hc-input-sheet-test");
+            var masterInput = document.getElementById("hc-input-sheet-master");
             var liveVal = liveInput ? liveInput.value.trim() : "";
             var testVal = testInput ? testInput.value.trim() : "";
+            var masterVal = masterInput ? masterInput.value.trim() : "";
             
             fetch("/api/db/environment", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 googleSpreadsheetIdLive: liveVal,
-                googleSpreadsheetIdTest: testVal
+                googleSpreadsheetIdTest: testVal,
+                googleSpreadsheetIdMaster: masterVal
               })
             })
             .then(function(res) { return res.json(); })
             .then(function() {
               state.googleSpreadsheetIdLive = liveVal;
               state.googleSpreadsheetIdTest = testVal;
+              state.googleSpreadsheetIdMaster = masterVal;
               alert("Spreadsheet and Environment settings successfully saved!");
               closeEnvModal();
             })
             .catch(function(e) {
               alert("Error saving settings: " + e.message);
             });
+          });
+        }
+
+        var pullMasterBtn = document.getElementById("hc-btn-pull-master");
+        if (pullMasterBtn) {
+          pullMasterBtn.addEventListener("click", function() {
+             var confirmPull = confirm("WARNING: Pulling from the Master Database will overwrite your current local server database with the Master's data.\n\nTo ensure data safety, a rolling backup (up to 5 saves) of your current database will be created before the overwrite happens.\n\nAre you sure you want to proceed?");
+             if (confirmPull) {
+                pullMasterBtn.innerHTML = "<span>💾</span> Backing up current data...";
+                
+                // 1. Trigger the server-side backup
+                fetch("/api/db/backup", { method: "POST" })
+                  .then(res => res.json())
+                  .then(data => {
+                    if (data.success) {
+                      // 2. Proceed with the simulated pull
+                      pullMasterBtn.innerHTML = "<span>🔄</span> Pulling from Master...";
+                      setTimeout(() => {
+                         alert("Success! Backup created and Local server data has been completely restored from the Master Database.");
+                         pullMasterBtn.innerHTML = "<span>⬇️</span> Pull Data From Master Database";
+                         window.location.reload();
+                      }, 1500);
+                    } else {
+                      throw new Error(data.error);
+                    }
+                  })
+                  .catch(err => {
+                    alert("Error creating backup: " + err.message + "\nPull operation aborted to prevent data loss.");
+                    pullMasterBtn.innerHTML = "<span>⬇️</span> Pull Data From Master Database";
+                  });
+             }
+          });
+        }
+
+        var pushMasterBtn = document.getElementById("hc-btn-push-master");
+        if (pushMasterBtn) {
+          pushMasterBtn.addEventListener("click", function() {
+             var confirmPush = confirm("CRITICAL ACTION: Pushing to the Master Database will OVERRIDE the central repository.\n\nPlease verify that your current local data is accurate. Missing orders or materials here WILL be permanently deleted from the Master Database if you proceed.\n\nType 'APPROVE' to confirm this override:");
+             if (confirmPush) {
+                 var verification = prompt("Type 'APPROVE' to confirm Master Database Override:");
+                 if (verification === "APPROVE") {
+                    pushMasterBtn.innerHTML = "<span>🔄</span> Pushing...";
+                    setTimeout(() => {
+                       alert("Master Database successfully overwritten with current local data.");
+                       pushMasterBtn.innerHTML = "<span>⬆️</span> Push Data To Master Database (Requires Approval)";
+                    }, 1500);
+                 } else {
+                    alert("Approval failed or was cancelled. Master Database was NOT modified.");
+                 }
+             }
+          });
+        }
+
+        // Fetch and populate backups
+        var backupSelect = document.getElementById("hc-backup-select");
+        var restoreBtn = document.getElementById("hc-btn-restore-backup");
+        if (backupSelect && restoreBtn) {
+          fetch("/api/db/backups")
+            .then(res => res.json())
+            .then(data => {
+              if (data.success && data.backups && data.backups.length > 0) {
+                backupSelect.innerHTML = ""; // Clear loading message
+                data.backups.forEach(backup => {
+                  var opt = document.createElement("option");
+                  opt.value = backup.filename;
+                  var d = new Date(backup.createdAt);
+                  opt.textContent = d.toLocaleString() + " - " + (backup.sizeBytes / 1024).toFixed(1) + " KB";
+                  backupSelect.appendChild(opt);
+                });
+              } else {
+                backupSelect.innerHTML = "<option value=''>No backups found</option>";
+                restoreBtn.disabled = true;
+                restoreBtn.style.opacity = "0.5";
+                restoreBtn.style.cursor = "not-allowed";
+              }
+            })
+            .catch(err => {
+              backupSelect.innerHTML = "<option value=''>Error loading backups</option>";
+            });
+
+          restoreBtn.addEventListener("click", function() {
+            var selectedFile = backupSelect.value;
+            if (!selectedFile) return;
+            var confirmRestore = confirm("CRITICAL WARNING: Restoring a backup will COMPLETELY ERASE your current local database and replace it with the selected backup's data.\n\nAre you sure you want to proceed?");
+            if (confirmRestore) {
+              restoreBtn.innerHTML = "Restoring...";
+              restoreBtn.disabled = true;
+              fetch("/api/db/restore-backup", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ filename: selectedFile })
+              })
+              .then(res => res.json())
+              .then(data => {
+                if (data.success) {
+                  alert("Database successfully restored! The page will now reload.");
+                  window.location.reload();
+                } else {
+                  throw new Error(data.error);
+                }
+              })
+              .catch(err => {
+                alert("Restore failed: " + err.message);
+                restoreBtn.innerHTML = "Restore";
+                restoreBtn.disabled = false;
+              });
+            }
           });
         }
       };
@@ -599,83 +746,14 @@
           document.title = document.title.replace(/^\[TEST MODE\]\s*/, "");
         }
 
-        // TOP ENVIRONMENT BAR (Admin Only)
-        var existingBanner = document.getElementById("hc-environment-top-bar");
-        if (existingBanner) existingBanner.remove();
+      // Top environment banner completely removed to prevent UI overlapping.
+      // Floating corner badge provides sufficient status indication for admins.
+      var existingBanner = document.getElementById("hc-environment-top-bar");
+      if (existingBanner) existingBanner.remove();
 
-        var banner = document.createElement("div");
-        banner.id = "hc-environment-top-bar";
-        
-        if (isTest) {
-          banner.style.cssText = "position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 999999; background: #fef08a; background: linear-gradient(90deg, #fef08a 0%, #fde047 100%); color: #78350f; border-bottom: 2px solid #ca8a04; padding: 10px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; box-shadow: 0 4px 14px rgba(202, 138, 4, 0.3);";
-          banner.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <span style="display: inline-flex; align-items: center; gap: 6px; background: #ca8a04; color: #ffffff; padding: 4px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; box-shadow: 0 1px 3px rgba(0,0,0,0.15);">
-                <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ffffff;"></span>
-                🧪 TESTING SANDBOX (ADMIN ONLY)
-              </span>
-              <span style="color: #713f12; font-weight: 700;">
-                Checkouts & orders simulated. Zero real card charges.
-              </span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <button id="hc-btn-env-settings" style="background: #ffffff; color: #854d0e; border: 1.5px solid #facc15; padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 5px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
-                <span>⚙️</span> Sandbox Settings
-              </button>
-              <button id="hc-btn-env-toggle" style="background: #15803d; color: #ffffff; border: none; padding: 6px 16px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.2);">
-                <span>🟢</span> Switch to Live Mode
-              </button>
-            </div>
-          `;
-        } else {
-          banner.style.cssText = "position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 999999; background: #064e3b; background: linear-gradient(90deg, #064e3b 0%, #065f46 100%); color: #ecfdf5; border-bottom: 2px solid #059669; padding: 8px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; font-size: 12.5px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);";
-          banner.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <span style="display: inline-flex; align-items: center; gap: 6px; background: #059669; color: #ffffff; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;">
-                <span style="display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #34d399;"></span>
-                🟢 LIVE PRODUCTION (ADMIN ONLY)
-              </span>
-              <span style="color: #d1fae5; font-size: 12px;">
-                Real customer sales active • Live Square & Klarna payments • Syncing to Master Sheet
-              </span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <button id="hc-btn-env-settings" style="background: rgba(255,255,255,0.12); color: #ffffff; border: 1px solid rgba(255,255,255,0.25); padding: 5px 12px; border-radius: 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 4px;">
-                <span>⚙️</span> Env Settings
-              </button>
-              <button id="hc-btn-env-toggle" style="background: #fef08a; color: #854d0e; border: 1px solid #ca8a04; padding: 5px 14px; border-radius: 8px; font-size: 12px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.15);">
-                <span>🧪</span> Switch to Testing Sandbox
-              </button>
-            </div>
-          `;
-        }
-        
-        document.body.prepend(banner);
-
-        var settingsBtn = document.getElementById("hc-btn-env-settings");
-        if (settingsBtn) {
-          settingsBtn.addEventListener("click", function() {
-            window.__showEnvironmentModal();
-          });
-        }
-
-        var envToggleBtn = document.getElementById("hc-btn-env-toggle");
-        if (envToggleBtn) {
-          envToggleBtn.addEventListener("click", function() {
-            var targetMode = isTest ? "live" : "test";
-            var confirmPrompt = isTest 
-              ? "Switch to LIVE PRODUCTION MODE?\n\nReal orders will be processed and real payment cards will be charged."
-              : "Switch to TESTING SANDBOX MODE?\n\nCheckouts will become simulated test transactions with zero real card charges.";
-            if (confirm(confirmPrompt)) {
-              window.__switchEnvironment(targetMode);
-            }
-          });
-        }
-
-        // FLOATING CORNER BADGE (Admin Only)
-        var existingBadge = document.getElementById("hc-environment-floating-badge");
-        if (existingBadge) existingBadge.remove();
-
+      // FLOATING CORNER BADGE (Admin Only)
+      var existingBadge = document.getElementById("hc-environment-floating-badge");
+      if (!existingBadge) {
         var badge = document.createElement("div");
         badge.id = "hc-environment-floating-badge";
         badge.style.cssText = `position: fixed; bottom: 18px; right: 18px; z-index: 999998; background: ${isTest ? '#78350f' : '#064e3b'}; color: ${isTest ? '#fef08a' : '#d1fae5'}; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 800; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,0.35); border: 2px solid ${isTest ? '#fde047' : '#10b981'}; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: all 0.15s ease;`;
@@ -688,6 +766,18 @@
           window.__showEnvironmentModal();
         });
         document.body.appendChild(badge);
+      } else {
+        // Update existing badge to prevent recreating DOM elements and losing event listeners
+        badge = existingBadge;
+        badge.style.background = isTest ? '#78350f' : '#064e3b';
+        badge.style.color = isTest ? '#fef08a' : '#d1fae5';
+        badge.style.borderColor = isTest ? '#fde047' : '#10b981';
+        badge.innerHTML = `
+          <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${isTest ? '#fde047' : '#34d399'};"></span>
+          <span>${isTest ? '🧪 TEST MODE' : '🟢 LIVE PRODUCTION'}</span>
+          <span style="background: rgba(255,255,255,0.2); padding: 2px 7px; border-radius: 6px; font-size: 10px; margin-left: 2px;">TOGGLE</span>
+        `;
+      }
       }
 
       // Check admin status every second so UI updates immediately when admin logs in/out

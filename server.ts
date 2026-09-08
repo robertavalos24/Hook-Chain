@@ -41,6 +41,14 @@ app.all("/__/auth/*", (req, res) => {
   headers["x-forwarded-host"] = req.headers.host || "";
   headers["x-forwarded-proto"] = "https";
 
+  console.log(`[AUTH PROXY] ${req.method} ${req.originalUrl}`);
+  console.log(`[AUTH PROXY] Forwarding to: ${targetUrl}`);
+  console.log(`[AUTH PROXY] Headers (safe):`, { 
+    "user-agent": headers["user-agent"],
+    "referer": headers["referer"],
+    "x-forwarded-host": headers["x-forwarded-host"]
+  });
+
   const proxyReq = https.request({
     hostname: parsed.hostname,
     port: 443,
@@ -48,13 +56,18 @@ app.all("/__/auth/*", (req, res) => {
     method: req.method,
     headers: headers,
   }, (proxyRes) => {
+    console.log(`[AUTH PROXY] Response Status: ${proxyRes.statusCode}`);
+    if (proxyRes.statusCode && proxyRes.statusCode >= 400) {
+      console.error(`[AUTH PROXY] Error response headers:`, proxyRes.headers);
+    }
     res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
     proxyRes.pipe(res);
   });
 
   proxyReq.on("error", (err) => {
-    console.error("Firebase auth proxy error:", err);
-    res.status(502).send("Firebase auth proxy error");
+    console.error("[AUTH PROXY] Fatal network error:", err.message);
+    console.error(err.stack);
+    res.status(502).send("Firebase auth proxy error: " + err.message);
   });
 
   req.pipe(proxyReq);
@@ -76,6 +89,7 @@ app.get("/api/health", (req, res) => {
 });
 
 // Server-side persistent database for complete bookkeeping and application data persistence
+
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DB_DIR, "database.json");
 const BACKUP_DIR = path.join(DB_DIR, "backups");
@@ -110,10 +124,11 @@ function rotateBackups() {
     }
     const files = fs.readdirSync(BACKUP_DIR)
       .filter(f => f.startsWith("backup-") && f.endsWith(".json"))
-      .sort((a, b) => b.localeCompare(a));
-    // Keep max 20 backups
-    if (files.length > 20) {
-      for (const oldFile of files.slice(20)) {
+      .sort((a, b) => b.localeCompare(a)); // Newest first
+    
+    // Keep strictly 5 backup saves
+    if (files.length > 5) {
+      for (const oldFile of files.slice(5)) {
         try { fs.unlinkSync(path.join(BACKUP_DIR, oldFile)); } catch {}
       }
     }
@@ -136,64 +151,44 @@ function createAutomaticBackup(data: any) {
   }
 }
 
-function getStoredDatabase() {
+async function getStoredDatabase() {
   try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-    }
     if (fs.existsSync(DB_FILE)) {
       const content = fs.readFileSync(DB_FILE, "utf-8");
       return JSON.parse(content);
     }
   } catch (err) {
-    console.error("Error reading server database:", err);
+    console.error("Error reading database:", err);
   }
-  return {
-    materials: [],
-    recipes: [],
-    orders: [],
-    expenses: [],
-    customers: [],
-    markets: [],
-    bagPatterns: [],
-    vipSubscribers: [],
-    socialPosts: [],
-    appSettings: {
-      activeEnvironment: "live",
-      googleSpreadsheetIdLive: "1l1YknknvgjwcCwY8BH5-4bqnhrWhEcjqyy3JVc1xNMI",
-      googleSpreadsheetIdTest: ""
-    }
-  };
+  return {};
 }
 
-function saveStoredDatabase(data: any, makeBackup = true) {
+async function saveStoredDatabase(data: any, makeBackup = true) {
+  if (makeBackup) {
+    createAutomaticBackup(data);
+  }
   try {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
-    }
     fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
-    if (makeBackup) {
-      createAutomaticBackup(data);
-    }
     return true;
   } catch (err) {
-    console.error("Error writing server database:", err);
+    console.error("Error writing database:", err);
     return false;
   }
 }
 
-app.get("/api/db/state", (req, res) => {
-  const data = getStoredDatabase();
+app.get("/api/db/state", async (req, res) => {
+  const data = await getStoredDatabase();
   res.json({ success: true, data });
 });
 
 // Environment Configuration (Dedicated Live vs. Testing Google Sheets and Database)
-app.get("/api/db/environment", (req, res) => {
-  const data = getStoredDatabase();
+app.get("/api/db/environment", async (req, res) => {
+  const data = await getStoredDatabase();
   const settings = data.appSettings || {};
   res.json({
     success: true,
     activeEnvironment: settings.activeEnvironment || "live",
+    googleSpreadsheetIdMaster: settings.googleSpreadsheetIdMaster || "",
     googleSpreadsheetIdLive: settings.googleSpreadsheetIdLive || settings.googleSpreadsheetId || "1l1YknknvgjwcCwY8BH5-4bqnhrWhEcjqyy3JVc1xNMI",
     googleSpreadsheetIdTest: settings.googleSpreadsheetIdTest || "",
     masterDatabaseTotalOrders: Array.isArray(data.orders) ? data.orders.length : 0,
@@ -201,14 +196,28 @@ app.get("/api/db/environment", (req, res) => {
   });
 });
 
-app.post("/api/db/environment", (req, res) => {
+app.post("/api/db/backup", async (req, res) => {
   try {
-    const { activeEnvironment, googleSpreadsheetIdLive, googleSpreadsheetIdTest } = req.body;
-    const current = getStoredDatabase();
+    const data = await getStoredDatabase();
+    createAutomaticBackup(data);
+    res.json({ success: true, message: "Local database successfully backed up (max 5 rolling saves)." });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post("/api/db/environment", async (req, res) => {
+  try {
+    const { activeEnvironment, googleSpreadsheetIdLive, googleSpreadsheetIdTest, googleSpreadsheetIdMaster } = req.body;
+    const current = await getStoredDatabase();
     current.appSettings = current.appSettings || {};
 
     if (activeEnvironment) {
       current.appSettings.activeEnvironment = activeEnvironment === "test" ? "test" : "live";
+    }
+    if (googleSpreadsheetIdMaster !== undefined) {
+      const cleanMaster = String(googleSpreadsheetIdMaster).trim().replace(/^https:\/\/docs\.google\.com\/spreadsheets\/d\//, "").split("/")[0];
+      current.appSettings.googleSpreadsheetIdMaster = cleanMaster;
     }
     if (googleSpreadsheetIdLive !== undefined) {
       const cleanLive = String(googleSpreadsheetIdLive).trim().replace(/^https:\/\/docs\.google\.com\/spreadsheets\/d\//, "").split("/")[0];
@@ -225,11 +234,12 @@ app.post("/api/db/environment", (req, res) => {
       }
     }
 
-    saveStoredDatabase(current);
+    await saveStoredDatabase(current);
     res.json({
       success: true,
       message: "Environment settings updated successfully.",
       activeEnvironment: current.appSettings.activeEnvironment,
+      googleSpreadsheetIdMaster: current.appSettings.googleSpreadsheetIdMaster,
       googleSpreadsheetIdLive: current.appSettings.googleSpreadsheetIdLive,
       googleSpreadsheetIdTest: current.appSettings.googleSpreadsheetIdTest
     });
@@ -261,7 +271,7 @@ app.get("/api/db/backups", (req, res) => {
   }
 });
 
-app.post("/api/db/restore-backup", (req, res) => {
+app.post("/api/db/restore-backup", async (req, res) => {
   try {
     const { filename } = req.body;
     if (!filename || typeof filename !== "string") {
@@ -273,20 +283,20 @@ app.post("/api/db/restore-backup", (req, res) => {
       return res.status(404).json({ error: "Backup file not found" });
     }
     const backupContent = JSON.parse(fs.readFileSync(targetPath, "utf-8"));
-    saveStoredDatabase(backupContent, true);
+    await saveStoredDatabase(backupContent, true);
     res.json({ success: true, message: `Successfully restored database from ${cleanName}` });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to restore backup" });
   }
 });
 
-app.post("/api/db/sync", (req, res) => {
+app.post("/api/db/sync", async (req, res) => {
   try {
     const { collection, id, data, action } = req.body;
     if (!collection) {
       return res.status(400).json({ error: "Missing collection name" });
     }
-    const current = getStoredDatabase();
+    const current = await getStoredDatabase();
 
     if (collection === "settings" || collection === "appSettings") {
       current.appSettings = { ...current.appSettings, ...(data || {}) };
@@ -306,7 +316,7 @@ app.post("/api/db/sync", (req, res) => {
       }
     }
 
-    saveStoredDatabase(current);
+    await saveStoredDatabase(current);
     res.json({ success: true, count: Array.isArray(current[collection]) ? current[collection].length : 1 });
   } catch (err: any) {
     console.error("Error in /api/db/sync:", err);
@@ -314,13 +324,13 @@ app.post("/api/db/sync", (req, res) => {
   }
 });
 
-app.post("/api/db/save-all", (req, res) => {
+app.post("/api/db/save-all", async (req, res) => {
   try {
     const snapshot = req.body;
     if (!snapshot || typeof snapshot !== "object") {
       return res.status(400).json({ error: "Invalid snapshot payload" });
     }
-    const current = getStoredDatabase();
+    const current = await getStoredDatabase();
     
     // CRITICAL: Non-destructive merge prevents accidental overrides or data wipes
     // Existing orders, materials, and records are preserved, updated by ID, and never blindly deleted.
@@ -337,7 +347,7 @@ app.post("/api/db/save-all", (req, res) => {
       socialPosts: mergeCollections(current.socialPosts, snapshot.socialPosts),
       appSettings: { ...current.appSettings, ...(snapshot.settings || snapshot.appSettings || {}) }
     };
-    saveStoredDatabase(merged);
+    await saveStoredDatabase(merged);
     res.json({
       success: true,
       message: "Server database updated safely with non-destructive merge.",
@@ -720,9 +730,9 @@ export function getStripe(): Stripe | null {
 }
 
 // Check active environment (live vs test)
-function getActiveEnvironment(): "live" | "test" {
+async function getActiveEnvironment(): Promise<"live" | "test"> {
   try {
-    const data = getStoredDatabase();
+    const data = await getStoredDatabase();
     return (data.appSettings?.activeEnvironment === "test") ? "test" : "live";
   } catch {
     return "live";
@@ -732,7 +742,7 @@ function getActiveEnvironment(): "live" | "test" {
 app.post('/api/create-checkout-session', async (req, res) => {
   try {
     const { items, customerEmail, customerName, successUrl, cancelUrl, paymentMethod, forceTest } = req.body;
-    const activeEnv = getActiveEnvironment();
+    const activeEnv = await getActiveEnvironment();
     const isTestMode = forceTest || activeEnv === "test";
 
     if (isTestMode) {
@@ -1039,8 +1049,8 @@ app.post("/api/email/send", async (req, res) => {
 // SQUARE POS & MARKET AUTOMATION ENDPOINTS
 // ==========================================
 
-function getSquareConfig() {
-  const activeEnv = getActiveEnvironment();
+async function getSquareConfig() {
+  const activeEnv = await getActiveEnvironment();
   const accessToken = process.env.SQUARE_ACCESS_TOKEN?.trim();
   const locationId = process.env.SQUARE_LOCATION_ID?.trim();
   const env = activeEnv === "test" ? "sandbox" : (process.env.SQUARE_ENVIRONMENT || 'sandbox').toLowerCase();
@@ -1098,8 +1108,8 @@ const recentSquareSales: RecentSquareSale[] = [
 ];
 
 // Check Square credentials status
-app.get('/api/square/status', (req, res) => {
-  const config = getSquareConfig();
+app.get("/api/square/status", async (req, res) => {
+  const config = await getSquareConfig();
   const host = req.get('host') || 'localhost:3000';
   const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
   const webhookUrl = `${protocol}://${host}/api/square/webhook`;
@@ -1124,7 +1134,7 @@ app.get('/api/square/status', (req, res) => {
 // Test live connectivity with Square API
 app.get('/api/square/test-connection', async (req, res) => {
   try {
-    const config = getSquareConfig();
+    const config = await getSquareConfig();
     if (!config.accessToken) {
       return res.status(400).json({ success: false, error: 'No SQUARE_ACCESS_TOKEN configured in environment.' });
     }
@@ -1174,7 +1184,7 @@ app.get('/api/square/test-connection', async (req, res) => {
 app.post('/api/square/create-checkout-link', async (req, res) => {
   try {
     const { items, customerName, customerEmail, successUrl, cancelUrl, forceTest } = req.body;
-    const config = getSquareConfig();
+    const config = await getSquareConfig();
     const isTestMode = forceTest || config.activeEnvironment === "test";
 
     if (!items || !items.length) {

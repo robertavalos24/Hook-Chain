@@ -51,6 +51,14 @@ service cloud.firestore {
       allow write: if isOwner();
     }
 
+    match /settings/{document=**} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    match /bagPhotos/{document=**} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
     match /{document=**} {
       allow read, write: if isOwner();
     }

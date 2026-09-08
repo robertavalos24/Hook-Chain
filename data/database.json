@@ -30,6 +30,6 @@
         "yarnConsumption": "Standard yarn amount (identical to tight)"
       }
     ],
-    "activeEnvironment": "live"
+    "activeEnvironment": "test"
   }
 }

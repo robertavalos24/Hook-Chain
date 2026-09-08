@@ -25,3 +25,55 @@ if (bundle.includes(oldEmailBlock)) {
 }
 
 fs.writeFileSync("assets/index-DvHwwmCa.js", bundle);
+
+const oldDonationButtons = `C.createElement("button",{type:"button",onClick:printTicket,className:"px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"},"🖨️ Print Ticket / PDF")`;
+
+const newDonationButtons = `C.createElement("button",{type:"button",onClick:()=>{
+  const email = prompt("Enter bookkeeping email to send donation receipt:");
+  if (email) {
+    const text=\`HOOK & CHAIN - IN-KIND DONATION & TAX WRITE-OFF TICKET\\nTicket ID: \${n.ticketId||"DON-"+Date.now().toString().slice(-6)}\\nDate: \${new Date(n.date||Date.now()).toLocaleString()}\\nEvent: \${n.marketName||"Market / Convention"}\\nDonated Item: \${n.quantity||1}x \${n.bagName} (\${n.colorway||"N/A"})\\nFair Market Value: $\${Number(n.fairMarketValue||0).toFixed(2)}\\nPurpose: \${n.purpose||"Bingo Prize / Convention"}\\nRecipient: \${n.recipient||"Event Winner / Organization"}\\nDonor: Hook & Chain (Robert Avalos)\\nInventory: Decremented\\n\\nNote: Under IRS guidelines (Schedule C / Section 170), items donated for bingo prizes, convention raffles, or charity may be recorded at Fair Market Value or Cost of Goods Sold.\`;
+    fetch("/api/email/send", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({to:email,subject:"Donation Tax Receipt - "+(n.bagName||"Bag"),body:text})
+    }).then(()=>alert("✓ Tax ticket emailed successfully!")).catch(()=>alert("Failed to send email."));
+  }
+},className:"px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer"},"✉️ Email to Bookkeeping"),` + oldDonationButtons;
+
+if (bundle.includes(oldDonationButtons)) {
+  bundle = bundle.replace(oldDonationButtons, newDonationButtons);
+  console.log("Patched donation buttons");
+} else {
+  console.log("oldDonationButtons not found");
+}
+
+const oldPosBtn = `t.jsxDEV("button",{
+              type:"button",
+              onClick:()=>O(true),
+              className:"px-3.5 py-2 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer",
+              children:[
+                t.jsxDEV(qr,{size:15}),
+                t.jsxDEV("span",{className:"hidden sm:inline",children:"Custom Sale"}),
+                t.jsxDEV("span",{className:"sm:hidden",children:"Custom"})
+              ]
+            })`;
+
+const newPosBtn = `t.jsxDEV("button",{
+              type:"button",
+              onClick:()=>e(isStudioMode ? "ready-made" : "market-mode"),
+              className:"px-3.5 py-2 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer",
+              children:[
+                t.jsxDEV(qr,{size:15}),
+                t.jsxDEV("span",{className:"hidden sm:inline",children:"Edit Items"}),
+                t.jsxDEV("span",{className:"sm:hidden",children:"Edit"})
+              ]
+            }),` + oldPosBtn;
+
+if (bundle.includes(oldPosBtn)) {
+  bundle = bundle.replace(oldPosBtn, newPosBtn);
+  console.log("Patched POS Edit buttons");
+} else {
+  console.log("oldPosBtn not found");
+}
+
+fs.writeFileSync("assets/index-DvHwwmCa.js", bundle);
