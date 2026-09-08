@@ -36,10 +36,15 @@ service cloud.firestore {
       allow read, write: if isOwner();
     }
 
+    
     match /orders/{document=**} {
       allow create: if true;
-      allow read, update, delete: if isOwner();
+      allow read, delete: if isOwner();
+      allow update: if isOwner() || (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['customerConfirmationEmailSent', 'customerConfirmationSentAt', 'ownerConfirmationEmailSent', 'ownerConfirmationSentAt'])
+      );
     }
+
 
     match /vipSubscribers/{document=**} {
       allow create: if true;

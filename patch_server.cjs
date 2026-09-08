@@ -1,25 +1,17 @@
 const fs = require('fs');
 let code = fs.readFileSync('server.ts', 'utf8');
 
-const target = `    const newSale: RecentSquareSale = {
-      id: \`sale_\${Date.now()}\`,
-      transactionId,`;
+const target = `const { to, subject, body, text, html, bcc } = req.body;`;
+const replacement = `const { to, subject, body, text, html, bcc, orderId, emailType } = req.body;`;
+code = code.replace(target, replacement);
 
-const replacement = `    // Prevent duplicates from multiple webhook events for the same transaction
-    const existingSale = recentSquareSales.find(s => s.transactionId === transactionId);
-    if (existingSale) {
-      console.log(\`[Square Webhook] Duplicate transaction \${transactionId} ignored.\`);
-      return res.json({ success: true, processed: false, message: 'Duplicate transaction ignored' });
-    }
+const dedupTarget = `    // Deduplication check to prevent spamming customers with identical emails
+    const dedupKey = \`\${recipients}|\${subject}\`;`;
 
-    const newSale: RecentSquareSale = {
-      id: \`sale_\${Date.now()}\`,
-      transactionId,`;
+const dedupReplacement = `    // Deduplication check to prevent spamming customers with identical emails
+    const dedupKey = (orderId && emailType) ? \`\${orderId}|\${emailType}\` : \`\${recipients}|\${subject}\`;`;
+code = code.replace(dedupTarget, dedupReplacement);
 
-if (code.includes(target)) {
-  code = code.replace(target, replacement);
-  fs.writeFileSync('server.ts', code);
-  console.log('Successfully patched server.ts deduplication.');
-} else {
-  console.log('Target not found in server.ts');
-}
+// Also let's change the duration of deduplication from 12 hours to 24 hours just in case, though 12 is fine.
+fs.writeFileSync('server.ts', code);
+console.log("Patched server.ts deduplication.");

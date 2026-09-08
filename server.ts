@@ -841,7 +841,7 @@ const emailSentCache = new Map<string, number>();
 
 app.post("/api/email/send", async (req, res) => {
   try {
-    const { to, subject, body, text, html, bcc } = req.body;
+    const { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
 
     if (!to || !subject || (!body && !text && !html)) {
       return res.status(400).json({ error: "Missing required fields: to, subject, and body/html" });
@@ -860,7 +860,7 @@ app.post("/api/email/send", async (req, res) => {
     const recipients = Array.isArray(to) ? to.filter(Boolean).join(", ") : to;
     
     // Deduplication check to prevent spamming customers with identical emails
-    const dedupKey = `${recipients}|${subject}`;
+    const dedupKey = (orderId && emailType) ? `${orderId}|${emailType}` : `${recipients}|${subject}`;
     const now = Date.now();
     const lastSent = emailSentCache.get(dedupKey);
     // Block duplicate emails to the same recipient with the same subject within 12 hours

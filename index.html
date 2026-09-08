@@ -751,33 +751,6 @@
       var existingBanner = document.getElementById("hc-environment-top-bar");
       if (existingBanner) existingBanner.remove();
 
-      // FLOATING CORNER BADGE (Admin Only)
-      var existingBadge = document.getElementById("hc-environment-floating-badge");
-      if (!existingBadge) {
-        var badge = document.createElement("div");
-        badge.id = "hc-environment-floating-badge";
-        badge.style.cssText = `position: fixed; bottom: 18px; right: 18px; z-index: 999998; background: ${isTest ? '#78350f' : '#064e3b'}; color: ${isTest ? '#fef08a' : '#d1fae5'}; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 800; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,0.35); border: 2px solid ${isTest ? '#fde047' : '#10b981'}; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: all 0.15s ease;`;
-        badge.innerHTML = `
-          <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${isTest ? '#fde047' : '#34d399'};"></span>
-          <span>${isTest ? '🧪 TEST MODE' : '🟢 LIVE PRODUCTION'}</span>
-          <span style="background: rgba(255,255,255,0.2); padding: 2px 7px; border-radius: 6px; font-size: 10px; margin-left: 2px;">TOGGLE</span>
-        `;
-        badge.addEventListener("click", function() {
-          window.__showEnvironmentModal();
-        });
-        document.body.appendChild(badge);
-      } else {
-        // Update existing badge to prevent recreating DOM elements and losing event listeners
-        badge = existingBadge;
-        badge.style.background = isTest ? '#78350f' : '#064e3b';
-        badge.style.color = isTest ? '#fef08a' : '#d1fae5';
-        badge.style.borderColor = isTest ? '#fde047' : '#10b981';
-        badge.innerHTML = `
-          <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${isTest ? '#fde047' : '#34d399'};"></span>
-          <span>${isTest ? '🧪 TEST MODE' : '🟢 LIVE PRODUCTION'}</span>
-          <span style="background: rgba(255,255,255,0.2); padding: 2px 7px; border-radius: 6px; font-size: 10px; margin-left: 2px;">TOGGLE</span>
-        `;
-      }
       }
 
       // Check admin status every second so UI updates immediately when admin logs in/out
