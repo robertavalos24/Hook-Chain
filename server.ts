@@ -843,6 +843,21 @@ app.post("/api/email/send", async (req, res) => {
   try {
     const { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
 
+    // === H&C CUSTOMER EMAIL BLOCK ===
+    // Per user request: stop auto-emails to customers.
+    const ownerEmails = ['robertavalos24@gmail.com', 'hookanchain@gmail.com', 'hookandchain@gmail.com'];
+    const recipientsArray = Array.isArray(to) ? to : [to];
+    const isOwner = recipientsArray.some(email => 
+      ownerEmails.includes(email.toLowerCase().trim())
+    );
+    
+    if (!isOwner) {
+      console.log("[Email Blocked] Prevented sending email to non-owner:", to);
+      return res.json({ success: true, message: "Customer emails are disabled. Email suppressed.", blocked: true });
+    }
+    // ================================
+
+
     if (!to || !subject || (!body && !text && !html)) {
       return res.status(400).json({ error: "Missing required fields: to, subject, and body/html" });
     }

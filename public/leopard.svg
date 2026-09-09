@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <radialGradient id="bgG" cx="50%" cy="50%" r="70%">
+      <stop offset="0%" stop-color="#DEB887"/>
+      <stop offset="100%" stop-color="#C68E42"/>
+    </radialGradient>
+    <filter id="slightBlur">
+      <feGaussianBlur stdDeviation="0.4"/>
+    </filter>
+  </defs>
+  <rect width="400" height="400" fill="url(#bgG)"/>
+
+  <!-- Leopard rosettes -->
+  <!-- Rosette 1 -->
+  <g transform="translate(60, 60)">
+    <circle cx="0" cy="0" r="22" fill="#995D28" opacity="0.85"/>
+    <path d="M-18,-12 C-26,-2 -24,14 -12,22 C-6,14 -10,0 -4,-6 Z" fill="#24160E"/>
+    <path d="M12,-20 C22,-10 24,6 18,18 C12,12 16,0 8,-8 Z" fill="#24160E"/>
+    <path d="M-8,-22 C2,-26 14,-22 18,-14 C10,-12 4,-16 -6,-16 Z" fill="#24160E"/>
+    <ellipse cx="2" cy="4" rx="4" ry="3" fill="#24160E"/>
+  </g>
+
+  <!-- Rosette 2 -->
+  <g transform="translate(180, 50) scale(0.9) rotate(45)">
+    <circle cx="0" cy="0" r="20" fill="#A2642E" opacity="0.85"/>
+    <path d="M-16,-10 C-22,0 -20,12 -10,18 C-5,11 -8,0 -3,-5 Z" fill="#24160E"/>
+    <path d="M10,-18 C18,-9 20,5 15,15 C10,10 13,0 7,-7 Z" fill="#24160E"/>
+    <ellipse cx="-2" cy="2" rx="3" ry="4" fill="#24160E"/>
+  </g>
+
+  <!-- Rosette 3 -->
+  <g transform="translate(310, 75) scale(1.1) rotate(120)">
+    <circle cx="0" cy="0" r="22" fill="#995D28" opacity="0.85"/>
+    <path d="M-18,-12 C-26,-2 -24,14 -12,22 C-6,14 -10,0 -4,-6 Z" fill="#24160E"/>
+    <path d="M12,-20 C22,-10 24,6 18,18 C12,12 16,0 8,-8 Z" fill="#24160E"/>
+    <path d="M-8,-22 C2,-26 14,-22 18,-14 C10,-12 4,-16 -6,-16 Z" fill="#24160E"/>
+  </g>
+
+  <!-- Small solid spots -->
+  <circle cx="115" cy="110" r="5" fill="#24160E"/>
+  <circle cx="240" cy="95" r="6" fill="#24160E"/>
+  <ellipse cx="270" cy="35" rx="5" ry="3" fill="#24160E"/>
+  <circle cx="25" cy="140" r="4" fill="#24160E"/>
+
+  <!-- Rosette 4 -->
+  <g transform="translate(80, 190) scale(1.15) rotate(210)">
+    <circle cx="0" cy="0" r="22" fill="#995D28" opacity="0.85"/>
+    <path d="M-18,-12 C-26,-2 -24,14 -12,22 C-6,14 -10,0 -4,-6 Z" fill="#24160E"/>
+    <path d="M12,-20 C22,-10 24,6 18,18 C12,12 16,0 8,-8 Z" fill="#24160E"/>
+    <path d="M-8,-22 C2,-26 14,-22 18,-14 C10,-12 4,-16 -6,-16 Z" fill="#24160E"/>
+    <ellipse cx="3" cy="-1" rx="4" ry="3" fill="#24160E"/>
+  </g>
+
+  <!-- Rosette 5 -->
+  <g transform="translate(210, 175) scale(1.05) rotate(15)">
+    <circle cx="0" cy="0" r="21" fill="#A2642E" opacity="0.85"/>
+    <path d="M-18,-12 C-26,-2 -24,14 -12,22 C-6,14 -10,0 -4,-6 Z" fill="#24160E"/>
+    <path d="M12,-20 C22,-10 24,6 18,18 C12,12 16,0 8,-8 Z" fill="#24160E"/>
+    <path d="M-8,-22 C2,-26 14,-22 18,-14 C10,-12 4,-16 -6,-16 Z" fill="#24160E"/>
+  </g>
+
+  <!-- Rosette 6 -->
+  <g transform="translate(330, 200) scale(0.95) rotate(70)">
+    <circle cx="0" cy="0" r="20" fill="#995D28" opacity="0.85"/>
+    <path d="M-16,-10 C-22,0 -20,12 -10,18 C-5,11 -8,0 -3,-5 Z" fill="#24160E"/>
+    <path d="M10,-18 C18,-9 20,5 15,15 C10,10 13,0 7,-7 Z" fill="#24160E"/>
+    <ellipse cx="-1" cy="3" rx="3" ry="4" fill="#24160E"/>
+  </g>
+
+  <!-- Spots -->
+  <circle cx="150" cy="245" r="6" fill="#24160E"/>
+  <ellipse cx="260" cy="235" rx="5" ry="4" fill="#24160E"/>
+  <circle cx="380" cy="140" r="5" fill="#24160E"/>
+
+  <!-- Rosette 7 -->
+  <g transform="translate(60, 310) scale(0.9) rotate(310)">
+    <circle cx="0" cy="0" r="20" fill="#A2642E" opacity="0.85"/>
+    <path d="M-16,-10 C-22,0 -20,12 -10,18 C-5,11 -8,0 -3,-5 Z" fill="#24160E"/>
+    <path d="M10,-18 C18,-9 20,5 15,15 C10,10 13,0 7,-7 Z" fill="#24160E"/>
+  </g>
+
+  <!-- Rosette 8 -->
+  <g transform="translate(185, 320) scale(1.15) rotate(140)">
+    <circle cx="0" cy="0" r="22" fill="#995D28" opacity="0.85"/>
+    <path d="M-18,-12 C-26,-2 -24,14 -12,22 C-6,14 -10,0 -4,-6 Z" fill="#24160E"/>
+    <path d="M12,-20 C22,-10 24,6 18,18 C12,12 16,0 8,-8 Z" fill="#24160E"/>
+    <path d="M-8,-22 C2,-26 14,-22 18,-14 C10,-12 4,-16 -6,-16 Z" fill="#24160E"/>
+    <ellipse cx="-2" cy="1" rx="4" ry="3" fill="#24160E"/>
+  </g>
+
+  <!-- Rosette 9 -->
+  <g transform="translate(315, 335) scale(1.0) rotate(85)">
+    <circle cx="0" cy="0" r="21" fill="#995D28" opacity="0.85"/>
+    <path d="M-18,-12 C-26,-2 -24,14 -12,22 C-6,14 -10,0 -4,-6 Z" fill="#24160E"/>
+    <path d="M12,-20 C22,-10 24,6 18,18 C12,12 16,0 8,-8 Z" fill="#24160E"/>
+    <path d="M-8,-22 C2,-26 14,-22 18,-14 C10,-12 4,-16 -6,-16 Z" fill="#24160E"/>
+  </g>
+
+  <!-- Edge spots -->
+  <circle cx="10" cy="380" r="7" fill="#24160E"/>
+  <circle cx="120" cy="380" r="5" fill="#24160E"/>
+  <circle cx="260" cy="375" r="6" fill="#24160E"/>
+  <circle cx="380" cy="385" r="5" fill="#24160E"/>
+</svg>

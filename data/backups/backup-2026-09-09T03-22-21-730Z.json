@@ -1,0 +1,35 @@
+{
+  "materials": [],
+  "recipes": [],
+  "orders": [],
+  "expenses": [],
+  "customers": [],
+  "markets": [],
+  "bagPatterns": [],
+  "vipSubscribers": [],
+  "socialPosts": [],
+  "appSettings": {
+    "maxCommissionSlots": 10,
+    "acceptingCommissions": true,
+    "commissionDepositPercent": 50,
+    "crochetStyles": [
+      {
+        "id": "tight",
+        "name": "Tight Crochet",
+        "badge": "Rigid Shaped Body",
+        "tension": "Tight Stitch",
+        "characteristics": "Offers a more rigid, structured shaped body since the stitch is much tighter. Holds its silhouette firmly with tailored posture.",
+        "yarnConsumption": "Standard yarn amount (identical to loose)"
+      },
+      {
+        "id": "loose",
+        "name": "Loose Crochet",
+        "badge": "Flexible & More Storage",
+        "tension": "Relaxed Stitch",
+        "characteristics": "Offers a flexible bag with more storage using the same amount of yarn. Relaxed stitch tension creates a pliable, expanding body.",
+        "yarnConsumption": "Standard yarn amount (identical to tight)"
+      }
+    ],
+    "activeEnvironment": "test"
+  }
+}

@@ -52,12 +52,33 @@
               }
             }
           }
+          // Ensure ready-made leopard bag does not default to preview color swatch
+          try {
+            var rawMat = localStorage.getItem('hc_materials');
+            if (rawMat) {
+              var mats = JSON.parse(rawMat);
+              var matChanged = false;
+              for (var m = 0; m < mats.length; m++) {
+                if ((mats[m].category === 'Ready-Made Bags' || mats[m].unit === 'bags') && 
+                    (mats[m].name || '').toLowerCase().indexOf('leopard') !== -1) {
+                  if (!mats[m].imageUrl || mats[m].imageUrl === '/leopard.jpg' || mats[m].imageUrl === '/leopard.svg') {
+                    mats[m].imageUrl = '/chelsea_leopard_bag.jpg';
+                    matChanged = true;
+                  }
+                }
+              }
+              if (matChanged) {
+                localStorage.setItem('hc_materials', JSON.stringify(mats));
+              }
+            }
+          } catch(e) {}
         } catch (e) {
           console.warn('LocalStorage migration error:', e);
         }
       })();
     </script>
     <script src="/jsQR.js"></script>
+    <script src="/order-status-dashboard.js"></script>
     <script type="module" crossorigin src="/assets/index-DvHwwmCa.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-lUdnuf-x.css">
     <style>
@@ -821,20 +842,7 @@
           }
         }
 
-        // 2. Add discreet "Studio Admin Sign-In" link to Customer Footer
-        var customerFooterLinks = document.querySelector("footer .flex.items-center.gap-6");
-        if (customerFooterLinks && !document.getElementById("hc-footer-studio-login-btn")) {
-          var studioBtn = document.createElement("button");
-          studioBtn.id = "hc-footer-studio-login-btn";
-          studioBtn.type = "button";
-          studioBtn.className = "hover:text-stone-900 dark:hover:text-white transition-colors cursor-pointer text-xs flex items-center gap-1 opacity-75 hover:opacity-100";
-          studioBtn.innerHTML = `<span>🔒</span><span>Artisan Studio Sign-In</span>`;
-          studioBtn.addEventListener("click", function() {
-            window.location.hash = "#admin";
-            window.location.reload();
-          });
-          customerFooterLinks.appendChild(studioBtn);
-        }
+        
       });
 
       function startObserver() {
