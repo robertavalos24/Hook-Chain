@@ -8717,7 +8717,7 @@
         return typeOf(object) === REACT_SUSPENSE_LIST_TYPE;
       };
       exports.isValidElementType = function(type) {
-        return "string" === typeof type || "function" === typeof type || type === REACT_FRAGMENT_TYPE || type === REACT_PROFILER_TYPE || type === REACT_STRICT_MODE_TYPE || type === REACT_SUSPENSE_TYPE || type === REACT_SUSPENSE_LIST_TYPE || "object" === typeof type && null !== type && (type.$$typeof === REACT_LAZY_TYPE || type.$$typeof === REACT_MEMO_TYPE2 || type.$$typeof === REACT_CONTEXT_TYPE || type.$$typeof === REACT_CONSUMER_TYPE || type.$$typeof === REACT_FORWARD_REF_TYPE2 || type.$$typeof === REACT_CLIENT_REFERENCE || void 0 !== type.getModuleId) ? true : false;
+        return "string" === typeof type || "function" === typeof type || type === REACT_FRAGMENT_TYPE || type === REACT_PROFILER_TYPE || type === REACT_STRICT_MODE_TYPE || type === REACT_SUSPENSE_TYPE || type === REACT_SUSPENSE_LIST_TYPE || type === REACT_VIEW_TRANSITION_TYPE || "object" === typeof type && null !== type && (type.$$typeof === REACT_LAZY_TYPE || type.$$typeof === REACT_MEMO_TYPE2 || type.$$typeof === REACT_CONTEXT_TYPE || type.$$typeof === REACT_CONSUMER_TYPE || type.$$typeof === REACT_FORWARD_REF_TYPE2 || type.$$typeof === REACT_CLIENT_REFERENCE || void 0 !== type.getModuleId) ? true : false;
       };
       exports.typeOf = typeOf;
     }
@@ -8773,8 +8773,9 @@
   });
 
   // src/OrderStatusDashboard.tsx
+  var React41 = __toESM(require_react(), 1);
   var import_react57 = __toESM(require_react(), 1);
-  var import_client = __toESM(require_client(), 1);
+  var ReactDOM = __toESM(require_client(), 1);
 
   // node_modules/recharts/es6/container/Surface.js
   var React = __toESM(require_react());
@@ -32959,17 +32960,36 @@
       ] })
     ] });
   }
-  window.renderOrderStatusDashboard = function(containerOrId, props) {
-    const el = typeof containerOrId === "string" ? document.getElementById(containerOrId) : containerOrId;
-    if (!el) return;
+  window.renderOrderStatusDashboard = function(containerOrId, props = {}) {
+    let el = null;
+    if (typeof containerOrId === "string") {
+      el = document.getElementById(containerOrId);
+    } else if (containerOrId instanceof HTMLElement) {
+      el = containerOrId;
+    }
+    if (!el) {
+      el = document.getElementById("hc-order-status-dashboard-root");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "hc-order-status-dashboard-root";
+        document.body.appendChild(el);
+      }
+    }
     const target = el;
     if (!target._reactRoot) {
-      target._reactRoot = import_client.default.createRoot(target);
+      target._reactRoot = ReactDOM.createRoot(target);
     }
-    target._reactRoot.render(import_react57.default.createElement(OrderStatusDashboard, props));
+    target._reactRoot.render(React41.createElement(OrderStatusDashboard, props));
   };
   window.unmountOrderStatusDashboard = function(containerOrId) {
-    const el = typeof containerOrId === "string" ? document.getElementById(containerOrId) : containerOrId;
+    let el = null;
+    if (typeof containerOrId === "string") {
+      el = document.getElementById(containerOrId);
+    } else if (containerOrId instanceof HTMLElement) {
+      el = containerOrId;
+    } else {
+      el = document.getElementById("hc-order-status-dashboard-root");
+    }
     if (!el) return;
     const target = el;
     if (target && target._reactRoot) {

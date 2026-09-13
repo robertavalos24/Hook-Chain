@@ -64,6 +64,16 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isOwner();
     }
+    match /inspiration/{document=**} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+
+    match /test_orders/{document=**} {
+      allow read, write: if isOwner();
+      allow create: if true;
+    }
+
     match /{document=**} {
       allow read, write: if isOwner();
     }

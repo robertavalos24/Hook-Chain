@@ -91,6 +91,19 @@
       margin: 0 auto;
       padding: 32px 20px;
     }
+    @media (min-width: 1440px) {
+      html {
+        font-size: clamp(16px, 13.5px + 0.38vw, 22px);
+      }
+      .header-inner, .container {
+        max-width: min(90vw, 1100px);
+      }
+    }
+    @media (min-width: 1920px) {
+      .header-inner, .container {
+        max-width: min(85vw, 1300px);
+      }
+    }
     .hero {
       text-align: center;
       margin-bottom: 36px;

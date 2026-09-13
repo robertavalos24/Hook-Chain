@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Hook & Chain | Handcrafted Crochet & Custom Bags</title>
-    <meta name="description" content="Handcrafted crochet bags, custom artisan commissions, and handcrafted crochet studio." />
+    <title>Hook & Chain | Handcrafted Crochet & Custom Items</title>
+    <meta name="description" content="Handcrafted crochet items, custom artisan commissions, and handcrafted crochet studio." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="shortcut icon" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
-    <meta property="og:title" content="Hook & Chain | Handcrafted Crochet & Custom Bags" />
-    <meta property="og:description" content="Handcrafted crochet bags, custom artisan commissions, and handcrafted crochet studio." />
+    <meta property="og:title" content="Hook & Chain | Handcrafted Crochet & Custom Items" />
+    <meta property="og:description" content="Handcrafted crochet items, custom artisan commissions, and handcrafted crochet studio." />
     <meta property="og:image" content="/logo.svg" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -21,9 +21,31 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400&family=Manrope:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     
+    <style>
+      /* Mobile anti-overlap rules: prevent bottom floating widgets from blocking buttons & UI */
+      #hc-environment-floating-badge {
+        display: none !important;
+      }
+      @media (max-width: 768px) {
+        #hc-staging-toolbelt {
+          display: none !important;
+        }
+      }
+      /* When Testing Mode is active with admin signed in, apply prominent yellow testing banner styling */
+      body.hc-testing-mode-active header {
+        border-top: 3px solid #eab308 !important;
+      }
+      #hc-environment-top-bar {
+        font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif;
+      }
+    </style>
+    
     <script>
       (function() {
         try {
+          if (localStorage.getItem('hc_migration_v2_applied')) {
+            return;
+          }
           var emailKeys = [
             'hc_email_placed',
             'hc_email_crocheting',
@@ -52,26 +74,57 @@
               }
             }
           }
-          // Ensure ready-made leopard bag does not default to preview color swatch
+          // Clean up legacy separate ready-made inventory key and merge into unified hc_materials
           try {
             var rawMat = localStorage.getItem('hc_materials');
-            if (rawMat) {
-              var mats = JSON.parse(rawMat);
-              var matChanged = false;
-              for (var m = 0; m < mats.length; m++) {
-                if ((mats[m].category === 'Ready-Made Bags' || mats[m].unit === 'bags') && 
-                    (mats[m].name || '').toLowerCase().indexOf('leopard') !== -1) {
-                  if (!mats[m].imageUrl || mats[m].imageUrl === '/leopard.jpg' || mats[m].imageUrl === '/leopard.svg') {
-                    mats[m].imageUrl = '/chelsea_leopard_bag.jpg';
-                    matChanged = true;
+            var mats = rawMat ? JSON.parse(rawMat) : [];
+            var matChanged = false;
+            var legacyReadyMade = localStorage.getItem('hc_ready_made_inventory');
+            if (legacyReadyMade) {
+              try {
+                var legacyBags = JSON.parse(legacyReadyMade);
+                if (Array.isArray(legacyBags) && legacyBags.length > 0) {
+                  for (var b = 0; b < legacyBags.length; b++) {
+                    var lBag = legacyBags[b];
+                    var exists = mats.some(function(m) { 
+                      return m.id === lBag.id || (m.name === lBag.name && (m.category === 'Ready-Made Items' || m.unit === 'bags')); 
+                    });
+                    if (!exists) {
+                      mats.push({
+                        id: lBag.id || ('ready_bag_' + Date.now() + '_' + b),
+                        name: lBag.name || 'Ready-Made Handcrafted Bag',
+                        category: 'Ready-Made Items',
+                        unit: 'bags',
+                        retailType: 'ready-made',
+                        price: lBag.retailPrice || lBag.price || 80,
+                        retailPrice: lBag.retailPrice || lBag.price || 80,
+                        stock: lBag.stock !== undefined ? lBag.stock : 1,
+                        imageUrl: lBag.imageUrl || '/chelsea_leopard_bag.jpg',
+                        color: lBag.color || '#d2b48c',
+                        supplier: 'In-House Studio',
+                        baseModel: lBag.baseModel || 'Chelsea Regular'
+                      });
+                      matChanged = true;
+                    }
                   }
                 }
-              }
-              if (matChanged) {
-                localStorage.setItem('hc_materials', JSON.stringify(mats));
+              } catch(e) {}
+            }
+
+            for (var m = 0; m < mats.length; m++) {
+              if ((mats[m].category === 'Ready-Made Items' || mats[m].unit === 'bags') && 
+                  (mats[m].name || '').toLowerCase().indexOf('leopard') !== -1) {
+                if (!mats[m].imageUrl || mats[m].imageUrl === '/leopard.jpg' || mats[m].imageUrl === '/leopard.svg') {
+                  mats[m].imageUrl = '/chelsea_leopard_bag.jpg';
+                  matChanged = true;
+                }
               }
             }
+            if (matChanged) {
+              localStorage.setItem('hc_materials', JSON.stringify(mats));
+            }
           } catch(e) {}
+          localStorage.setItem('hc_migration_v2_applied', 'true');
         } catch (e) {
           console.warn('LocalStorage migration error:', e);
         }
@@ -79,6 +132,66 @@
     </script>
     <script src="/jsQR.js"></script>
     <script src="/order-status-dashboard.js"></script>
+    <script src="/recipe-builder-matrix.js"></script>
+    <script src="/commission-builder-modal.js"></script>
+    <script src="/staging-and-admin-bar.js"></script>
+    <script src="/studio-settings-hub.js"></script>
+    <script src="/markets-register-manager.js"></script>
+    <script src="/inspiration-social-manager.js"></script>
+    <script src="/ready-made-builder-modal.js"></script>
+    <script>
+      // Global listener to route custom commission triggers to the Master A La Carte builder
+      document.addEventListener("click", function(e) {
+        var t = e.target;
+        if (!t) return;
+        var btn = t.closest("button, a");
+        if (!btn) return;
+        var text = (btn.innerText || btn.textContent || "").toLowerCase().trim();
+        
+        // Settings Interceptor
+        if (text === "settings" || btn.getAttribute("href") === "#settings") {
+           if (window.renderStudioSettingsHub) {
+              e.preventDefault();
+              e.stopPropagation();
+              window.renderStudioSettingsHub();
+              return;
+           }
+        }
+
+        // Ready-Made Shop A La Carte Builder Interceptor
+        if (window.location.hash.includes("ready-made")) {
+          if (text.includes("add ready-made item") || text.includes("add retail item") || text.includes("edit ready-made item")) {
+             if (window.renderReadyMadeBuilderModal) {
+                e.preventDefault();
+                e.stopPropagation();
+                // Close any existing modal
+                var existing = document.getElementById("hc-ready-made-builder-root");
+                if (existing) {
+                  var root = existing._reactRoot;
+                  if (root) root.unmount();
+                  existing.remove();
+                }
+                window.renderReadyMadeBuilderModal();
+                return;
+             }
+          }
+        }
+
+        // Commission Builder Interceptor
+        if (
+          (text.includes("commission") && (text.includes("start") || text.includes("build") || text.includes("customize") || text.includes("create"))) && !text.includes("receive immediate email alerts") ||
+          btn.getAttribute("data-action") === "open-commission-builder" ||
+          btn.getAttribute("href") === "#custom-builder"
+        ) {
+          if (window.openCommissionBuilder) {
+            e.preventDefault();
+            e.stopPropagation();
+            var initial = text.includes("clutch") ? "clutch" : "chelsea";
+            window.openCommissionBuilder(initial);
+          }
+        }
+      }, true);
+    </script>
     <script type="module" crossorigin src="/assets/index-DvHwwmCa.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-lUdnuf-x.css">
     <style>
@@ -130,6 +243,65 @@
         margin-bottom: auto;
       }
     
+      /* Responsive fluid auto-sizing for large and ultrawide screens */
+      @media (min-width: 1440px) {
+        html {
+          /* Fluid scale relative to viewport width: preserves proportions, prevents compact look */
+          font-size: clamp(16px, 13.5px + 0.38vw, 24px) !important;
+        }
+        .max-w-7xl {
+          max-width: min(92vw, 98rem) !important;
+        }
+        .max-w-6xl {
+          max-width: min(90vw, 88rem) !important;
+        }
+        .max-w-5xl {
+          max-width: min(88vw, 78rem) !important;
+        }
+        .max-w-4xl {
+          max-width: min(85vw, 68rem) !important;
+        }
+        #hc-legal-modal-card {
+          max-width: min(90vw, 740px) !important;
+        }
+      }
+
+      @media (min-width: 1920px) {
+        .max-w-7xl {
+          max-width: min(94vw, 116rem) !important;
+        }
+        .max-w-6xl {
+          max-width: min(92vw, 104rem) !important;
+        }
+        .max-w-5xl {
+          max-width: min(90vw, 92rem) !important;
+        }
+        .max-w-4xl {
+          max-width: min(88vw, 80rem) !important;
+        }
+        #hc-legal-modal-card {
+          max-width: min(85vw, 860px) !important;
+        }
+      }
+
+      @media (min-width: 2560px) {
+        .max-w-7xl {
+          max-width: min(95vw, 140rem) !important;
+        }
+        .max-w-6xl {
+          max-width: min(92vw, 125rem) !important;
+        }
+        .max-w-5xl {
+          max-width: min(90vw, 110rem) !important;
+        }
+        .max-w-4xl {
+          max-width: min(88vw, 95rem) !important;
+        }
+        #hc-legal-modal-card {
+          max-width: min(80vw, 980px) !important;
+        }
+      }
+
       @media (hover: none) {
         button:active, a:active, .cursor-pointer:active, [role="button"]:active {
           opacity: 0.7;
@@ -154,7 +326,7 @@
 
       var card = document.createElement("div");
       card.id = "hc-legal-modal-card";
-      card.style.cssText = "background: #ffffff; color: #1c1917; width: 100%; max-width: 620px; max-height: 88vh; border-radius: 18px; box-shadow: 0 25px 60px -15px rgba(0,0,0,0.4); display: flex; flex-direction: column; overflow: hidden; transform: scale(0.96); transition: transform 0.2s ease-out; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif;";
+      card.style.cssText = "background: #ffffff; color: #1c1917; width: 100%; max-width: 660px; max-height: 88vh; border-radius: 18px; box-shadow: 0 25px 60px -15px rgba(0,0,0,0.4); display: flex; flex-direction: column; overflow: hidden; transform: scale(0.96); transition: transform 0.2s ease-out; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif;";
 
       var headerHtml = `
         <div style="padding: 16px 20px; border-bottom: 1px solid #e7e5e4; display: flex; align-items: center; justify-content: space-between; background: #fafaf9;">
@@ -170,6 +342,7 @@
         <div style="display: flex; border-bottom: 1px solid #e7e5e4; background: #f5f5f4; padding: 4px 8px; gap: 6px; overflow-x: auto;">
           <button class="hc-tab-btn" data-tab="refund" style="flex: 1; padding: 8px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap;">🧶 Refund Policy</button>
           <button class="hc-tab-btn" data-tab="terms" style="flex: 1; padding: 8px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap;">📜 Terms of Service</button>
+          <button class="hc-tab-btn" data-tab="privacy" style="flex: 1; padding: 8px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap;">🔒 Privacy Policy</button>
           <button class="hc-tab-btn" data-tab="fee" style="flex: 1; padding: 8px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap;">💳 2% Fee Notice</button>
         </div>
       `;
@@ -226,7 +399,7 @@
         terms: `
           <div style="margin-bottom: 14px;">
             <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">1. Handcrafted Artisan Production</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">Each bag is handcrafted stitch-by-stitch by our independent studio. Production queues range from 7 to 14 business days depending on yarn sourcing availability.</p>
+            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">Each item is handcrafted stitch-by-stitch by our independent studio. Production queues range from 7 to 14 business days depending on yarn sourcing availability.</p>
 
             <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">2. Final Sale & Non-Refundable Deposit</div>
             <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">A deposit is required to purchase materials (custom yarn, hardware, chains) and reserve workshop scheduling. All sales and deposits are strictly non-refundable upon purchase.</p>
@@ -236,6 +409,30 @@
 
             <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">4. Credit Card Processing Fee Notice</div>
             <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">If you use a credit card, we will charge an additional 2% fee and any applicable taxes to help offset processing costs. This is not more than we pay in fees.</p>
+          </div>
+        `,
+        privacy: `
+          <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;">
+            <div style="font-weight: 700; font-size: 13.5px; color: #166534; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
+              <span>🔒</span> Studio Privacy & Data Protection
+            </div>
+            <div style="color: #14532d; font-size: 12.5px; line-height: 1.55;">
+              We value and safeguard your personal information. Your contact details, delivery addresses, and custom order specifications are collected solely to handcraft and fulfill your items. We never sell, rent, or monetize customer data.
+            </div>
+          </div>
+
+          <div style="margin-bottom: 14px;">
+            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">1. Information We Collect</div>
+            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">When placing a custom order or inquiry, we collect your name, email address, phone number (for dispatch/pickup updates), shipping address, and your bespoke design specifications (such as yarn colors, dimensions, and hardware options).</p>
+
+            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">2. Bank-Grade Payment Security</div>
+            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">All online checkout transactions are processed directly through certified Level 1 PCI-DSS payment gateways (Square and Stripe). Hook & Chain never collects, sees, or stores your credit card number or CVV.</p>
+
+            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">3. Data Retention & Secure Cloud Sync</div>
+            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">Your order history and tracking numbers are retained securely to provide lifetime craftsmanship support and historical pattern records. You may request deletion or export of your customer data at any time by contacting us.</p>
+
+            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">4. Contact Studio Regarding Privacy</div>
+            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 6px;">For questions regarding your data privacy, contact the artisan studio directly at <a href="mailto:hookanchain@gmail.com" style="color: #1c1917; font-weight: 600; text-decoration: underline;">hookanchain@gmail.com</a>.</p>
           </div>
         `,
         fee: `
@@ -321,10 +518,21 @@
         googleSpreadsheetIdTest: ""
       };
 
+      var currentHost = window.location.hostname.toLowerCase();
+      var isHookAndChain = currentHost.includes("hookandchain.co");
+      var isAiStudio = currentHost.includes(".run.app") || currentHost.includes("localhost");
+
       // Check URL parameters first for explicit testing or live query
       var params = new URLSearchParams(window.location.search);
       var urlEnv = params.get("env") || params.get("mode");
-      if (params.get("test") === "true" || params.get("test") === "1" || urlEnv === "test" || urlEnv === "sandbox") {
+      
+      if (isHookAndChain) {
+        state.mode = "live";
+        localStorage.setItem("hc_active_environment", "live");
+      } else if (isAiStudio) {
+        state.mode = "test";
+        localStorage.setItem("hc_active_environment", "test");
+      } else if (params.get("test") === "true" || params.get("test") === "1" || urlEnv === "test" || urlEnv === "sandbox") {
         state.mode = "test";
         localStorage.setItem("hc_active_environment", "test");
       } else if (urlEnv === "live" || urlEnv === "prod" || urlEnv === "production") {
@@ -337,17 +545,22 @@
         }
       }
 
-      // Fetch server environment configuration
+      // Fetch server environment configuration (authoritative from server database)
       fetch("/api/db/environment")
         .then(function(res) { return res.json(); })
         .then(function(data) {
           if (data && data.success) {
-            if (!params.get("env") && !params.get("test")) {
+            // Adopt server database environment unless URL specifically requested a mode
+            if (!params.get("env") && !params.get("test") && !params.get("mode")) {
               state.mode = data.activeEnvironment || state.mode;
               localStorage.setItem("hc_active_environment", state.mode);
+            } else if (params.get("env") === "live" || params.get("mode") === "live") {
+              state.mode = "live";
+              localStorage.setItem("hc_active_environment", "live");
             }
             state.googleSpreadsheetIdLive = data.googleSpreadsheetIdLive || state.googleSpreadsheetIdLive;
             state.googleSpreadsheetIdTest = data.googleSpreadsheetIdTest || "";
+            state.googleSpreadsheetIdMaster = data.googleSpreadsheetIdMaster || "";
             renderEnvironmentUI();
           }
         })
@@ -360,25 +573,95 @@
         return state.mode;
       };
 
+      function showEnvironmentToast(msg, isSuccess) {
+        var existing = document.getElementById("hc-env-toast");
+        if (existing) existing.remove();
+
+        var toast = document.createElement("div");
+        toast.id = "hc-env-toast";
+        toast.style.cssText = "position: fixed; top: 20px; left: 50%; transform: translateX(-50%) translateY(-20px); z-index: 10000000; background: " + (isSuccess ? "#065f46" : "#854d0e") + "; color: #ffffff; padding: 12px 24px; border-radius: 9999px; box-shadow: 0 12px 30px -5px rgba(0,0,0,0.4); font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); opacity: 0; pointer-events: none;";
+        toast.innerHTML = msg;
+        document.body.appendChild(toast);
+
+        requestAnimationFrame(function() {
+          toast.style.opacity = "1";
+          toast.style.transform = "translateX(-50%) translateY(0)";
+        });
+
+        setTimeout(function() {
+          toast.style.opacity = "0";
+          toast.style.transform = "translateX(-50%) translateY(-20px)";
+          setTimeout(function() { if (toast.parentNode) toast.remove(); }, 250);
+        }, 3200);
+      }
+      window.__showEnvironmentToast = showEnvironmentToast;
+
       window.__switchEnvironment = function(newMode) {
-        state.mode = newMode === "test" ? "test" : "live";
-        localStorage.setItem("hc_active_environment", state.mode);
+        var targetMode = (newMode === "test" || newMode === "sandbox") ? "test" : "live";
+
+        var currentHost = window.location.hostname.toLowerCase();
+        var isHNC = currentHost.includes("hookandchain.co");
+        var isAIS = currentHost.includes(".run.app") || currentHost.includes("localhost");
+
+        if (isHNC && targetMode === "test") {
+          alert("hookandchain.co is permanently locked to Live Production Mode.");
+          return;
+        }
+        if (isAIS && targetMode === "live") {
+          alert("AI Studio is permanently locked to the Staging Sandbox Mode.");
+          return;
+        }
+
+        var currentMode = localStorage.getItem("hc_active_environment") || "live";
+        if (targetMode !== currentMode) {
+          var keysToSwap = ["hc_orders", "hc_customers", "hc_expenses", "hc_markets", "hc_recipes"];
+          for (var i = 0; i < keysToSwap.length; i++) {
+            var key = keysToSwap[i];
+            var currentData = localStorage.getItem(key) || "[]";
+            localStorage.setItem(key + "_" + currentMode, currentData);
+            var targetData = localStorage.getItem(key + "_" + targetMode) || "[]";
+            localStorage.setItem(key, targetData);
+          }
+        }
+        state.mode = targetMode;
+        localStorage.setItem("hc_active_environment", targetMode);
+
+        // Always clean out testing query parameters from the URL so reload never gets re-trapped
+        var cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete("env");
+        cleanUrl.searchParams.delete("mode");
+        cleanUrl.searchParams.delete("test");
+        if (targetMode === "test") {
+          cleanUrl.searchParams.set("env", "test");
+        }
+        try {
+          window.history.replaceState({}, "", cleanUrl.toString());
+        } catch (e) {}
+
+        var toastMsg = targetMode === "test" 
+          ? "🧪 Testing Sandbox Activated (Simulated Checkouts)" 
+          : "🟢 Live Production Mode Activated (Real Checkouts)";
+        showEnvironmentToast(toastMsg, targetMode === "live");
+        renderEnvironmentUI();
+
         fetch("/api/db/environment", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ activeEnvironment: state.mode })
+          body: JSON.stringify({ activeEnvironment: targetMode })
         })
+        .then(function(res) { return res.json(); })
         .then(function() {
           renderEnvironmentUI();
-          var msg = state.mode === "test" 
-            ? "🧪 Testing Sandbox Mode is now ACTIVE!\n\nAll checkout buttons are in test mode and will NOT charge real money."
-            : "🟢 Live Production Mode is now ACTIVE!\n\nReal customer checkouts and production Square/Klarna payments are enabled.";
-          alert(msg);
-          window.location.reload();
+          setTimeout(function() {
+            window.location.href = cleanUrl.toString();
+          }, 400);
         })
-        .catch(function() {
+        .catch(function(err) {
+          console.warn("Could not save environment to server:", err);
           renderEnvironmentUI();
-          window.location.reload();
+          setTimeout(function() {
+            window.location.href = cleanUrl.toString();
+          }, 400);
         });
       };
 
@@ -581,11 +864,9 @@
         var toggleBtn = document.getElementById("hc-env-toggle-mode-btn");
         if (toggleBtn) {
           toggleBtn.addEventListener("click", function() {
-            var targetMode = isTest ? "live" : "test";
-            if (confirm("Switch application to " + targetMode.toUpperCase() + " mode?")) {
-              closeEnvModal();
-              window.__switchEnvironment(targetMode);
-            }
+            var targetMode = (state.mode === "test") ? "live" : "test";
+            closeEnvModal();
+            window.__switchEnvironment(targetMode);
           });
         }
 
@@ -593,7 +874,9 @@
         if (copyBtn) {
           copyBtn.addEventListener("click", function() {
             navigator.clipboard.writeText(testUrl).then(function() {
-              alert("Copied testing URL to clipboard!\n\n" + testUrl);
+              showEnvironmentToast("📋 Copied sandbox URL to clipboard!", true);
+            }).catch(function() {
+              showEnvironmentToast("Testing URL ready: " + testUrl, true);
             });
           });
         }
@@ -622,11 +905,11 @@
               state.googleSpreadsheetIdLive = liveVal;
               state.googleSpreadsheetIdTest = testVal;
               state.googleSpreadsheetIdMaster = masterVal;
-              alert("Spreadsheet and Environment settings successfully saved!");
+              showEnvironmentToast("✓ Settings saved successfully!", true);
               closeEnvModal();
             })
             .catch(function(e) {
-              alert("Error saving settings: " + e.message);
+              showEnvironmentToast("Error saving: " + e.message, false);
             });
           });
         }
@@ -748,17 +1031,7 @@
         var isTest = state.mode === "test";
         var adminAuth = isAdminLoggedIn();
 
-        // If NOT an authenticated admin, remove all test/live bars & badges completely!
-        if (!adminAuth) {
-          var bar = document.getElementById("hc-environment-top-bar");
-          if (bar) bar.remove();
-          var badge = document.getElementById("hc-environment-floating-badge");
-          if (badge) badge.remove();
-          document.title = document.title.replace(/^\[TEST MODE\]\s*/, "");
-          return;
-        }
-
-        // --- ONLY VISIBLE TO AUTHENTICATED ADMINS ---
+        // 1. Update document title
         if (isTest) {
           if (!document.title.startsWith("[TEST MODE]")) {
             document.title = "[TEST MODE] " + document.title;
@@ -767,11 +1040,105 @@
           document.title = document.title.replace(/^\[TEST MODE\]\s*/, "");
         }
 
-      // Top environment banner completely removed to prevent UI overlapping.
-      // Floating corner badge provides sufficient status indication for admins.
-      var existingBanner = document.getElementById("hc-environment-top-bar");
-      if (existingBanner) existingBanner.remove();
+        // Clean up legacy floating badge so it never overlaps UI on mobile or desktop
+        var floatingBadge = document.getElementById("hc-environment-floating-badge");
+        if (floatingBadge) {
+          floatingBadge.remove();
+        }
 
+        // Prominent Yellow Testing Banner when Admin signs in (or testing mode is active)
+        var existingBanner = document.getElementById("hc-environment-top-bar");
+        if (isTest && (adminAuth || window.location.search.includes("env=test"))) {
+          if (!existingBanner) {
+            existingBanner = document.createElement("div");
+            existingBanner.id = "hc-environment-top-bar";
+            document.body.insertBefore(existingBanner, document.body.firstChild);
+          }
+          existingBanner.style.cssText = "position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 999999; background: #facc15; color: #713f12; border-bottom: 2px solid #eab308; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif; transition: all 0.2s ease;";
+          existingBanner.innerHTML = `
+            <div style="max-width: 1280px; margin: 0 auto; padding: 6px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 7px; font-weight: 800; color: #713f12; font-size: 12px; line-height: 1.3;">
+                <span style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 9999px; background: #eab308; font-size: 11px;">🧪</span>
+                <span><strong>TESTING SANDBOX MODE:</strong> Checkouts & orders are simulated (No real card charges).</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <button id="hc-top-switch-live-btn" style="background: #15803d; color: #ffffff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.2); white-space: nowrap;">
+                  🟢 Switch to Live
+                </button>
+                <button id="hc-top-open-cfg-btn" title="Configure Environment" style="background: rgba(113,63,18,0.12); color: #713f12; border: 1px solid rgba(113,63,18,0.25); border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap;">
+                  ⚙️ Settings
+                </button>
+              </div>
+            </div>
+          `;
+
+          var topLiveBtn = document.getElementById("hc-top-switch-live-btn");
+          if (topLiveBtn) {
+            topLiveBtn.onclick = function(e) {
+              e.stopPropagation();
+              window.__switchEnvironment("live");
+            };
+          }
+          var topCfgBtn = document.getElementById("hc-top-open-cfg-btn");
+          if (topCfgBtn) {
+            topCfgBtn.onclick = function(e) {
+              e.stopPropagation();
+              window.__showEnvironmentModal();
+            };
+          }
+          document.body.classList.add("hc-testing-mode-active");
+
+          // Offset any fixed top headers so they don't overlap with the top banner
+          var bannerHeight = existingBanner.offsetHeight || 36;
+          var fixedHeaders = document.querySelectorAll("header.fixed, header[class*='fixed']");
+          for (var f = 0; f < fixedHeaders.length; f++) {
+            fixedHeaders[f].style.top = bannerHeight + "px";
+          }
+        } else {
+          if (existingBanner) existingBanner.remove();
+          document.body.classList.remove("hc-testing-mode-active");
+          var fixedHeaders = document.querySelectorAll("header.fixed, header[class*='fixed']");
+          for (var f = 0; f < fixedHeaders.length; f++) {
+            fixedHeaders[f].style.top = "";
+          }
+        }
+
+        // 3. Dynamically update any Environment buttons in Settings header
+        var envButtons = document.querySelectorAll('button[title*="Toggle Testing Sandbox"], button[title*="Environment"]');
+        for (var b = 0; b < envButtons.length; b++) {
+          var btn = envButtons[b];
+          var span = btn.querySelector("span") || btn;
+          if (isTest) {
+            btn.className = "inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 border border-amber-700 rounded-lg shadow-2xs transition-colors cursor-pointer";
+            span.textContent = "🧪 Sandbox Mode (Click to Switch)";
+            btn.title = "Current: Testing Sandbox Mode. Click to open Environment Settings.";
+          } else {
+            btn.className = "inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-600 border border-emerald-600 rounded-lg shadow-2xs transition-colors cursor-pointer";
+            span.textContent = "🟢 Live Mode Active";
+            btn.title = "Current: Live Production Mode. Click to open Environment Settings.";
+          }
+        }
+
+        // 4. Update the settings env card if already in DOM
+        var envCard = document.getElementById("hc-settings-env-card");
+        if (envCard) {
+          var badgeSpan = envCard.querySelector("span.rounded-full");
+          if (badgeSpan) {
+            badgeSpan.className = "px-2 py-0.5 text-[10px] font-bold rounded-full " + (isTest ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40');
+            badgeSpan.textContent = isTest ? '🧪 TESTING SANDBOX' : '🟢 LIVE PRODUCTION';
+          }
+          var descSpan = envCard.querySelector("span.text-stone-400");
+          if (descSpan) {
+            descSpan.textContent = isTest 
+              ? 'Simulated checkouts are active. No real credit card charges will occur.' 
+              : 'Live Square and Klarna customer payments enabled. Syncing to Master Sheet.';
+          }
+          var sToggleBtn = document.getElementById("hc-settings-toggle-btn");
+          if (sToggleBtn) {
+            sToggleBtn.className = "px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer " + (isTest ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-500 hover:bg-amber-400 text-stone-950');
+            sToggleBtn.textContent = isTest ? '🟢 Switch to Live Mode' : '🧪 Switch to Test Mode';
+          }
+        }
       }
 
       // Check admin status every second so UI updates immediately when admin logs in/out

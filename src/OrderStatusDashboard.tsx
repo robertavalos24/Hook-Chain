@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from "react";
-import ReactDOM from "react-dom/client";
+import * as React from 'react';
+import { useState, useMemo } from "react";
+import * as ReactDOM from "react-dom/client";
 import {
   ResponsiveContainer,
   BarChart,
@@ -35,7 +36,7 @@ export interface OrderItem {
 }
 
 export interface OrderStatusDashboardProps {
-  orders: OrderItem[];
+  orders?: OrderItem[];
   onNavigate?: (tab: string) => void;
   onSelectOrder?: (orderId: string) => void;
 }
@@ -449,7 +450,7 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
               <BarChart
                 data={chartData}
                 margin={{ top: 15, right: 15, left: -20, bottom: 25 }}
-                onClick={(data) => {
+                onClick={(data: any) => {
                   if (data && data.activePayload && data.activePayload[0]) {
                     const stage = data.activePayload[0].payload.stage;
                     setSelectedStage(prev => prev === stage ? null : stage);
@@ -527,7 +528,7 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
                     innerRadius={55}
                     outerRadius={85}
                     paddingAngle={3}
-                    onClick={(entry) => {
+                    onClick={(entry: any) => {
                       if (entry && entry.stage) {
                         setSelectedStage(prev => prev === entry.stage ? null : entry.stage);
                       }
@@ -690,14 +691,26 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
 declare global {
   interface Window {
     OrderStatusDashboard: typeof OrderStatusDashboard;
-    renderOrderStatusDashboard: (containerOrId: string | HTMLElement, props: OrderStatusDashboardProps) => void;
-    unmountOrderStatusDashboard: (containerOrId: string | HTMLElement) => void;
+    renderOrderStatusDashboard: (containerOrId?: string | HTMLElement, props?: OrderStatusDashboardProps) => void;
+    unmountOrderStatusDashboard: (containerOrId?: string | HTMLElement) => void;
   }
 }
 
-window.renderOrderStatusDashboard = function (containerOrId: string | HTMLElement, props: OrderStatusDashboardProps) {
-  const el = typeof containerOrId === "string" ? document.getElementById(containerOrId) : containerOrId;
-  if (!el) return;
+window.renderOrderStatusDashboard = function (containerOrId?: string | HTMLElement, props: OrderStatusDashboardProps = {}) {
+  let el: HTMLElement | null = null;
+  if (typeof containerOrId === "string") {
+    el = document.getElementById(containerOrId);
+  } else if (containerOrId instanceof HTMLElement) {
+    el = containerOrId;
+  }
+  if (!el) {
+    el = document.getElementById("hc-order-status-dashboard-root");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "hc-order-status-dashboard-root";
+      document.body.appendChild(el);
+    }
+  }
   const target = el as HTMLElement & { _reactRoot?: ReactDOM.Root };
   if (!target._reactRoot) {
     target._reactRoot = ReactDOM.createRoot(target);
@@ -705,8 +718,15 @@ window.renderOrderStatusDashboard = function (containerOrId: string | HTMLElemen
   target._reactRoot.render(React.createElement(OrderStatusDashboard, props));
 };
 
-window.unmountOrderStatusDashboard = function (containerOrId: string | HTMLElement) {
-  const el = typeof containerOrId === "string" ? document.getElementById(containerOrId) : containerOrId;
+window.unmountOrderStatusDashboard = function (containerOrId?: string | HTMLElement) {
+  let el: HTMLElement | null = null;
+  if (typeof containerOrId === "string") {
+    el = document.getElementById(containerOrId);
+  } else if (containerOrId instanceof HTMLElement) {
+    el = containerOrId;
+  } else {
+    el = document.getElementById("hc-order-status-dashboard-root");
+  }
   if (!el) return;
   const target = el as HTMLElement & { _reactRoot?: ReactDOM.Root };
   if (target && target._reactRoot) {

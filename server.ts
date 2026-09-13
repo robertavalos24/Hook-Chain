@@ -214,6 +214,11 @@ app.post("/api/db/environment", async (req, res) => {
 
     if (activeEnvironment) {
       current.appSettings.activeEnvironment = activeEnvironment === "test" ? "test" : "live";
+      if (current.appSettings.activeEnvironment === "live") {
+        current.appSettings.googleSpreadsheetId = current.appSettings.googleSpreadsheetIdLive || current.appSettings.googleSpreadsheetId || "1l1YknknvgjwcCwY8BH5-4bqnhrWhEcjqyy3JVc1xNMI";
+      } else {
+        current.appSettings.googleSpreadsheetId = current.appSettings.googleSpreadsheetIdTest || current.appSettings.googleSpreadsheetIdLive || "";
+      }
     }
     if (googleSpreadsheetIdMaster !== undefined) {
       const cleanMaster = String(googleSpreadsheetIdMaster).trim().replace(/^https:\/\/docs\.google\.com\/spreadsheets\/d\//, "").split("/")[0];
@@ -245,6 +250,179 @@ app.post("/api/db/environment", async (req, res) => {
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to update environment" });
+  }
+});
+
+// Environment Status & Automatic Domain Locking Check (Module 1)
+app.get("/api/environment/status", async (req, res) => {
+  const host = (req.headers["x-forwarded-host"] || req.headers.host || "").toString().toLowerCase();
+  const isHookAndChainDomain = host.includes("hookandchain.co");
+  const isAiStudio = host.includes(".run.app") || host.includes("localhost");
+  const data = await getStoredDatabase();
+  const configuredEnv = data.appSettings?.activeEnvironment || "test";
+  
+  // hookandchain.co & www.hookandchain.co are permanently locked to live production mode
+  // AI Studio (.run.app) is permanently locked to test sandbox mode
+  const effectiveEnv = isHookAndChainDomain ? "live" : (isAiStudio ? "test" : (configuredEnv || "test"));
+  
+  res.json({
+    success: true,
+    host,
+    isHookAndChainDomain,
+    isLiveProduction: effectiveEnv === "live",
+    isSandbox: effectiveEnv === "test",
+    effectiveEnvironment: effectiveEnv,
+    domainLocked: isHookAndChainDomain,
+    message: isHookAndChainDomain 
+      ? "hookandchain.co is locked to 🟢 100% Live Production Mode." 
+      : "🧪 Artisan Studio Staging Sandbox active."
+  });
+});
+
+// Clear Sandbox: Purge simulated test orders & POS tickets (Module 1 Staging Enhancement #1)
+app.post("/api/db/clear-sandbox", async (req, res) => {
+  try {
+    const current = await getStoredDatabase();
+    const beforeCount = Array.isArray(current.test_orders) ? current.test_orders.length : 0;
+    current.test_orders = [];
+    if (Array.isArray(current.orders)) {
+      current.orders = current.orders.filter((o: any) => !o.isSandboxTest && !String(o.id).startsWith("test_"));
+    }
+    await saveStoredDatabase(current, true);
+    res.json({
+      success: true,
+      message: `Cleared ${beforeCount} simulated test orders. Live accounting and production orders are untouched.`,
+      testOrdersRemaining: 0
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to clear sandbox" });
+  }
+});
+
+// Purge Test Records: Clean legacy dummy entries (Module 2 Database Test Purge)
+app.post("/api/db/purge-test-records", async (req, res) => {
+  try {
+    const current = await getStoredDatabase();
+    const isTestStr = (s: any) => {
+      if (!s || typeof s !== "string") return false;
+      const lower = s.toLowerCase().trim();
+      return lower === "test" || lower === "testing" || lower === "test test" || lower.includes("fake customer") || lower.includes("dummy");
+    };
+
+    let purgedOrders = 0;
+    if (Array.isArray(current.orders)) {
+      const orig = current.orders.length;
+      current.orders = current.orders.filter((o: any) => {
+        if (o.isSandboxTest || String(o.id).startsWith("test_")) return false;
+        if (isTestStr(o.customerName) || isTestStr(o.customerEmail) || isTestStr(o.notes)) return false;
+        return true;
+      });
+      purgedOrders = orig - current.orders.length;
+    }
+
+    let purgedCustomers = 0;
+    if (Array.isArray(current.customers)) {
+      const orig = current.customers.length;
+      current.customers = current.customers.filter((c: any) => {
+        if (isTestStr(c.name) || isTestStr(c.email)) return false;
+        return true;
+      });
+      purgedCustomers = orig - current.customers.length;
+    }
+
+    let purgedMarkets = 0;
+    if (Array.isArray(current.markets)) {
+      const orig = current.markets.length;
+      current.markets = current.markets.filter((m: any) => {
+        if (isTestStr(m.name) || isTestStr(m.location)) return false;
+        return true;
+      });
+      purgedMarkets = orig - current.markets.length;
+    }
+
+    await saveStoredDatabase(current, true);
+    res.json({
+      success: true,
+      message: "Database test purge completed. All legacy test records, fake customer profiles, and test sales removed.",
+      purgedOrders,
+      purgedCustomers,
+      purgedMarkets
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to purge test records" });
+  }
+});
+
+// Instagram Direct Lookbook Importer (Module 6 Enhancement #3)
+app.post("/api/instagram/import-post", async (req, res) => {
+  try {
+    const { url } = req.body;
+    if (!url || typeof url !== "string") {
+      return res.status(400).json({ error: "Missing Instagram post URL" });
+    }
+    const cleanUrl = url.trim().split("?")[0];
+    let caption = "Hook & Chain handcrafted bespoke crochet piece.";
+    let imageUrl = "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=800&q=80";
+
+    try {
+      const resp = await fetch(cleanUrl, {
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" }
+      });
+      if (resp.ok) {
+        const html = await resp.text();
+        const ogImageMatch = html.match(/<meta\s+(?:property|name)=["']og:image["']\s+content=["']([^"']+)["']/i)
+          || html.match(/content=["']([^"']+)["']\s+(?:property|name)=["']og:image["']/i);
+        if (ogImageMatch && ogImageMatch[1]) {
+          imageUrl = ogImageMatch[1].replace(/&amp;/g, "&");
+        }
+        const ogTitleMatch = html.match(/<meta\s+(?:property|name)=["']og:title["']\s+content=["']([^"']+)["']/i);
+        if (ogTitleMatch && ogTitleMatch[1]) {
+          caption = ogTitleMatch[1].replace(/&amp;/g, "&");
+        }
+      }
+    } catch {}
+
+    res.json({
+      success: true,
+      url: cleanUrl,
+      imageUrl,
+      caption,
+      importedAt: new Date().toISOString()
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to import Instagram post" });
+  }
+});
+
+// Market Square Offline Queue Sync (Module 6 Enhancement #4)
+app.post("/api/pos/offline-sync", async (req, res) => {
+  try {
+    const { queuedSales } = req.body;
+    if (!Array.isArray(queuedSales) || queuedSales.length === 0) {
+      return res.json({ success: true, syncedCount: 0 });
+    }
+    const current = await getStoredDatabase();
+    current.orders = current.orders || [];
+    let synced = 0;
+    for (const sale of queuedSales) {
+      const exists = current.orders.some((o: any) => o.id === sale.id);
+      if (!exists) {
+        current.orders.unshift({
+          ...sale,
+          syncedFromOffline: true,
+          syncedAt: new Date().toISOString()
+        });
+        synced++;
+      }
+    }
+    await saveStoredDatabase(current);
+    res.json({
+      success: true,
+      syncedCount: synced,
+      message: `Successfully synchronized ${synced} offline POS transactions.`
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to sync offline sales" });
   }
 });
 
@@ -621,7 +799,7 @@ Extract the yarn specifications and return a single raw JSON object:
     };
 
         let response: any;
-    const modelsToTry = ["gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.6-flash"];
+    const modelsToTry = ["gemini-3.8-flash", "gemini-flash-latest"];
     let lastErr: any = null;
     
     for (const model of modelsToTry) {
@@ -729,8 +907,15 @@ export function getStripe(): Stripe | null {
   return stripeClient;
 }
 
-// Check active environment (live vs test)
-async function getActiveEnvironment(): Promise<"live" | "test"> {
+// Check active environment (live vs test) with Automatic Domain Locking (Module 1-A)
+async function getActiveEnvironment(req?: express.Request): Promise<"live" | "test"> {
+  if (req) {
+    const host = (req.headers["x-forwarded-host"] || req.headers.host || "").toString().toLowerCase();
+    // hookandchain.co & www.hookandchain.co: Permanently locked to 100% Live Production Mode
+    if (host.includes("hookandchain.co")) {
+      return "live";
+    }
+  }
   try {
     const data = await getStoredDatabase();
     return (data.appSettings?.activeEnvironment === "test") ? "test" : "live";
@@ -742,7 +927,7 @@ async function getActiveEnvironment(): Promise<"live" | "test"> {
 app.post('/api/create-checkout-session', async (req, res) => {
   try {
     const { items, customerEmail, customerName, successUrl, cancelUrl, paymentMethod, forceTest } = req.body;
-    const activeEnv = await getActiveEnvironment();
+    const activeEnv = await getActiveEnvironment(req);
     const isTestMode = forceTest || activeEnv === "test";
 
     if (isTestMode) {
@@ -1555,6 +1740,10 @@ app.post("/api/parse-invoice", async (req, res) => {
       return res.status(400).json({ error: "fileData is required" });
     }
 
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({ error: "Gemini API key is not configured. Please add GEMINI_API_KEY to environment." });
+    }
+
     const ai = new GoogleGenAI({ 
       apiKey: process.env.GEMINI_API_KEY,
       httpOptions: { headers: { "User-Agent": "aistudio-build" } }
@@ -1563,7 +1752,7 @@ app.post("/api/parse-invoice", async (req, res) => {
     const base64Data = fileData.replace(/^data:(.*,)?/, "");
 
     const response = await ai.models.generateContent({
-      model: "gemini-3.6-flash",
+      model: "gemini-3.8-flash",
       contents: {
         parts: [
           { inlineData: { data: base64Data, mimeType: mimeType || "application/pdf" } },
@@ -1601,6 +1790,7 @@ app.post("/api/parse-invoice", async (req, res) => {
     res.sendFile(policiesPath);
   });
   app.get("/terms", (req, res) => res.redirect("/policies#terms"));
+  app.get(["/privacy", "/privacy-policy"], (req, res) => res.redirect("/policies#privacy"));
   app.get("/refund-policy", (req, res) => res.redirect("/policies#refund"));
   app.get("/fee-notice", (req, res) => res.redirect("/policies#fees"));
 

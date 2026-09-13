@@ -1,0 +1,2553 @@
+import * as React from 'react';
+import { useState, useMemo, useEffect } from "react";
+import * as ReactDOM from "react-dom/client";
+
+export interface MaterialItem {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  quantity?: number | string;
+  currentStock?: number | string;
+  cost?: number | string;
+  unitPrice?: number | string;
+  reorderPoint?: number;
+  color?: string;
+  supplier?: string;
+}
+
+export interface RecipeMaterialSpec {
+  materialId: string;
+  quantity: number | string;
+  notes?: string;
+  isIncluded?: boolean; // When true, material cost is absorbed/included in base model price (COGS excluded)
+}
+
+export interface RecipeItem {
+  id: string;
+  name: string;
+  isMasterRecipe?: boolean;
+  modelType?: string;
+  description?: string;
+  retailPrice?: number | string;
+  estimatedHours?: number | string;
+  hookSize?: string;
+  gauge?: string;
+  stitchPattern?: string;
+  dimensions?: string;
+  materials?: RecipeMaterialSpec[];
+  materialsCost?: number;
+  laborCost?: number;
+  difficulty?: "Beginner" | "Intermediate" | "Advanced" | "Master Artisan";
+  collection?: string;
+  category?: string;
+  instructions?: string;
+  imageUrl?: string;
+  galleryImages?: string[];
+  coverImageOverride?: string;
+  defaultVariation?: string;
+  isHidden?: boolean;
+  isLocked?: boolean;
+  notes?: string;
+  tags?: string[];
+  variationPhotos?: Record<string, string>;
+  baselineSkeinsByVariation?: Record<string, number>;
+  hardwareKit?: {
+    swivelClasps?: number;
+    oRings?: number;
+    chainLengthCm?: number;
+    magneticSnaps?: number;
+    studFeet?: number;
+  };
+}
+
+export interface HandleTagItem {
+  id: string;
+  name: string;
+  description: string;
+  category?: "Handle" | "Strap" | "Specialty";
+}
+
+export const DEFAULT_HANDLE_TAGS: HandleTagItem[] = [
+  {
+    id: "tag-top-handles",
+    name: "Top Handles",
+    description: "Short, structured handles meant to be held in the hand or draped over the forearm. They offer a classic, formal look.",
+    category: "Handle"
+  },
+  {
+    id: "tag-shoulder-straps",
+    name: "Shoulder Straps",
+    description: "Longer straps designed to loop comfortably over one shoulder for everyday use.",
+    category: "Strap"
+  },
+  {
+    id: "tag-crossbody-straps",
+    name: "Crossbody Straps",
+    description: "Long, adjustable straps worn across the upper body to evenly distribute weight and provide hands-free convenience.",
+    category: "Strap"
+  },
+  {
+    id: "tag-flat-handles",
+    name: "Flat Handles",
+    description: "Flat handles offer a traditional, sleek profile, comfortable for palm or forearm carry.",
+    category: "Handle"
+  },
+  {
+    id: "tag-rolled-handles",
+    name: "Rolled Handles",
+    description: "Thicker, rounded, and padded handles for a soft, comfortable grip in the hand.",
+    category: "Handle"
+  },
+  {
+    id: "tag-wrist-straps",
+    name: "Wrist Straps",
+    description: "Short loops attached to small clutches or pouches for secure, hand-held carrying.",
+    category: "Strap"
+  },
+  {
+    id: "tag-convertible-straps",
+    name: "Convertible / Adjustable Straps",
+    description: "Multi-functional straps that lengthen, shorten, or detach using clips to switch between a shoulder bag and a crossbody.",
+    category: "Specialty"
+  }
+];
+
+export interface RecipeBuilderMatrixProps {
+  recipes?: RecipeItem[];
+  materials?: MaterialItem[];
+  onSelectRecipe?: (recipeId: string) => void;
+  onUpdateRecipe?: (recipeOrId: any, updatedData?: any) => void;
+  onAddRecipe?: (recipe: RecipeItem) => void;
+  onDeleteRecipe?: (recipeId: string) => void;
+  onToggleHide?: (recipeId: string) => void;
+}
+
+// Client-side image compressor: converts uploaded files (from camera/storage) to optimized base64
+export const compressImageFile = (
+  file: File,
+  maxWidth = 1200,
+  maxHeight = 1200,
+  quality = 0.85
+): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    if (file.type === "image/svg+xml") {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        let width = img.width;
+        let height = img.height;
+        if (width > maxWidth || height > maxHeight) {
+          const ratio = Math.min(maxWidth / width, maxHeight / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(e.target?.result as string);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => resolve(e.target?.result as string);
+      img.src = e.target?.result as string;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+};
+
+// Safe record sanitizer: extracts clean string URLs and rejects corrupted or nested objects
+export const cleanPhotosRecord = (input: any): Record<string, string> => {
+  const result: Record<string, string> = {};
+  if (!input || typeof input !== "object") return result;
+
+  for (const [k, v] of Object.entries(input)) {
+    if (!k || k === "variationPhotos" || k === "imageUrl") continue;
+    if (typeof v === "string" && v.trim() !== "") {
+      result[k.trim()] = v.trim();
+    } else if (v && typeof v === "object" && typeof (v as any).url === "string" && (v as any).url.trim() !== "") {
+      result[k.trim()] = (v as any).url.trim();
+    }
+  }
+  return result;
+};
+
+// Master unified recipes for Hook & Chain
+const MASTER_SPEC_RECIPES: RecipeItem[] = [
+  {
+    id: "rec-sam-clutch-master",
+    name: "The Sam Clutch",
+    isMasterRecipe: true,
+    modelType: "Envelope Clutch",
+    collection: "Sam Clutch Line",
+    retailPrice: 95,
+    estimatedHours: 2.5,
+    hookSize: "7.0mm",
+    gauge: "11 sts x 10 rows = 4 in (10cm)",
+    stitchPattern: "Herringbone half-double crochet envelope with structured base",
+    dimensions: "10\" W x 5.5\" H x 1.5\" D",
+    difficulty: "Intermediate",
+    description: "Signature envelope silhouette. Available in Tight Stitch (rigid body) or Loose Stitch (flexible high-capacity carry). All yarn colors and specialty tiers are selected à la carte by customers.",
+    tags: ["Wrist Straps", "Top Handles"],
+    variationPhotos: {
+      "Tight Stitch (Rigid Body)": "/Sam Clutch_beige.jpg",
+      "Loose Stitch (Flexible & More Storage)": "/Sam Clutch_soft_beige.jpg",
+      "Tight Stitch - top": "/Sam Clutch_beige.jpg",
+      "Tight Stitch - inlayed": "/Sam Clutch_beige.jpg",
+      "Tight Stitch - none": "/Sam Clutch_beige.jpg",
+      "Loose Stitch - top": "/Sam Clutch_soft_beige.jpg",
+      "Loose Stitch - inlayed": "/Sam Clutch_soft_beige.jpg",
+      "Loose Stitch - none": "/Sam Clutch_soft_beige.jpg",
+    },
+    baselineSkeinsByVariation: {
+      "Tight Stitch (Rigid Body)": 2.0,
+      "Loose Stitch (Flexible & More Storage)": 2.5,
+    },
+    materials: [
+      { materialId: "mat-yarn-cotton-chunky", quantity: 2.0, notes: "Baseline 5mm Cotton Cord (Colors & Tiers selected à la carte by customer)" },
+      { materialId: "mat-hw-snap-mag", quantity: 1, notes: "High-power concealed magnetic clasp" },
+      { materialId: "mat-hw-swivel-brass", quantity: 1, notes: "Wristlet swivel trigger clip" },
+      { materialId: "mat-hw-oring-brass", quantity: 1, notes: "Anchor ring for wrist loop" },
+    ],
+    hardwareKit: {
+      swivelClasps: 1,
+      oRings: 1,
+      chainLengthCm: 0,
+      magneticSnaps: 1,
+      studFeet: 0,
+    }
+  },
+  {
+    id: "rec-chelsea-oval-tote",
+    name: "The Chelsea",
+    isMasterRecipe: true,
+    modelType: "Oval Base Tote",
+    collection: "Chelsea Collection",
+    retailPrice: 130,
+    estimatedHours: 4.5,
+    hookSize: "9.0mm",
+    gauge: "8 sts x 7 rows = 4 in (10cm) in waistcoat stitch",
+    stitchPattern: "Waistcoat knit-look stitch on reinforced oval base with crab stitch border",
+    dimensions: "13.5\" W x 10\" H x 5\" D",
+    difficulty: "Intermediate",
+    description: "Flagship Hook & Chain tote. Configurable as Chelsea Regular (3.0 skeins), Chelsea MINI (2.0 skeins, -$20), or Chelsea Double (5.0 skeins, +$35). Yarn colors selected à la carte.",
+    tags: ["Top Handles", "Shoulder Straps", "Rolled Handles"],
+    variationPhotos: {
+      "Regular": "/Chelsea_beige.jpg",
+      "MINI": "/Chelsea MINI_beige.jpg",
+      "Double": "/Chelsea Double_beige.jpg",
+    },
+    baselineSkeinsByVariation: {
+      "Regular": 3.0,
+      "MINI": 2.0,
+      "Double": 5.0,
+    },
+    materials: [
+      { materialId: "mat-yarn-cotton-chunky", quantity: 3.0, notes: "Baseline Chunky Cotton Cord (Colors & Tiers selected à la carte by customer)" },
+      { materialId: "mat-hw-swivel-brass", quantity: 2, notes: "Heavy-duty brass swivel clasps" },
+      { materialId: "mat-hw-oring-brass", quantity: 2, notes: "32mm cast solid brass O-rings" },
+      { materialId: "mat-hw-snap-mag", quantity: 1, notes: "18mm concealed magnetic snap" },
+      { materialId: "mat-hw-feet-brass", quantity: 4, notes: "Protective brass dome stud feet" },
+    ],
+    hardwareKit: {
+      swivelClasps: 2,
+      oRings: 2,
+      chainLengthCm: 0,
+      magneticSnaps: 1,
+      studFeet: 4,
+    }
+  }
+];
+
+export function RecipeBuilderMatrix({
+  recipes = [],
+  materials = [],
+  onSelectRecipe,
+  onUpdateRecipe,
+  onAddRecipe,
+  onDeleteRecipe,
+}: RecipeBuilderMatrixProps) {
+  const [selectedCollection, setSelectedCollection] = useState<string>("all");
+  const [marginFilter, setMarginFilter] = useState<"all" | "healthy" | "moderate" | "low">("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
+  const [showSimulator, setShowSimulator] = useState<boolean>(false);
+  const [showGuidance, setShowGuidance] = useState<boolean>(true);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [storageVersion, setStorageVersion] = useState<number>(0);
+
+  // Handle & Strap Tags state with localStorage persistence
+  const [handleTags, setHandleTags] = useState<HandleTagItem[]>(() => {
+    try {
+      const raw = localStorage.getItem("hc_handle_tags");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return DEFAULT_HANDLE_TAGS;
+  });
+
+  const [showTagManager, setShowTagManager] = useState<boolean>(false);
+  const [editTagId, setEditTagId] = useState<string | null>(null);
+  const [editTagName, setEditTagName] = useState<string>("");
+  const [editTagDesc, setEditTagDesc] = useState<string>("");
+  const [editTagCategory, setEditTagCategory] = useState<"Handle" | "Strap" | "Specialty">("Handle");
+
+  const [newTagName, setNewTagName] = useState<string>("");
+  const [newTagDesc, setNewTagDesc] = useState<string>("");
+  const [newTagCategory, setNewTagCategory] = useState<"Handle" | "Strap" | "Specialty">("Handle");
+  const [tagSearchQuery, setTagSearchQuery] = useState<string>("");
+
+  // Recipe edit modal active tags
+  const [editTags, setEditTags] = useState<string[]>([]);
+
+  // Master Recipe formulation / variation photo editor state
+  const [editingRecipe, setEditingRecipe] = useState<RecipeItem | null>(null);
+  const [editPrimaryImage, setEditPrimaryImage] = useState<string>("");
+  const [editPhotos, setEditPhotos] = useState<Record<string, string>>({});
+  const [isUploading, setIsUploading] = useState<Record<string, boolean>>({});
+  const [newVarKey, setNewVarKey] = useState<string>("");
+  const [newVarUrl, setNewVarUrl] = useState<string>("");
+
+  const [editName, setEditName] = useState("");
+  const [editRetail, setEditRetail] = useState<number>(95);
+  const [editCategory, setEditCategory] = useState<string>("Bags");
+  const [editHook, setEditHook] = useState("7.0mm");
+  const [editDimensions, setEditDimensions] = useState("");
+  const [editCoverImageOverride, setEditCoverImageOverride] = useState("");
+  const [editDefaultVariation, setEditDefaultVariation] = useState("");
+  const [editBaselineYarnId, setEditBaselineYarnId] = useState("mat-yarn-cotton-chunky");
+  const [editBaselineSkeins, setEditBaselineSkeins] = useState<number>(2.0);
+  const [editMaterials, setEditMaterials] = useState<RecipeMaterialSpec[]>([]);
+  const [newHardwareId, setNewHardwareId] = useState<string>("");
+  const [newHardwareQty, setNewHardwareQty] = useState<number>(1);
+  const [newHardwareIncluded, setNewHardwareIncluded] = useState<boolean>(true);
+
+  // Simulator dynamic sandbox values
+  const [simName, setSimName] = useState("The Sam Clutch");
+  const [simHook, setSimHook] = useState("7.0mm");
+  const [simSkeins, setSimSkeins] = useState<number>(2.0);
+  const [simYarnCost, setSimYarnCost] = useState<number>(7.50);
+  const [simHardwareCost, setSimHardwareCost] = useState<number>(8.00);
+  const [simLaborHours, setSimLaborHours] = useState<number>(2.5);
+  const [simLaborRate, setSimLaborRate] = useState<number>(20.00);
+  const [simRetailPrice, setSimRetailPrice] = useState<number>(95.00);
+
+  // Listen to storage changes to ensure picture changes sync immediately
+  useEffect(() => {
+    const handleStorageChange = () => {
+      setStorageVersion((v) => v + 1);
+    };
+    const handleTagsChange = (e: any) => {
+      if (e?.detail && Array.isArray(e.detail)) {
+        setHandleTags(e.detail);
+      } else {
+        try {
+          const raw = localStorage.getItem("hc_handle_tags");
+          if (raw) setHandleTags(JSON.parse(raw));
+        } catch {}
+      }
+    };
+
+    window.addEventListener("storage", handleStorageChange);
+    window.addEventListener("hc_recipes_updated", handleStorageChange);
+    window.addEventListener("hc_tags_updated", handleTagsChange);
+    return () => {
+      window.removeEventListener("storage", handleStorageChange);
+      window.removeEventListener("hc_recipes_updated", handleStorageChange);
+      window.removeEventListener("hc_tags_updated", handleTagsChange);
+    };
+  }, []);
+
+  const showToast = (msg: string, type?: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  // Effective recipes from props or localStorage (unified into Master Recipes with preserved photos)
+  const effectiveRecipes = useMemo(() => {
+    let stored: RecipeItem[] = [];
+    try {
+      const raw = localStorage.getItem("hc_recipes");
+      if (raw) stored = JSON.parse(raw);
+    } catch {}
+
+    const source = (recipes && recipes.length > 0) ? recipes : (stored && stored.length > 0 ? stored : MASTER_SPEC_RECIPES);
+
+    // Group items into clean Master Recipes
+    const masterMap = new Map<string, RecipeItem>();
+
+    // Seed with Master Spec default silhouettes
+    MASTER_SPEC_RECIPES.forEach((master) => {
+      masterMap.set(master.name, { ...master });
+    });
+
+    // Load dedicated photo cache to guarantee user-configured photos are never clobbered by legacy variants
+    let photoCache: Record<string, { imageUrl?: string; variationPhotos?: Record<string, string> }> = {};
+    try {
+      const cacheRaw = localStorage.getItem("hc_recipe_photos");
+      if (cacheRaw) photoCache = JSON.parse(cacheRaw);
+    } catch {}
+
+    // Merge in any custom pricing, notes, materials, pictures from user recipes
+    source.forEach((item) => {
+      if (!item || !item.name) return;
+      const lower = item.name.toLowerCase();
+      if (lower.includes("test") || lower.includes("old")) return;
+
+      if (lower.includes("sam") || lower.includes("clutch")) {
+        const existing = masterMap.get("The Sam Clutch") || MASTER_SPEC_RECIPES[0];
+        const isMasterOrMain = item.isMasterRecipe || item.name === "The Sam Clutch" || item.name === "Sam Clutch";
+        const existingPhotos = existing.variationPhotos || {};
+        const itemPhotos = item.variationPhotos || {};
+
+        const mergedPhotos = {
+          ...existingPhotos,
+          ...itemPhotos,
+        };
+        if (!mergedPhotos["Tight Stitch (Rigid Body)"]) {
+          mergedPhotos["Tight Stitch (Rigid Body)"] = item.imageUrl || existing.imageUrl || "/Sam Clutch_beige.jpg";
+        }
+        if (!mergedPhotos["Loose Stitch (Flexible & More Storage)"]) {
+          mergedPhotos["Loose Stitch (Flexible & More Storage)"] = "/Sam Clutch_soft_beige.jpg";
+        }
+
+        const primaryImage = (isMasterOrMain && item.imageUrl) ? item.imageUrl : (existing.imageUrl || "/Sam Clutch_beige.jpg");
+
+        masterMap.set("The Sam Clutch", {
+          ...existing,
+          ...(isMasterOrMain ? item : {}),
+          id: isMasterOrMain ? (item.id || existing.id) : existing.id,
+          name: "The Sam Clutch",
+          retailPrice: isMasterOrMain ? (item.retailPrice || existing.retailPrice) : existing.retailPrice,
+          tags: (isMasterOrMain && item.tags && item.tags.length > 0) ? item.tags : (existing.tags || ["Wrist Straps", "Top Handles"]),
+          imageUrl: primaryImage,
+          variationPhotos: mergedPhotos,
+        });
+      } else if (lower.includes("chelsea")) {
+        const existing = masterMap.get("The Chelsea") || MASTER_SPEC_RECIPES[1];
+        const isMainChelsea = item.isMasterRecipe || item.name === "Chelsea" || item.name === "The Chelsea";
+        const currentPhotos = (existing.variationPhotos || {});
+        const itemPhotos = (item.variationPhotos || {});
+
+        let miniPhoto = currentPhotos["MINI"] || "/Chelsea MINI_beige.jpg";
+        let doublePhoto = currentPhotos["Double"] || "/Chelsea Double_beige.jpg";
+        let regularPhoto = currentPhotos["Regular"] || "/Chelsea_beige.jpg";
+
+        if (lower.includes("mini") && item.imageUrl) miniPhoto = item.imageUrl;
+        if (lower.includes("double") && item.imageUrl) doublePhoto = item.imageUrl;
+        if (isMainChelsea && item.imageUrl) regularPhoto = item.imageUrl;
+
+        masterMap.set("The Chelsea", {
+          ...existing,
+          ...(isMainChelsea ? item : {}),
+          id: isMainChelsea ? item.id : (existing.id || item.id),
+          name: "The Chelsea",
+          retailPrice: isMainChelsea ? (item.retailPrice || existing.retailPrice) : existing.retailPrice,
+          tags: (isMainChelsea && item.tags && item.tags.length > 0) ? item.tags : (existing.tags || ["Top Handles", "Shoulder Straps", "Rolled Handles"]),
+          imageUrl: isMainChelsea ? (item.imageUrl || existing.imageUrl) : (existing.imageUrl || "/Chelsea_beige.jpg"),
+          variationPhotos: {
+            ...currentPhotos,
+            ...itemPhotos,
+            "Regular": itemPhotos["Regular"] || regularPhoto,
+            "MINI": itemPhotos["MINI"] || miniPhoto,
+            "Double": itemPhotos["Double"] || doublePhoto,
+          },
+        });
+      } else {
+        if (!masterMap.has(item.name)) {
+          masterMap.set(item.name, {
+            ...item,
+            isMasterRecipe: true,
+            tags: item.tags || [],
+            imageUrl: item.imageUrl,
+            variationPhotos: item.variationPhotos || {},
+          });
+        }
+      }
+    });
+
+    // Finally, overlay verified user-saved photos from the dedicated photo cache
+    Object.entries(photoCache).forEach(([key, cached]) => {
+      if (!cached) return;
+      masterMap.forEach((rec, recKey) => {
+        const isMatch = rec.id === key || rec.name.toLowerCase() === key.toLowerCase() ||
+          (key.toLowerCase().includes("clutch") && rec.name.toLowerCase().includes("clutch")) ||
+          (key.toLowerCase().includes("chelsea") && rec.name.toLowerCase().includes("chelsea"));
+
+        if (isMatch) {
+          if (cached.imageUrl && typeof cached.imageUrl === "string") rec.imageUrl = cached.imageUrl;
+          if (cached.variationPhotos && typeof cached.variationPhotos === "object") {
+            const cleanFromCache = cleanPhotosRecord(cached.variationPhotos);
+            rec.variationPhotos = {
+              ...cleanPhotosRecord(rec.variationPhotos),
+              ...cleanFromCache,
+            };
+          }
+        }
+      });
+    });
+
+    return Array.from(masterMap.values());
+  }, [recipes, storageVersion]);
+
+  // Materials map for real-time inventory and pricing lookups
+  const materialsMap = useMemo(() => {
+    let stored: MaterialItem[] = [];
+    try {
+      const raw = localStorage.getItem("hc_materials");
+      if (raw) stored = JSON.parse(raw);
+    } catch {}
+
+    const source = (materials && materials.length > 0) ? materials : stored;
+    const map = new Map<string, MaterialItem>();
+
+    source.forEach((m) => {
+      map.set(m.id, m);
+      if (m.name) map.set(m.name.toLowerCase(), m);
+    });
+
+    return map;
+  }, [materials]);
+
+  // List of yarns from workshop materials
+  const availableYarns = useMemo(() => {
+    let stored: MaterialItem[] = [];
+    try {
+      const raw = localStorage.getItem("hc_materials");
+      if (raw) stored = JSON.parse(raw);
+    } catch {}
+    const source = (materials && materials.length > 0) ? materials : stored;
+    return source.filter((m) => m.category === "Yarn" || m.unit === "skeins" || m.name?.toLowerCase().includes("cord") || m.name?.toLowerCase().includes("yarn"));
+  }, [materials]);
+
+  // List of hardware, notions, frames, and accessories from workshop materials
+  const availableHardwareMaterials = useMemo(() => {
+    let stored: MaterialItem[] = [];
+    try {
+      const raw = localStorage.getItem("hc_materials");
+      if (raw) stored = JSON.parse(raw);
+    } catch {}
+    const source = (materials && materials.length > 0) ? materials : stored;
+    return source.filter((m) => {
+      const isYarn = m.category === "Yarn" || m.unit === "skeins" || m.name?.toLowerCase().includes("cord") || m.name?.toLowerCase().includes("yarn");
+      return !isYarn;
+    });
+  }, [materials]);
+
+  // Consolidate redundant duplicate recipes into clean Master Recipes
+  const handleConsolidateRecipes = () => {
+    try {
+      localStorage.setItem("hc_recipes", JSON.stringify(MASTER_SPEC_RECIPES));
+      MASTER_SPEC_RECIPES.forEach((rec) => {
+        if (onUpdateRecipe) onUpdateRecipe(rec.id, rec);
+      });
+      showToast("✨ Successfully consolidated catalog! Redundant duplicate recipes removed. Master Recipes are now active.");
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("hc_recipes_updated"));
+    } catch (e) {
+      console.error(e);
+      showToast("Catalog consolidated to Master Recipes.");
+    }
+  };
+
+  // Open Master Recipe & Variation Photos Modal
+  const handleOpenEditModal = (recipe: RecipeItem) => {
+    try {
+      setEditingRecipe(recipe);
+      setEditName(recipe.name || "");
+      const catLower = (recipe.category || "").toLowerCase();
+      const nameLower = (recipe.name || "").toLowerCase();
+      if (catLower.includes("handle") || nameLower.includes("handle") || nameLower.includes("strap")) {
+        setEditCategory("Handle");
+      } else if (catLower.includes("access") || nameLower.includes("charm") || nameLower.includes("pouch")) {
+        setEditCategory("Accessories");
+      } else {
+        setEditCategory(recipe.category || "Bags");
+      }
+      setEditRetail(typeof recipe.retailPrice === "number" ? recipe.retailPrice : parseFloat(String(recipe.retailPrice || 95)) || 95);
+      setEditHook(recipe.hookSize || "7.0mm");
+      setEditDimensions(recipe.dimensions || "");
+      setEditCoverImageOverride(recipe.coverImageOverride || "");
+      setEditDefaultVariation(recipe.defaultVariation || "");
+      
+      let primary = (typeof recipe.imageUrl === "string" && recipe.imageUrl.trim() !== "") ? recipe.imageUrl : "";
+      
+      // Load existing variation photos safely
+      const photos: Record<string, string> = cleanPhotosRecord(recipe.variationPhotos);
+
+      // Check persistent cache
+      try {
+        const cacheRaw = localStorage.getItem("hc_recipe_photos");
+        if (cacheRaw) {
+          const cached = JSON.parse(cacheRaw);
+          const entry = cached[recipe.id] || cached[recipe.name] ||
+            (recipe.name.toLowerCase().includes("clutch") ? (cached["The Sam Clutch"] || cached["Sam Clutch"]) : null) ||
+            (recipe.name.toLowerCase().includes("chelsea") ? (cached["The Chelsea"] || cached["Chelsea"]) : null);
+
+          if (entry && typeof entry === "object") {
+            if (!primary && typeof entry.imageUrl === "string" && entry.imageUrl.trim() !== "") {
+              primary = entry.imageUrl;
+            }
+            if (entry.variationPhotos && typeof entry.variationPhotos === "object") {
+              const fromCache = cleanPhotosRecord(entry.variationPhotos);
+              Object.assign(photos, fromCache);
+            }
+            // Also check direct string keys in case it was stored as a flat key-value map
+            Object.entries(entry).forEach(([k, v]) => {
+              if (k !== "imageUrl" && k !== "variationPhotos" && typeof v === "string" && v.trim() !== "") {
+                photos[k] = v.trim();
+              }
+            });
+          }
+        }
+      } catch (e) {
+        console.warn("Could not load cached photos", e);
+      }
+
+      setEditPrimaryImage(primary);
+      setEditPhotos(photos);
+      setEditTags(Array.isArray(recipe.tags) && recipe.tags.length > 0 ? [...recipe.tags] : (
+        recipe.name.toLowerCase().includes("clutch") ? ["Wrist Straps", "Top Handles"] :
+        recipe.name.toLowerCase().includes("chelsea") ? ["Top Handles", "Shoulder Straps", "Rolled Handles"] : []
+      ));
+
+      const primaryMat = recipe.materials?.find(m => m.materialId.includes("yarn") || m.notes?.toLowerCase().includes("cord"));
+      if (primaryMat) {
+        setEditBaselineYarnId(primaryMat.materialId);
+        setEditBaselineSkeins(typeof primaryMat.quantity === "number" ? primaryMat.quantity : parseFloat(String(primaryMat.quantity || 2.0)) || 2.0);
+      } else {
+        setEditBaselineYarnId("mat-yarn-cotton-chunky");
+        setEditBaselineSkeins(2.0);
+      }
+
+      // Load hardware and notion materials, preserving or defaulting isIncluded
+      const nonYarnMats = (recipe.materials || []).filter(
+        (m) => !m.materialId.includes("yarn") && !m.notes?.toLowerCase().includes("cord")
+      ).map((m) => ({
+        ...m,
+        // If material mentions frame or is purse frame, or already marked isIncluded, default to true
+        isIncluded: m.isIncluded !== undefined 
+          ? m.isIncluded 
+          : (m.notes?.toLowerCase().includes("frame") || m.materialId.toLowerCase().includes("frame"))
+      }));
+      setEditMaterials(nonYarnMats);
+      setNewHardwareId("");
+      setNewHardwareQty(1);
+      setNewHardwareIncluded(true);
+    } catch (err) {
+      console.error("Error opening edit modal:", err);
+      showToast("Error opening recipe editor. Please try again.");
+    }
+  };
+
+  // Create a brand new Master Bag Silhouette Recipe
+  const handleAddNewRecipe = () => {
+    const newId = "recipe-custom-" + Date.now();
+    const blankRecipe: RecipeItem = {
+      id: newId,
+      name: "New Bag Silhouette",
+      category: "Bags",
+      collection: "Artisan Studio",
+      difficulty: "Intermediate",
+      retailPrice: 95.0,
+      hookSize: "7.0mm",
+      dimensions: "10\" W x 7\" H x 2.5\" D",
+      description: "Handcrafted artisan crochet bag tailored with premium cord.",
+      materials: [
+        { materialId: "mat-yarn-cotton-chunky", quantity: 2.0, notes: "Baseline 2.0 skeins" },
+      ],
+      tags: ["Top Handles", "Wrist Straps"],
+      isMasterRecipe: true,
+      variationPhotos: {},
+    };
+
+    setEditingRecipe(blankRecipe);
+    setEditName(blankRecipe.name);
+    setEditRetail(Number(blankRecipe.retailPrice || 95));
+    setEditCategory("Bags");
+    setEditHook("7.0mm");
+    setEditDimensions(blankRecipe.dimensions || "");
+    setEditCoverImageOverride("");
+    setEditDefaultVariation("");
+    setEditPrimaryImage("");
+    setEditPhotos({});
+    setEditTags(["Top Handles", "Wrist Straps"]);
+    setEditBaselineYarnId("mat-yarn-cotton-chunky");
+    setEditBaselineSkeins(2.0);
+    setEditMaterials([]);
+    setNewHardwareId("");
+    setNewHardwareQty(1);
+    setNewHardwareIncluded(true);
+  };
+
+  // Delete a custom recipe
+  const handleDeleteRecipe = (recipeId: string, recipeName: string) => {
+    if (!confirm(`Are you sure you want to delete the recipe "${recipeName}"?`)) return;
+    try {
+      let stored: RecipeItem[] = [];
+      const raw = localStorage.getItem("hc_recipes");
+      if (raw) stored = JSON.parse(raw);
+      stored = stored.filter((r) => r.id !== recipeId && r.name?.toLowerCase() !== recipeName.toLowerCase());
+      localStorage.setItem("hc_recipes", JSON.stringify(stored));
+      setStorageVersion((v) => v + 1);
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
+      if (onDeleteRecipe) onDeleteRecipe(recipeId);
+      showToast(`Deleted recipe "${recipeName}"`);
+    } catch (err) {
+      console.error("Error deleting recipe:", err);
+      showToast("Error deleting recipe. Please try again.");
+    }
+  };
+
+  // Upload an image file from camera or storage, compress to dataURL, and store
+  const handleFileUpload = async (varKey: string, file: File) => {
+    if (!file) return;
+    setIsUploading((prev) => ({ ...prev, [varKey]: true }));
+    try {
+      const dataUrl = await compressImageFile(file);
+      if (varKey === "__primary__") {
+        setEditPrimaryImage(dataUrl);
+      } else {
+        setEditPhotos((prev) => ({ ...prev, [varKey]: dataUrl }));
+        if (!editPrimaryImage) {
+          setEditPrimaryImage(dataUrl);
+        }
+      }
+      showToast(`📸 Loaded and compressed photo for ${varKey === "__primary__" ? "Primary Image" : varKey}`);
+    } catch (err) {
+      console.error("Failed to compress image:", err);
+      showToast("❌ Could not read image file. Please try another image.");
+    } finally {
+      setIsUploading((prev) => ({ ...prev, [varKey]: false }));
+    }
+  };
+
+  const handleClearPhoto = (varKey: string) => {
+    if (varKey === "__primary__") {
+      setEditPrimaryImage("");
+    } else {
+      setEditPhotos((prev) => {
+        const next = { ...prev };
+        delete next[varKey];
+        return next;
+      });
+    }
+  };
+
+  const handleAddCustomVariation = () => {
+    if (!newVarKey.trim()) {
+      showToast("Please enter a name for the new variation");
+      return;
+    }
+    setEditPhotos((prev) => ({
+      ...prev,
+      [newVarKey.trim()]: newVarUrl.trim()
+    }));
+    setNewVarKey("");
+    setNewVarUrl("");
+    showToast(`Added variation photo slot: "${newVarKey.trim()}"`);
+  };
+
+  // Save Master Recipe Changes and persist pictures across the application
+  const handleSaveRecipe = (e: React.FormEvent) => {
+    e.preventDefault();
+    console.log("[RecipeBuilderMatrix] handleSaveRecipe triggered!", {
+      editingRecipe,
+      editName,
+      editCategory,
+      editPrimaryImage,
+      editPhotos
+    });
+    if (!editingRecipe) {
+      console.warn("[RecipeBuilderMatrix] No editingRecipe found!");
+      return;
+    }
+
+    // Clean and validate variation photos
+    const cleanedPhotos = cleanPhotosRecord(editPhotos);
+    const validPhoto = Object.values(cleanedPhotos).find(u => typeof u === "string" && u.trim() !== "" && !u.includes("logo.svg"));
+    const primaryImg = editPrimaryImage || validPhoto || editingRecipe.imageUrl || "/logo.svg";
+
+    const updatedRecipe: RecipeItem = {
+      ...editingRecipe,
+      name: editName,
+      category: editCategory,
+      retailPrice: editRetail,
+      hookSize: editHook,
+      dimensions: editDimensions,
+      coverImageOverride: editCoverImageOverride,
+      defaultVariation: editDefaultVariation,
+      imageUrl: primaryImg,
+      tags: editTags,
+      variationPhotos: { ...cleanedPhotos },
+      isMasterRecipe: true,
+      materials: [
+        { materialId: editBaselineYarnId, quantity: editBaselineSkeins, notes: `Baseline ${editBaselineSkeins} skeins (Customer selects color and tier à la carte)` },
+        ...editMaterials
+      ]
+    };
+
+    // 1. Save to localStorage
+    let found = false;
+    try {
+      let stored: RecipeItem[] = [];
+      const raw = localStorage.getItem("hc_recipes");
+      if (raw) stored = JSON.parse(raw);
+
+      stored = stored.map((r) => {
+        const isExactMatch = r.id === updatedRecipe.id;
+        const isNameMatch = (r.name && updatedRecipe.name && r.name.toLowerCase() === updatedRecipe.name.toLowerCase());
+        const isClutchMatch = updatedRecipe.name.toLowerCase().includes("clutch") && (r.name.toLowerCase().includes("sam") || r.name.toLowerCase().includes("clutch"));
+        const isChelseaMatch = updatedRecipe.name.toLowerCase().includes("chelsea") && (r.name.toLowerCase() === "chelsea" || r.name.toLowerCase() === "the chelsea");
+
+        if (isExactMatch || isNameMatch || isClutchMatch || isChelseaMatch) {
+          found = true;
+          return {
+            ...r,
+            name: r.name || updatedRecipe.name,
+            category: updatedRecipe.category || r.category || "Bags",
+            retailPrice: updatedRecipe.retailPrice,
+            hookSize: updatedRecipe.hookSize,
+            dimensions: updatedRecipe.dimensions,
+            coverImageOverride: updatedRecipe.coverImageOverride,
+            defaultVariation: updatedRecipe.defaultVariation,
+            imageUrl: primaryImg,
+            tags: editTags,
+            variationPhotos: cleanedPhotos,
+            materials: updatedRecipe.materials,
+          };
+        }
+
+        // Also if this is Chelsea Mini or Double in catalog, synchronize its imageUrl
+        if (updatedRecipe.name.toLowerCase().includes("chelsea")) {
+          if (r.name.toLowerCase().includes("mini") && cleanedPhotos["MINI"]) {
+            return { ...r, imageUrl: cleanedPhotos["MINI"] };
+          }
+          if (r.name.toLowerCase().includes("double") && cleanedPhotos["Double"]) {
+            return { ...r, imageUrl: cleanedPhotos["Double"] };
+          }
+        }
+
+        return r;
+      });
+
+      if (!found) {
+        stored.push(updatedRecipe);
+      }
+
+      localStorage.setItem("hc_recipes", JSON.stringify(stored));
+
+      // Save dedicated persistent photo cache entry so photos are never lost
+      try {
+        let photoCache: Record<string, { imageUrl?: string; variationPhotos?: Record<string, string> }> = {};
+        const cacheRaw = localStorage.getItem("hc_recipe_photos");
+        if (cacheRaw) {
+          const parsedCache = JSON.parse(cacheRaw);
+          Object.entries(parsedCache).forEach(([k, v]: [string, any]) => {
+            if (v && typeof v === "object") {
+              photoCache[k] = {
+                imageUrl: typeof v.imageUrl === "string" ? v.imageUrl : undefined,
+                variationPhotos: cleanPhotosRecord(v.variationPhotos || v),
+              };
+            }
+          });
+        }
+
+        const photoEntry = {
+          imageUrl: primaryImg,
+          variationPhotos: cleanedPhotos,
+        };
+        photoCache[updatedRecipe.id] = photoEntry;
+        photoCache[updatedRecipe.name] = photoEntry;
+        if (updatedRecipe.name.toLowerCase().includes("clutch")) {
+          photoCache["The Sam Clutch"] = photoEntry;
+          photoCache["Sam Clutch"] = photoEntry;
+        }
+        if (updatedRecipe.name.toLowerCase().includes("chelsea")) {
+          photoCache["The Chelsea"] = photoEntry;
+          photoCache["Chelsea"] = photoEntry;
+        }
+        localStorage.setItem("hc_recipe_photos", JSON.stringify(photoCache));
+      } catch (err) {
+        console.warn("Error saving hc_recipe_photos (likely quota exceeded):", err);
+      }
+
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
+    } catch (err: any) {
+      console.warn("Error saving recipes to localStorage:", err);
+      if (err?.name === "QuotaExceededError" || err?.message?.includes("exceeded the quota")) {
+        showToast("❌ Storage limit reached! Please use image URLs instead of uploading large files directly.", "error");
+      } else {
+        showToast("❌ Failed to save recipe to local storage.", "error");
+      }
+    }
+
+    // 2. Propagate to AppContext and Firestore backend
+    if (!found && onAddRecipe) {
+      try {
+        onAddRecipe(updatedRecipe);
+      } catch (err) {
+        console.error("onAddRecipe error:", err);
+      }
+    } else if (onUpdateRecipe) {
+      try {
+        if (updatedRecipe.id) {
+          onUpdateRecipe(updatedRecipe.id, updatedRecipe);
+        }
+        onUpdateRecipe(updatedRecipe);
+      } catch (err) {
+        console.error("onUpdateRecipe error:", err);
+      }
+    }
+
+    showToast(`✅ Saved pictures and Master Recipe for "${updatedRecipe.name}"!`);
+    setEditingRecipe(null);
+  };
+
+  // Add a new handle/strap tag to matrix catalog
+  const handleAddTag = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!newTagName.trim()) {
+      showToast("Please enter a tag name");
+      return;
+    }
+    const exists = handleTags.some(t => t.name.toLowerCase() === newTagName.trim().toLowerCase());
+    if (exists) {
+      showToast(`A tag named "${newTagName.trim()}" already exists`);
+      return;
+    }
+    const newTag: HandleTagItem = {
+      id: `tag-${Date.now()}`,
+      name: newTagName.trim(),
+      description: newTagDesc.trim() || "Artisan handle and strap configuration tag.",
+      category: newTagCategory
+    };
+    const updated = [...handleTags, newTag];
+    setHandleTags(updated);
+    try {
+      localStorage.setItem("hc_handle_tags", JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
+    } catch (e) {
+      console.error(e);
+    }
+    setNewTagName("");
+    setNewTagDesc("");
+    setNewTagCategory("Handle");
+    showToast(`✓ Added tag "${newTag.name}" to catalog`);
+  };
+
+  // Start editing an existing tag
+  const handleStartEditTag = (tag: HandleTagItem) => {
+    setEditTagId(tag.id);
+    setEditTagName(tag.name);
+    setEditTagDesc(tag.description);
+    setEditTagCategory(tag.category || "Handle");
+  };
+
+  // Save edited tag details
+  const handleSaveEditTag = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTagId || !editTagName.trim()) {
+      showToast("Tag name is required");
+      return;
+    }
+    const oldTag = handleTags.find(t => t.id === editTagId);
+    const updated = handleTags.map(t => {
+      if (t.id === editTagId) {
+        return {
+          ...t,
+          name: editTagName.trim(),
+          description: editTagDesc.trim(),
+          category: editTagCategory
+        };
+      }
+      return t;
+    });
+    setHandleTags(updated);
+    try {
+      localStorage.setItem("hc_handle_tags", JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
+    } catch (e) {
+      console.error(e);
+    }
+
+    // Sync in-flight editTags if name changed
+    if (oldTag && oldTag.name !== editTagName.trim()) {
+      setEditTags(prev => prev.map(t => t === oldTag.name ? editTagName.trim() : t));
+    }
+
+    setEditTagId(null);
+    showToast("✓ Tag updated successfully");
+  };
+
+  // Delete tag from catalog
+  const handleDeleteTag = (id: string, name: string) => {
+    if (!window.confirm(`Are you sure you want to delete the tag "${name}"?`)) {
+      return;
+    }
+    const updated = handleTags.filter(t => t.id !== id);
+    setHandleTags(updated);
+    try {
+      localStorage.setItem("hc_handle_tags", JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
+    } catch (e) {
+      console.error(e);
+    }
+    setEditTags(prev => prev.filter(t => t !== name));
+    if (editTagId === id) {
+      setEditTagId(null);
+    }
+    showToast(`Deleted tag "${name}"`);
+  };
+
+  // Reset tag catalog to standard defaults from artisan guidelines
+  const handleResetTags = () => {
+    if (!window.confirm("Reset all handle & strap tags back to the standard artisan catalog?")) {
+      return;
+    }
+    setHandleTags(DEFAULT_HANDLE_TAGS);
+    try {
+      localStorage.setItem("hc_handle_tags", JSON.stringify(DEFAULT_HANDLE_TAGS));
+      window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: DEFAULT_HANDLE_TAGS }));
+    } catch (e) {
+      console.error(e);
+    }
+    showToast("Reset tags to standard catalog defaults");
+  };
+
+  // Quick toggle tag assignment on a master recipe
+  const handleToggleRecipeTag = (recipeId: string, tagName: string) => {
+    const target = effectiveRecipes.find(r => r.id === recipeId);
+    if (!target) return;
+    const currentTags = Array.isArray(target.tags) ? target.tags : [];
+    const nextTags = currentTags.includes(tagName)
+      ? currentTags.filter(t => t !== tagName)
+      : [...currentTags, tagName];
+
+    try {
+      let stored: RecipeItem[] = [];
+      const raw = localStorage.getItem("hc_recipes");
+      if (raw) stored = JSON.parse(raw);
+      let found = false;
+      const updated = stored.map(r => {
+        if (r.id === recipeId || r.name.toLowerCase() === target.name.toLowerCase()) {
+          found = true;
+          return { ...r, tags: nextTags };
+        }
+        return r;
+      });
+      if (!found) {
+        updated.push({ ...target, tags: nextTags });
+      }
+      localStorage.setItem("hc_recipes", JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: updated }));
+      setStorageVersion(v => v + 1);
+      if (onUpdateRecipe) {
+        onUpdateRecipe(recipeId, { tags: nextTags });
+      }
+      showToast(`Updated tags for ${target.name}`);
+    } catch (err) {
+      console.error("Failed to update recipe tags:", err);
+    }
+  };
+
+  // Cost and margin analysis per recipe
+  const matrixData = useMemo(() => {
+    return effectiveRecipes.map((recipe) => {
+      let rawYarnCost = 0;
+      let rawHardwareCost = 0;
+      let primarySkeinCount = 0;
+      let yarnType = "Standard Baseline Cord";
+      let minStockYield = 999;
+      let bottleneckMaterial = "None";
+
+      const mats = recipe.materials || [];
+      let includedItemsCount = 0;
+      let hasExplicitHardware = false;
+
+      mats.forEach((m) => {
+        const matObj = materialsMap.get(m.materialId) || materialsMap.get(m.materialId.toLowerCase());
+        const qty = typeof m.quantity === "number" ? m.quantity : parseFloat(String(m.quantity || 0)) || 0;
+        const unitCost = matObj
+          ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || matObj.unitPrice || 0)) || 0)
+          : (m.materialId.includes("yarn") ? 7.50 : 3.50);
+
+        const currentStock = matObj
+          ? (typeof matObj.currentStock === "number" ? matObj.currentStock : parseFloat(String(matObj.currentStock || matObj.quantity || 0)) || 0)
+          : 12;
+
+        const isYarn = (matObj && (matObj.category === "Yarn" || matObj.unit === "skeins")) ||
+          m.materialId.toLowerCase().includes("yarn") || (m.notes && m.notes.toLowerCase().includes("cord"));
+
+        if (!isYarn) {
+          hasExplicitHardware = true;
+        }
+
+        // Check if material is marked as included in base model price (e.g. purse frames or base hardware)
+        const isIncluded = m.isIncluded === true || (m.isIncluded === undefined && (m.notes?.toLowerCase().includes("frame") || m.materialId.toLowerCase().includes("frame")));
+
+        if (isIncluded) {
+          includedItemsCount++;
+          // Cost is included in the base model price, so it does not add to additional variable COGS
+        } else {
+          if (isYarn) {
+            rawYarnCost += qty * unitCost;
+          } else {
+            rawHardwareCost += qty * unitCost;
+          }
+        }
+
+        if (isYarn) {
+          primarySkeinCount += qty;
+          if (matObj && matObj.name) yarnType = matObj.name;
+        }
+
+        if (qty > 0) {
+          const maxCraftable = Math.floor(currentStock / qty);
+          if (maxCraftable < minStockYield) {
+            minStockYield = maxCraftable;
+            bottleneckMaterial = matObj ? matObj.name : m.notes || "Notions";
+          }
+        }
+      });
+
+      if (rawYarnCost === 0 && primarySkeinCount === 0) {
+        primarySkeinCount = recipe.name.toLowerCase().includes("clutch") ? 2.0 : 3.0;
+        rawYarnCost = primarySkeinCount * 7.50;
+      }
+      if (rawHardwareCost === 0 && !hasExplicitHardware) {
+        rawHardwareCost = 8.50;
+      }
+
+      const totalCOGS = rawYarnCost + rawHardwareCost;
+      const retail = typeof recipe.retailPrice === "number"
+        ? recipe.retailPrice
+        : parseFloat(String(recipe.retailPrice || 0)) || 140;
+
+      const grossProfit = Math.max(0, retail - totalCOGS);
+      const marginPct = retail > 0 ? (grossProfit / retail) * 100 : 0;
+      const craftableUnits = minStockYield === 999 ? 8 : minStockYield;
+
+      return {
+        recipe,
+        primarySkeinCount,
+        rawYarnCost,
+        rawHardwareCost,
+        totalCOGS,
+        retail,
+        grossProfit,
+        marginPct,
+        craftableUnits,
+        bottleneckMaterial,
+        yarnType,
+        includedItemsCount,
+      };
+    });
+  }, [effectiveRecipes, materialsMap]);
+
+  // Filtered rows
+  const filteredRows = useMemo(() => {
+    return matrixData.filter((row) => {
+      if (selectedCollection !== "all") {
+        const col = row.recipe.collection || "";
+        if (selectedCollection === "chelsea" && !col.toLowerCase().includes("chelsea")) return false;
+        if (selectedCollection === "sam" && !col.toLowerCase().includes("sam")) return false;
+      }
+      if (marginFilter === "healthy" && row.marginPct < 70) return false;
+      if (marginFilter === "moderate" && (row.marginPct < 50 || row.marginPct >= 70)) return false;
+      if (marginFilter === "low" && row.marginPct >= 50) return false;
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchesName = row.recipe.name.toLowerCase().includes(q);
+        const matchesHook = (row.recipe.hookSize || "").toLowerCase().includes(q);
+        if (!matchesName && !matchesHook) return false;
+      }
+      return true;
+    });
+  }, [matrixData, selectedCollection, marginFilter, searchQuery]);
+
+  // Simulator handler
+  const handleLoadRecipeToSimulator = (rec: RecipeItem) => {
+    const row = matrixData.find((m) => m.recipe.id === rec.id);
+    if (!row) return;
+    setSimName(rec.name);
+    setSimHook(rec.hookSize || "7.0mm");
+    setSimSkeins(row.primarySkeinCount);
+    setSimYarnCost(row.primarySkeinCount > 0 ? row.rawYarnCost / row.primarySkeinCount : 7.50);
+    setSimHardwareCost(row.rawHardwareCost);
+    setSimLaborHours(typeof rec.estimatedHours === "number" ? rec.estimatedHours : 2.5);
+    setSimRetailPrice(row.retail);
+    setShowSimulator(true);
+  };
+
+  const simTotalCOGS = useMemo(() => simSkeins * simYarnCost + simHardwareCost, [simSkeins, simYarnCost, simHardwareCost]);
+  const simGrossProfit = useMemo(() => Math.max(0, simRetailPrice - simTotalCOGS), [simRetailPrice, simTotalCOGS]);
+  const simMarginPct = useMemo(() => simRetailPrice > 0 ? (simGrossProfit / simRetailPrice) * 100 : 0, [simRetailPrice, simGrossProfit]);
+
+  return (
+    <div id="recipe-builder-matrix" className="bg-white rounded-2xl border border-stone-200 shadow-xs p-4 sm:p-7 transition-all">
+      {/* Toast notification */}
+      {toastMessage && (
+        <div className="mb-4 p-3.5 bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-lg flex items-center justify-between animate-fadeIn">
+          <div className="flex items-center gap-2">
+            <span>✓</span>
+            <span>{toastMessage}</span>
+          </div>
+          <button onClick={() => setToastMessage(null)} className="text-emerald-200 hover:text-white text-sm">✕</button>
+        </div>
+      )}
+
+      {/* Header & Master Recipe Strategy */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-stone-200">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h2 className="text-xl sm:text-2xl font-serif font-bold text-stone-900 tracking-tight">
+              Artisan Recipe Builder & Formulation Matrix
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+              Master Recipe Architecture Active
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-stone-500 mt-1 max-w-3xl">
+            Single Master Recipe per silhouette. Eliminates duplicate recipes: stitch tensions, sizes, hardware finishes, and yarn swatches are customized à la carte.
+          </p>
+        </div>
+
+        {/* Action Controls */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={handleAddNewRecipe}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-800 hover:bg-amber-900 text-white transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+            title="Create a new base bag silhouette recipe"
+          >
+            <span>➕</span>
+            <span>New Base Bag Recipe</span>
+          </button>
+          <button
+            onClick={() => setShowTagManager(true)}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300 transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+            title="Open handle & strap tag manager (edit, add, delete tags and descriptions)"
+          >
+            <span>🏷️</span>
+            <span>Handle & Strap Tags ({handleTags.length})</span>
+          </button>
+          <button
+            onClick={handleConsolidateRecipes}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+            title="Consolidates redundant duplicate recipes into clean Master Recipes"
+          >
+            <span>✨</span>
+            <span>Consolidate Duplicate Recipes</span>
+          </button>
+          <button
+            onClick={() => setShowSimulator(!showSimulator)}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 text-stone-800 hover:bg-stone-200 border border-stone-200 transition-all cursor-pointer flex items-center gap-1.5"
+          >
+            <span>🎛️</span>
+            <span>{showSimulator ? "Close Simulator" : "Margin Simulator"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Clear Guidance Answers Strip (Addressing User's Core Questions) */}
+      {showGuidance && (
+        <div className="mt-4 p-4 rounded-2xl bg-gradient-to-r from-amber-50/80 via-orange-50/60 to-stone-50 border border-amber-200/90 text-stone-800 text-xs space-y-2.5 shadow-2xs">
+          <div className="flex items-center justify-between pb-1 border-b border-amber-200/60">
+            <div className="flex items-center gap-2 font-bold text-amber-950">
+              <span>🧵</span>
+              <span className="text-sm font-serif">Master Recipe & À La Carte Yarn Guide</span>
+            </div>
+            <button
+              onClick={() => setShowGuidance(false)}
+              className="text-stone-400 hover:text-stone-700 text-xs font-semibold"
+            >
+              Dismiss
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+            <div className="bg-white/90 p-3 rounded-xl border border-amber-200/60">
+              <div className="font-extrabold text-amber-900 mb-1 flex items-center gap-1.5">
+                <span>📸</span>
+                <span>Variation Photos Keying</span>
+              </div>
+              <p className="text-[11px] text-stone-600 leading-relaxed">
+                Photos are stored inside the Master Recipe keyed to variation names. For <em>The Sam Clutch</em>, <strong>Tight Stitch</strong> maps to <code>/Sam Clutch_beige.jpg</code> and <strong>Loose Stitch</strong> maps to <code>/Sam Clutch_soft_beige.jpg</code>. Customer selections switch photos automatically!
+              </p>
+            </div>
+
+            <div className="bg-white/90 p-3 rounded-xl border border-amber-200/60">
+              <div className="font-extrabold text-amber-900 mb-1 flex items-center gap-1.5">
+                <span>🧶</span>
+                <span>À La Carte Yarn Selection</span>
+              </div>
+              <p className="text-[11px] text-stone-600 leading-relaxed">
+                In the Recipe Builder, select your <strong>Standard Baseline Yarn</strong> (e.g. 2.0 skeins of Standard Cotton Cord). Customers pick specific colors and specialty tiers (+ $20 for Manufacturer B) à la carte in the Commission Builder.
+              </p>
+            </div>
+
+            <div className="bg-white/90 p-3 rounded-xl border border-amber-200/60">
+              <div className="font-extrabold text-amber-900 mb-1 flex items-center gap-1.5">
+                <span>✨</span>
+                <span>The Sam Clutch Master Setup</span>
+              </div>
+              <p className="text-[11px] text-stone-600 leading-relaxed">
+                You only need <strong>1 Master Recipe</strong>: <em>The Sam Clutch</em> ($95.00). Baseline yarn: <strong>Standard Cotton Cord (2.0 skeins)</strong>. It automatically handles both Tight & Loose stitch variations, all yarn colors, and hardware finishes.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Matrix Table */}
+      <div className="mt-5 overflow-x-auto rounded-xl border border-stone-200">
+        <table className="w-full text-left text-xs text-stone-700">
+          <thead className="bg-stone-50 border-b border-stone-200 text-stone-600 uppercase font-semibold text-[10.5px]">
+            <tr>
+              <th className="p-3">Master Silhouette</th>
+              <th className="p-3">Hook Gauge & Dimensions</th>
+              <th className="p-3 text-center">Variations</th>
+              <th className="p-3">À La Carte Yarn Benchmark</th>
+              <th className="p-3 text-right">Unit COGS</th>
+              <th className="p-3 text-right">Retail</th>
+              <th className="p-3 text-right">Margin %</th>
+              <th className="p-3 text-center">Workshop Yield</th>
+              <th className="p-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-stone-200/80 bg-white">
+            {filteredRows.map((row) => {
+              const photos = cleanPhotosRecord(row.recipe.variationPhotos);
+              const photoEntries = Object.entries(photos);
+
+              return (
+                <tr key={row.recipe.id} className="hover:bg-amber-50/20 transition-colors">
+                  {/* Master Model */}
+                  <td className="p-3">
+                    <div className="font-bold font-serif text-stone-900 text-sm flex items-center gap-1.5">
+                      <span>{row.recipe.name}</span>
+                      <span className="text-[10px] font-sans px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold">
+                        Master
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-stone-500 mt-0.5">
+                      {row.recipe.collection} • {row.recipe.difficulty}
+                    </div>
+                    {/* Handle & Strap Tags */}
+                    <div className="flex items-center gap-1 flex-wrap mt-1.5">
+                      {Array.from(new Set(row.recipe.tags && row.recipe.tags.length > 0 ? row.recipe.tags : (row.recipe.name.toLowerCase().includes("clutch") ? ["Wrist Straps", "Top Handles"] : ["Top Handles", "Shoulder Straps", "Rolled Handles"]))).map((tagName, tagIdx) => {
+                        const tagObj = handleTags.find(t => t.name === tagName);
+                        return (
+                          <span
+                            key={`tag-${row.recipe.id}-${tagIdx}`}
+                            title={tagObj ? `${tagObj.name} (${tagObj.category}): ${tagObj.description}` : tagName}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-950 border border-amber-200 cursor-help shadow-2xs"
+                          >
+                            <span>🏷️</span>
+                            <span>{tagName}</span>
+                          </span>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(row.recipe)}
+                        title="Configure tags for this recipe"
+                        className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium text-stone-500 hover:text-amber-800 hover:bg-amber-50 border border-dashed border-stone-300 cursor-pointer"
+                      >
+                        + Tag
+                      </button>
+                    </div>
+                  </td>
+
+                  {/* Hook Gauge */}
+                  <td className="p-3 font-mono">
+                    <div className="font-bold text-amber-950">🧶 {row.recipe.hookSize}</div>
+                    <div className="text-[10.5px] text-stone-500 font-sans mt-0.5">{row.recipe.dimensions}</div>
+                  </td>
+
+                  {/* Variation Count */}
+                  <td className="p-3 text-center">
+                    <span className="inline-flex items-center justify-center px-3 py-1 rounded-full text-xs font-semibold bg-stone-100 text-stone-800 border border-stone-200">
+                      <span className="font-bold text-amber-950 mr-1.5">{photoEntries.length}</span>
+                      variation{photoEntries.length === 1 ? "" : "s"}
+                    </span>
+                  </td>
+
+                  {/* À La Carte Yarn */}
+                  <td className="p-3">
+                    <div className="font-semibold text-stone-800">
+                      {row.primarySkeinCount.toFixed(1)} skeins baseline
+                    </div>
+                    <div className="text-[10.5px] text-amber-800 font-medium mt-0.5">
+                      ✨ Colors chosen à la carte by customer
+                    </div>
+                  </td>
+
+                  {/* COGS */}
+                  <td className="p-3 text-right font-mono">
+                    <div className="font-bold text-stone-900">
+                      ${row.totalCOGS.toFixed(2)}
+                    </div>
+                    {row.includedItemsCount > 0 && (
+                      <div className="inline-flex items-center gap-1 text-[10px] font-sans font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 mt-0.5">
+                        <span>✓</span>
+                        <span>{row.includedItemsCount} included</span>
+                      </div>
+                    )}
+                  </td>
+
+                  {/* Retail */}
+                  <td className="p-3 text-right font-mono font-bold text-stone-900 text-sm">
+                    ${row.retail.toFixed(2)}
+                  </td>
+
+                  {/* Margin % */}
+                  <td className="p-3 text-right font-mono">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px]">
+                      {row.marginPct.toFixed(1)}%
+                    </span>
+                  </td>
+
+                  {/* Workshop Yield */}
+                  <td className="p-3 text-center font-mono font-bold">
+                    <span className="px-2 py-1 rounded-lg bg-stone-100 text-stone-800 text-xs">
+                      {row.craftableUnits} units
+                    </span>
+                  </td>
+
+                  {/* Actions */}
+                  <td className="p-3 text-right space-x-1.5">
+                    <button
+                      onClick={() => handleOpenEditModal(row.recipe)}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold border border-amber-200 transition-colors cursor-pointer"
+                    >
+                      ✏️ Edit & Photos
+                    </button>
+                    <button
+                      onClick={() => handleLoadRecipeToSimulator(row.recipe)}
+                      className="px-2 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold border border-stone-200 transition-colors cursor-pointer"
+                    >
+                      Simulate
+                    </button>
+                    {!row.recipe.name.toLowerCase().includes("clutch") && !row.recipe.name.toLowerCase().includes("chelsea") && (
+                      <button
+                        onClick={() => handleDeleteRecipe(row.recipe.id, row.recipe.name)}
+                        className="px-2 py-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 text-xs font-semibold border border-transparent transition-colors cursor-pointer"
+                        title="Delete custom recipe"
+                      >
+                        🗑️
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Master Recipe & Variation Photos Modal */}
+      {editingRecipe && (
+        <div 
+          className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+          onClick={() => setEditingRecipe(null)}
+        >
+          <div 
+            className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-stone-200 my-auto max-h-[90vh] flex flex-col overflow-hidden animate-scaleIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-5 border-b border-stone-200 flex items-center justify-between bg-stone-50">
+              <div>
+                <h3 className="text-base sm:text-lg font-serif font-bold text-stone-900 flex items-center gap-2">
+                  <span>🎨</span>
+                  <span>
+                    {editingRecipe.id?.startsWith("recipe-custom-")
+                      ? `Create New Master Bag Recipe: ${editName || "Untitled"}`
+                      : `Master Recipe & Variation Photos: ${editingRecipe.name}`}
+                  </span>
+                </h3>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Configure the master silhouette, baseline skein consumption, and photos for each variation.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingRecipe(null)}
+                className="p-1.5 text-stone-400 hover:text-stone-700 hover:bg-stone-100 rounded-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveRecipe} className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
+              {/* Basic Fields */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Master Recipe Name</label>
+                  <input
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-semibold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                    placeholder="e.g. The Sam Clutch"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Category / Type</label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-semibold bg-white focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                  >
+                    <option value="Bags">👜 Bag / Clutch (Base Model)</option>
+                    <option value="Handle">🔗 Interchangeable Handle / Strap</option>
+                    <option value="Accessories">✨ Accessory / Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Base Retail Price ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editRetail}
+                    onChange={(e) => setEditRetail(parseFloat(e.target.value) || 0)}
+                    required
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono font-bold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                  />
+                </div>
+              </div>
+
+              {/* Hook & Dimensions */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Hook Gauge</label>
+                  <input
+                    type="text"
+                    value={editHook}
+                    onChange={(e) => setEditHook(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono"
+                    placeholder="e.g. 7.0mm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Dimensions</label>
+                  <input
+                    type="text"
+                    value={editDimensions}
+                    onChange={(e) => setEditDimensions(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs"
+                    placeholder={'10" W x 5.5" H x 1.5" D'}
+                  />
+                </div>
+              </div>
+
+              {/* Face of the Model & Default Variation */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Face of the Model (Cover Photo Override)</label>
+                  <p className="text-[10px] text-stone-500 mb-1 leading-tight">Displayed in Step 1. If blank, falls back to default primary image.</p>
+                  <input
+                    type="text"
+                    value={editCoverImageOverride}
+                    onChange={(e) => setEditCoverImageOverride(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono"
+                    placeholder="e.g. /The_Sam_Clutch_Cover.jpg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Default Variation (Step 2 Pre-select)</label>
+                  <p className="text-[10px] text-stone-500 mb-1 leading-tight">Pre-selected when user clicks this Base Model.</p>
+                  <select
+                    value={editDefaultVariation}
+                    onChange={(e) => setEditDefaultVariation(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-semibold bg-white focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                  >
+                    <option value="">(None - Require Manual Selection)</option>
+                    {Object.keys(editPhotos).map((variationKey) => (
+                      <option key={variationKey} value={variationKey}>{variationKey}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Handle & Strap Tags */}
+              <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
+                    <span>🏷️</span>
+                    <span>Handle & Strap Tags</span>
+                    <span className="text-[10px] font-normal text-stone-500">({editTags.length} attached)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTagManager(true)}
+                    className="text-[11px] font-bold text-amber-800 hover:text-amber-900 underline cursor-pointer"
+                  >
+                    ⚙️ Manage Tag Catalog
+                  </button>
+                </div>
+                <p className="text-[11px] text-stone-600 leading-relaxed">
+                  Select the compatible handle & strap types for this silhouette. Tap any tag to toggle attachment.
+                </p>
+
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {handleTags.map((tag) => {
+                    const isSelected = editTags.includes(tag.name);
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        onClick={() => {
+                          setEditTags((prev) =>
+                            prev.includes(tag.name)
+                              ? prev.filter((t) => t !== tag.name)
+                              : [...prev, tag.name]
+                          );
+                        }}
+                        title={tag.description}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                          isSelected
+                            ? "bg-amber-700 text-white border-amber-800 shadow-2xs ring-1 ring-amber-500"
+                            : "bg-white text-stone-700 border-stone-300 hover:border-amber-400 hover:bg-amber-50/50"
+                        }`}
+                      >
+                        <span>{isSelected ? "✓" : "+"}</span>
+                        <span>{tag.name}</span>
+                        <span className={`text-[9px] px-1 py-0.2 rounded font-normal ${isSelected ? "bg-amber-800 text-amber-100" : "bg-stone-100 text-stone-500"}`}>
+                          {tag.category || "Handle"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selected tag descriptions */}
+                {editTags.length > 0 && (
+                  <div className="mt-2.5 pt-2.5 border-t border-stone-200/80 space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                      Active Tag Descriptions:
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {editTags.map((tagName, tagIndex) => {
+                        const t = handleTags.find((h) => h.name === tagName);
+                        if (!t) return null;
+                        return (
+                          <div key={`edit-tag-${t.id}-${tagIndex}`} className="p-2 bg-white rounded-lg border border-stone-200 text-[11px] shadow-2xs">
+                            <div className="font-bold text-amber-950 flex items-center justify-between">
+                              <span>{t.name}</span>
+                              <span className="text-[9px] text-stone-500 font-mono">{t.category}</span>
+                            </div>
+                            <div className="text-stone-600 text-[10.5px] mt-0.5 leading-snug">{t.description}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* À La Carte Yarn Section */}
+              <div className="p-4 bg-amber-50/60 rounded-xl border border-amber-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="font-extrabold text-xs text-amber-950 flex items-center gap-1.5">
+                    <span>🧶</span>
+                    <span>À La Carte Baseline Yarn Setup</span>
+                  </div>
+                  <span className="text-[10.5px] px-2 py-0.5 rounded bg-white font-bold text-amber-800 border border-amber-300">
+                    Colors Selected À La Carte
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-600 leading-relaxed">
+                  Select your studio's baseline yarn material and consumption benchmark for COGS. Customers pick their colors and specialty tiers in the Commission Builder—you do not need separate recipes for each color!
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-700 mb-1">Baseline Yarn Material</label>
+                    <select
+                      value={editBaselineYarnId}
+                      onChange={(e) => setEditBaselineYarnId(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs"
+                    >
+                      {availableYarns.map((y) => (
+                        <option key={y.id} value={y.id}>{y.name} (${typeof y.cost === 'number' ? y.cost.toFixed(2) : '7.50'}/skein)</option>
+                      ))}
+                      <option value="mat-yarn-cotton-chunky">Chunky Cotton Cord ($7.50/skein)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-700 mb-1">Baseline Skein Requirement</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0.5"
+                      max="10"
+                      value={editBaselineSkeins}
+                      onChange={(e) => setEditBaselineSkeins(parseFloat(e.target.value) || 2.0)}
+                      className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono font-bold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Hardware, Frame & Base Materials Included Manager */}
+              <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
+                      <span>🔩</span>
+                      <span>Hardware, Frames & Notion Inclusions</span>
+                    </div>
+                    <p className="text-[11px] text-stone-600 mt-0.5">
+                      Toggle whether a material (such as purse frames, clasps, rings, or feet) is <strong>included in the base model price</strong>. Included items do not add extra variable COGS to your base build.
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 bg-white rounded border border-stone-300 text-stone-700">
+                    {editMaterials.length} item{editMaterials.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+
+                {/* Materials List */}
+                <div className="space-y-2">
+                  {editMaterials.length === 0 ? (
+                    <div className="text-center py-4 bg-white rounded-lg border border-dashed border-stone-300 text-stone-500 text-xs">
+                      No additional hardware or frame specifications added yet. Add one below!
+                    </div>
+                  ) : (
+                    editMaterials.map((spec, idx) => {
+                      const matObj = materialsMap.get(spec.materialId) || materialsMap.get(spec.materialId.toLowerCase());
+                      const unitCost = matObj
+                        ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || matObj.unitPrice || 0)) || 0)
+                        : 3.50;
+                      const displayName = matObj ? matObj.name : (spec.notes || spec.materialId);
+                      const isIncluded = spec.isIncluded !== false;
+
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex flex-wrap items-center justify-between p-2.5 rounded-lg border text-xs gap-2 transition-colors ${
+                            isIncluded
+                              ? "bg-emerald-50/60 border-emerald-200"
+                              : "bg-white border-stone-200"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-[200px] flex-1">
+                            <span className="text-sm">
+                              {displayName.toLowerCase().includes("frame") ? "👛" : displayName.toLowerCase().includes("ring") ? "⭕" : displayName.toLowerCase().includes("clasp") || displayName.toLowerCase().includes("swivel") ? "🔗" : "🔩"}
+                            </span>
+                            <div>
+                              <div className="font-bold text-stone-900 flex items-center gap-1.5">
+                                <span>{displayName}</span>
+                                {displayName.toLowerCase().includes("frame") && (
+                                  <span className="text-[9.5px] px-1 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300 font-semibold">
+                                    Purse Frame
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10.5px] text-stone-500 font-mono">
+                                Unit Cost: ${unitCost.toFixed(2)} {spec.notes && !spec.notes.includes(displayName) ? `• ${spec.notes}` : ""}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            {/* Quantity */}
+                            <div className="flex items-center gap-1">
+                              <span className="text-[10.5px] text-stone-500 font-medium">Qty:</span>
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={spec.quantity}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value) || 1;
+                                  setEditMaterials((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, quantity: val } : item))
+                                  );
+                                }}
+                                className="w-14 px-2 py-1 bg-white border border-stone-300 rounded text-xs font-mono font-bold text-center"
+                              />
+                            </div>
+
+                            {/* INCLUDED TOGGLE BUTTON */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditMaterials((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, isIncluded: !isIncluded } : item
+                                  )
+                                );
+                              }}
+                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-2xs ${
+                                isIncluded
+                                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                                  : "bg-stone-200 hover:bg-stone-300 text-stone-700 border border-stone-300"
+                              }`}
+                              title={isIncluded ? "Material cost is absorbed in the base model price" : "Click to mark as included in base model price"}
+                            >
+                              <span>{isIncluded ? "✓ Included in Base" : "＋ Charge Extra (COGS)"}</span>
+                            </button>
+
+                            {/* Delete Spec */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditMaterials((prev) => prev.filter((_, i) => i !== idx));
+                              }}
+                              className="text-stone-400 hover:text-rose-600 p-1 rounded hover:bg-rose-50 transition-colors"
+                              title="Remove material from master recipe"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Add new hardware / frame item */}
+                <div className="pt-2 border-t border-stone-200">
+                  <div className="text-[11px] font-bold text-stone-700 mb-1.5 flex items-center justify-between">
+                    <span>Add Hardware, Frame, or Material to Master Recipe:</span>
+                    <span className="text-[10px] text-stone-500 font-normal">Choose from workshop inventory or custom Notion</span>
+                  </div>
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                    <select
+                      value={newHardwareId}
+                      onChange={(e) => setNewHardwareId(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs"
+                    >
+                      <option value="">-- Select Material / Notion / Frame --</option>
+                      {availableHardwareMaterials.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} (${typeof m.cost === 'number' ? m.cost.toFixed(2) : '3.50'})
+                        </option>
+                      ))}
+                      <option value="mat-hw-purse-frame-kiss">Purse Frame (Kiss-Lock Standard $12.00)</option>
+                      <option value="mat-hw-purse-frame-bridge">Purse Frame (Bridge / Arch $14.50)</option>
+                    </select>
+
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] text-stone-500 font-medium">Qty:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={newHardwareQty}
+                        onChange={(e) => setNewHardwareQty(parseInt(e.target.value) || 1)}
+                        className="w-14 px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono font-bold text-center"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setNewHardwareIncluded(!newHardwareIncluded)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        newHardwareIncluded
+                          ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                          : "bg-stone-200 text-stone-700"
+                      }`}
+                      title="Set whether this new item is included in base model price"
+                    >
+                      {newHardwareIncluded ? "✓ Included" : "Charge Extra"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newHardwareId) return;
+                        const matObj = materialsMap.get(newHardwareId) || materialsMap.get(newHardwareId.toLowerCase());
+                        const name = matObj ? matObj.name : newHardwareId;
+                        setEditMaterials((prev) => [
+                          ...prev,
+                          {
+                            materialId: newHardwareId,
+                            quantity: newHardwareQty,
+                            notes: name,
+                            isIncluded: newHardwareIncluded,
+                          },
+                        ]);
+                        setNewHardwareId("");
+                        setNewHardwareQty(1);
+                        setNewHardwareIncluded(true);
+                      }}
+                      disabled={!newHardwareId}
+                      className="px-3 py-1.5 bg-amber-800 hover:bg-amber-900 disabled:opacity-40 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-2xs"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Primary Showcase Image Manager */}
+              <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-900">
+                      Primary Showcase Photo (Catalog Card & Default View)
+                    </label>
+                    <span className="text-[11px] text-stone-500">
+                      Main showcase picture for this bag model across the workshop
+                    </span>
+                  </div>
+                  {editPrimaryImage && (
+                    <button
+                      type="button"
+                      onClick={() => handleClearPhoto("__primary__")}
+                      className="text-[11px] font-bold text-red-600 hover:text-red-800 cursor-pointer"
+                    >
+                      Clear Photo
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                  <div className="w-20 h-20 rounded-xl overflow-hidden border-2 border-stone-300 bg-white shrink-0 relative shadow-2xs">
+                    <img
+                      src={editPrimaryImage || "/logo.svg"}
+                      alt="Primary Showcase"
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = "/logo.svg";
+                      }}
+                    />
+                    {isUploading["__primary__"] && (
+                      <div className="absolute inset-0 bg-stone-900/60 flex items-center justify-center text-white text-xs font-bold">
+                        ⏳
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-2 w-full">
+                    <div className="flex items-center gap-2">
+                      <label className="px-3 py-1.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-bold cursor-pointer transition-colors shadow-2xs inline-flex items-center gap-1.5">
+                        <span>📸</span>
+                        <span>{editPrimaryImage ? "Change Picture" : "Upload Picture"}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) handleFileUpload("__primary__", file);
+                          }}
+                        />
+                      </label>
+                      <span className="text-[11px] text-stone-400">JPG, PNG, WebP (auto-compressed)</span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-stone-500 shrink-0 font-medium">Or Path/URL:</span>
+                      <input
+                        type="text"
+                        value={editPrimaryImage}
+                        onChange={(e) => setEditPrimaryImage(e.target.value)}
+                        placeholder="/Sam Clutch_beige.jpg or https://..."
+                        className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Dynamic Variation Photos Manager - Numbered List with Quick Tags */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                      <span>📸</span>
+                      <span>Variation Photos (Numbered List)</span>
+                    </label>
+                    <span className="text-[11px] text-stone-500">
+                      Clean numbered slots linked to customer customization choices (No sliders, simple & fast)
+                    </span>
+                  </div>
+                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">
+                    {Object.entries(editPhotos).filter(([k]) => k && k !== "variationPhotos" && k !== "imageUrl").length} slot{Object.entries(editPhotos).filter(([k]) => k && k !== "variationPhotos" && k !== "imageUrl").length === 1 ? "" : "s"}
+                  </span>
+                </div>
+
+                {/* Numbered Slots List */}
+                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                  {Object.entries(editPhotos).filter(([k]) => k && k !== "variationPhotos" && k !== "imageUrl").length === 0 ? (
+                    <div className="p-4 text-center text-xs text-stone-400 bg-stone-50 rounded-xl border border-dashed border-stone-200">
+                      No variation photo slots yet. Click a quick tag below or type an option name to add.
+                    </div>
+                  ) : (
+                    Object.entries(editPhotos)
+                      .filter(([k]) => k && k !== "variationPhotos" && k !== "imageUrl")
+                      .map(([varKey, photoUrl], index) => {
+                        const photoUrlStr = typeof photoUrl === "string" ? photoUrl : "";
+                        const hasPhoto = photoUrlStr.trim() !== "";
+                        return (
+                          <div
+                            key={varKey}
+                            className="p-3 bg-stone-50 hover:bg-stone-100/80 rounded-xl border border-stone-200 flex items-center gap-3 transition-colors shadow-2xs"
+                          >
+                            {/* Number Badge */}
+                            <div className="w-7 h-7 rounded-lg bg-stone-900 text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-2xs">
+                              #{index + 1}
+                            </div>
+
+                            {/* Visual Thumbnail Box */}
+                            <div className="w-12 h-12 rounded-lg overflow-hidden border border-stone-300 bg-white shrink-0 relative flex items-center justify-center shadow-2xs">
+                              {hasPhoto ? (
+                                <img
+                                  src={photoUrlStr}
+                                  alt={varKey}
+                                  className="w-full h-full object-cover"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = "/logo.svg";
+                                  }}
+                                />
+                              ) : (
+                                <span className="text-stone-300 text-lg">📷</span>
+                              )}
+                              {isUploading[varKey] && (
+                                <div className="absolute inset-0 bg-stone-900/60 flex items-center justify-center text-white text-[10px] font-bold">
+                                  ⏳
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Option Name & URL Field */}
+                            <div className="flex-1 min-w-0 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 truncate">
+                                  <span className="font-bold text-xs text-stone-900 truncate">{varKey}</span>
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold border border-amber-300 shrink-0">
+                                    Option Trigger
+                                  </span>
+                                </div>
+                                {hasPhoto ? (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 shrink-0">
+                                    ✓ Photo Linked
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-stone-200 text-stone-600 font-medium shrink-0">
+                                    No Photo
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <label className="px-2.5 py-1 rounded-md bg-stone-200 hover:bg-stone-300 text-stone-800 text-[11px] font-bold cursor-pointer transition-colors shrink-0 inline-flex items-center gap-1 shadow-2xs">
+                                  <span>{isUploading[varKey] ? "⏳" : "📁"}</span>
+                                  <span>Upload</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    disabled={isUploading[varKey]}
+                                    onClick={(e) => {
+                                      (e.target as HTMLInputElement).value = "";
+                                    }}
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) handleFileUpload(varKey, file);
+                                    }}
+                                  />
+                                </label>
+                                <input
+                                  type="text"
+                                  value={photoUrlStr}
+                                  onChange={(e) => setEditPhotos({ ...editPhotos, [varKey]: e.target.value })}
+                                  className="w-full px-2.5 py-1 bg-white border border-stone-300 rounded text-xs font-mono text-stone-700 placeholder-stone-400 focus:outline-none focus:border-amber-500"
+                                  placeholder="Paste Cloudinary URL or image path..."
+                                />
+                              </div>
+                            </div>
+
+                            {/* Remove Slot */}
+                            <button
+                              type="button"
+                              onClick={() => handleClearPhoto(varKey)}
+                              title="Remove variation slot"
+                              className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                            >
+                              <span className="text-sm">🗑️</span>
+                            </button>
+                          </div>
+                        );
+                      })
+                  )}
+                </div>
+
+                {/* Quick-Tag Helper Buttons & Add Slot Form */}
+                <div className="p-3 bg-amber-50/50 rounded-xl border border-amber-200/90 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-amber-950 uppercase tracking-wider">Quick Option Tags:</span>
+                    <span className="text-[10px] text-stone-500">Tap to auto-insert into option name</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {Array.from(new Set([
+                      ...handleTags.map((t) => t.name),
+                      "Tight Stitch",
+                      "Loose Stitch",
+                      "Mini",
+                      "Double",
+                      "Handle",
+                      "No Handle",
+                      "Sequins",
+                      "Fringe",
+                      "Chain Strap",
+                      "Satin Lining",
+                      "Crossbody"
+                    ])).map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => {
+                          setNewVarKey((prev) => {
+                            const trimmed = prev.trim();
+                            if (!trimmed) return tag;
+                            if (trimmed.toLowerCase().includes(tag.toLowerCase())) return trimmed;
+                            return `${trimmed} with ${tag}`;
+                          });
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-amber-100/90 border border-amber-300 text-amber-950 transition-colors cursor-pointer shadow-2xs"
+                      >
+                        + {tag}
+                      </button>
+                    ))}
+                    {newVarKey && (
+                      <button
+                        type="button"
+                        onClick={() => setNewVarKey("")}
+                        className="px-2 py-0.5 rounded text-[11px] font-bold text-stone-500 hover:text-red-600 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={newVarKey}
+                      onChange={(e) => setNewVarKey(e.target.value)}
+                      placeholder="Option Name (e.g. Fringe with handle, Sequins)"
+                      className="w-full sm:w-1/2 px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-medium"
+                    />
+                    <input
+                      type="text"
+                      value={newVarUrl}
+                      onChange={(e) => setNewVarUrl(e.target.value)}
+                      placeholder="Photo URL (optional)"
+                      className="w-full sm:flex-1 px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomVariation}
+                      className="w-full sm:w-auto px-3.5 py-1.5 bg-amber-800 hover:bg-amber-900 text-white rounded-lg text-xs font-bold cursor-pointer shrink-0 transition-colors shadow-2xs"
+                    >
+                      + Add Slot
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Form Actions */}
+              <div className="pt-4 border-t border-stone-200 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingRecipe(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-stone-600 hover:bg-stone-100 border border-stone-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  onClick={(e) => handleSaveRecipe(e)}
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-amber-700 hover:bg-amber-800 text-white shadow-xs cursor-pointer"
+                >
+                  Save Master Recipe
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Handle & Strap Tag Manager Modal */}
+      {showTagManager && (
+        <div
+          className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+          onClick={() => setShowTagManager(false)}
+        >
+          <div
+            className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-stone-200 my-auto max-h-[92vh] flex flex-col overflow-hidden animate-scaleIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="p-4 sm:p-5 border-b border-stone-200 flex items-center justify-between bg-stone-50">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xl p-2 rounded-xl bg-amber-100 text-amber-900 border border-amber-300">🏷️</span>
+                <div>
+                  <h3 className="text-base sm:text-lg font-serif font-bold text-stone-900">
+                    Handle & Strap Tag Catalog
+                  </h3>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Manage standard handle & strap types, descriptions, and categories for recipe formulations.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTagManager(false)}
+                className="p-1.5 text-stone-400 hover:text-stone-700 hover:bg-stone-100 rounded-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1">
+              {/* Add New Tag Section */}
+              <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="font-extrabold text-xs text-amber-950 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>✨</span>
+                    <span>Create New Handle / Strap Tag</span>
+                  </div>
+                  <span className="text-[10px] text-stone-500">Adds to master tag matrix</span>
+                </div>
+
+                <form onSubmit={handleAddTag} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Tag Name <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={newTagName}
+                        onChange={(e) => setNewTagName(e.target.value)}
+                        placeholder="e.g. Braided Shoulder Strap"
+                        required
+                        className="w-full px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-semibold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">Category</label>
+                      <select
+                        value={newTagCategory}
+                        onChange={(e) => setNewTagCategory(e.target.value as any)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-medium focus:border-amber-500"
+                      >
+                        <option value="Handle">Handle (Structured carry)</option>
+                        <option value="Strap">Strap (Shoulder/Crossbody/Wrist)</option>
+                        <option value="Specialty">Specialty / Convertible</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                      Artisan Tag Description <span className="text-red-500">*</span>
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={newTagDesc}
+                      onChange={(e) => setNewTagDesc(e.target.value)}
+                      placeholder="e.g. Short, structured handles meant to be held in the hand or draped over the forearm. They offer a classic, formal look."
+                      required
+                      className="w-full px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-stone-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      className="px-4 py-2 bg-amber-800 hover:bg-amber-900 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
+                    >
+                      <span>+</span>
+                      <span>Add Tag to Catalog</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Tag Catalog Filter & List */}
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-xs text-stone-900 uppercase tracking-wider">
+                      Catalog Tags ({handleTags.length})
+                    </span>
+                    <span className="text-[11px] text-stone-500">
+                      Editable & tagged across formulations
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={tagSearchQuery}
+                      onChange={(e) => setTagSearchQuery(e.target.value)}
+                      placeholder="Search tags..."
+                      className="px-2.5 py-1 bg-stone-50 border border-stone-200 rounded-lg text-xs w-48"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleResetTags}
+                      className="text-[11px] font-semibold text-stone-500 hover:text-amber-800 underline cursor-pointer whitespace-nowrap"
+                    >
+                      Reset Defaults
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {handleTags
+                    .filter((t) => {
+                      if (!tagSearchQuery.trim()) return true;
+                      const q = tagSearchQuery.toLowerCase();
+                      return t.name.toLowerCase().includes(q) || t.description.toLowerCase().includes(q) || (t.category || "").toLowerCase().includes(q);
+                    })
+                    .map((tag) => {
+                      const isEditing = editTagId === tag.id;
+
+                      if (isEditing) {
+                        return (
+                          <form
+                            key={tag.id}
+                            onSubmit={handleSaveEditTag}
+                            className="p-3.5 bg-amber-50/80 border-2 border-amber-300 rounded-xl space-y-3 shadow-xs animate-fadeIn"
+                          >
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <div className="sm:col-span-2">
+                                <label className="block text-[10px] font-bold uppercase text-stone-600 mb-0.5">Tag Name</label>
+                                <input
+                                  type="text"
+                                  value={editTagName}
+                                  onChange={(e) => setEditTagName(e.target.value)}
+                                  required
+                                  className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs font-bold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase text-stone-600 mb-0.5">Category</label>
+                                <select
+                                  value={editTagCategory}
+                                  onChange={(e) => setEditTagCategory(e.target.value as any)}
+                                  className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs font-medium"
+                                >
+                                  <option value="Handle">Handle</option>
+                                  <option value="Strap">Strap</option>
+                                  <option value="Specialty">Specialty</option>
+                                </select>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase text-stone-600 mb-0.5">Description</label>
+                              <textarea
+                                rows={2}
+                                value={editTagDesc}
+                                onChange={(e) => setEditTagDesc(e.target.value)}
+                                required
+                                className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs leading-relaxed"
+                              />
+                            </div>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditTagId(null)}
+                                className="px-3 py-1 text-xs text-stone-600 hover:bg-stone-200 rounded font-medium cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                className="px-3.5 py-1 text-xs bg-amber-700 hover:bg-amber-800 text-white rounded font-bold cursor-pointer shadow-2xs"
+                              >
+                                Save Changes
+                              </button>
+                            </div>
+                          </form>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={tag.id}
+                          className="p-3.5 bg-white rounded-xl border border-stone-200 hover:border-amber-300 transition-all shadow-2xs flex flex-col sm:flex-row sm:items-start justify-between gap-3 group"
+                        >
+                          <div className="space-y-1 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-stone-900 text-xs sm:text-sm">{tag.name}</span>
+                              <span
+                                className={`text-[9.5px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                                  tag.category === "Strap"
+                                    ? "bg-purple-100 text-purple-800 border border-purple-200"
+                                    : tag.category === "Specialty"
+                                    ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                    : "bg-amber-100 text-amber-900 border border-amber-200"
+                                }`}
+                              >
+                                {tag.category || "Handle"}
+                              </span>
+                            </div>
+                            <p className="text-xs text-stone-600 leading-relaxed font-sans">
+                              {tag.description}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-start">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditTag(tag)}
+                              className="px-2.5 py-1 text-xs font-semibold text-stone-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg border border-stone-200 cursor-pointer flex items-center gap-1"
+                              title="Edit tag name, category, or description"
+                            >
+                              <span>✏️</span>
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTag(tag.id, tag.name)}
+                              className="p-1 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                              title="Delete tag"
+                            >
+                              🗑️
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 border-t border-stone-200 bg-stone-50 flex items-center justify-between">
+              <span className="text-[11px] text-stone-500">
+                Tags are instantly available in Recipe Builder and Quick Option selectors.
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowTagManager(false)}
+                className="px-5 py-2 bg-stone-800 hover:bg-stone-900 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Simulator Drawer */}
+      {showSimulator && (
+        <div className="mt-6 p-5 sm:p-6 rounded-2xl bg-amber-50/50 border-2 border-amber-200 shadow-xs animate-fadeIn">
+          <div className="flex items-center justify-between pb-3 border-b border-amber-200">
+            <div>
+              <h4 className="text-sm font-bold text-stone-900">
+                Formula Simulator: {simName}
+              </h4>
+              <p className="text-xs text-stone-600">Simulate yarn cost, skeins, and margin targets.</p>
+            </div>
+            <button
+              onClick={() => setSimRetailPrice(Math.ceil(simTotalCOGS / 0.30))}
+              className="px-3 py-1 bg-emerald-700 text-white rounded-lg text-xs font-bold cursor-pointer"
+            >
+              Auto 70% Target (${Math.ceil(simTotalCOGS / 0.30)})
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 text-xs font-mono">
+            <div className="p-3 bg-white rounded-xl border border-amber-200">
+              <span className="text-stone-500 block text-[10px]">Skein Count</span>
+              <span className="text-base font-bold text-stone-900">{simSkeins.toFixed(1)} skeins</span>
+            </div>
+            <div className="p-3 bg-white rounded-xl border border-amber-200">
+              <span className="text-stone-500 block text-[10px]">Total COGS</span>
+              <span className="text-base font-bold text-stone-900">${simTotalCOGS.toFixed(2)}</span>
+            </div>
+            <div className="p-3 bg-white rounded-xl border border-amber-200">
+              <span className="text-stone-500 block text-[10px]">Retail Price</span>
+              <span className="text-base font-bold text-stone-900">${simRetailPrice.toFixed(2)}</span>
+            </div>
+            <div className="p-3 bg-white rounded-xl border border-amber-200">
+              <span className="text-stone-500 block text-[10px]">Gross Margin</span>
+              <span className={`text-base font-bold ${simMarginPct >= 70 ? "text-emerald-700" : "text-amber-700"}`}>
+                {simMarginPct.toFixed(1)}%
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Window mounting helpers
+declare global {
+  interface Window {
+    RecipeBuilderMatrix: typeof RecipeBuilderMatrix;
+    renderRecipeBuilderMatrix: (containerOrId?: string | HTMLElement, props?: RecipeBuilderMatrixProps) => void;
+    unmountRecipeBuilderMatrix: (containerOrId?: string | HTMLElement) => void;
+  }
+}
+
+window.renderRecipeBuilderMatrix = function (containerOrId?: string | HTMLElement, props: RecipeBuilderMatrixProps = {}) {
+  let el: HTMLElement | null = null;
+  if (typeof containerOrId === "string") {
+    el = document.getElementById(containerOrId);
+  } else if (containerOrId instanceof HTMLElement) {
+    el = containerOrId;
+  }
+  if (!el) {
+    el = document.getElementById("hc-recipe-builder-root");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "hc-recipe-builder-root";
+      document.body.appendChild(el);
+    }
+  }
+  const target = el as HTMLElement & { _reactRoot?: ReactDOM.Root };
+  if (!target._reactRoot) {
+    target._reactRoot = ReactDOM.createRoot(target);
+  }
+  target._reactRoot.render(React.createElement(RecipeBuilderMatrix, props));
+};
+
+window.unmountRecipeBuilderMatrix = function (containerOrId?: string | HTMLElement) {
+  let el: HTMLElement | null = null;
+  if (typeof containerOrId === "string") {
+    el = document.getElementById(containerOrId);
+  } else if (containerOrId instanceof HTMLElement) {
+    el = containerOrId;
+  } else {
+    el = document.getElementById("hc-recipe-builder-root");
+  }
+  if (!el) return;
+  const target = el as HTMLElement & { _reactRoot?: ReactDOM.Root };
+  if (target && target._reactRoot) {
+    target._reactRoot.unmount();
+    delete target._reactRoot;
+  }
+};
+
+window.RecipeBuilderMatrix = RecipeBuilderMatrix;
