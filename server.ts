@@ -938,13 +938,31 @@ app.post('/api/create-checkout-session', async (req, res) => {
   try {
     const { items, customerEmail, customerName, successUrl, cancelUrl, paymentMethod, forceTest } = req.body;
     
-    const stripe = getStripe();
-    if (!stripe) {
-      return res.status(200).json({ error: 'Stripe payments are temporarily disabled.' });
-    }
+    const activeEnv = await getActiveEnvironment(req);
+    const isTestMode = forceTest || activeEnv === "test";
     
     if (!items || !items.length) {
       return res.status(400).json({ error: 'Items array is required' });
+    }
+    
+    const firstItem = items[0];
+    const origin = req.headers.origin || 'http://localhost:3000';
+
+    if (isTestMode) {
+      const testOrderId = `test_st_${Date.now().toString(36)}`;
+      const redirectUrl = successUrl || `${origin}/customer/checkout/success?test_mode=1&simulation=1&order_ref=${testOrderId}&item=${encodeURIComponent(firstItem.name || 'Handcrafted Bag')}`;
+      
+      return res.json({
+        url: redirectUrl,
+        orderId: testOrderId,
+        isSandboxTest: true,
+        message: "Stripe Sandbox Test Mode: Order processed in test simulation. No real money or card was charged."
+      });
+    }
+
+    const stripe = getStripe();
+    if (!stripe) {
+      return res.status(200).json({ error: 'Stripe payments are temporarily disabled.' });
     }
     
     const lineItems = items.map((item: any) => ({
@@ -959,7 +977,6 @@ app.post('/api/create-checkout-session', async (req, res) => {
       quantity: item.quantity || 1,
     }));
 
-    const origin = req.headers.origin || 'http://localhost:3000';
     const sessionParams: any = {
       line_items: lineItems,
       mode: 'payment',
