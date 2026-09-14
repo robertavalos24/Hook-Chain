@@ -5,6 +5,7 @@ import Stripe from 'stripe';
 import crypto from 'crypto';
 
 import express from "express";
+import compression from "compression";
 import path from "path";
 import fs from "fs";
 import https from "https";
@@ -18,6 +19,17 @@ import QRCode from "qrcode";
 dotenv.config();
 
 const app = express();
+
+// High performance Gzip & Deflate compression
+app.use(compression());
+
+// Force HTTPS in production behind reverse proxies
+app.use((req, res, next) => {
+  if (process.env.NODE_ENV === "production" && req.headers["x-forwarded-proto"] === "http") {
+    return res.redirect(301, `https://${req.headers.host}${req.url}`);
+  }
+  next();
+});
 
 // Universal CORS & Preflight Support
 app.use((req, res, next) => {
@@ -1064,7 +1076,8 @@ app.post("/api/email/send", async (req, res) => {
     const now = Date.now();
     const lastSent = emailSentCache.get(dedupKey);
     // Block duplicate emails to the same recipient with the same subject within 12 hours
-    if (lastSent && (now - lastSent) < 12 * 60 * 60 * 1000) {
+    const isFailsafe = emailType === "Failsafe_Alert" || emailType === "Failsafe_Alert_DB";
+    if (!isFailsafe && lastSent && (now - lastSent) < 12 * 60 * 60 * 1000) {
       console.log(`[Email Deduplication] Blocked duplicate email to ${recipients} with subject: "${subject}"`);
       return res.json({ success: true, message: "Email suppressed by deduplication cache.", deduplicated: true });
     }
@@ -1784,6 +1797,14 @@ app.post("/api/parse-invoice", async (req, res) => {
   }
 });
 
+  // SEO & Bot Discovery Routes
+  app.get("/robots.txt", (req, res) => {
+    res.type("text/plain").sendFile(path.join(process.cwd(), "public", "robots.txt"));
+  });
+  app.get("/llms.txt", (req, res) => {
+    res.type("text/plain").sendFile(path.join(process.cwd(), "public", "llms.txt"));
+  });
+
   // Legal & Studio Policies child page routes
   app.get(["/policies", "/legal", "/policies.html"], (req, res) => {
     const policiesPath = path.join(process.cwd(), "public", "policies.html");
@@ -1803,7 +1824,16 @@ app.post("/api/parse-invoice", async (req, res) => {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, {
+      maxAge: "30d",
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(".html")) {
+          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        } else if (filePath.includes("/assets/")) {
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        }
+      }
+    }));
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });

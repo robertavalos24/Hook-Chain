@@ -1033,8 +1033,8 @@
         "yarnConsumption": "Standard yarn amount (identical to tight)"
       }
     ],
-    "activeEnvironment": "test",
-    "googleSpreadsheetId": ""
+    "activeEnvironment": "live",
+    "googleSpreadsheetId": "1l1YknknvgjwcCwY8BH5-4bqnhrWhEcjqyy3JVc1xNMI"
   },
   "test_orders": []
 }

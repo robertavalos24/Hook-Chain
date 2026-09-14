@@ -3,92 +3,62 @@ import fs from "fs";
 
 async function buildDashboard() {
   try {
+    const commonOpts = {
+      bundle: true,
+      minify: true,
+      format: "iife",
+      platform: "browser",
+      define: {
+        "process.env.NODE_ENV": JSON.stringify("production")
+      }
+    };
+
     await esbuild.build({
+      ...commonOpts,
       entryPoints: ["src/OrderStatusDashboard.tsx"],
-      bundle: true,
-      format: "iife",
-      platform: "browser",
       outfile: "public/order-status-dashboard.js",
-      define: {
-        "process.env.NODE_ENV": JSON.stringify("production")
-      }
     });
 
     await esbuild.build({
+      ...commonOpts,
       entryPoints: ["src/RecipeBuilderMatrix.tsx"],
-      bundle: true,
-      format: "iife",
-      platform: "browser",
       outfile: "public/recipe-builder-matrix.js",
-      define: {
-        "process.env.NODE_ENV": JSON.stringify("production")
-      }
     });
 
     await esbuild.build({
+      ...commonOpts,
       entryPoints: ["src/CommissionBuilderModal.tsx"],
-      bundle: true,
-      format: "iife",
-      platform: "browser",
       outfile: "public/commission-builder-modal.js",
-      define: {
-        "process.env.NODE_ENV": JSON.stringify("production")
-      }
     });
 
     await esbuild.build({
+      ...commonOpts,
       entryPoints: ["src/StagingAndAdminBar.tsx"],
-      bundle: true,
-      format: "iife",
-      platform: "browser",
       outfile: "public/staging-and-admin-bar.js",
-      define: {
-        "process.env.NODE_ENV": JSON.stringify("production")
-      }
     });
 
     await esbuild.build({
+      ...commonOpts,
       entryPoints: ["src/MarketsRegisterManager.tsx"],
-      bundle: true,
-      format: "iife",
-      platform: "browser",
       outfile: "public/markets-register-manager.js",
-      define: {
-        "process.env.NODE_ENV": JSON.stringify("production")
-      }
     });
 
     await esbuild.build({
+      ...commonOpts,
       entryPoints: ["src/InspirationSocialManager.tsx"],
-      bundle: true,
-      format: "iife",
-      platform: "browser",
       outfile: "public/inspiration-social-manager.js",
-      define: {
-        "process.env.NODE_ENV": JSON.stringify("production")
-      }
     });
 
     await esbuild.build({
+      ...commonOpts,
       entryPoints: ["src/StudioSettingsHub.tsx"],
-      bundle: true,
-      format: "iife",
-      platform: "browser",
       outfile: "public/studio-settings-hub.js",
-      define: {
-        "process.env.NODE_ENV": JSON.stringify("production")
-      }
     });
 
     await esbuild.build({
+      ...commonOpts,
       entryPoints: ["src/ReadyMadeBuilderModal.tsx"],
-      bundle: true,
-      format: "iife",
-      platform: "browser",
       outfile: "public/ready-made-builder-modal.js",
-      define: {
-        "process.env.NODE_ENV": JSON.stringify("production")
-      }
     });
 
     if (fs.existsSync("dist")) {

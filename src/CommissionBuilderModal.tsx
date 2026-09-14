@@ -582,21 +582,16 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                       </button>
 
                       <div
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            handleSelectBase("clutch");
-                          }
-                        }}
-                        onClick={() => handleSelectBase("clutch")}
-                        className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                        className={`p-4 rounded-xl border text-left transition-all flex flex-col justify-between ${
                           selectedBase === "clutch"
                             ? "border-amber-500 bg-amber-50/50 ring-2 ring-amber-500/20"
-                            : "border-stone-200 hover:border-stone-300 bg-white"
+                            : "border-stone-200 bg-white"
                         }`}
                       >
-                        <div>
+                        <div 
+                          className="cursor-pointer hover:opacity-80"
+                          onClick={() => handleSelectBase("clutch")}
+                        >
                           <div className="flex items-center justify-between">
                             <span className="font-extrabold text-stone-900 text-sm">The Sam Clutch</span>
                             <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700">From $95</span>

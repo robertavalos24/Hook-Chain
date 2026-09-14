@@ -27,12 +27,14 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
   const [offlineQueue, setOfflineQueue] = useState<any[]>([]);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== "undefined" ? navigator.onLine : true);
   const [searchTerm, setSearchTerm] = useState<string>("");
-  const [selectedItemForSale, setSelectedItemForSale] = useState<MarketItem | null>(null);
+  const [cart, setCart] = useState<{ item: MarketItem; quantity: number }[]>([]);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
   const [tenderType, setTenderType] = useState<"CARD" | "CASH" | "VENMO" | "ZELLE">("CARD");
   const [customDiscount, setCustomDiscount] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<"register" | "pack_in" | "offline_queue">("register");
+  const [activeTab, setActiveTab] = useState<"register" | "pack_in" | "sold_out" | "offline_queue">("register");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [editingItem, setEditingItem] = useState<MarketItem | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -178,31 +180,113 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
     } catch {}
   };
 
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+
+    const updated = readyMadeBags.map(b => b.id === editingItem.id ? editingItem : b);
+    setReadyMadeBags(updated);
+
+    try {
+      const materialsRaw = localStorage.getItem("hc_materials");
+      if (materialsRaw) {
+        const materials = JSON.parse(materialsRaw);
+        const updatedMaterials = materials.map((m: any) => {
+          if (m.id === editingItem.id) {
+            return { ...m, name: editingItem.name, stock: editingItem.stock, retailPrice: editingItem.retailPrice, unitCost: editingItem.retailPrice };
+          }
+          return m;
+        });
+        localStorage.setItem("hc_materials", JSON.stringify(updatedMaterials));
+        window.dispatchEvent(new CustomEvent("hc_materials_updated", { detail: updatedMaterials }));
+      }
+      const storedMaterials = JSON.parse(localStorage.getItem("hc_ready_made_inventory") || "[]");
+      const matUpdated = storedMaterials.map((m: any) => {
+        if (m.id === editingItem.id) {
+          return { ...m, name: editingItem.name, stock: editingItem.stock, retailPrice: editingItem.retailPrice };
+        }
+        return m;
+      });
+      localStorage.setItem("hc_ready_made_inventory", JSON.stringify(matUpdated));
+      window.dispatchEvent(new Event("storage"));
+    } catch {}
+
+    setEditingItem(null);
+    showToast("Item updated successfully");
+  };
+
+  const addToCart = (item: MarketItem) => {
+    setCart(prev => {
+      const existing = prev.find(c => c.item.id === item.id);
+      if (existing) {
+        if (existing.quantity >= item.stock) {
+          showToast(`Cannot add more. Only ${item.stock} in stock.`);
+          return prev;
+        }
+        return prev.map(c => c.item.id === item.id ? { ...c, quantity: c.quantity + 1 } : c);
+      }
+      if (item.stock > 0) {
+        return [...prev, { item, quantity: 1 }];
+      }
+      return prev;
+    });
+    showToast(`Added ${item.name} to cart`);
+  };
+
+  const removeFromCart = (itemId: string) => {
+    setCart(prev => prev.filter(c => c.item.id !== itemId));
+  };
+
+  const updateCartQuantity = (itemId: string, qty: number) => {
+    if (qty <= 0) {
+      removeFromCart(itemId);
+      return;
+    }
+    setCart(prev => prev.map(c => {
+      if (c.item.id === itemId) {
+        const stockLimit = readyMadeBags.find(b => b.id === itemId)?.stock || 0;
+        return { ...c, quantity: Math.min(qty, stockLimit) };
+      }
+      return c;
+    }));
+  };
+
+  const cartSubtotal = cart.reduce((sum, c) => sum + (c.item.retailPrice * c.quantity), 0);
+  const cartTotal = Math.max(0, cartSubtotal - customDiscount);
+  const totalItems = cart.reduce((sum, c) => sum + c.quantity, 0);
+
   // Instant Inventory Deduction & Ring Up
   const handleRingUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedItemForSale) return;
+    if (cart.length === 0) return;
 
     setIsProcessing(true);
-    const finalAmount = Math.max(0, selectedItemForSale.retailPrice - customDiscount);
+    const finalAmount = cartTotal;
+    const bagNames = cart.map(c => `${c.quantity}x ${c.item.name}`).join(", ");
 
     const saleRecord = {
       id: `pos_sale_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       marketId,
       marketName,
-      bagId: selectedItemForSale.id,
-      bagName: selectedItemForSale.name,
+      items: cart.map(c => ({
+        bagId: c.item.id,
+        bagName: c.item.name,
+        quantity: c.quantity,
+        price: c.item.retailPrice
+      })),
       amount: finalAmount,
       discount: customDiscount,
       tenderType,
       timestamp: new Date().toISOString(),
-      offline: !navigator.onLine
+      offline: !navigator.onLine,
+      bagName: bagNames // fallback for offline queue rendering
     };
 
     // 1. Instant local inventory deduction
     const updatedBags = readyMadeBags.map(b => {
-      if (b.id === selectedItemForSale.id) {
-        return { ...b, stock: Math.max(0, b.stock - 1) };
+      const cartItem = cart.find(c => c.item.id === b.id);
+      if (cartItem) {
+        return { ...b, stock: Math.max(0, b.stock - cartItem.quantity) };
       }
       return b;
     });
@@ -214,8 +298,9 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
       if (materialsRaw) {
         const materials = JSON.parse(materialsRaw);
         const updatedMaterials = materials.map((m: any) => {
-          if (m.id === selectedItemForSale.id) {
-            return { ...m, stock: Math.max(0, (m.stock !== undefined ? m.stock : 1) - 1) };
+          const cartItem = cart.find(c => c.item.id === m.id);
+          if (cartItem) {
+            return { ...m, stock: Math.max(0, (m.stock !== undefined ? m.stock : 1) - cartItem.quantity) };
           }
           return m;
         });
@@ -224,8 +309,9 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
       }
       const storedMaterials = JSON.parse(localStorage.getItem("hc_ready_made_inventory") || "[]");
       const matUpdated = storedMaterials.map((m: any) => {
-        if (m.id === selectedItemForSale.id) {
-          return { ...m, stock: Math.max(0, (m.stock || 1) - 1) };
+        const cartItem = cart.find(c => c.item.id === m.id);
+        if (cartItem) {
+          return { ...m, stock: Math.max(0, (m.stock || 1) - cartItem.quantity) };
         }
         return m;
       });
@@ -240,15 +326,15 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            bagName: selectedItemForSale.name,
+            bagName: bagNames,
             amount: finalAmount,
             marketId,
             marketName,
             tenderType,
-            note: `Market POS Sale at ${marketName} (${tenderType})`
+            note: `Market POS Sale at ${marketName} (${tenderType}) - ${bagNames}`
           })
         });
-        showToast(`✓ Sold "${selectedItemForSale.name}" for $${finalAmount}. Stock deducted!`);
+        showToast(`✓ Sold ${totalItems} item(s) for $${finalAmount}. Stock deducted!`);
       } catch (err) {
         // Fallback to queue if network error
         queueSaleLocally(saleRecord);
@@ -258,7 +344,8 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
     }
 
     if (onSaleComplete) onSaleComplete(saleRecord);
-    setSelectedItemForSale(null);
+    setCart([]);
+    setIsCheckoutOpen(false);
     setCustomDiscount(0);
     setIsProcessing(false);
   };
@@ -326,9 +413,57 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
               onClick={syncOfflineQueue}
               className="px-3 py-1 rounded-full bg-amber-500 hover:bg-amber-400 text-stone-950 text-[11px] font-black cursor-pointer transition-all shadow-xs"
             >
-              Sync Queue ({offlineQueue.length})
+              Sync ({offlineQueue.length})
             </button>
           )}
+
+          {/* Visual Cart Button */}
+          <button
+            type="button"
+            id="pos-visual-cart-btn"
+            onClick={() => setIsCheckoutOpen(true)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border ${
+              totalItems > 0
+                ? "bg-amber-400 hover:bg-amber-300 text-stone-950 border-amber-500 shadow-sm ring-2 ring-amber-400/40"
+                : "bg-stone-800 hover:bg-stone-700 text-stone-300 border-stone-700 shadow-2xs"
+            }`}
+            title={`View active POS cart (${totalItems} items)`}
+          >
+            <span className="text-sm">🛒</span>
+            <span className="font-black">Cart ({totalItems})</span>
+            {totalItems > 0 && (
+              <span className="bg-stone-950 text-amber-300 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold">
+                ${cartSubtotal.toFixed(2)}
+              </span>
+            )}
+          </button>
+
+          {/* Visual Check Button */}
+          <button
+            type="button"
+            id="pos-visual-check-btn"
+            onClick={() => {
+              if (cart.length > 0) {
+                setIsCheckoutOpen(true);
+              } else {
+                showToast("⚠️ Cart is empty. Select items below to ring up on your check.");
+              }
+            }}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border ${
+              totalItems > 0
+                ? "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-700 shadow-md ring-2 ring-emerald-400/40 font-black"
+                : "bg-stone-800 hover:bg-stone-700 text-stone-400 border-stone-700 shadow-2xs"
+            }`}
+            title={totalItems > 0 ? `Ring Up Check: $${cartSubtotal.toFixed(2)}` : "Check Out (Cart is empty)"}
+          >
+            <span className="font-black text-sm">✓</span>
+            <span className="font-extrabold tracking-tight">Check</span>
+            {totalItems > 0 && (
+              <span className="font-mono text-xs font-bold text-emerald-100">
+                ${cartSubtotal.toFixed(2)}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
@@ -351,7 +486,17 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
             activeTab === "pack_in" ? "bg-white text-stone-950 shadow-xs" : "text-stone-600 hover:text-stone-900"
           }`}
         >
-          🎒 Trunk Pack-In Checklist ({readyMadeBags.filter(b => b.packedInTrunk !== false).length})
+          🎒 Trunk Pack-In Checklist ({readyMadeBags.filter(b => b.packedInTrunk !== false && b.stock > 0).length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("sold_out")}
+          className={`px-3 py-1.5 rounded-lg cursor-pointer transition-all ${
+            activeTab === "sold_out" ? "bg-white text-stone-950 shadow-xs" : "text-stone-600 hover:text-stone-900"
+          }`}
+        >
+          🔴 Sold Out Archive ({readyMadeBags.filter(b => b.stock <= 0).length})
         </button>
 
         <button
@@ -391,11 +536,9 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                 {registerItems.map(item => (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    onClick={() => setSelectedItemForSale(item)}
-                    className="p-3 rounded-xl border border-stone-200 hover:border-amber-500 bg-white hover:bg-amber-50/30 text-left transition-all cursor-pointer flex flex-col justify-between group shadow-2xs"
+                    className="p-3 rounded-xl border border-stone-200 hover:border-amber-500 bg-white hover:bg-amber-50/30 text-left transition-all flex flex-col justify-between group shadow-2xs"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
@@ -410,11 +553,71 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
                         In Trunk: <span className="font-bold text-stone-700">{item.stock} available</span>
                       </div>
                     </div>
-                    <div className="mt-3 text-[11px] font-black text-amber-700 flex items-center justify-between">
-                      <span>Ring Up Sale →</span>
+                    <div className="mt-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setEditingItem(item); }}
+                        className="px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-md text-[10px] font-bold transition-colors"
+                      >
+                        ✏️ Edit Item
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addToCart(item)}
+                        className="flex-1 text-[11px] font-black text-amber-700 flex items-center justify-center bg-amber-50 hover:bg-amber-100 py-1 rounded-md transition-colors"
+                      >
+                        ➕ Add to Cart
+                      </button>
                     </div>
-                  </button>
+                  </div>
                 ))}
+              </div>
+            )}
+
+            {/* Cart Footer - Multi-Platform Responsive Dock */}
+            {registerItems.length > 0 && cart.length > 0 && (
+              <div className="fixed bottom-20 md:bottom-6 left-3 right-3 sm:left-4 sm:right-4 max-w-xl mx-auto z-[60] p-3 sm:p-3.5 bg-stone-900/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-stone-700 flex items-center justify-between gap-3 animate-in slide-in-from-bottom-5">
+                <button
+                  type="button"
+                  onClick={() => setIsCheckoutOpen(true)}
+                  className="flex items-center gap-3 text-left cursor-pointer group"
+                >
+                  <div className="relative w-10 h-10 rounded-xl bg-amber-400 text-stone-950 flex items-center justify-center font-black text-base shadow-sm group-hover:bg-amber-300 transition-colors">
+                    <span>🛒</span>
+                    <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-stone-950 text-amber-300 text-[10px] font-mono font-black border border-stone-700">
+                      {totalItems}
+                    </span>
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-stone-300 group-hover:text-white transition-colors">
+                      Current POS Cart
+                    </div>
+                    <div className="font-black text-sm text-white">
+                      {totalItems} Item{totalItems !== 1 ? 's' : ''} • <span className="text-amber-400 font-mono">${cartSubtotal.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsCheckoutOpen(true)}
+                    className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs font-bold transition-all cursor-pointer border border-stone-700"
+                  >
+                    View Cart
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsCheckoutOpen(true)}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm shadow-md ring-2 ring-emerald-400/40 transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span>✓</span>
+                    <span>Check Out</span>
+                    <span className="font-mono text-emerald-100 bg-black/20 px-1.5 py-0.5 rounded text-xs font-bold">
+                      ${cartSubtotal.toFixed(2)}
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -429,7 +632,7 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
             </div>
 
             <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden bg-white">
-              {readyMadeBags.map(bag => (
+              {readyMadeBags.filter(b => b.stock > 0).map(bag => (
                 <div 
                   key={bag.id}
                   className="p-3 flex items-center justify-between hover:bg-stone-50 transition-colors"
@@ -449,18 +652,68 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
                     </div>
                   </div>
 
-                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                    bag.packedInTrunk !== false ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-stone-500"
-                  }`}>
-                    {bag.packedInTrunk !== false ? "✓ In Trunk" : "Left in Studio"}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingItem(bag)}
+                      className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 hover:bg-stone-200"
+                    >
+                      ✏️ Edit
+                    </button>
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                      bag.packedInTrunk !== false ? "bg-emerald-50 text-emerald-800" : "bg-stone-100 text-stone-500"
+                    }`}>
+                      {bag.packedInTrunk !== false ? "✓ In Trunk" : "Left in Studio"}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {/* TAB 3: Offline Queue */}
+        {/* TAB 3: Sold Out */}
+        {activeTab === "sold_out" && (
+          <div className="space-y-3">
+            <div className="text-xs text-stone-600">
+              These ready-made items are currently sold out. You can edit their stock if you have made more.
+            </div>
+
+            {readyMadeBags.filter(b => b.stock <= 0).length === 0 ? (
+              <div className="text-center py-8 text-stone-400 text-xs font-medium">
+                No sold out items.
+              </div>
+            ) : (
+              <div className="divide-y divide-stone-100 border border-stone-200 rounded-xl overflow-hidden bg-white">
+                {readyMadeBags.filter(b => b.stock <= 0).map(bag => (
+                  <div 
+                    key={bag.id}
+                    className="p-3 flex items-center justify-between hover:bg-stone-50 transition-colors opacity-70 hover:opacity-100"
+                  >
+                    <div>
+                      <div className="font-bold text-xs text-stone-900 line-through decoration-stone-300">{bag.name}</div>
+                      <div className="text-[11px] text-rose-500 font-semibold">
+                        Sold Out (Stock: 0) • Price: ${bag.retailPrice}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingItem(bag)}
+                        className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 hover:bg-stone-200 shadow-xs"
+                      >
+                        ✏️ Edit Stock
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: Offline Queue */}
         {activeTab === "offline_queue" && (
           <div className="space-y-3">
             <div className="text-xs text-stone-600">
@@ -488,27 +741,46 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
         )}
       </div>
 
-      {/* Ring Up Checkout Modal */}
-      {selectedItemForSale && (
+      {/* Cart Checkout Modal */}
+      {isCheckoutOpen && (
         <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <form 
             onSubmit={handleRingUp}
-            className="bg-white text-stone-900 w-full max-w-sm rounded-2xl p-5 shadow-2xl border border-stone-200 space-y-4 animate-in zoom-in-95"
+            className="bg-white text-stone-900 w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl p-5 shadow-2xl border border-stone-200 space-y-4 animate-in zoom-in-95"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-stone-200">
+            <div className="flex items-center justify-between pb-2 border-b border-stone-200 sticky top-0 bg-white z-10">
               <h3 className="font-extrabold text-sm text-stone-900">Ring Up Market Sale</h3>
               <button
                 type="button"
-                onClick={() => setSelectedItemForSale(null)}
+                onClick={() => setIsCheckoutOpen(false)}
                 className="w-7 h-7 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-xs"
               >
                 ✕
               </button>
             </div>
 
-            <div className="space-y-1">
-              <div className="font-black text-stone-900 text-sm">{selectedItemForSale.name}</div>
-              <div className="text-xs text-stone-500">Retail Base Price: ${selectedItemForSale.retailPrice}</div>
+            {/* Cart Items List */}
+            <div className="space-y-3 max-h-48 overflow-y-auto pr-2">
+              {cart.map(c => (
+                <div key={c.item.id} className="flex justify-between items-start text-sm">
+                  <div className="flex-1">
+                    <div className="font-bold text-stone-900">{c.item.name}</div>
+                    <div className="text-xs text-stone-500">${c.item.retailPrice} each</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => updateCartQuantity(c.item.id, c.quantity - 1)} className="w-6 h-6 rounded bg-stone-100 hover:bg-stone-200 flex items-center justify-center font-bold text-stone-600">−</button>
+                    <span className="font-bold w-4 text-center text-xs">{c.quantity}</span>
+                    <button type="button" onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} className="w-6 h-6 rounded bg-stone-100 hover:bg-stone-200 flex items-center justify-center font-bold text-stone-600">+</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-stone-200">
+              <div className="flex justify-between text-xs text-stone-600 font-bold mb-1">
+                <span>Subtotal ({totalItems} items):</span>
+                <span>${cartSubtotal.toFixed(2)}</span>
+              </div>
             </div>
 
             {/* Custom Discount */}
@@ -517,7 +789,7 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
               <input
                 type="number"
                 min="0"
-                max={selectedItemForSale.retailPrice}
+                max={cartSubtotal}
                 value={customDiscount}
                 onChange={e => setCustomDiscount(Number(e.target.value) || 0)}
                 className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs"
@@ -553,16 +825,79 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
             <div className="pt-2 border-t border-stone-200 flex items-center justify-between font-black text-stone-900">
               <span>Total Charged:</span>
               <span className="text-lg text-emerald-700">
-                ${Math.max(0, selectedItemForSale.retailPrice - customDiscount)}
+                ${cartTotal.toFixed(2)}
               </span>
             </div>
 
             <button
               type="submit"
-              disabled={isProcessing}
-              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs cursor-pointer shadow-sm transition-all"
+              disabled={isProcessing || cart.length === 0}
+              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs cursor-pointer shadow-sm transition-all disabled:opacity-50"
             >
               {isProcessing ? "Processing Sale..." : "Complete Sale & Deduct Stock"}
+            </button>
+          </form>
+        </div>
+      )}
+      {/* Edit Bag Stock/Price Modal */}
+      {editingItem && (
+        <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <form 
+            onSubmit={handleSaveEdit}
+            className="bg-white text-stone-900 w-full max-w-sm rounded-2xl p-5 shadow-2xl border border-stone-200 space-y-4 animate-in zoom-in-95"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-stone-200">
+              <h3 className="font-extrabold text-sm text-stone-900">Edit Inventory</h3>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="w-7 h-7 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-xs"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">Item Name</label>
+                <input
+                  type="text"
+                  value={editingItem.name}
+                  onChange={e => setEditingItem({ ...editingItem, name: e.target.value })}
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">Retail Price ($)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editingItem.retailPrice}
+                  onChange={e => setEditingItem({ ...editingItem, retailPrice: Number(e.target.value) || 0 })}
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">Studio Stock Quantity</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={editingItem.stock}
+                  onChange={e => setEditingItem({ ...editingItem, stock: Number(e.target.value) || 0 })}
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer shadow-sm transition-all mt-2"
+            >
+              Save Changes
             </button>
           </form>
         </div>

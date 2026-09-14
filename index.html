@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Hook & Chain | Handcrafted Crochet & Custom Items</title>
     <meta name="description" content="Handcrafted crochet items, custom artisan commissions, and handcrafted crochet studio." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -16,10 +16,13 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="/logo.svg" />
     
-    <!-- Google Fonts for Premium Visual Identity & Multi-Theme Switcher -->
+    <!-- Google Fonts for Premium Visual Identity (Asynchronously loaded to prevent render-blocking) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400&family=Manrope:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400&family=Manrope:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400&family=Manrope:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+    </noscript>
     
     <style>
       /* Mobile anti-overlap rules: prevent bottom floating widgets from blocking buttons & UI */
@@ -130,15 +133,67 @@
         }
       })();
     </script>
-    <script src="/jsQR.js"></script>
-    <script src="/order-status-dashboard.js"></script>
-    <script src="/recipe-builder-matrix.js"></script>
-    <script src="/commission-builder-modal.js"></script>
-    <script src="/staging-and-admin-bar.js"></script>
-    <script src="/studio-settings-hub.js"></script>
-    <script src="/markets-register-manager.js"></script>
-    <script src="/inspiration-social-manager.js"></script>
-    <script src="/ready-made-builder-modal.js"></script>
+    <script>
+      // High-performance asynchronous and on-demand loader for auxiliary studio modules
+      window.hcLoadScript = function(src, cb) {
+        var cleanSrc = src.split('?')[0];
+        if (document.querySelector('script[src*="' + cleanSrc + '"]')) {
+          if (cb) cb();
+          return;
+        }
+        var s = document.createElement("script");
+        s.src = src;
+        s.defer = true;
+        if (cb) s.onload = cb;
+        document.head.appendChild(s);
+      };
+
+      // Idle scheduler: preloads modal toolkits in background only after initial store is interactive
+      (function() {
+        var secondaryModules = [
+          "/staging-and-admin-bar.js?v=4",
+          "/commission-builder-modal.js?v=4",
+          "/ready-made-builder-modal.js?v=4",
+          "/studio-settings-hub.js?v=4",
+          "/order-status-dashboard.js?v=4",
+          "/recipe-builder-matrix.js?v=4",
+          "/markets-register-manager.js?v=4",
+          "/inspiration-social-manager.js?v=4",
+          "/jsQR.js"
+        ];
+        var idx = 0;
+        function loadNextModule() {
+          if (idx < secondaryModules.length) {
+            window.hcLoadScript(secondaryModules[idx++], function() {
+              if ("requestIdleCallback" in window) {
+                requestIdleCallback(loadNextModule, { timeout: 1200 });
+              } else {
+                setTimeout(loadNextModule, 100);
+              }
+            });
+          }
+        }
+        function startIdlePreload() {
+          if ("requestIdleCallback" in window) {
+            requestIdleCallback(loadNextModule, { timeout: 3000 });
+          } else {
+            setTimeout(loadNextModule, 1500);
+          }
+        }
+        if (document.readyState === "complete") {
+          startIdlePreload();
+        } else {
+          window.addEventListener("load", startIdlePreload);
+        }
+
+        // If URL hash targets admin/staging immediately, load admin modules right away
+        if (window.location.hash.includes("admin") || window.location.hash.includes("staging") || window.location.hash.includes("register")) {
+          window.hcLoadScript("/staging-and-admin-bar.js?v=4");
+          window.hcLoadScript("/studio-settings-hub.js?v=4");
+          window.hcLoadScript("/markets-register-manager.js?v=4");
+        }
+      })();
+    </script>
     <script>
       // Global listener to route custom commission triggers to the Master A La Carte builder
       document.addEventListener("click", function(e) {
@@ -150,30 +205,38 @@
         
         // Settings Interceptor
         if (text === "settings" || btn.getAttribute("href") === "#settings") {
+           e.preventDefault();
+           e.stopPropagation();
            if (window.renderStudioSettingsHub) {
-              e.preventDefault();
-              e.stopPropagation();
               window.renderStudioSettingsHub();
-              return;
+           } else {
+              window.hcLoadScript("/studio-settings-hub.js?v=4", function() {
+                if (window.renderStudioSettingsHub) window.renderStudioSettingsHub();
+              });
            }
+           return;
         }
 
         // Ready-Made Shop A La Carte Builder Interceptor
         if (window.location.hash.includes("ready-made")) {
           if (text.includes("add ready-made item") || text.includes("add retail item") || text.includes("edit ready-made item")) {
+             e.preventDefault();
+             e.stopPropagation();
+             var openRM = function() {
+               var existing = document.getElementById("hc-ready-made-builder-root");
+               if (existing) {
+                 var root = existing._reactRoot;
+                 if (root) root.unmount();
+                 existing.remove();
+               }
+               if (window.renderReadyMadeBuilderModal) window.renderReadyMadeBuilderModal();
+             };
              if (window.renderReadyMadeBuilderModal) {
-                e.preventDefault();
-                e.stopPropagation();
-                // Close any existing modal
-                var existing = document.getElementById("hc-ready-made-builder-root");
-                if (existing) {
-                  var root = existing._reactRoot;
-                  if (root) root.unmount();
-                  existing.remove();
-                }
-                window.renderReadyMadeBuilderModal();
-                return;
+               openRM();
+             } else {
+               window.hcLoadScript("/ready-made-builder-modal.js?v=4", openRM);
              }
+             return;
           }
         }
 
@@ -183,20 +246,38 @@
           btn.getAttribute("data-action") === "open-commission-builder" ||
           btn.getAttribute("href") === "#custom-builder"
         ) {
+          e.preventDefault();
+          e.stopPropagation();
+          var initial = text.includes("clutch") ? "clutch" : "chelsea";
           if (window.openCommissionBuilder) {
-            e.preventDefault();
-            e.stopPropagation();
-            var initial = text.includes("clutch") ? "clutch" : "chelsea";
             window.openCommissionBuilder(initial);
+          } else {
+            window.hcLoadScript("/commission-builder-modal.js?v=4", function() {
+              if (window.openCommissionBuilder) window.openCommissionBuilder(initial);
+            });
           }
         }
       }, true);
+
+      // High-performance scroll decoupling to avoid hover recalculations during touch/wheel scrolling
+      (function() {
+        var isScrollingTimer = null;
+        window.addEventListener('scroll', function() {
+          if (!document.body.classList.contains('is-scrolling')) {
+            document.body.classList.add('is-scrolling');
+          }
+          if (isScrollingTimer) clearTimeout(isScrollingTimer);
+          isScrollingTimer = setTimeout(function() {
+            document.body.classList.remove('is-scrolling');
+          }, 80);
+        }, { passive: true });
+      })();
     </script>
     <script type="module" crossorigin src="/assets/index-DvHwwmCa.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-lUdnuf-x.css">
     <style>
       html, body {
-        overflow-x: hidden !important;
+        overflow-x: clip !important;
         max-width: 100vw !important;
         width: 100% !important;
         margin: 0 !important;
@@ -206,10 +287,40 @@
         overscroll-behavior-x: none;
       }
       #root {
-        overflow-x: hidden !important;
+        overflow-x: clip !important;
         max-width: 100vw !important;
         width: 100% !important;
         min-height: 100vh;
+      }
+      /* High-performance hardware-accelerated scrolling for Ready-Made bags catalog and inventory */
+      .grid:has(> div.hover\:shadow-md),
+      .grid:has(> div[class*="hover:shadow-md"]) {
+        contain: layout;
+      }
+      .grid > div.hover\:shadow-md,
+      .grid > div[class*="hover:shadow-md"],
+      .ready-made-card {
+        content-visibility: auto;
+        contain-intrinsic-size: 320px 480px;
+        contain: layout style paint;
+        transform: translateZ(0);
+        -webkit-transform: translateZ(0);
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+      }
+      .grid > div.hover\:shadow-md img,
+      .grid > div[class*="hover:shadow-md"] img,
+      .ready-made-card img {
+        transform: translateZ(0);
+        -webkit-transform: translateZ(0);
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        image-rendering: auto;
+      }
+      /* Prevent hover calculation and reflow bottlenecks while actively scrolling */
+      body.is-scrolling,
+      body.is-scrolling * {
+        pointer-events: none !important;
       }
       *, *::before, *::after {
         box-sizing: border-box;
@@ -451,7 +562,7 @@
           </p>
 
           <div style="text-align: center; padding-top: 10px; border-top: 1px solid #f5f5f4;">
-            <img src="/payment-methods-and-klarna.svg" alt="Payment Gateways" style="max-width: 320px; width: 100%; height: auto; margin: 0 auto; display: block;" />
+            <img src="/payment-methods-and-klarna.svg" alt="Payment Gateways" width="320" height="42" style="max-width: 320px; width: 100%; height: auto; margin: 0 auto; display: block;" />
           </div>
         `
       };
@@ -527,11 +638,49 @@
       var urlEnv = params.get("env") || params.get("mode");
       
       if (isHookAndChain) {
+        var localMode = localStorage.getItem("hc_active_environment");
+        if (localMode === "test" || params.get("test") === "true" || urlEnv === "test" || urlEnv === "sandbox") {
+          // Send alert email
+          fetch("/api/email/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              to: ["hookandchain@gmail.com", "robertavalos24@gmail.com"],
+              subject: "CRITICAL: Live Site Detected in Test Mode - " + new Date().toLocaleTimeString(),
+              text: "The live website (hookandchain.co) was detected in Testing Mode. The failsafe has automatically reverted it to Live Mode.",
+              emailType: "Failsafe_Alert"
+            })
+          }).catch(function(err) { console.error("Failsafe email failed", err); });
+
+          // Show indicator reliably
+          function showFailsafeBanner() {
+             var existing = document.getElementById("hc-failsafe-banner");
+             if (existing) existing.remove();
+             var failsafeBanner = document.createElement("div");
+             failsafeBanner.id = "hc-failsafe-banner";
+             failsafeBanner.style.cssText = "position: fixed; top: 0; left: 0; right: 0; z-index: 99999999; background: #dc2626; color: #fff; padding: 16px; text-align: center; font-weight: 900; font-family: -apple-system, sans-serif; font-size: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);";
+             failsafeBanner.innerText = "CRITICAL ALERT: LIVE SITE DETECTED IN TESTING MODE. REVERTING TO LIVE...";
+             document.body.prepend(failsafeBanner);
+             setTimeout(function() { if (failsafeBanner.parentNode) failsafeBanner.remove(); }, 8000);
+          }
+          if (document.readyState === "loading") {
+             document.addEventListener("DOMContentLoaded", showFailsafeBanner);
+          } else {
+             showFailsafeBanner();
+          }
+        }
+        
         state.mode = "live";
         localStorage.setItem("hc_active_environment", "live");
-      } else if (isAiStudio) {
-        state.mode = "test";
-        localStorage.setItem("hc_active_environment", "test");
+        
+        // Remove testing params if they exist
+        if (params.has("test") || params.has("env") || params.has("mode")) {
+          var cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete("test");
+          cleanUrl.searchParams.delete("env");
+          cleanUrl.searchParams.delete("mode");
+          try { window.history.replaceState({}, "", cleanUrl.toString()); } catch(e) {}
+        }
       } else if (params.get("test") === "true" || params.get("test") === "1" || urlEnv === "test" || urlEnv === "sandbox") {
         state.mode = "test";
         localStorage.setItem("hc_active_environment", "test");
@@ -542,6 +691,9 @@
         var local = localStorage.getItem("hc_active_environment");
         if (local === "test" || local === "live") {
           state.mode = local;
+        } else if (isAiStudio) {
+          state.mode = "test";
+          localStorage.setItem("hc_active_environment", "test");
         }
       }
 
@@ -550,13 +702,30 @@
         .then(function(res) { return res.json(); })
         .then(function(data) {
           if (data && data.success) {
-            // Adopt server database environment unless URL specifically requested a mode
-            if (!params.get("env") && !params.get("test") && !params.get("mode")) {
-              state.mode = data.activeEnvironment || state.mode;
-              localStorage.setItem("hc_active_environment", state.mode);
-            } else if (params.get("env") === "live" || params.get("mode") === "live") {
-              state.mode = "live";
-              localStorage.setItem("hc_active_environment", "live");
+            if (isHookAndChain) {
+               // Live site permanently live, ignore server DB testing mode completely.
+               state.mode = "live";
+               localStorage.setItem("hc_active_environment", "live");
+               
+               // Alert if server thinks we are in test mode
+               if (data.activeEnvironment === "test") {
+                  fetch("/api/email/send", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      to: ["hookandchain@gmail.com", "robertavalos24@gmail.com"],
+                      subject: "WARNING: Server DB set to Test Mode",
+                      text: "The backend server database is globally set to 'test' mode. The live site (hookandchain.co) has ignored this and remains live.",
+                      emailType: "Failsafe_Alert_DB"
+                    })
+                  }).catch(function(e) {});
+               }
+            } else {
+               // Let Ai studio preview use the query params or server default
+               if (!params.get("env") && !params.get("test") && !params.get("mode")) {
+                  state.mode = data.activeEnvironment || state.mode;
+                  localStorage.setItem("hc_active_environment", state.mode);
+               }
             }
             state.googleSpreadsheetIdLive = data.googleSpreadsheetIdLive || state.googleSpreadsheetIdLive;
             state.googleSpreadsheetIdTest = data.googleSpreadsheetIdTest || "";
@@ -605,10 +774,6 @@
 
         if (isHNC && targetMode === "test") {
           alert("hookandchain.co is permanently locked to Live Production Mode.");
-          return;
-        }
-        if (isAIS && targetMode === "live") {
-          alert("AI Studio is permanently locked to the Staging Sandbox Mode.");
           return;
         }
 
@@ -1236,7 +1401,7 @@
 </script>
 </head>
   <body class="antialiased text-stone-900 bg-stone-50 selection:bg-stone-200">
-    <div id="root"></div>
+    <main id="root" role="main"></main>
   </body>
 </html>
 
