@@ -155,7 +155,14 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
   const margin = currentSalePrice > 0 ? (profit / currentSalePrice) * 100 : 0;
 
   const handleSave = () => {
-    if (!listingTitle.trim()) return;
+    if (!listingTitle.trim()) {
+      setActiveStep(5);
+      setTimeout(() => {
+        const input = document.getElementById("listingTitleInput");
+        if (input) input.focus();
+      }, 100);
+      return;
+    }
 
     const finalBag = {
       id: `ready_made_${Date.now()}`,
@@ -203,7 +210,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 shrink-0">
           <div>
             <h2 className="text-xl font-black text-stone-800 tracking-tight flex items-center gap-2">
-              <Plus size={24} className="text-[#e5094f]" /> Add Ready-Made Bag to Shop
+              <Plus size={24} className="text-rose-600" /> Add Ready-Made Bag to Shop
             </h2>
             <p className="text-sm text-stone-500">A la carte bag builder</p>
           </div>
@@ -386,7 +393,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
               <div className="p-5 space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Listing Title</label>
-                  <input type="text" value={listingTitle} onChange={(e) => setListingTitle(e.target.value)} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
+                  <input id="listingTitleInput" type="text" value={listingTitle} onChange={(e) => setListingTitle(e.target.value)} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
                 </div>
                 
                 <div className="grid grid-cols-2 gap-4">
@@ -544,7 +551,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
         {/* Footer */}
         <div className="px-6 py-4 border-t border-stone-200 bg-white flex items-center justify-end shrink-0 gap-3">
           <button onClick={onClose} className="px-4 py-2 text-sm font-bold text-stone-600 hover:text-stone-900">Cancel</button>
-          <button onClick={handleSave} className="flex items-center gap-2 px-6 py-2.5 bg-[#e5094f] hover:bg-[#c00641] text-white text-sm font-bold rounded-lg shadow-sm">
+          <button onClick={handleSave} className="flex items-center gap-2 px-6 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded-lg shadow-sm">
             <Plus size={16} /> Add to Inventory
           </button>
         </div>

@@ -18,6 +18,16 @@ async function buildDashboard() {
       entryPoints: ["src/OrderStatusDashboard.tsx"],
       outfile: "public/order-status-dashboard.js",
     });
+    await esbuild.build({
+      ...commonOpts,
+      entryPoints: ["src/AdminRecipePicker.tsx"],
+      outfile: "public/admin-recipe-picker.js",
+      external: ["react", "react-dom"],
+      jsx: "transform",
+      jsxFactory: "window.HookAndChainReact.createElement",
+      jsxFragment: "window.HookAndChainReact.Fragment",
+      tsconfigRaw: `{ "compilerOptions": { "jsx": "react" } }`,
+    });
 
     await esbuild.build({
       ...commonOpts,
@@ -63,6 +73,7 @@ async function buildDashboard() {
 
     if (fs.existsSync("dist")) {
       fs.copyFileSync("public/order-status-dashboard.js", "dist/order-status-dashboard.js");
+      fs.copyFileSync("public/admin-recipe-picker.js", "dist/admin-recipe-picker.js");
       fs.copyFileSync("public/recipe-builder-matrix.js", "dist/recipe-builder-matrix.js");
       fs.copyFileSync("public/commission-builder-modal.js", "dist/commission-builder-modal.js");
       fs.copyFileSync("public/staging-and-admin-bar.js", "dist/staging-and-admin-bar.js");
