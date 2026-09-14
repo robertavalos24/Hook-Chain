@@ -263,7 +263,7 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
     e.preventDefault();
     if (cart.length === 0) return;
 
-    if (tenderType === "CARD" && navigator.onLine) {
+    if ((tenderType === "CARD" || tenderType === "STRIPE") && navigator.onLine) {
       setIsProcessing(true);
       try {
         const res = await fetch("/api/square/create-checkout-link", {

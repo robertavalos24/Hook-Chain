@@ -1088,8 +1088,39 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                         />
                       </div>
 
-                      {/* Payment Option Toggle */}
+                      {/* Payment Gateway Toggle */}
                       <div className="pt-2 border-t border-stone-200">
+                        <label className="block text-xs font-bold text-stone-700 uppercase mb-2">Select Payment Gateway</label>
+                        <div className="grid grid-cols-2 gap-3 mb-4">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedGateway("square")}
+                            className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                              selectedGateway === "square"
+                                ? "border-amber-500 bg-amber-50 ring-1 ring-amber-500"
+                                : "border-stone-200 bg-white"
+                            }`}
+                          >
+                            <div className="text-xs font-extrabold text-stone-900 flex items-center gap-2">
+                              <span>Square</span>
+                            </div>
+                            <div className="text-[10px] text-stone-500 mt-1">Apple Pay, Google Pay, Cards</div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedGateway("stripe")}
+                            className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                              selectedGateway === "stripe"
+                                ? "border-[#ffb3c7] bg-[#fff0f3] ring-1 ring-[#ffb3c7]"
+                                : "border-stone-200 bg-white"
+                            }`}
+                          >
+                            <div className="text-xs font-extrabold text-stone-900 flex items-center gap-2">
+                              <span>Stripe / Klarna</span>
+                            </div>
+                            <div className="text-[10px] text-stone-500 mt-1">Pay-in-4 Installments & Cards</div>
+                          </button>
+                        </div>
                         <label className="block text-xs font-bold text-stone-700 uppercase mb-2">Payment Terms</label>
                         <div className="grid grid-cols-2 gap-3">
                           <button

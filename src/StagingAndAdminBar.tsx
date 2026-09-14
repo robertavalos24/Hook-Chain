@@ -199,7 +199,7 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
   // Staging Enhancement #3: Scheduled Drop Timer
   const handleScheduleDrop = () => {
     if (!scheduledDateTime) {
-      alert("Please select a valid drop launch date and time.");
+      console.warn("Please select a valid drop launch date and time.");
       return;
     }
     try {
@@ -214,7 +214,7 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
       setShowScheduleModal(false);
       showToast(`✓ Scheduled "${scheduledBagName}" to publish at ${new Date(scheduledDateTime).toLocaleString()}`);
     } catch (err: any) {
-      alert("Failed to schedule drop: " + err.message);
+      console.warn("Failed to schedule drop: " + err.message);
     }
   };
 

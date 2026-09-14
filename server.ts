@@ -1004,7 +1004,8 @@ app.post('/api/create-checkout-session', async (req, res) => {
       }
     }
 
-    res.json({ url: session.url });
+    const qrCode = await QRCode.toDataURL(session.url, { width: 300, margin: 2, color: { dark: '#1c1917', light: '#ffffff' } });
+    res.json({ url: session.url, qrCode });
   } catch (error: any) {
     console.error('Stripe Checkout Error:', error);
     res.status(500).json({ error: error.message });

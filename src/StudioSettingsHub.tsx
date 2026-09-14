@@ -350,7 +350,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         setToast("Backup JSON loaded! Click 'Save Settings' to commit.");
         setTimeout(() => setToast(null), 3500);
       } catch (err) {
-        alert("Failed to parse backup JSON file: " + String(err));
+        console.warn("Failed to parse backup JSON file: " + String(err));
       }
     };
     reader.readAsText(file);
@@ -800,7 +800,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                            type="button"
                            onClick={async () => {
                              const emails = ownerEmails.split(",").map(e => e.trim()).filter(Boolean);
-                             if (emails.length === 0) return alert("Please enter at least one email address first.");
+                             if (emails.length === 0) return console.warn("Please enter at least one email address first.");
                              try {
                                await fetch("/api/email/send", {
                                  method: "POST",
@@ -814,7 +814,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                setToast("Test notification dispatched to owner email!");
                                setTimeout(() => setToast(null), 3000);
                              } catch (e) {
-                               alert("Error sending test email: " + String(e));
+                               console.warn("Error sending test email: " + String(e));
                              }
                            }}
                            className="flex items-center gap-1.5 px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors"
