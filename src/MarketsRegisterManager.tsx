@@ -34,6 +34,9 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"register" | "pack_in" | "sold_out" | "offline_queue">("register");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [paymentLinkUrl, setPaymentLinkUrl] = useState<string | null>(null);
+  const [paymentLinkQr, setPaymentLinkQr] = useState<string | null>(null);
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<MarketItem | null>(null);
 
   const showToast = (msg: string) => {
@@ -260,7 +263,41 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
     e.preventDefault();
     if (cart.length === 0) return;
 
+    if (tenderType === "CARD" && navigator.onLine) {
+      setIsProcessing(true);
+      try {
+        const res = await fetch("/api/square/create-checkout-link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: cart.map(c => ({
+              name: c.item.name,
+              price: c.item.retailPrice,
+              quantity: c.quantity
+            })),
+            successUrl: window.location.href,
+            cancelUrl: window.location.href
+          })
+        });
+        const data = await res.json();
+        if (data.url) {
+          setPaymentLinkUrl(data.url);
+          setPaymentLinkQr(data.qrCode);
+          setIsPaymentModalOpen(true);
+          setIsProcessing(false);
+          return;
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    
+    await finalizeSale();
+  };
+
+  const finalizeSale = async () => {
     setIsProcessing(true);
+    setIsPaymentModalOpen(false);
     const finalAmount = cartTotal;
     const bagNames = cart.map(c => `${c.quantity}x ${c.item.name}`).join(", ");
 
@@ -279,7 +316,7 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
       tenderType,
       timestamp: new Date().toISOString(),
       offline: !navigator.onLine,
-      bagName: bagNames // fallback for offline queue rendering
+      bagName: bagNames
     };
 
     // 1. Instant local inventory deduction
@@ -348,6 +385,8 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
     setIsCheckoutOpen(false);
     setCustomDiscount(0);
     setIsProcessing(false);
+    setPaymentLinkUrl(null);
+    setPaymentLinkQr(null);
   };
 
   const queueSaleLocally = (sale: any) => {

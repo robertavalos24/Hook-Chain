@@ -269,13 +269,11 @@ app.post("/api/db/environment", async (req, res) => {
 app.get("/api/environment/status", async (req, res) => {
   const host = (req.headers["x-forwarded-host"] || req.headers.host || "").toString().toLowerCase();
   const isHookAndChainDomain = host.includes("hookandchain.co");
-  const isAiStudio = host.includes(".run.app") || host.includes("localhost");
   const data = await getStoredDatabase();
   const configuredEnv = data.appSettings?.activeEnvironment || "test";
   
-  // hookandchain.co & www.hookandchain.co are permanently locked to live production mode
-  // AI Studio (.run.app) is permanently locked to test sandbox mode
-  const effectiveEnv = isHookAndChainDomain ? "live" : (isAiStudio ? "test" : (configuredEnv || "test"));
+  // Respect database setting for AI Studio
+  const effectiveEnv = isHookAndChainDomain ? "live" : configuredEnv;
   
   res.json({
     success: true,
@@ -287,7 +285,7 @@ app.get("/api/environment/status", async (req, res) => {
     domainLocked: isHookAndChainDomain,
     message: isHookAndChainDomain 
       ? "hookandchain.co is locked to 🟢 100% Live Production Mode." 
-      : "🧪 Artisan Studio Staging Sandbox active."
+      : `🟢 Active Environment: ${effectiveEnv}`
   });
 });
 
@@ -939,20 +937,6 @@ async function getActiveEnvironment(req?: express.Request): Promise<"live" | "te
 app.post('/api/create-checkout-session', async (req, res) => {
   try {
     const { items, customerEmail, customerName, successUrl, cancelUrl, paymentMethod, forceTest } = req.body;
-    const activeEnv = await getActiveEnvironment(req);
-    const isTestMode = forceTest || activeEnv === "test";
-
-    if (isTestMode) {
-      const origin = req.headers.origin || 'http://localhost:3000';
-      const testOrderId = `test_klarna_${Date.now().toString(36)}`;
-      const redirectSuccess = `${origin}/customer/checkout/success?test_mode=1&simulation=1&provider=${paymentMethod || 'klarna'}&order_ref=${testOrderId}`;
-      return res.json({
-        url: redirectSuccess,
-        orderId: testOrderId,
-        isSandboxTest: true,
-        message: "Klarna Sandbox Test Mode: Simulated checkout — no real charge will occur."
-      });
-    }
     
     const stripe = getStripe();
     if (!stripe) {
@@ -1428,8 +1412,8 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
       });
     }
 
-    // If Square is configured in LIVE mode, make real API call to Square Payment Links
-    if (config.isConfigured && config.accessToken && config.env === 'production') {
+    // If Square is configured, make real API call to Square Payment Links (works for Sandbox AND Production)
+    if (config.isConfigured && config.accessToken) {
       const idempotencyKey = `hc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       
       const payload: any = {
