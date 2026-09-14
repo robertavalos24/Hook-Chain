@@ -1480,7 +1480,7 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
     }
 
     // If Square credentials are not set, return simulated/sandbox flow with QR
-    const demoUrl = `https://square.link/u/demo-${Date.now().toString(36)}`;
+    const origin = req.headers.origin || "http://localhost:3000"; const testOrderId = `demo_sq_${Date.now().toString(36)}`; const demoUrl = successUrl || `${origin}/customer/checkout/success?test_mode=1&simulation=1&order_ref=${testOrderId}&item=${encodeURIComponent(firstItem.name || "Handcrafted Bag")}`;
     let demoQr: string | null = null;
     try {
       demoQr = await QRCode.toDataURL(demoUrl, { width: 320, margin: 1 });

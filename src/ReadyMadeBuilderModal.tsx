@@ -583,6 +583,14 @@ if (typeof window !== "undefined") {
           
           // Trigger global refresh so React app updates the shop UI
           window.dispatchEvent(new CustomEvent("hc_materials_updated", { detail: mats })); window.dispatchEvent(new Event("storage"));
+          
+          // Sync with live server database so customers see it
+          fetch("/api/db/sync", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ collection: "materials", id: bag.id, data: bag })
+          }).catch(err => console.error("Failed to sync ready made item", err));
+          
         } catch (e) {
           console.error("Failed to save ready made bag", e);
         }
