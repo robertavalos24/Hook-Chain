@@ -750,7 +750,41 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                           ))}
                         </div>
 
-
+                        <div className="space-y-2.5">
+                          <div className="text-sm font-bold text-stone-900">2. Select Carrying & Handle Style</div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setClutchHandleStyle("top")}
+                              className={`p-3.5 rounded-xl border text-left flex flex-col justify-between cursor-pointer transition-all ${
+                                clutchHandleStyle === "top"
+                                  ? "border-amber-500 bg-amber-50/50 ring-1 ring-amber-500"
+                                  : "border-stone-200 hover:border-stone-300 bg-white"
+                              }`}
+                            >
+                              <div>
+                                <div className="font-bold text-stone-900 text-sm">Top Handle</div>
+                                <div className="text-xs text-stone-500 mt-0.5">Classic crocheted top loop handle for comfortable hand or forearm carry.</div>
+                              </div>
+                              <span className="mt-2 text-xs font-extrabold text-stone-600 bg-stone-100 px-2 py-0.5 rounded-md w-fit">Included ($0)</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setClutchHandleStyle("none")}
+                              className={`p-3.5 rounded-xl border text-left flex flex-col justify-between cursor-pointer transition-all ${
+                                clutchHandleStyle === "none"
+                                  ? "border-amber-500 bg-amber-50/50 ring-1 ring-amber-500"
+                                  : "border-stone-200 hover:border-stone-300 bg-white"
+                              }`}
+                            >
+                              <div>
+                                <div className="font-bold text-stone-900 text-sm">No Handle (Pouch)</div>
+                                <div className="text-xs text-stone-500 mt-0.5">Sleek minimalist handheld pouch with metal clasp frame and clean silhouette.</div>
+                              </div>
+                              <span className="mt-2 text-xs font-extrabold text-stone-600 bg-stone-100 px-2 py-0.5 rounded-md w-fit">Included ($0)</span>
+                            </button>
+                          </div>
+                        </div>
 
                         <div className="space-y-2.5">
                           <div className="text-sm font-bold text-stone-900">3. Embellishments & Add-Ons</div>
