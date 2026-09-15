@@ -26,10 +26,10 @@ interface ReadyMadeBuilderModalProps {
 export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ isOpen, onClose, inventory, onAddBag }) => {
   const [activeStep, setActiveStep] = useState(1);
   const [defaultBase, setDefaultBase] = useState(() => {
-    return (typeof window !== "undefined" ? localStorage.getItem("hc_default_base_bag") : null) || "Chelsea Regular";
+    return (typeof window !== "undefined" ? localStorage.getItem("hc_default_base_bag") : null) || "Sam Clutch";
   });
   const [baseModel, setBaseModel] = useState(() => {
-    return (typeof window !== "undefined" ? localStorage.getItem("hc_default_base_bag") : null) || "Chelsea Regular";
+    return (typeof window !== "undefined" ? localStorage.getItem("hc_default_base_bag") : null) || "Sam Clutch";
   });
   const [yarnId, setYarnId] = useState("");
   const [handleType, setHandleType] = useState<"inlaid" | "top" | "shoulder" | "none">("inlaid");
@@ -39,7 +39,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
   const [listingTitle, setListingTitle] = useState("");
   
   const [salePrice, setSalePrice] = useState<number | "">("");
-  const [stockQty, setStockQty] = useState(1);
+  const [stockQty, setStockQty] = useState<number | string>(1);
   const [notes, setNotes] = useState("");
   
   const [photoUrl, setPhotoUrl] = useState("");
@@ -48,10 +48,10 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
   const [addonIds, setAddonIds] = useState<string[]>([]);
 
   const allBaseModels = useMemo(() => [
+    { name: "Sam Clutch", label: "Sam Clutch", price: "$80", desc: "Handheld evening clutch" },
     { name: "Chelsea Regular", label: "The Chelsea", price: "$80", desc: "Flagship everyday tote" },
     { name: "Chelsea Mini", label: "Chelsea Mini", price: "$50", desc: "Petite compact shoulder carry" },
     { name: "Chelsea Double", label: "Chelsea Double", price: "$200", desc: "Oversized dual-yarn market carry" },
-    { name: "Sam Clutch", label: "Sam Clutch", price: "$80", desc: "Handheld evening clutch" },
     { name: "Custom Bag", label: "Custom Silhouette", price: "$85+", desc: "Bespoke one-off pattern" }
   ], []);
 
@@ -399,11 +399,11 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Retail Price ($)</label>
-                    <input type="number" value={salePrice} onChange={(e) => setSalePrice(Number(e.target.value))} placeholder={defaultSalePrice.toString()} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
+                    <input type="number" step="any" value={salePrice} onChange={(e) => setSalePrice(e.target.value === "" ? "" : Number(e.target.value))} placeholder={defaultSalePrice.toString()} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Stock Qty</label>
-                    <input type="number" value={stockQty} onChange={(e) => setStockQty(Number(e.target.value))} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
+                    <input type="number" step="any" value={stockQty} onChange={(e) => setStockQty(e.target.value)} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
                   </div>
                 </div>
 
@@ -527,8 +527,22 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-stone-200/60">
-                  <div className="flex justify-between items-center">
+                <div className="pt-3 border-t border-stone-200/60 space-y-1">
+                  <div className="flex justify-between items-center text-[10px]">
+                    <span className="font-bold text-stone-500">Base:</span>
+                    <span className="font-bold text-stone-700">${Number(basePrice || 0).toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between items-center text-[10px]">
+                    <span className="font-bold text-stone-500">Materials:</span>
+                    <span className="font-bold text-stone-700">${Number(totalCosts || 0).toFixed(2)}</span>
+                  </div>
+                  {Number(totalSurcharges || 0) > 0 && (
+                  <div className="flex justify-between items-center text-[10px]">
+                    <span className="font-bold text-stone-500">Surcharge:</span>
+                    <span className="font-bold text-stone-700">${Number(totalSurcharges || 0).toFixed(2)}</span>
+                  </div>
+                  )}
+                  <div className="flex justify-between items-center pt-2 border-t border-stone-100">
                     <span className="text-[10px] uppercase font-bold text-stone-400">Est. Profit Margin</span>
                     <span className={"text-xs font-black " + (margin > 50 ? "text-emerald-600" : margin > 30 ? "text-amber-600" : "text-rose-600")}>
                       {margin.toFixed(1)}%

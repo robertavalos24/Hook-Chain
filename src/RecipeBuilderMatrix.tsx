@@ -30,6 +30,7 @@ export interface RecipeItem {
   modelType?: string;
   description?: string;
   retailPrice?: number | string;
+  surcharge?: number | string;
   estimatedHours?: number | string;
   hookSize?: string;
   gauge?: string;
@@ -332,7 +333,7 @@ export function RecipeBuilderMatrix({
   const [editCoverImageOverride, setEditCoverImageOverride] = useState("");
   const [editDefaultVariation, setEditDefaultVariation] = useState("");
   const [editBaselineYarnId, setEditBaselineYarnId] = useState("mat-yarn-cotton-chunky");
-  const [editBaselineSkeins, setEditBaselineSkeins] = useState<number>(2.0);
+  const [editBaselineSkeins, setEditBaselineSkeins] = useState<number | string>(2.0);
   const [editMaterials, setEditMaterials] = useState<RecipeMaterialSpec[]>([]);
   const [newHardwareId, setNewHardwareId] = useState<string>("");
   const [newHardwareQty, setNewHardwareQty] = useState<number>(1);
@@ -790,6 +791,7 @@ export function RecipeBuilderMatrix({
       name: editName,
       category: editCategory,
       retailPrice: editRetail,
+      surcharge: editSurcharge,
       hookSize: editHook,
       dimensions: editDimensions,
       coverImageOverride: editCoverImageOverride,
@@ -1101,13 +1103,10 @@ export function RecipeBuilderMatrix({
           hasExplicitHardware = true;
         }
 
-        // Check if material is marked as included in base model price (e.g. purse frames or base hardware)
-        const isIncluded = m.isIncluded === true || (m.isIncluded === undefined && (m.notes?.toLowerCase().includes("frame") || m.materialId.toLowerCase().includes("frame")));
-
+        // Check if material is part of the recipe build (checked by default for standard)
+        const isIncluded = m.isIncluded !== false;
         if (isIncluded) {
           includedItemsCount++;
-          // Cost is included in the base model price, so it does not add to additional variable COGS
-        } else {
           if (isYarn) {
             rawYarnCost += qty * unitCost;
           } else {
@@ -1416,8 +1415,14 @@ export function RecipeBuilderMatrix({
                   </td>
 
                   {/* Retail */}
-                  <td className="p-3 text-right font-mono font-bold text-stone-900 text-sm">
-                    ${row.retail.toFixed(2)}
+                  <td className="p-3 text-right">
+                    <div className="font-mono font-bold text-stone-900 text-sm">
+                      ${row.retail.toFixed(2)}
+                    </div>
+                    <div className="text-[9px] text-stone-400 mt-1 flex flex-col items-end gap-0.5 font-sans font-medium">
+                      <span>Base: ${(row.retail - (row.recipe.surcharge ? parseFloat(String(row.recipe.surcharge)) || 0 : 0)).toFixed(2)}</span>
+                      {row.recipe.surcharge && parseFloat(String(row.recipe.surcharge)) > 0 ? <span className="text-amber-600">Surcharge: +${(parseFloat(String(row.recipe.surcharge)) || 0).toFixed(2)}</span> : null}
+                    </div>
                   </td>
 
                   {/* Margin % */}
@@ -1524,7 +1529,7 @@ export function RecipeBuilderMatrix({
                     <option value="Accessories">✨ Accessory / Other</option>
                   </select>
                 </div>
-                <div>
+                                <div>
                   <label className="block text-xs font-bold text-stone-700 mb-1">Base Retail Price ($)</label>
                   <input
                     type="number"
@@ -1532,6 +1537,16 @@ export function RecipeBuilderMatrix({
                     value={editRetail}
                     onChange={(e) => setEditRetail(parseFloat(e.target.value) || 0)}
                     required
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono font-bold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Retail Surcharge ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editSurcharge}
+                    onChange={(e) => setEditSurcharge(parseFloat(e.target.value) || 0)}
                     className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono font-bold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
                   />
                 </div>
@@ -1699,11 +1714,11 @@ export function RecipeBuilderMatrix({
                     <label className="block text-[11px] font-bold text-stone-700 mb-1">Baseline Skein Requirement</label>
                     <input
                       type="number"
-                      step="0.1"
-                      min="0.5"
+                      step="any"
+                      min="0"
                       max="10"
                       value={editBaselineSkeins}
-                      onChange={(e) => setEditBaselineSkeins(parseFloat(e.target.value) || 2.0)}
+                      onChange={(e) => setEditBaselineSkeins(e.target.value)}
                       className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono font-bold"
                     />
                   </div>
@@ -1777,10 +1792,10 @@ export function RecipeBuilderMatrix({
                               <input
                                 type="number"
                                 min="1"
-                                step="1"
+                                step="any"
                                 value={spec.quantity}
                                 onChange={(e) => {
-                                  const val = parseFloat(e.target.value) || 1;
+                                  const val = e.target.value;
                                   setEditMaterials((prev) =>
                                     prev.map((item, i) => (i === idx ? { ...item, quantity: val } : item))
                                   );
@@ -1804,9 +1819,9 @@ export function RecipeBuilderMatrix({
                                   ? "bg-emerald-600 hover:bg-emerald-700 text-white"
                                   : "bg-stone-200 hover:bg-stone-300 text-stone-700 border border-stone-300"
                               }`}
-                              title={isIncluded ? "Material cost is absorbed in the base model price" : "Click to mark as included in base model price"}
+                              title={isIncluded ? "Material is part of the recipe build" : "Click to include this material in the build"}
                             >
-                              <span>{isIncluded ? "✓ Included in Base" : "＋ Charge Extra (COGS)"}</span>
+                              <span>{isIncluded ? "✓ Included" : "+ Excluded"}</span>
                             </button>
 
                             {/* Delete Spec */}
@@ -1854,9 +1869,9 @@ export function RecipeBuilderMatrix({
                       <input
                         type="number"
                         min="1"
-                        step="1"
+                        step="any"
                         value={newHardwareQty}
-                        onChange={(e) => setNewHardwareQty(parseInt(e.target.value) || 1)}
+                        onChange={(e) => setNewHardwareQty(e.target.value)}
                         className="w-14 px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono font-bold text-center"
                       />
                     </div>

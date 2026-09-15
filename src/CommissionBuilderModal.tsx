@@ -15,7 +15,7 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
   isOpen = true,
   onClose,
   onSuccess,
-  initialBase = "chelsea",
+  initialBase = "clutch",
   materials = [],
   recipes = []
 }) => {
@@ -28,9 +28,9 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
   const defaultStoredBag = typeof window !== "undefined" ? localStorage.getItem("hc_default_base_bag") : null;
   const initialBaseResolved = useMemo(() => {
     if (initialBase && initialBase !== "chelsea") return initialBase.toLowerCase();
-    if (!defaultStoredBag) return "chelsea";
+    if (!defaultStoredBag) return "clutch";
     const lower = defaultStoredBag.toLowerCase();
-    if (lower.includes("clutch")) return "clutch";
+    if (lower.includes("chelsea")) return "chelsea";
     if (lower.includes("custom")) return "custom";
     return "chelsea";
   }, [initialBase, defaultStoredBag]);
@@ -51,6 +51,20 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
   
   // Price Animation State
   const [priceChanged, setPriceChanged] = useState<boolean>(false);
+  const getEmbellishmentCostUI = (keyword, fallback) => {
+    if (!materials || !Array.isArray(materials)) return fallback;
+    // Exclude Ready-Made Items so we don't accidentally grab a finished bag named "Clutch with Fringe"
+    const mat = materials.find(m => 
+      m.name && 
+      m.name.toLowerCase().includes(keyword.toLowerCase()) && 
+      m.category !== "Ready-Made Items" &&
+      m.retailType !== "ready-made"
+    );
+    if (mat) {
+      return Number(mat.cost || mat.unitCost || 0) + Number(mat.retailSurcharge || mat.premiumSurcharge || mat.priceDelta || 0);
+    }
+    return fallback;
+  };
 
   // Mobile Sticky Summary State
   const [showMobileSummary, setShowMobileSummary] = useState<boolean>(false);
@@ -178,52 +192,73 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
 
   // Base Prices & Pricing Math
   const pricing = useMemo(() => {
-    let basePrice = selectedBase === "clutch" ? 95 : 135;
-    let variationDelta = 0;
+    const activeRecipe = selectedBase === "clutch" ? clutchRecipeData : chelseaRecipeData;
+    let safeBasePrice = activeRecipe?.retailPrice ? (parseFloat(String(activeRecipe.retailPrice)) || 0) : (selectedBase === "clutch" ? 95 : 135);
 
+    let variationDelta = 0;
     if (selectedBase === "chelsea") {
       if (chelseaVariation === "mini") variationDelta = -20;
       if (chelseaVariation === "double") variationDelta = 35;
     }
 
-    const yarnDelta = Number(activeYarn?.retailSurcharge || activeYarn?.premiumSurcharge || activeYarn?.priceDelta || 0);
+    // Material Add-Ons
+    const yarnDelta = Number(activeYarn?.cost || activeYarn?.unitCost || activeYarn?.retailSurcharge || activeYarn?.premiumSurcharge || activeYarn?.priceDelta || 0);
     let strapDelta = customerHandleStyles.find(s => s.id === selectedStrap)?.priceDelta || 0;
     
-    // Add fractional markup for the handle color yarn (if selected and a specialty yarn)
     if (selectedHandleYarnId) {
        const handleYarn = availableYarns.find(y => y.id === selectedHandleYarnId);
        if (handleYarn) {
-         const handleSurcharge = Number(handleYarn.retailSurcharge || handleYarn.premiumSurcharge || handleYarn.priceDelta || 0);
+         const handleSurcharge = Number(handleYarn.cost || handleYarn.unitCost || handleYarn.retailSurcharge || handleYarn.premiumSurcharge || handleYarn.priceDelta || 0);
          strapDelta += Math.ceil(handleSurcharge * 0.5);
        }
     }
-    const hardwareDelta = 0; // Hardware finishes included
-    
+    const hardwareDelta = 0;
     let embellishmentDelta = 0;
+    
+    // Helper to calculate dynamic material cost
+    const getEmbellishmentCost = (keyword, fallback) => {
+    if (!materials || !Array.isArray(materials)) return fallback;
+    // Exclude Ready-Made Items so we don't accidentally grab a finished bag named "Clutch with Fringe"
+    const mat = materials.find(m => 
+      m.name && 
+      m.name.toLowerCase().includes(keyword.toLowerCase()) && 
+      m.category !== "Ready-Made Items" &&
+      m.retailType !== "ready-made"
+    );
+    if (mat) {
+      return Number(mat.cost || mat.unitCost || 0) + Number(mat.retailSurcharge || mat.premiumSurcharge || mat.priceDelta || 0);
+    }
+    return fallback;
+  };
+
     if (selectedBase === "clutch") {
-      if (clutchFringe) embellishmentDelta += 15;
-      if (clutchSequins) embellishmentDelta += 20;
+      if (clutchFringe) embellishmentDelta += getEmbellishmentCost("fringe", 40);
+      if (clutchSequins) embellishmentDelta += getEmbellishmentCost("sequins", 20);
     }
     if (accessoryRedSparkle) {
-      embellishmentDelta += 10;
+      embellishmentDelta += getEmbellishmentCost("red sparkle", 10);
     }
-
-    const totalPrice = Math.max(45, basePrice + variationDelta + yarnDelta + strapDelta + hardwareDelta + embellishmentDelta);
+    
+    const safeMaterialCosts = yarnDelta + strapDelta + hardwareDelta + embellishmentDelta + variationDelta;
+    const safeSurcharge = activeRecipe?.surcharge ? parseFloat(String(activeRecipe.surcharge)) || 0 : 0;
+    const totalPrice = safeBasePrice + safeMaterialCosts + safeSurcharge;
     const depositAmount = Math.round(totalPrice * 0.5);
     const balanceAmount = totalPrice - depositAmount;
 
     return {
-      basePrice,
+      basePrice: safeBasePrice,
       variationDelta,
       yarnDelta,
       strapDelta,
       hardwareDelta,
       embellishmentDelta,
+      safeMaterialCosts,
+      safeSurcharge,
       totalPrice,
       depositAmount,
       balanceAmount
     };
-  }, [selectedBase, chelseaVariation, clutchStitchOption, clutchHandleStyle, clutchFringe, clutchSequins, activeYarn, selectedStrap, customerHandleStyles, selectedHandleYarnId, availableYarns]);
+  }, [selectedBase, chelseaVariation, clutchStitchOption, clutchHandleStyle, clutchFringe, clutchSequins, activeYarn, selectedStrap, customerHandleStyles, selectedHandleYarnId, availableYarns, chelseaRecipeData, clutchRecipeData]);
 
   useEffect(() => {
     setPriceChanged(true);
@@ -383,7 +418,15 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
       ],
       createdAt: new Date().toISOString(),
       isSandboxTest: !isHookAndChainDomain,
-      domainOrigin: typeof window !== "undefined" ? window.location.hostname : "unknown"
+      domainOrigin: typeof window !== "undefined" ? window.location.hostname : "unknown",
+      materialsDeductionPayload: (() => {
+        const activeRecipe = selectedBase === "clutch" ? clutchRecipeData : chelseaRecipeData;
+        if (!activeRecipe || !activeRecipe.materials) return [];
+        return activeRecipe.materials.filter(m => m.isIncluded !== false).map(m => ({
+          materialId: m.materialId,
+          quantity: m.quantity
+        }));
+      })()
     };
 
     try {
@@ -438,7 +481,68 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
               <h2 className="text-lg font-extrabold text-white">"À La Carte" Custom Commission Builder</h2>
             </div>
           </div>
-          <button 
+          <div
+                        className={`p-4 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                          selectedBase === "clutch"
+                            ? "border-amber-500 bg-amber-50/50 ring-2 ring-amber-500/20"
+                            : "border-stone-200 bg-white"
+                        }`}
+                      >
+                        <div 
+                          className="cursor-pointer hover:opacity-80"
+                          onClick={() => handleSelectBase("clutch")}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-extrabold text-stone-900 text-sm">The Sam Clutch</span>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700">From $95</span>
+                          </div>
+                          <p className="text-xs text-stone-500 mt-2 line-clamp-2">
+                            Clean geometric handheld clutch featuring an ergonomic oval cutout handle and magnetic closure plate.
+                          </p>
+                        </div>
+                        {selectedBase === "clutch" ? (
+                          <div className="mt-3 pt-3 border-t border-amber-200/60 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                            <div className="text-[11px] font-bold text-stone-800">Select Stitch Tension:</div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setClutchStitchOption("tight");
+                                }}
+                                className={`p-2 rounded-lg text-xs font-bold text-left border cursor-pointer transition-all ${
+                                  clutchStitchOption === "tight"
+                                    ? "bg-amber-500 text-stone-950 border-amber-600 ring-2 ring-amber-400/40 shadow-xs"
+                                    : "bg-white text-stone-700 border-stone-300 hover:border-amber-400"
+                                }`}
+                              >
+                                <div>Tight Stitch</div>
+                                <div className="text-[10px] font-medium opacity-80">Rigid Body • Standard</div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setClutchStitchOption("loose");
+                                }}
+                                className={`p-2 rounded-lg text-xs font-bold text-left border cursor-pointer transition-all ${
+                                  clutchStitchOption === "loose"
+                                    ? "bg-amber-500 text-stone-950 border-amber-600 ring-2 ring-amber-400/40 shadow-xs"
+                                    : "bg-white text-stone-700 border-stone-300 hover:border-amber-400"
+                                }`}
+                              >
+                                <div>Loose Stitch</div>
+                                <div className="text-[10px] font-medium opacity-80">Flexible • Standard</div>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-3 text-[11px] font-bold text-amber-700">
+                            Select Sam Clutch →
+                          </div>
+                        )}
+                      </div>
+                      <button 
             type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-white flex items-center justify-center font-bold text-sm transition-colors cursor-pointer"
@@ -558,29 +662,6 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectBase("chelsea")}
-                        className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                          selectedBase === "chelsea"
-                            ? "border-amber-500 bg-amber-50/50 ring-2 ring-amber-500/20"
-                            : "border-stone-200 hover:border-stone-300 bg-white"
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="font-extrabold text-stone-900 text-sm">The Chelsea</span>
-                            <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700">From $135</span>
-                          </div>
-                          <p className="text-xs text-stone-500 mt-2 line-clamp-2">
-                            Signature curved oval tote with reinforced seamless base, architectural knit loop handle, and corner tassel accent.
-                          </p>
-                        </div>
-                        <div className="mt-3 text-[11px] font-bold text-amber-700">
-                          {selectedBase === "chelsea" ? "✓ Selected Silhouette" : "Select The Chelsea →"}
-                        </div>
-                      </button>
-
                       <div
                         className={`p-4 rounded-xl border text-left transition-all flex flex-col justify-between ${
                           selectedBase === "clutch"
@@ -642,6 +723,29 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                           </div>
                         )}
                       </div>
+                      
+                      <button
+                        type="button"
+                        onClick={() => handleSelectBase("chelsea")}
+                        className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                          selectedBase === "chelsea"
+                            ? "border-amber-500 bg-amber-50/50 ring-2 ring-amber-500/20"
+                            : "border-stone-200 hover:border-stone-300 bg-white"
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="font-extrabold text-stone-900 text-sm">The Chelsea</span>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700">From $135</span>
+                          </div>
+                          <p className="text-xs text-stone-500 mt-2 line-clamp-2">
+                            Signature curved oval tote with reinforced seamless base, architectural knit loop handle, and corner tassel accent.
+                          </p>
+                        </div>
+                        <div className="mt-3 text-[11px] font-bold text-amber-700">
+                          {selectedBase === "chelsea" ? "✓ Selected Silhouette" : "Select The Chelsea →"}
+                        </div>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -798,7 +902,8 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                                 <div className="w-5 h-5 rounded-full border border-stone-300 flex items-center justify-center shrink-0">
                                   {clutchFringe && <div className="w-3 h-3 bg-amber-500 rounded-full" />}
                                 </div>
-                                <span className="text-amber-800 font-bold text-xs bg-amber-100 px-2 py-1 rounded-md">+$15</span>
+                                {/* Dynamic Fringe Price */}
+                                <span className="text-amber-800 font-bold text-xs bg-amber-100 px-2 py-1 rounded-md">+${getEmbellishmentCostUI("fringe", 40)}</span>
                               </div>
                               <input
                                 type="checkbox"
@@ -821,7 +926,8 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                                 <div className="w-5 h-5 rounded-full border border-stone-300 flex items-center justify-center shrink-0">
                                   {clutchSequins && <div className="w-3 h-3 bg-amber-500 rounded-full" />}
                                 </div>
-                                <span className="text-amber-800 font-bold text-xs bg-amber-100 px-2 py-1 rounded-md">+$20</span>
+                                {/* Dynamic Sequins Price */}
+                                <span className="text-amber-800 font-bold text-xs bg-amber-100 px-2 py-1 rounded-md">+${getEmbellishmentCostUI("sequins", 20)}</span>
                               </div>
                               <input
                                 type="checkbox"

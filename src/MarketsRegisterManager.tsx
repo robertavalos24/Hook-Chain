@@ -825,10 +825,7 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
             {/* Custom Discount */}
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">Market Special / Discount ($)</label>
-              <input
-                type="number"
-                min="0"
-                max={cartSubtotal}
+              <input type="number" step="any" min="0" max={cartSubtotal}
                 value={customDiscount}
                 onChange={e => setCustomDiscount(Number(e.target.value) || 0)}
                 className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs"
@@ -924,9 +921,9 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
                 <input
                   type="number"
                   min="0"
-                  step="1"
+                  step="any"
                   value={editingItem.stock}
-                  onChange={e => setEditingItem({ ...editingItem, stock: Number(e.target.value) || 0 })}
+                  onChange={e => setEditingItem({ ...editingItem, stock: e.target.value })}
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs"
                 />
               </div>
