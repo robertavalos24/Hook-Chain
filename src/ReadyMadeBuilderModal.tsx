@@ -551,7 +551,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
         {/* Footer */}
         <div className="px-6 py-4 border-t border-stone-200 bg-white flex items-center justify-end shrink-0 gap-3">
           <button onClick={onClose} className="px-4 py-2 text-sm font-bold text-stone-600 hover:text-stone-900">Cancel</button>
-          <button onClick={handleSave} className="flex items-center gap-2 px-6 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded-lg shadow-sm">
+          <button onClick={handleSave} className="flex items-center gap-2 px-6 py-2.5 bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold rounded-lg shadow-sm">
             <Plus size={16} /> Add to Inventory
           </button>
         </div>

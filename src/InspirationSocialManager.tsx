@@ -242,7 +242,7 @@ export const InspirationSocialManager: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleDeletePost(post.id)}
-                      className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-[10px]"
+                      className="px-2 py-1 rounded bg-stone-900 hover:bg-stone-800 text-white font-bold text-[10px]"
                     >
                       Delete
                     </button>
