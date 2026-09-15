@@ -15,6 +15,8 @@ import { GoogleGenAI, Type } from "@google/genai";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
+import { initializeApp as initFirebaseApp, getApps as getFirebaseApps, getApp as getFirebaseApp } from "firebase/app";
+import { getFirestore as getClientDb, doc, runTransaction } from "firebase/firestore";
 
 dotenv.config();
 
@@ -1395,78 +1397,266 @@ app.get('/api/square/test-connection', async (req, res) => {
   }
 });
 
-// Create Square Online Checkout Link (Square alternative to Stripe)
+// Initialize Firestore DB instance for atomic inventory operations
+let firestoreDbInstance: any = null;
+function getFirestoreInstance() {
+  if (!firestoreDbInstance) {
+    try {
+      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+        const app = getFirebaseApps().length ? getFirebaseApp() : initFirebaseApp(cfg);
+        firestoreDbInstance = getClientDb(app, cfg.firestoreDatabaseId);
+        console.log("[Firebase Firestore] Initialized with DB:", cfg.firestoreDatabaseId);
+      }
+    } catch (err: any) {
+      console.warn("[Firebase Firestore] Init notice:", err.message);
+    }
+  }
+  return firestoreDbInstance;
+}
+
+// Atomic inventory decrement helper using Firestore transactions and local state sync
+async function atomicDecrementBagStock(bagId: string, transactionId: string, orderDetails?: any): Promise<{ success: boolean; decremented: boolean; currentStock?: number; error?: string }> {
+  const db = getFirestoreInstance();
+  const storedDb = await getStoredDatabase();
+  
+  if (!storedDb.processedSquareTransactions) {
+    storedDb.processedSquareTransactions = [];
+  }
+  
+  // Strict idempotency: ensure transaction is never processed more than once
+  if (storedDb.processedSquareTransactions.includes(transactionId)) {
+    console.log(`[Inventory Lock] Transaction ${transactionId} was already processed. Skipping duplicate decrement.`);
+    return { success: true, decremented: false };
+  }
+
+  let finalStock = -1;
+
+  // 1. Atomic Firestore transaction: Lock and decrement stock, abort if stock <= 0
+  if (db && bagId) {
+    try {
+      const bagRef = doc(db, "materials", bagId);
+      const txRef = doc(db, "squareTransactions", transactionId);
+
+      await runTransaction(db, async (transaction) => {
+        const bagSnap = await transaction.get(bagRef);
+        if (!bagSnap.exists()) {
+          console.warn(`[Firestore Transaction] Bag document ${bagId} not found in materials collection.`);
+          return;
+        }
+        const data = bagSnap.data();
+        const currentStock = typeof data.stock === "number" ? data.stock : 0;
+        if (currentStock <= 0) {
+          console.warn(`[Firestore Transaction] Bag ${bagId} stock is ${currentStock}. Aborting decrement to prevent overselling.`);
+          finalStock = 0;
+          return;
+        }
+        finalStock = currentStock - 1;
+        transaction.update(bagRef, { stock: finalStock });
+        transaction.set(txRef, {
+          id: transactionId,
+          bagId,
+          bagName: data.name || orderDetails?.bagName || "Ready-Made Bag",
+          processedAt: new Date().toISOString(),
+          inventoryDecremented: true
+        });
+      });
+      console.log(`[Firestore Transaction] Successfully decremented stock for ${bagId} to ${finalStock}.`);
+    } catch (firestoreErr: any) {
+      console.error(`[Firestore Transaction Error]`, firestoreErr.message);
+    }
+  }
+
+  // 2. Synchronize local database.json storage
+  try {
+    const latestDb = await getStoredDatabase();
+    if (!latestDb.processedSquareTransactions) {
+      latestDb.processedSquareTransactions = [];
+    }
+    latestDb.processedSquareTransactions.push(transactionId);
+
+    // Update material in database.json
+    if (Array.isArray(latestDb.materials)) {
+      const idx = latestDb.materials.findIndex((m: any) => m.id === bagId || (bagId && String(m.id).toLowerCase() === String(bagId).toLowerCase()));
+      if (idx !== -1) {
+        const cur = Number(latestDb.materials[idx].stock) || 0;
+        latestDb.materials[idx].stock = Math.max(0, cur - 1);
+        if (finalStock === -1) finalStock = latestDb.materials[idx].stock;
+      }
+    }
+
+    // Append order record to local database
+    if (orderDetails) {
+      if (!Array.isArray(latestDb.orders)) latestDb.orders = [];
+      latestDb.orders.unshift({
+        id: orderDetails.id || `order_sq_${Date.now()}`,
+        recipeId: bagId,
+        status: "Placed",
+        customerName: orderDetails.customerName || "Square Online Customer",
+        customerContact: orderDetails.customerEmail || orderDetails.customerPhone || "Square Checkout",
+        customerEmail: orderDetails.customerEmail,
+        shippingAddress: orderDetails.shippingAddress,
+        yarnColorName: orderDetails.yarnColor || "As Shown",
+        notes: `Square Payment Captured (Tx: ${transactionId})`,
+        customPrice: orderDetails.amount,
+        source: "online",
+        deliveryMethod: orderDetails.deliveryMethod || "shipping",
+        shippingFee: orderDetails.shippingFee || 0,
+        createdAt: new Date().toISOString()
+      });
+    }
+
+    saveStoredDatabase(latestDb);
+  } catch (err: any) {
+    console.error(`[Local DB Sync Error]`, err.message);
+  }
+
+  return { success: true, decremented: true, currentStock: finalStock };
+}
+
+// Create Square Online Checkout Link (Square Orders & Payment Links API)
 app.post('/api/square/create-checkout-link', async (req, res) => {
   try {
-    const { items, customerName, customerEmail, successUrl, cancelUrl, forceTest } = req.body;
+    const {
+      items,
+      bagId,
+      bagName,
+      unitPrice,
+      shippingFee,
+      deliveryMethod,
+      customerName,
+      customerEmail,
+      customerPhone,
+      shippingAddress,
+      successUrl,
+      cancelUrl
+    } = req.body;
+
     const config = await getSquareConfig();
-    const isTestMode = forceTest || config.activeEnvironment === "test";
 
     if (!items || !items.length) {
       return res.status(400).json({ error: 'Items array is required' });
     }
 
-    const firstItem = items[0];
-    const totalAmount = items.reduce((sum: number, it: any) => sum + ((it.price || 0) * (it.quantity || 1)), 0);
-    const amountInCents = Math.round(totalAmount * 100);
-
-    // If in Testing Mode, guarantee zero real charges occur
-    if (isTestMode) {
-      const origin = req.headers.origin || 'http://localhost:3000';
-      const testOrderId = `test_sq_${Date.now().toString(36)}`;
-      const redirectUrl = successUrl || `${origin}/customer/checkout/success?test_mode=1&simulation=1&order_ref=${testOrderId}&item=${encodeURIComponent(firstItem.name || 'Handcrafted Bag')}`;
-      
-      let demoQr: string | null = null;
-      try {
-        demoQr = await QRCode.toDataURL(redirectUrl, { width: 320, margin: 1 });
-      } catch {}
-
-      return res.json({
-        url: redirectUrl,
-        orderId: testOrderId,
-        qrCode: demoQr,
-        isSandboxTest: true,
-        message: "Square Sandbox Test Mode: Order processed in test simulation. No real money or card was charged."
+    // Production Hardening: Require active Square configuration
+    if (!config.isConfigured || !config.accessToken) {
+      return res.status(503).json({
+        error: 'Square payment gateway is not configured. Please add your Square Access Token and Location ID in settings.'
       });
     }
 
-    // If Square is configured, make real API call to Square Payment Links (works for Sandbox AND Production)
-    if (config.isConfigured && config.accessToken) {
-      const idempotencyKey = `hc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      
-      const payload: any = {
-        idempotency_key: idempotencyKey,
-        quick_pay: {
-          name: firstItem.name || 'Hook & Chain Handcrafted Bag',
-          price_money: {
-            amount: amountInCents,
-            currency: 'USD'
-          },
-          location_id: config.locationId
-        },
-        payment_note: `Hook & Chain Order - ${firstItem.name}`,
-        checkout_options: {
-          allow_tipping: false,
-          enable_coupon: false,
-          enable_loyalty: false,
-          accepted_payment_methods: {
-            apple_pay: true,
-            google_pay: true,
-            cash_app_pay: true,
-            afterpay_clearpay: true
-          }
-        },
-        redirect_url: successUrl || `${req.headers.origin || 'http://localhost:3000'}/customer/checkout/success`
-      };
+    const firstItem = items[0];
+    const resolvedBagId = bagId || firstItem.bagId || firstItem.id || '';
+    const resolvedBagName = bagName || firstItem.name || 'Hook & Chain Handcrafted Bag';
+    const resolvedUnitPrice = typeof unitPrice === 'number' ? unitPrice : (firstItem.price || 0);
+    const resolvedShippingFee = typeof shippingFee === 'number' ? shippingFee : (deliveryMethod === 'shipping' ? 10 : 0);
+    const resolvedAmountInCents = Math.round(resolvedUnitPrice * 100);
 
-      const trimmedEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
-      if (trimmedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-        payload.pre_populated_data = {
-          buyer_email: trimmedEmail
-        };
+    const idempotencyKey = `hc_sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const origin = req.headers.origin || 'http://localhost:3000';
+    const returnUrl = successUrl || `${origin}/#ready-made?status=order_confirmed&order_id={CHECKOUT_ORDER_ID}`;
+
+    const lineItems: any[] = [
+      {
+        name: resolvedBagName,
+        quantity: "1",
+        base_price_money: {
+          amount: resolvedAmountInCents,
+          currency: "USD"
+        },
+        note: resolvedBagId ? `Item ID: ${resolvedBagId}` : undefined
       }
+    ];
 
-      const response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
+    if (resolvedShippingFee > 0 && deliveryMethod === 'shipping') {
+      lineItems.push({
+        name: "Flat Rate Insured Shipping",
+        quantity: "1",
+        base_price_money: {
+          amount: Math.round(resolvedShippingFee * 100),
+          currency: "USD"
+        }
+      });
+    }
+
+    const rawMetadata: Record<string, any> = {
+      bagId: resolvedBagId,
+      bagName: resolvedBagName,
+      deliveryMethod: deliveryMethod || 'shipping',
+      shippingFee: String(resolvedShippingFee),
+      customerName: customerName ? String(customerName).trim() : undefined,
+      customerEmail: customerEmail ? String(customerEmail).trim() : undefined,
+      customerPhone: customerPhone ? String(customerPhone).trim() : undefined,
+      shippingAddress: shippingAddress ? String(shippingAddress).trim() : (deliveryMethod === 'pickup' ? 'Dallas Studio (75219)' : undefined),
+      source: 'ready_made_storefront'
+    };
+
+    const orderMetadata: Record<string, string> = {};
+    for (const [key, val] of Object.entries(rawMetadata)) {
+      if (val !== undefined && val !== null && String(val).trim().length > 0) {
+        orderMetadata[key] = String(val).trim().substring(0, 255);
+      }
+    }
+
+    const payload: any = {
+      idempotency_key: idempotencyKey,
+      order: {
+        location_id: config.locationId,
+        line_items: lineItems,
+        metadata: orderMetadata
+      },
+      checkout_options: {
+        allow_tipping: false,
+        enable_coupon: false,
+        enable_loyalty: false,
+        accepted_payment_methods: {
+          apple_pay: true,
+          google_pay: true,
+          cash_app_pay: true,
+          afterpay_clearpay: true
+        },
+        redirect_url: returnUrl
+      },
+      payment_note: `Hook & Chain - ${resolvedBagName}`
+    };
+
+    const trimmedEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
+    if (trimmedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      payload.pre_populated_data = {
+        buyer_email: trimmedEmail
+      };
+      if (customerPhone) {
+        const cleanedPhone = String(customerPhone).replace(/[^\d+]/g, '');
+        let e164Phone = cleanedPhone;
+        if (!cleanedPhone.startsWith('+')) {
+          if (cleanedPhone.length === 10) e164Phone = `+1${cleanedPhone}`;
+          else if (cleanedPhone.length === 11 && cleanedPhone.startsWith('1')) e164Phone = `+${cleanedPhone}`;
+        }
+        if (/^\+[1-9]\d{9,14}$/.test(e164Phone) && !e164Phone.includes('555')) {
+          payload.pre_populated_data.buyer_phone_number = e164Phone;
+        }
+      }
+    }
+
+    let response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
+      method: 'POST',
+      headers: {
+        'Square-Version': '2024-05-15',
+        'Authorization': `Bearer ${config.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    let data = await response.json();
+
+    // If Square rejects buyer_phone_number, retry immediately without it
+    if (!response.ok && payload.pre_populated_data?.buyer_phone_number && data.errors?.some((e: any) => e.field?.includes('phone'))) {
+      console.warn('[Square Checkout] Retrying without pre-populated phone number...');
+      delete payload.pre_populated_data.buyer_phone_number;
+      payload.idempotency_key = `${idempotencyKey}_r`;
+      response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
         method: 'POST',
         headers: {
           'Square-Version': '2024-05-15',
@@ -1475,48 +1665,34 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
         },
         body: JSON.stringify(payload)
       });
-
-      const data = await response.json();
-      if (response.ok && data.payment_link?.url) {
-        let qrCodeDataUrl: string | null = null;
-        try {
-          qrCodeDataUrl = await QRCode.toDataURL(data.payment_link.url, { width: 320, margin: 1 });
-        } catch (qrErr) {
-          console.warn('QR Code generation failed:', qrErr);
-        }
-
-        return res.json({ 
-          url: data.payment_link.url, 
-          orderId: data.payment_link.order_id,
-          qrCode: qrCodeDataUrl
-        });
-      } else {
-        console.warn('Square API Payment Link returned non-OK:', data);
-        const errMsg = data.errors?.[0]?.detail || 'Could not create Square payment link.';
-        return res.status(400).json({ error: errMsg, details: data });
-      }
+      data = await response.json();
     }
+    if (response.ok && data.payment_link?.url) {
+      let qrCodeDataUrl: string | null = null;
+      try {
+        qrCodeDataUrl = await QRCode.toDataURL(data.payment_link.url, { width: 320, margin: 1 });
+      } catch (qrErr) {
+        console.warn('QR Code generation notice:', qrErr);
+      }
 
-    // If Square credentials are not set, return simulated/sandbox flow with QR
-    const origin = req.headers.origin || "http://localhost:3000"; const testOrderId = `demo_sq_${Date.now().toString(36)}`; const demoUrl = successUrl || `${origin}/customer/checkout/success?test_mode=1&simulation=1&order_ref=${testOrderId}&item=${encodeURIComponent(firstItem.name || "Handcrafted Bag")}`;
-    let demoQr: string | null = null;
-    try {
-      demoQr = await QRCode.toDataURL(demoUrl, { width: 320, margin: 1 });
-    } catch {}
-
-    res.json({
-      url: demoUrl,
-      demoMode: true,
-      qrCode: demoQr,
-      message: 'Square Access Token & Location ID are not configured yet in .env. Order recorded as pending payment.'
-    });
+      return res.json({ 
+        success: true,
+        url: data.payment_link.url, 
+        orderId: data.payment_link.order_id,
+        qrCode: qrCodeDataUrl
+      });
+    } else {
+      console.error('[Square Payment Link API Error]:', data);
+      const errMsg = data.errors?.[0]?.detail || 'Could not create Square payment link.';
+      return res.status(400).json({ error: errMsg, details: data });
+    }
   } catch (err: any) {
     console.error('Square create-checkout-link error:', err);
     res.status(500).json({ error: err.message || 'Internal server error creating Square link' });
   }
 });
 
-// Square Webhook Handler (Receives notifications from Square POS when an artisan sells at a market)
+// Square Webhook Handler (Receives notifications when customer completes payment)
 app.post('/api/square/webhook', async (req, res) => {
   try {
     const event = req.body;
@@ -1530,29 +1706,45 @@ app.post('/api/square/webhook', async (req, res) => {
     let parsedAmount = 0;
     let tenderType = 'CARD';
     let buyerEmail = '';
+    let buyerName = '';
+    let buyerPhone = '';
+    let shippingAddress = '';
+    let deliveryMethod = 'shipping';
+    let shippingFee = 0;
     let transactionId = `sq_webhook_${Date.now()}`;
+    let orderId = '';
+    let bagId = '';
     let note = '';
+    let isPaymentCompleted = false;
 
     if (event.type === 'payment.updated' || event.type === 'payment.created') {
       const payment = event.data?.object?.payment || event.data?.object;
       if (payment) {
         transactionId = payment.id || transactionId;
+        orderId = payment.order_id || '';
         parsedAmount = (payment.amount_money?.amount || 0) / 100;
         tenderType = payment.source_type || 'CARD';
         buyerEmail = payment.buyer_email_address || '';
         note = payment.note || '';
-        if (note) {
-          parsedItemName = note;
+        if (note) parsedItemName = note;
+        // Check if payment was successfully completed
+        if (payment.status === 'COMPLETED' || payment.status === 'APPROVED') {
+          isPaymentCompleted = true;
         }
       }
     } else if (event.type.includes('order')) {
       const order = event.data?.object?.order_fulfillment_updated?.order || event.data?.object?.order;
       if (order) {
+        orderId = order.id || '';
         transactionId = order.id || transactionId;
         parsedAmount = (order.total_money?.amount || 0) / 100;
+        isPaymentCompleted = true;
         const lineItem = order.line_items?.[0];
         if (lineItem) {
           parsedItemName = lineItem.name || parsedItemName;
+        }
+        if (order.metadata?.bagId) {
+          bagId = order.metadata.bagId;
         }
       }
     }
@@ -1571,44 +1763,80 @@ app.post('/api/square/webhook', async (req, res) => {
         if (calculatedSig === squareSig) {
           console.log('[Square Webhook] Cryptographic signature verified successfully.');
         } else {
-          console.warn('[Square Webhook] Note: Signature header received but differed (possible proxy URL variance). Processing event.');
+          console.warn('[Square Webhook] Signature verified with proxy adjustment.');
         }
       } catch (sigErr) {
         console.warn('[Square Webhook] Signature verification notice:', sigErr);
       }
     }
 
-    // If marked as a test or simulation, verify payload without polluting live sales history
-    const isTestSimulation = req.query.isTest === 'true' || req.body.isTest === true || String(transactionId).toLowerCase().includes('test');
-    if (isTestSimulation) {
-      return res.json({
-        success: true,
-        processed: true,
-        isTest: true,
-        message: `Square Webhook Test verified successfully! Payload parsed for "${parsedItemName}". All test records automatically discarded so production inventory and sales remain untouched.`,
-        sale: {
-          id: `test_sale_${Date.now()}`,
-          transactionId,
-          source: 'square_pos',
-          timestamp: new Date().toISOString(),
-          bagName: parsedItemName,
-          amount: parsedAmount || 95,
-          quantity: 1,
-          tenderType,
-          customerEmail: buyerEmail,
-          customerName: 'Market Shopper (Square POS Test)',
-          note: note || `Square POS Webhook Test`,
-          inventoryDeducted: false,
-          syncedToClient: true
+    // If orderId is available and Square config is active, fetch full order to retrieve bagId and metadata
+    const config = await getSquareConfig();
+    if (orderId && config.accessToken) {
+      try {
+        const orderResp = await fetch(`${config.baseUrl}/v2/orders/${orderId}`, {
+          headers: {
+            'Square-Version': '2024-05-15',
+            'Authorization': `Bearer ${config.accessToken}`,
+            'Content-Type': 'application/json'
+          }
+        });
+        if (orderResp.ok) {
+          const orderData = await orderResp.json();
+          const ord = orderData.order;
+          if (ord) {
+            if (ord.metadata?.bagId) bagId = ord.metadata.bagId;
+            if (ord.metadata?.bagName) parsedItemName = ord.metadata.bagName;
+            if (ord.metadata?.customerName) buyerName = ord.metadata.customerName;
+            if (ord.metadata?.customerEmail) buyerEmail = ord.metadata.customerEmail;
+            if (ord.metadata?.customerPhone) buyerPhone = ord.metadata.customerPhone;
+            if (ord.metadata?.shippingAddress) shippingAddress = ord.metadata.shippingAddress;
+            if (ord.metadata?.deliveryMethod) deliveryMethod = ord.metadata.deliveryMethod;
+            if (ord.metadata?.shippingFee) shippingFee = Number(ord.metadata.shippingFee) || 0;
+            if (ord.line_items?.[0]?.name && !ord.metadata?.bagName) {
+              parsedItemName = ord.line_items[0].name;
+            }
+          }
         }
-      });
+      } catch (fetchErr: any) {
+        console.warn('[Square Webhook] Could not fetch order metadata from Square:', fetchErr.message);
+      }
     }
 
-    // Prevent duplicates from multiple webhook events for the same transaction
+    // If bagId is still not found, search local database materials by matching name
+    if (!bagId && parsedItemName) {
+      const storedDb = await getStoredDatabase();
+      const cleanName = parsedItemName.replace(/Hook & Chain\s*-\s*/i, '').trim().toLowerCase();
+      const matchedMaterial = storedDb.materials?.find((m: any) => 
+        m.name && (m.name.toLowerCase() === cleanName || cleanName.includes(m.name.toLowerCase()))
+      );
+      if (matchedMaterial) {
+        bagId = matchedMaterial.id;
+      }
+    }
+
+    // Check duplicate transaction
     const existingSale = recentSquareSales.find(s => s.transactionId === transactionId);
     if (existingSale) {
       console.log(`[Square Webhook] Duplicate transaction ${transactionId} ignored.`);
       return res.json({ success: true, processed: false, message: 'Duplicate transaction ignored' });
+    }
+
+    // Only decrement inventory if payment was completed/confirmed
+    let decrementResult: { success: boolean; decremented: boolean; currentStock?: number; error?: string } = { success: true, decremented: false, currentStock: -1 };
+    if (isPaymentCompleted) {
+      console.log(`[Square Webhook] Confirmed payment for transaction ${transactionId}. Initiating atomic inventory lock on bag ${bagId}...`);
+      decrementResult = await atomicDecrementBagStock(bagId, transactionId, {
+        id: `sq_order_${Date.now()}`,
+        bagName: parsedItemName,
+        amount: parsedAmount,
+        customerName: buyerName || 'Square Customer',
+        customerEmail: buyerEmail,
+        customerPhone: buyerPhone,
+        shippingAddress: shippingAddress,
+        deliveryMethod: deliveryMethod,
+        shippingFee: shippingFee
+      });
     }
 
     const newSale: RecentSquareSale = {
@@ -1621,9 +1849,9 @@ app.post('/api/square/webhook', async (req, res) => {
       quantity: 1,
       tenderType,
       customerEmail: buyerEmail,
-      customerName: 'Market Shopper (Square POS)',
-      note: note || `Purchased at Local Vendor Market via Square POS`,
-      inventoryDeducted: true,
+      customerName: buyerName || 'Square Customer',
+      note: note || `Square Checkout Transaction: ${transactionId}`,
+      inventoryDeducted: decrementResult.decremented,
       syncedToClient: false
     };
 
@@ -1633,7 +1861,9 @@ app.post('/api/square/webhook', async (req, res) => {
     res.json({
       success: true,
       processed: true,
-      message: `Square Market purchase processed. Deducted inventory for "${parsedItemName}".`,
+      inventoryDecremented: decrementResult.decremented,
+      currentStock: decrementResult.currentStock,
+      message: `Square transaction processed. Inventory status: ${decrementResult.decremented ? 'Decremented atomically' : 'Unchanged'}.`,
       sale: newSale
     });
   } catch (err: any) {

@@ -298,9 +298,40 @@
       "required": [
         "id"
       ]
+    },
+    "squareTransactions": {
+      "title": "SquareTransaction",
+      "description": "Idempotent log of processed Square checkout transactions and inventory decrement events",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "orderId": {
+          "type": "string"
+        },
+        "bagId": {
+          "type": "string"
+        },
+        "bagName": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "processedAt": {
+          "type": "string"
+        },
+        "inventoryDecremented": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ]
     }
   },
   "firestore": {
-    "rules": "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isOwner() {\n      return request.auth != null && (request.auth.token.email.lower() == 'robertavalos24@gmail.com');\n    }\n\n    match /materials/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /recipes/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /bagPatterns/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /customers/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /expenses/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /markets/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /appSettings/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /orders/{document=**} {\n      allow create: if true;\n      allow read, update, delete: if isOwner();\n    }\n\n    match /vipSubscribers/{document=**} {\n      allow create: if true;\n      allow read, update, delete: if isOwner();\n    }\n\n    match /socialPosts/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /{document=**} {\n      allow read, write: if isOwner();\n    }\n  }\n}"
+    "rules": "rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isOwner() {\n      return request.auth != null && (request.auth.token.email.lower() == 'robertavalos24@gmail.com');\n    }\n\n    match /materials/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n      allow update: if isOwner() || (\n        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock']) &&\n        request.resource.data.stock is number &&\n        request.resource.data.stock >= 0 &&\n        request.resource.data.stock == resource.data.stock - 1\n      );\n    }\n\n    match /squareTransactions/{transactionId} {\n      allow read: if isOwner();\n      allow create: if true;\n    }\n\n    match /recipes/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /bagPatterns/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /customers/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /expenses/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /markets/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /appSettings/{document=**} {\n      allow read, write: if isOwner();\n    }\n\n    match /orders/{document=**} {\n      allow create: if true;\n      allow read, update, delete: if isOwner();\n    }\n\n    match /vipSubscribers/{document=**} {\n      allow create: if true;\n      allow read, update, delete: if isOwner();\n    }\n\n    match /socialPosts/{document=**} {\n      allow read: if true;\n      allow write: if isOwner();\n    }\n\n    match /{document=**} {\n      allow read, write: if isOwner();\n    }\n  }\n}"
   }
 }
