@@ -161,34 +161,24 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
     ];
   }, []);
 
-  const [customerHandleStyles, setCustomerHandleStyles] = useState<{id:string, name:string, priceDelta:number}[]>([]);
+  const [customerHandleStyles, setCustomerHandleStyles] = useState<{id:string, name:string, surcharge:number, isActive:boolean, imageUrl?:string}[]>([]);
   const [selectedHandleYarnId, setSelectedHandleYarnId] = useState<string>("");
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("hc_customer_handle_styles");
-      if (stored) {
-        setCustomerHandleStyles(JSON.parse(stored));
-      } else {
-        setCustomerHandleStyles([
-          { id: "crochet", name: "Hand-Crocheted Matching Strap", priceDelta: 0 },
-          { id: "resin", name: "Chunky Acrylic Resin Chain", priceDelta: 18 },
-          { id: "metal_chain", name: "Crossbody Curb Metal Chain", priceDelta: 15 },
-          { id: "leather", name: "Genuine Vachetta Leather Strap", priceDelta: 22 }
-        ]);
-      }
+      fetch("/api/variations")
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && data.data) {
+            // Only load active variations for the customer UI
+            setCustomerHandleStyles(data.data.filter(v => v.isActive));
+          }
+        })
+        .catch(err => console.error("Failed to load variations:", err));
     }
   }, []);
 
-  // Available Strap / Handle Options
-  const strapOptions = useMemo(() => {
-    return [
-      { id: "crochet", name: "Hand-Crocheted Matching Strap", icon: "🧶", priceDelta: 0, desc: "Seamless knit strap matching your yarn colorway" },
-      { id: "resin", name: "Chunky Acrylic Resin Chain", icon: "🔗", priceDelta: 18, desc: "Statement tortoiseshell/amber resin links" },
-      { id: "metal_chain", name: "Crossbody Curb Metal Chain", icon: "⛓️", priceDelta: 15, desc: "Premium 48-inch matching metal finish chain" },
-      { id: "leather", name: "Genuine Vachetta Leather Strap", icon: "🏷️", priceDelta: 22, desc: "Artisan burnished edge leather shoulder strap" }
-    ];
-  }, []);
+
 
   // Base Prices & Pricing Math
   const pricing = useMemo(() => {
@@ -203,7 +193,7 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
 
     // Material Add-Ons
     const yarnDelta = Number(activeYarn?.cost || activeYarn?.unitCost || activeYarn?.retailSurcharge || activeYarn?.premiumSurcharge || activeYarn?.priceDelta || 0);
-    let strapDelta = customerHandleStyles.find(s => s.id === selectedStrap)?.priceDelta || 0;
+    let strapDelta = customerHandleStyles.find(s => s.id === selectedStrap)?.surcharge || 0;
     
     if (selectedHandleYarnId) {
        const handleYarn = availableYarns.find(y => y.id === selectedHandleYarnId);
@@ -291,6 +281,14 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
 
   // Dynamic Image preview based on saved variation photos and user selection
   const previewImage = useMemo(() => {
+    // 1. If a handle variation with an image is selected, swap to it immediately.
+    if (selectedStrap) {
+      const selectedVariation = customerHandleStyles.find(s => s.id === selectedStrap);
+      if (selectedVariation && selectedVariation.imageUrl) {
+        return selectedVariation.imageUrl;
+      }
+    }
+
     let storedRecipes: any[] = [];
     let photoCache: Record<string, any> = {};
     try {
@@ -354,7 +352,7 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
       }
       return photos["Tight Stitch (Rigid Body)"] || photos["Tight Stitch (Rigid)"] || photos["Tight Stitch"] || Object.entries(photos).find(([k]) => k.toLowerCase().includes("tight stitch"))?.[1] || cached.imageUrl || samRecipe?.imageUrl || "/Sam Clutch_beige.jpg";
     }
-  }, [selectedBase, chelseaVariation, clutchStitchOption, clutchHandleStyle, clutchFringe, clutchSequins, recipes, currentStep]);
+  }, [selectedBase, chelseaVariation, clutchStitchOption, clutchHandleStyle, clutchFringe, clutchSequins, recipes, currentStep, selectedStrap, customerHandleStyles]);
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1060,6 +1058,12 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                     </div>
 
                     <div className="space-y-2.5">
+                      {customerHandleStyles.length === 0 && (
+                        <div className="p-4 bg-stone-50 border border-stone-200 rounded-xl text-center">
+                          <p className="text-sm font-bold text-stone-700">No handle options available</p>
+                          <p className="text-xs text-stone-500 mt-1">Please contact the studio to select a custom strap.</p>
+                        </div>
+                      )}
                       {customerHandleStyles.map(s => (
                         <div key={s.id} className={`rounded-xl border overflow-hidden transition-all ${
                             selectedStrap === s.id
@@ -1080,9 +1084,9 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
                               </div>
                             </div>
                             <span className={`px-2 py-1 rounded-md text-xs font-extrabold shrink-0 ${
-                              s.priceDelta > 0 ? "bg-amber-100 text-amber-900" : "bg-stone-100 text-stone-600"
+                              s.surcharge > 0 ? "bg-amber-100 text-amber-900" : "bg-stone-100 text-stone-600"
                             }`}>
-                              {s.priceDelta > 0 ? `+${s.priceDelta}.00` : "Included"}
+                              {s.surcharge > 0 ? `+${s.surcharge}.00` : "Included"}
                             </span>
                           </button>
                           

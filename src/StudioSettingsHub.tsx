@@ -25,9 +25,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   // Material Categories
   const [materialCategories, setMaterialCategories] = useState<string[]>(["Yarn","Hardware","Chains & Straps","Lining & Fabric","Ready-Made Items","Accessories","Packaging","Other"]);
   const [newCategory, setNewCategory] = useState("");
-  const [customerHandleStyles, setCustomerHandleStyles] = useState<{id:string, name:string, priceDelta:number}[]>([]);
+  const [customerHandleStyles, setCustomerHandleStyles] = useState<{id:string, name:string, surcharge:number, isActive:boolean, imageUrl?:string}[]>([]);
   const [newHandleName, setNewHandleName] = useState("");
   const [newHandlePrice, setNewHandlePrice] = useState("");
+  const [newHandleImage, setNewHandleImage] = useState("");
 
   // Shipping & Fulfillment Parameters
   const [standardShippingFee, setStandardShippingFee] = useState<number>(10.00);
@@ -173,17 +174,15 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       if (storedCategories) {
         try { setMaterialCategories(JSON.parse(storedCategories)); } catch {}
       }
-      const storedHandleStyles = localStorage.getItem("hc_customer_handle_styles");
-      if (storedHandleStyles) {
-        try { setCustomerHandleStyles(JSON.parse(storedHandleStyles)); } catch {}
-      } else {
-        setCustomerHandleStyles([
-          { id: "crochet", name: "Hand-Crocheted Matching Strap", priceDelta: 0 },
-          { id: "resin", name: "Chunky Acrylic Resin Chain", priceDelta: 18 },
-          { id: "metal_chain", name: "Crossbody Curb Metal Chain", priceDelta: 15 },
-          { id: "leather", name: "Genuine Vachetta Leather Strap", priceDelta: 22 }
-        ]);
-      }
+      // Fetch Commission Variations (Handles)
+      fetch("/api/variations")
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && data.data) {
+            setCustomerHandleStyles(data.data);
+          }
+        })
+        .catch(err => console.error("Failed to load variations:", err));
 
       const emailKeys = [
         'hc_email_placed', 'hc_email_crocheting', 'hc_email_completed',
@@ -232,7 +231,6 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       // Default base bag
       localStorage.setItem("hc_default_base_bag", defaultBaseBag);
     localStorage.setItem("hc_material_categories", JSON.stringify(materialCategories));
-    localStorage.setItem("hc_customer_handle_styles", JSON.stringify(customerHandleStyles));
 
       // Shipping & Fulfillment rules
       localStorage.setItem("hc_standard_shipping_fee", standardShippingFee.toString());
@@ -491,7 +489,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-xs font-bold text-stone-700 uppercase mb-1">Max Commission Slots</label>
-                          <input type="number" min="1" value={maxCommissionSlots} onChange={(e) => setMaxCommissionSlots(Number(e.target.value))} className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
+                          <input type="number" min="0" value={maxCommissionSlots} onChange={(e) => setMaxCommissionSlots(Number(e.target.value))} className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
                           <p className="text-[10px] text-stone-500 mt-1">Maximum orders you can take at once. Waitlist handles overflow.</p>
                         </div>
                         <div>
@@ -752,8 +750,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <input 
-                              type="number" 
-                              min="1" 
+                              type="number" min="0" 
                               max="60" 
                               value={autoRestockMinutes} 
                               onChange={(e) => setAutoRestockMinutes(Math.max(1, Number(e.target.value) || 10))} 
@@ -1045,65 +1042,112 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex justify-between items-start">
                         <div>
-                          <h4 className="text-sm font-bold text-stone-900">Commission Handle & Strap Styles</h4>
+                          <h4 className="text-sm font-bold text-stone-900">Commission Handle & Strap Variations</h4>
                           <p className="text-xs text-stone-500 mt-0.5">Manage the handle options and surcharges presented to customers in the Commission Customizer.</p>
                         </div>
                       </div>
-                      
-                      <div className="flex gap-2 items-center">
+                        
+                      <div className="flex flex-col gap-2">
+                        <div className="flex gap-2 items-center">
+                          <input 
+                            type="text" 
+                            value={newHandleName} 
+                            onChange={(e) => setNewHandleName(e.target.value)}
+                            placeholder="Handle Name (e.g. Braided Rope Strap)"
+                            className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-4 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400"
+                          />
+                          <div className="relative w-32">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-sm font-bold">$</span>
+                            <input 
+                              type="number" 
+                              value={newHandlePrice} 
+                              step="any"
+                              onChange={(e) => setNewHandlePrice(e.target.value)}
+                              placeholder="0"
+                              min="0"
+                              className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-7 pr-3 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400"
+                            />
+                          </div>
+                          <button 
+                            type="button"
+                            onClick={() => {
+                              if (newHandleName.trim()) {
+                                fetch("/api/variations", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    name: newHandleName.trim(),
+                                    surcharge: parseFloat(newHandlePrice) || 0,
+                                    isActive: true,
+                                    imageUrl: newHandleImage.trim() || null
+                                  })
+                                })
+                                .then(res => res.json())
+                                .then(data => {
+                                  if(data.success && data.data) {
+                                    setCustomerHandleStyles([...customerHandleStyles, data.data]);
+                                    setNewHandleName("");
+                                    setNewHandlePrice("");
+                                    setNewHandleImage("");
+                                  }
+                                })
+                                .catch(err => console.error("Error adding variation:", err));
+                              }
+                            }}
+                            className="bg-stone-900 text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-stone-800 transition-colors shrink-0 cursor-pointer"
+                          >
+                            Add Strap
+                          </button>
+                        </div>
                         <input 
                           type="text" 
-                          value={newHandleName} 
-                          onChange={(e) => setNewHandleName(e.target.value)}
-                          placeholder="Handle Name (e.g. Braided Rope Strap)"
-                          className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-4 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400"
+                          value={newHandleImage} 
+                          onChange={(e) => setNewHandleImage(e.target.value)}
+                          placeholder="Image URL (Optional - direct link to photo)"
+                          className="w-full bg-stone-50 border border-stone-200 rounded-xl px-4 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400"
                         />
-                        <div className="relative w-32">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-sm font-bold">$</span>
-                          <input 
-                            type="number" 
-                            value={newHandlePrice} 
-                            onChange={(e) => setNewHandlePrice(e.target.value)}
-                            placeholder="0"
-                            min="0"
-                            className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-7 pr-3 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400"
-                          />
-                        </div>
-                        <button 
-                          type="button"
-                          onClick={() => {
-                            if (newHandleName.trim()) {
-                              setCustomerHandleStyles([
-                                ...customerHandleStyles, 
-                                { 
-                                  id: newHandleName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"), 
-                                  name: newHandleName.trim(), 
-                                  priceDelta: Number(newHandlePrice) || 0 
-                                }
-                              ]);
-                              setNewHandleName("");
-                              setNewHandlePrice("");
-                            }
-                          }}
-                          className="bg-stone-900 text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-stone-800 transition-colors shrink-0 cursor-pointer"
-                        >
-                          Add Strap
-                        </button>
                       </div>
 
                       <div className="space-y-2 mt-4">
-                        {customerHandleStyles.map((style, idx) => (
-                          <div key={idx} className="flex items-center justify-between p-3 bg-stone-50 border border-stone-200 rounded-xl">
-                            <div>
-                              <span className="text-sm font-bold text-stone-800">{style.name}</span>
-                              <span className="ml-2 text-xs font-semibold px-2 py-0.5 rounded-md bg-stone-200 text-stone-700">
-                                {style.priceDelta > 0 ? `+$${style.priceDelta}` : "Included"}
-                              </span>
+                        {customerHandleStyles.map((style) => (
+                          <div key={style.id} className="flex items-center justify-between p-3 bg-stone-50 border border-stone-200 rounded-xl">
+                            <div className="flex-1 flex items-center gap-4">
+                              <div className="flex-1">
+                                <span className="text-sm font-bold text-stone-800">{style.name}</span>
+                                <span className="ml-2 text-xs font-semibold px-2 py-0.5 rounded-md bg-stone-200 text-stone-700">
+                                  {style.surcharge > 0 ? `+${style.surcharge}` : "Included"}
+                                </span>
+                              </div>
+                              <label className="flex items-center gap-2 cursor-pointer mr-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                                  {style.isActive ? 'Active' : 'Hidden'}
+                                </span>
+                                <div className="relative inline-block w-10 h-6">
+                                  <input 
+                                    type="checkbox" 
+                                    className="peer sr-only" 
+                                    checked={style.isActive} 
+                                    onChange={(e) => {
+                                      const newActive = e.target.checked;
+                                      setCustomerHandleStyles(prev => prev.map(s => s.id === style.id ? { ...s, isActive: newActive } : s));
+                                      fetch(`/api/variations/${style.id}`, {
+                                        method: "PUT",
+                                        headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({ isActive: newActive })
+                                      }).catch(err => console.error("Update failed", err));
+                                    }} 
+                                  />
+                                  <div className="w-10 h-6 bg-stone-200 rounded-full peer-checked:bg-amber-500 transition-colors"></div>
+                                  <div className="absolute top-1 left-1 bg-white w-4 h-4 rounded-full transition-transform peer-checked:translate-x-4"></div>
+                                </div>
+                              </label>
                             </div>
                             <button 
                               type="button"
                               onClick={() => {
-                                setCustomerHandleStyles(customerHandleStyles.filter((_, i) => i !== idx));
+                                setCustomerHandleStyles(customerHandleStyles.filter(s => s.id !== style.id));
+                                fetch(`/api/variations/${style.id}`, { method: "DELETE" })
+                                  .catch(err => console.error("Delete failed", err));
                               }}
                               className="text-stone-400 hover:text-rose-500 transition-colors p-1 cursor-pointer"
                               title="Delete handle style"
@@ -1113,7 +1157,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           </div>
                         ))}
                         {customerHandleStyles.length === 0 && (
-                          <p className="text-xs text-stone-500 italic">No custom handle styles configured.</p>
+                          <p className="text-xs text-stone-500 italic">No custom handle styles configured. Start adding variations above.</p>
                         )}
                       </div>
                     </div>

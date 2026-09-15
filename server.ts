@@ -16,7 +16,7 @@ import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
 import { initializeApp as initFirebaseApp, getApps as getFirebaseApps, getApp as getFirebaseApp } from "firebase/app";
-import { getFirestore as getClientDb, doc, runTransaction } from "firebase/firestore";
+import { getFirestore as getClientDb, doc, runTransaction, collection, setDoc, getDocs, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
 
 dotenv.config();
 
@@ -1262,6 +1262,85 @@ app.post("/api/email/send", async (req, res) => {
   }
 });
 
+
+// ==========================================
+// Commission Variations (Firestore)
+// ==========================================
+app.get("/api/variations", async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    if (!db) return res.json({ success: true, data: [] });
+    
+    const snapshot = await getDocs(collection(db, "commissionVariations"));
+    const variations = [];
+    snapshot.forEach(doc => {
+      variations.push({ id: doc.id, ...doc.data() });
+    });
+    // Sort by createdAt or name? Let's just return them.
+    res.json({ success: true, data: variations });
+  } catch (err) {
+    console.error("Variations GET Error:", err);
+    res.status(500).json({ error: "Failed to fetch variations" });
+  }
+});
+
+app.post("/api/variations", async (req, res) => {
+  try {
+    const { name, surcharge, isActive, imageUrl } = req.body;
+    const db = getFirestoreInstance();
+    if (!db) return res.status(500).json({ error: "No DB" });
+
+    const newVar = {
+      name: String(name || ""),
+      surcharge: Number(surcharge || 0),
+      isActive: Boolean(isActive),
+      imageUrl: imageUrl ? String(imageUrl) : null,
+      createdAt: new Date().toISOString()
+    };
+    const docRef = await addDoc(collection(db, "commissionVariations"), newVar);
+    res.json({ success: true, data: { id: docRef.id, ...newVar } });
+  } catch (err) {
+    console.error("Variations POST Error:", err);
+    res.status(500).json({ error: "Failed to add variation" });
+  }
+});
+
+app.put("/api/variations/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, surcharge, isActive, imageUrl } = req.body;
+    const db = getFirestoreInstance();
+    if (!db) return res.status(500).json({ error: "No DB" });
+
+    const docRef = doc(db, "commissionVariations", id);
+    const updateData = {};
+    if (name !== undefined) updateData.name = String(name);
+    if (surcharge !== undefined) updateData.surcharge = Number(surcharge);
+    if (isActive !== undefined) updateData.isActive = Boolean(isActive);
+    if (imageUrl !== undefined) updateData.imageUrl = imageUrl ? String(imageUrl) : null;
+
+    await updateDoc(docRef, updateData);
+    res.json({ success: true, message: "Updated" });
+  } catch (err) {
+    console.error("Variations PUT Error:", err);
+    res.status(500).json({ error: "Failed to update variation" });
+  }
+});
+
+app.delete("/api/variations/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const db = getFirestoreInstance();
+    if (!db) return res.status(500).json({ error: "No DB" });
+
+    await deleteDoc(doc(db, "commissionVariations", id));
+    res.json({ success: true, message: "Deleted" });
+  } catch (err) {
+    console.error("Variations DELETE Error:", err);
+    res.status(500).json({ error: "Failed to delete variation" });
+  }
+});
+
 // ==========================================
 // SQUARE POS & MARKET AUTOMATION ENDPOINTS
 // ==========================================
@@ -2037,6 +2116,53 @@ app.post("/api/parse-invoice", async (req, res) => {
     res.type("text/plain").sendFile(path.join(process.cwd(), "public", "llms.txt"));
   });
 
+  // ==========================================
+// Donation Logic (Ready-Made)
+// ==========================================
+app.post("/api/donate-ready-made", async (req, res) => {
+  try {
+    const { itemId, itemName, eventName, quantity, retailValue } = req.body;
+    if (!itemId || !quantity) {
+      return res.status(400).json({ error: "Missing donation data" });
+    }
+
+    const db = getFirestoreInstance();
+    if (!db) {
+      // Local storage fallback sync signal
+      return res.json({ success: true, message: "Donation processed locally." });
+    }
+
+    // 1. Decrement Finished Inventory (Bypass Materials)
+    const itemRef = doc(db, "materials", itemId); // Ready-made items are currently stored alongside materials
+    await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(itemRef);
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.stock !== undefined) {
+          transaction.update(itemRef, { stock: Math.max(0, data.stock - quantity) });
+        }
+      }
+    });
+
+    // 2. Bookkeeping Logging
+    const bkRef = doc(collection(db, "bookkeeping"));
+    await setDoc(bkRef, {
+      createdAt: new Date().toISOString(),
+      eventName: eventName || "General Donation",
+      itemName: itemName,
+      quantity: Number(quantity),
+      retailValue: Number(retailValue) * Number(quantity),
+      receiptStatus: "Pending",
+      type: "donation"
+    });
+
+    res.json({ success: true, message: "Donation logged and inventory decremented." });
+  } catch (err) {
+    console.error("Donation Error:", err); console.error("Donation Error:", err);
+    res.status(500).json({ error: "Failed to process donation" });
+  }
+});
+
   // Legal & Studio Policies child page routes
   app.get(["/policies", "/legal", "/policies.html"], (req, res) => {
     const policiesPath = path.join(process.cwd(), "public", "policies.html");
@@ -2071,7 +2197,9 @@ app.post("/api/parse-invoice", async (req, res) => {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  
+
+app.listen(PORT, "0.0.0.0", () => {
      console.log(`Server running on http://localhost:${PORT}`);
   });
 }

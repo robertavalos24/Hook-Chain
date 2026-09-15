@@ -39,6 +39,13 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<MarketItem | null>(null);
 
+  const [donatingItem, setDonatingItem] = useState<MarketItem | null>(null);
+  const [donateMarketMode, setDonateMarketMode] = useState<"existing" | "new">("existing");
+  const [donateMarketExisting, setDonateMarketExisting] = useState<string>(marketName || "");
+  const [donateMarketNew, setDonateMarketNew] = useState<string>("");
+  const [donateQty, setDonateQty] = useState<number | string>(1);
+
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
@@ -692,9 +699,11 @@ export const MarketsRegisterManager: React.FC<MarketRegisterProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2">
+                    
+                    
                     <button
                       type="button"
-                      onClick={() => setEditingItem(bag)}
+
                       className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 hover:bg-stone-200"
                     >
                       ✏️ Edit

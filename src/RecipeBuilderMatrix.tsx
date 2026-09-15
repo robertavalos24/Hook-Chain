@@ -315,18 +315,31 @@ export function RecipeBuilderMatrix({
   const [tagSearchQuery, setTagSearchQuery] = useState<string>("");
 
   // Recipe edit modal active tags
+  useEffect(() => {
+    // ONE-TIME CLEANUP: Purge legacy base64 image cache to free up localStorage quota
+    try {
+      if (localStorage.getItem("hc_recipe_photos")) {
+        localStorage.removeItem("hc_recipe_photos");
+        console.log("Cleared bloated hc_recipe_photos from localStorage");
+      }
+    } catch (e) {
+      console.error("Failed to clear localStorage", e);
+    }
+  }, []);
+
   const [editTags, setEditTags] = useState<string[]>([]);
 
   // Master Recipe formulation / variation photo editor state
   const [editingRecipe, setEditingRecipe] = useState<RecipeItem | null>(null);
   const [editPrimaryImage, setEditPrimaryImage] = useState<string>("");
   const [editPhotos, setEditPhotos] = useState<Record<string, string>>({});
-  const [isUploading, setIsUploading] = useState<Record<string, boolean>>({});
+  
   const [newVarKey, setNewVarKey] = useState<string>("");
   const [newVarUrl, setNewVarUrl] = useState<string>("");
 
   const [editName, setEditName] = useState("");
   const [editRetail, setEditRetail] = useState<number>(95);
+  const [editSurcharge, setEditSurcharge] = useState<number>(0);
   const [editCategory, setEditCategory] = useState<string>("Bags");
   const [editHook, setEditHook] = useState("7.0mm");
   const [editDimensions, setEditDimensions] = useState("");
@@ -949,6 +962,7 @@ export function RecipeBuilderMatrix({
       window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
     } catch (e) {
       console.error(e);
+      showToast("Storage quota exceeded! Please clear cache.");
     }
     setNewTagName("");
     setNewTagDesc("");
@@ -989,6 +1003,7 @@ export function RecipeBuilderMatrix({
       window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
     } catch (e) {
       console.error(e);
+      showToast("Storage quota exceeded! Please clear cache.");
     }
 
     // Sync in-flight editTags if name changed
@@ -1012,6 +1027,7 @@ export function RecipeBuilderMatrix({
       window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
     } catch (e) {
       console.error(e);
+      showToast("Storage quota exceeded! Please clear cache.");
     }
     setEditTags(prev => prev.filter(t => t !== name));
     if (editTagId === id) {
@@ -1031,6 +1047,7 @@ export function RecipeBuilderMatrix({
       window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: DEFAULT_HANDLE_TAGS }));
     } catch (e) {
       console.error(e);
+      showToast("Storage quota exceeded! Please clear cache.");
     }
     showToast("Reset tags to standard catalog defaults");
   };
@@ -1790,8 +1807,7 @@ export function RecipeBuilderMatrix({
                             <div className="flex items-center gap-1">
                               <span className="text-[10.5px] text-stone-500 font-medium">Qty:</span>
                               <input
-                                type="number"
-                                min="1"
+                                type="number" min="0"
                                 step="any"
                                 value={spec.quantity}
                                 onChange={(e) => {
@@ -1867,8 +1883,7 @@ export function RecipeBuilderMatrix({
                     <div className="flex items-center gap-1">
                       <span className="text-[11px] text-stone-500 font-medium">Qty:</span>
                       <input
-                        type="number"
-                        min="1"
+                        type="number" min="0"
                         step="any"
                         value={newHardwareQty}
                         onChange={(e) => setNewHardwareQty(e.target.value)}
@@ -1949,29 +1964,12 @@ export function RecipeBuilderMatrix({
                         (e.target as HTMLImageElement).src = "/logo.svg";
                       }}
                     />
-                    {isUploading["__primary__"] && (
-                      <div className="absolute inset-0 bg-stone-900/60 flex items-center justify-center text-white text-xs font-bold">
-                        ⏳
-                      </div>
-                    )}
+                    
                   </div>
 
                   <div className="flex-1 space-y-2 w-full">
                     <div className="flex items-center gap-2">
-                      <label className="px-3 py-1.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-bold cursor-pointer transition-colors shadow-2xs inline-flex items-center gap-1.5">
-                        <span>📸</span>
-                        <span>{editPrimaryImage ? "Change Picture" : "Upload Picture"}</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) handleFileUpload("__primary__", file);
-                          }}
-                        />
-                      </label>
-                      <span className="text-[11px] text-stone-400">JPG, PNG, WebP (auto-compressed)</span>
+                      <span className="text-[11px] text-stone-500 font-bold">Use direct image URLs (e.g. Cloudinary)</span>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -2041,11 +2039,7 @@ export function RecipeBuilderMatrix({
                               ) : (
                                 <span className="text-stone-300 text-lg">📷</span>
                               )}
-                              {isUploading[varKey] && (
-                                <div className="absolute inset-0 bg-stone-900/60 flex items-center justify-center text-white text-[10px] font-bold">
-                                  ⏳
-                                </div>
-                              )}
+                              
                             </div>
 
                             {/* Option Name & URL Field */}
@@ -2069,23 +2063,7 @@ export function RecipeBuilderMatrix({
                               </div>
 
                               <div className="flex items-center gap-2">
-                                <label className="px-2.5 py-1 rounded-md bg-stone-200 hover:bg-stone-300 text-stone-800 text-[11px] font-bold cursor-pointer transition-colors shrink-0 inline-flex items-center gap-1 shadow-2xs">
-                                  <span>{isUploading[varKey] ? "⏳" : "📁"}</span>
-                                  <span>Upload</span>
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="hidden"
-                                    disabled={isUploading[varKey]}
-                                    onClick={(e) => {
-                                      (e.target as HTMLInputElement).value = "";
-                                    }}
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      if (file) handleFileUpload(varKey, file);
-                                    }}
-                                  />
-                                </label>
+                                
                                 <input
                                   type="text"
                                   value={photoUrlStr}
