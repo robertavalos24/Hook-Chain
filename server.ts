@@ -16,7 +16,7 @@ import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
 import { initializeApp as initFirebaseApp, getApps as getFirebaseApps, getApp as getFirebaseApp } from "firebase/app";
-import { getFirestore as getClientDb, doc, runTransaction, collection, setDoc, getDocs, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
+import { getFirestore as getClientDb, doc, runTransaction, collection, setDoc, getDocs, getDoc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
 
 dotenv.config();
 
@@ -189,6 +189,52 @@ async function saveStoredDatabase(data: any, makeBackup = true) {
     return false;
   }
 }
+
+// Single Source of Truth for App Version (Firebase)
+async function fetchAppVersion() {
+  try {
+    const db = getFirestoreInstance();
+    if (db) {
+      const configRef = doc(db, "settings", "config");
+      const snap = await getDoc(configRef);
+      if (snap.exists() && snap.data().version) {
+        return snap.data().version;
+      }
+    }
+  } catch (err) {
+    console.error("Failed to fetch app version from Firebase:", err);
+  }
+  return "v1.0.5"; // Fallback
+}
+
+app.get("/api/config/version.js", async (req, res) => {
+  const version = await fetchAppVersion();
+  res.type('application/javascript');
+  res.send(`window.HC_APP_VERSION = ${JSON.stringify(version)};`);
+});
+
+app.get("/api/config/version", async (req, res) => {
+  const version = await fetchAppVersion();
+  res.json({ success: true, version });
+});
+
+app.post("/api/config/version", async (req, res) => {
+  try {
+    const { version } = req.body;
+    if (!version) return res.status(400).json({ success: false, error: "Version required" });
+    
+    const db = getFirestoreInstance();
+    if (db) {
+      const configRef = doc(db, "settings", "config");
+      await setDoc(configRef, { version, lastUpdated: new Date().toISOString() }, { merge: true });
+      res.json({ success: true, version });
+    } else {
+      res.status(500).json({ success: false, error: "Firebase DB not initialized" });
+    }
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 app.get("/api/db/state", async (req, res) => {
   const data = await getStoredDatabase();
@@ -949,19 +995,6 @@ app.post('/api/create-checkout-session', async (req, res) => {
     
     const firstItem = items[0];
     const origin = req.headers.origin || 'http://localhost:3000';
-
-    if (isTestMode) {
-      const testOrderId = `test_st_${Date.now().toString(36)}`;
-      const redirectUrl = successUrl || `${origin}/customer/checkout/success?test_mode=1&simulation=1&order_ref=${testOrderId}&item=${encodeURIComponent(firstItem.name || 'Handcrafted Bag')}`;
-      
-      return res.json({
-        url: redirectUrl,
-        orderId: testOrderId,
-        isSandboxTest: true,
-        message: "Stripe Sandbox Test Mode: Order processed in test simulation. No real money or card was charged."
-      });
-    }
-
     const stripe = getStripe();
     if (!stripe) {
       return res.status(200).json({ error: 'Stripe payments are temporarily disabled.' });
@@ -1384,24 +1417,7 @@ interface RecentSquareSale {
   syncedToClient?: boolean;
 }
 
-const recentSquareSales: RecentSquareSale[] = [
-  {
-    id: 'sq_init_1',
-    transactionId: 'sq_pos_tx_9921a',
-    source: 'square_pos',
-    timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
-    marketName: 'Westside Artisan Makers Market',
-    bagName: 'The Chelsea Oval Tote',
-    amount: 110,
-    quantity: 1,
-    tenderType: 'SQUARE_TAP',
-    customerName: 'Booth Shopper',
-    customerEmail: 'market.shopper@example.com',
-    note: 'Sage Velvet Cord with Brass Swivel Clasps',
-    inventoryDeducted: true,
-    syncedToClient: true
-  }
-];
+const recentSquareSales: RecentSquareSale[] = [];
 
 // Check Square credentials status
 app.get("/api/square/status", async (req, res) => {
@@ -1992,54 +2008,6 @@ app.delete('/api/square/recent-sales/:id', (req, res) => {
   res.status(404).json({ error: 'Sale not found' });
 });
 
-// Endpoint to simulate or manually log a Square POS market purchase
-app.post('/api/square/simulate-sale', (req, res) => {
-  try {
-    const { 
-      bagName, 
-      amount, 
-      quantity = 1, 
-      marketId, 
-      marketName, 
-      tenderType = 'CARD', 
-      customerName = 'Market Shopper (Square POS)', 
-      customerEmail = '', 
-      note = '' 
-    } = req.body;
-
-    if (!bagName) {
-      return res.status(400).json({ error: 'bagName is required' });
-    }
-
-    const newSale: RecentSquareSale = {
-      id: `sim_sale_${Date.now()}`,
-      transactionId: `sq_pos_tx_${Math.random().toString(36).substring(2, 8)}`,
-      source: 'manual_market_sale',
-      timestamp: new Date().toISOString(),
-      marketId,
-      marketName: marketName || 'Local Vendor Market',
-      bagName,
-      amount: Number(amount) || 95,
-      quantity: Number(quantity) || 1,
-      tenderType,
-      customerName,
-      customerEmail,
-      note: note || `Purchased at ${marketName || 'Vendor Market'} via Square POS`,
-      inventoryDeducted: true
-    };
-
-    recentSquareSales.unshift(newSale);
-    if (recentSquareSales.length > 50) recentSquareSales.pop();
-
-    res.json({
-      success: true,
-      message: `Square POS sale recorded: ${bagName} ($${newSale.amount}). Inventory deducted.`,
-      sale: newSale
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
 
 // Get recent Square market sales
 app.get('/api/square/recent-sales', (req, res) => {
@@ -2132,34 +2100,91 @@ app.post("/api/donate-ready-made", async (req, res) => {
       return res.json({ success: true, message: "Donation processed locally." });
     }
 
-    // 1. Decrement Finished Inventory (Bypass Materials)
     const itemRef = doc(db, "materials", itemId); // Ready-made items are currently stored alongside materials
+    const bkRef = doc(collection(db, "bookkeeping"));
+    const orderRef = doc(collection(db, "orders"));
+
+    const timestamp = new Date().toISOString();
+
+    // 1. Atomic Firestore Transaction
     await runTransaction(db, async (transaction) => {
       const snap = await transaction.get(itemRef);
-      if (snap.exists()) {
-        const data = snap.data();
-        if (data.stock !== undefined) {
-          transaction.update(itemRef, { stock: Math.max(0, data.stock - quantity) });
-        }
+      if (!snap.exists()) {
+        throw new Error("Item not found");
       }
+
+      const data = snap.data();
+      if (data.stock !== undefined) {
+        transaction.update(itemRef, { stock: Math.max(0, data.stock - quantity) });
+      }
+
+      // Create Bookkeeping Document
+      transaction.set(bkRef, {
+        id: bkRef.id,
+        createdAt: timestamp,
+        date: timestamp.split('T')[0], // YYYY-MM-DD
+        description: `Donation: ${quantity}x ${itemName} to ${eventName || "General Donation"}`,
+        amount: Number(retailValue) * Number(quantity),
+        totalBill: Number(retailValue) * Number(quantity),
+        eventName: eventName || "General Donation",
+        itemName: itemName,
+        quantity: Number(quantity),
+        retailValue: Number(retailValue) * Number(quantity),
+        receiptStatus: "Completed",
+        category: "donation", // MUST BE LOWERCASE for UI filter
+        type: "donation"
+      });
+
+      // Create Orders Document (Zero-revenue donation log)
+      transaction.set(orderRef, {
+        id: orderRef.id,
+        status: "Donated", // Replaces Unpaid and Complete
+        orderType: "DONATION",
+        items: [{ id: itemId, name: itemName, quantity: Number(quantity) }],
+        recipeId: itemName, // Item model
+        yarnColorName: "Donation",
+        totalPrice: 0,
+        customPrice: 0, // Price should be 0
+        retailValue: Number(retailValue) * Number(quantity),
+        createdAt: timestamp,
+        date: timestamp,
+        customerName: eventName || "General Donation", // Customer name is market/event
+        customerContact: "Donation",
+        deliveryMethod: "pickup",
+        eventName: eventName || "General Donation",
+        notes: `Donation Receipt:\nItem: ${itemName} (x${quantity})\nRetail Value: $${(Number(retailValue) * Number(quantity)).toFixed(2)}`
+      });
     });
 
-    // 2. Bookkeeping Logging
-    const bkRef = doc(collection(db, "bookkeeping"));
-    await setDoc(bkRef, {
-      createdAt: new Date().toISOString(),
-      eventName: eventName || "General Donation",
-      itemName: itemName,
-      quantity: Number(quantity),
-      retailValue: Number(retailValue) * Number(quantity),
-      receiptStatus: "Pending",
-      type: "donation"
-    });
+    // 2. Isolated Secondary Webhook Fallback
+    try {
+      const sheetsWebhook = process.env.GOOGLE_SHEETS_WEBHOOK_URL;
+      if (sheetsWebhook) {
+        // We do not await this to strictly avoid blocking the response, 
+        // or we await it but catch errors inside. Awaiting with catch is safer for cloud functions.
+        await fetch(sheetsWebhook, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            event: "DONATION",
+            itemName: itemName,
+            quantity: Number(quantity),
+            retailValue: Number(retailValue) * Number(quantity),
+            timestamp: timestamp,
+            eventName: eventName || "General Donation"
+          })
+        }).catch((e: any) => {
+          console.warn("Google Sheets webhook fetch caught rejection:", e);
+        });
+      }
+    } catch (webhookErr) {
+      console.warn("Google Sheets webhook failed, but Firebase write succeeded:", webhookErr);
+    }
 
-    res.json({ success: true, message: "Donation logged and inventory decremented." });
-  } catch (err) {
-    console.error("Donation Error:", err); console.error("Donation Error:", err);
-    res.status(500).json({ error: "Failed to process donation" });
+    res.json({ success: true, message: "Donation logged and inventory decremented atomically." });
+  } catch (err: any) {
+    console.error("Donation Transaction Error:", err);
+    res.status(500).json({ error: "Failed to process donation: " + err.message });
   }
 });
 

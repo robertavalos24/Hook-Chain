@@ -61,7 +61,7 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
       m.retailType !== "ready-made"
     );
     if (mat) {
-      return Number(mat.cost || mat.unitCost || 0) + Number(mat.retailSurcharge || mat.premiumSurcharge || mat.priceDelta || 0);
+      return parseFloat(String(mat.cost || mat.unitCost || 0)) + parseFloat(String(mat.retailSurcharge || mat.premiumSurcharge || mat.priceDelta || 0));
     }
     return fallback;
   };
@@ -192,13 +192,13 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
     }
 
     // Material Add-Ons
-    const yarnDelta = Number(activeYarn?.cost || activeYarn?.unitCost || activeYarn?.retailSurcharge || activeYarn?.premiumSurcharge || activeYarn?.priceDelta || 0);
+    const yarnDelta = parseFloat(String(activeYarn?.cost || activeYarn?.unitCost || activeYarn?.retailSurcharge || activeYarn?.premiumSurcharge || activeYarn?.priceDelta || 0));
     let strapDelta = customerHandleStyles.find(s => s.id === selectedStrap)?.surcharge || 0;
     
     if (selectedHandleYarnId) {
        const handleYarn = availableYarns.find(y => y.id === selectedHandleYarnId);
        if (handleYarn) {
-         const handleSurcharge = Number(handleYarn.cost || handleYarn.unitCost || handleYarn.retailSurcharge || handleYarn.premiumSurcharge || handleYarn.priceDelta || 0);
+         const handleSurcharge = parseFloat(String(handleYarn.cost || handleYarn.unitCost || handleYarn.retailSurcharge || handleYarn.premiumSurcharge || handleYarn.priceDelta || 0));
          strapDelta += Math.ceil(handleSurcharge * 0.5);
        }
     }
@@ -216,7 +216,7 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
       m.retailType !== "ready-made"
     );
     if (mat) {
-      return Number(mat.cost || mat.unitCost || 0) + Number(mat.retailSurcharge || mat.premiumSurcharge || mat.priceDelta || 0);
+      return parseFloat(String(mat.cost || mat.unitCost || 0)) + parseFloat(String(mat.retailSurcharge || mat.premiumSurcharge || mat.priceDelta || 0));
     }
     return fallback;
   };
@@ -230,7 +230,7 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderProps> = ({
     }
     
     const safeMaterialCosts = yarnDelta + strapDelta + hardwareDelta + embellishmentDelta + variationDelta;
-    const safeSurcharge = activeRecipe?.surcharge ? parseFloat(String(activeRecipe.surcharge)) || 0 : 0;
+    const safeSurcharge = activeRecipe?.surcharge ? (parseFloat(String(activeRecipe.surcharge)) || 0) : 0;
     const totalPrice = safeBasePrice + safeMaterialCosts + safeSurcharge;
     const depositAmount = Math.round(totalPrice * 0.5);
     const balanceAmount = totalPrice - depositAmount;

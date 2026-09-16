@@ -11,6 +11,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   const [activeTab, setActiveTab] = useState("general");
   const [isSaving, setIsSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  
+  const [appVersion, setAppVersion] = useState<string>((window as any).HC_APP_VERSION || "v1.0.5");
 
   // General Defaults
   const [storeName, setStoreName] = useState("Hook & Chain");
@@ -207,6 +209,15 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     } catch (err) {
       console.error(err);
     }
+    
+    // Fetch global config
+    fetch("/api/config/version")
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && d.version) setAppVersion(d.version);
+      })
+      .catch(console.warn);
+      
   }, []);
 
   const handleSelectDefaultBaseBag = (modelName: string) => {
@@ -262,6 +273,13 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
       window.dispatchEvent(new CustomEvent("hc_default_base_bag_changed", { detail: defaultBaseBag }));
       window.dispatchEvent(new CustomEvent("hc_settings_updated", { detail: { standardShippingFee, freeShippingThreshold, preferredCarrier, defaultBaseBag } }));
+
+      // Save App Version to Backend
+      fetch("/api/config/version", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: appVersion })
+      }).catch(console.warn);
 
       setIsSaving(false);
       setToast("All settings & fulfillment rules saved successfully!");
@@ -1167,6 +1185,28 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                 {/* 6. SYSTEM BACKUP TAB */}
                 {activeTab === "system" && (
                   <div className="space-y-6 animate-fadeIn">
+                    <h3 className="text-lg font-black text-stone-900">System Configuration</h3>
+                    
+                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-stone-50 border border-stone-200 rounded-xl">
+                        <div>
+                          <div className="font-bold text-stone-900 text-sm flex items-center gap-1.5">
+                            Global App Version
+                          </div>
+                          <div className="text-xs text-stone-500 mt-1">
+                            This version is visible in your dashboard. It syncs with your Firebase config.
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value={appVersion}
+                          onChange={(e) => setAppVersion(e.target.value)}
+                          className="w-24 px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-bold text-center shrink-0"
+                          placeholder="e.g. v1.0.5"
+                        />
+                      </div>
+                    </div>
+
                     <h3 className="text-lg font-black text-stone-900">System Backup & Recovery</h3>
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-stone-50 border border-stone-200 rounded-xl">
