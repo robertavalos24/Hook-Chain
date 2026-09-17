@@ -641,7 +641,7 @@ export function RecipeBuilderMatrix({
         recipe.name.toLowerCase().includes("chelsea") ? ["Top Handles", "Shoulder Straps", "Rolled Handles"] : []
       ));
 
-      const primaryMat = recipe.materials?.find(m => m.materialId.includes("yarn") || m.notes?.toLowerCase().includes("cord"));
+      const primaryMat = recipe.materials?.find(m => m.materialId.includes("yarn") || m.notes?.toLowerCase().includes("cord") || m.notes?.toLowerCase().includes("skein") || materialsMap.get(m.materialId)?.category === "Yarn");
       if (primaryMat) {
         setEditBaselineYarnId(primaryMat.materialId);
         setEditBaselineSkeins(typeof primaryMat.quantity === "number" ? primaryMat.quantity : parseFloat(String(primaryMat.quantity || 2.0)) || 2.0);
@@ -652,7 +652,7 @@ export function RecipeBuilderMatrix({
 
       // Load hardware and notion materials, preserving or defaulting isIncluded
       const nonYarnMats = (recipe.materials || []).filter(
-        (m) => !m.materialId.includes("yarn") && !m.notes?.toLowerCase().includes("cord")
+        (m) => !(m.materialId.includes("yarn") || m.notes?.toLowerCase().includes("cord") || m.notes?.toLowerCase().includes("skein") || materialsMap.get(m.materialId)?.category === "Yarn")
       ).map((m) => ({
         ...m,
         // If material mentions frame or is purse frame, or already marked isIncluded, default to true
@@ -670,12 +670,12 @@ export function RecipeBuilderMatrix({
     }
   };
 
-  // Create a brand new Master Bag Silhouette Recipe
+  // Create a brand new Master Recipe
   const handleAddNewRecipe = () => {
     const newId = "recipe-custom-" + Date.now();
     const blankRecipe: RecipeItem = {
       id: newId,
-      name: "New Bag Silhouette",
+      name: "New Master Recipe",
       category: "Bags",
       collection: "Artisan Studio",
       difficulty: "Intermediate",
@@ -915,7 +915,40 @@ export function RecipeBuilderMatrix({
       }
     }
 
+    
     // 2. Propagate to AppContext and Firestore backend
+    if (updatedRecipe.category === "Handle" || updatedRecipe.category === "Strap") {
+      fetch("/api/variations")
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && data.data) {
+            const existing = data.data.find((v: any) => v.name.toLowerCase() === updatedRecipe.name.toLowerCase());
+            if (existing) {
+              fetch(`/api/variations/${existing.id}`, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  surcharge: parseFloat(String(updatedRecipe.surcharge || 0)) || 0,
+                  imageUrl: updatedRecipe.imageUrl || null
+                })
+              }).catch(err => console.error("Auto-sync update failed", err));
+            } else {
+              fetch("/api/variations", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  name: updatedRecipe.name,
+                  surcharge: parseFloat(String(updatedRecipe.surcharge || 0)) || 0,
+                  isActive: true,
+                  imageUrl: updatedRecipe.imageUrl || null
+                })
+              }).catch(err => console.error("Auto-sync create failed", err));
+            }
+          }
+        }).catch(err => console.error("Auto-sync load failed", err));
+    }
+
+    // Propagate to AppContext
     if (!found && onAddRecipe) {
       try {
         onAddRecipe(updatedRecipe);
@@ -1106,8 +1139,8 @@ export function RecipeBuilderMatrix({
         const matObj = materialsMap.get(m.materialId) || materialsMap.get(m.materialId.toLowerCase());
         const qty = typeof m.quantity === "number" ? m.quantity : parseFloat(String(m.quantity || 0)) || 0;
         const unitCost = matObj
-          ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || matObj.unitPrice || 0)) || 0)
-          : (m.materialId.includes("yarn") ? 7.50 : 3.50);
+          ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || matObj.unitCost || matObj.unitPrice || 0)) || 0)
+          : (m.materialId.includes("yarn") || m.notes?.toLowerCase().includes("skein") ? 7.50 : 3.50);
 
         const currentStock = matObj
           ? (typeof matObj.currentStock === "number" ? matObj.currentStock : parseFloat(String(matObj.currentStock || matObj.quantity || 0)) || 0)
@@ -1253,10 +1286,10 @@ export function RecipeBuilderMatrix({
           <button
             onClick={handleAddNewRecipe}
             className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-800 hover:bg-amber-900 text-white transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
-            title="Create a new base bag silhouette recipe"
+            title="Create a new master recipe"
           >
             <span>➕</span>
-            <span>New Base Bag Recipe</span>
+            <span>New Master Recipe</span>
           </button>
           <button
             onClick={() => setShowTagManager(true)}
@@ -1503,12 +1536,12 @@ export function RecipeBuilderMatrix({
                   <span>🎨</span>
                   <span>
                     {editingRecipe.id?.startsWith("recipe-custom-")
-                      ? `Create New Master Bag Recipe: ${editName || "Untitled"}`
+                      ? `Create New Master Recipe: ${editName || "Untitled"}`
                       : `Master Recipe & Variation Photos: ${editingRecipe.name}`}
                   </span>
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  Configure the master silhouette, baseline skein consumption, and photos for each variation.
+                  Configure the master design, baseline skein consumption, and photos.
                 </p>
               </div>
               <button
@@ -1547,7 +1580,7 @@ export function RecipeBuilderMatrix({
                   </select>
                 </div>
                                 <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">Base Retail Price ($)</label>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">{editCategory === "Handle" || editCategory === "Accessories" ? "Standalone Retail Price ($)" : "Base Retail Price ($)"}</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1558,7 +1591,7 @@ export function RecipeBuilderMatrix({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">Retail Surcharge ($)</label>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">{editCategory === "Handle" || editCategory === "Accessories" ? "Commission Add-on Surcharge ($)" : "Retail Surcharge ($)"}</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1769,7 +1802,7 @@ export function RecipeBuilderMatrix({
                     editMaterials.map((spec, idx) => {
                       const matObj = materialsMap.get(spec.materialId) || materialsMap.get(spec.materialId.toLowerCase());
                       const unitCost = matObj
-                        ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || matObj.unitPrice || 0)) || 0)
+                        ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || matObj.unitCost || matObj.unitPrice || 0)) || 0)
                         : 3.50;
                       const displayName = matObj ? matObj.name : (spec.notes || spec.materialId);
                       const isIncluded = spec.isIncluded !== false;

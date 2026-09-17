@@ -213,6 +213,21 @@ app.get("/api/config/version.js", async (req, res) => {
   res.send(`window.HC_APP_VERSION = ${JSON.stringify(version)};`);
 });
 
+
+app.get("/api/config/square", async (req, res) => {
+  try {
+    const config = await getSquareConfig();
+    res.json({
+      success: true,
+      locationId: config.locationId,
+      environment: config.env,
+      applicationId: process.env.SQUARE_APPLICATION_ID || ""
+    });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to load Square config" });
+  }
+});
+
 app.get("/api/config/version", async (req, res) => {
   const version = await fetchAppVersion();
   res.json({ success: true, version });
@@ -233,6 +248,48 @@ app.post("/api/config/version", async (req, res) => {
     }
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+
+app.get("/api/materials", async (req, res) => {
+  try {
+    const db = await getStoredDatabase();
+    res.json({ success: true, data: db.materials || [] });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch materials" });
+  }
+});
+
+app.get("/api/bags", async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    if (db) {
+      const snapshot = await getDocs(collection(db, "materials"));
+      const materials = [];
+      snapshot.forEach(doc => {
+        materials.push({ id: doc.id, ...doc.data() });
+      });
+      const bags = materials.filter(m => m.retailType === "ready-made" || m.retailType === "bag" || m.category === "Ready-Made Items" || m.category === "Ready-Made" || m.category === "Ready-Made Bags");
+      return res.json({ success: true, data: bags });
+    } else {
+      const localDb = await getStoredDatabase();
+      const materials = localDb.materials || [];
+      const bags = materials.filter(m => m.retailType === "ready-made" || m.retailType === "bag" || m.category === "Ready-Made Items" || m.category === "Ready-Made" || m.category === "Ready-Made Bags");
+      return res.json({ success: true, data: bags });
+    }
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch bags" });
+  }
+});
+
+
+app.get("/api/markets", async (req, res) => {
+  try {
+    const db = await getStoredDatabase();
+    res.json({ success: true, data: db.markets || [] });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch markets" });
   }
 });
 
@@ -1346,7 +1403,7 @@ app.put("/api/variations/:id", async (req, res) => {
     if (!db) return res.status(500).json({ error: "No DB" });
 
     const docRef = doc(db, "commissionVariations", id);
-    const updateData = {};
+    const updateData: Record<string, any> = {};
     if (name !== undefined) updateData.name = String(name);
     if (surcharge !== undefined) updateData.surcharge = Number(surcharge);
     if (isActive !== undefined) updateData.isActive = Boolean(isActive);
@@ -1382,7 +1439,7 @@ async function getSquareConfig() {
   const activeEnv = await getActiveEnvironment();
   const accessToken = process.env.SQUARE_ACCESS_TOKEN?.trim();
   const locationId = process.env.SQUARE_LOCATION_ID?.trim();
-  const env = activeEnv === "test" ? "sandbox" : (process.env.SQUARE_ENVIRONMENT || 'sandbox').toLowerCase();
+  const env = activeEnv === "test" ? "sandbox" : (process.env.SQUARE_ENVIRONMENT || 'production').toLowerCase();
   const baseUrl = env === 'production' 
     ? 'https://connect.squareup.com' 
     : 'https://connect.squareupsandbox.com';
@@ -2087,6 +2144,177 @@ app.post("/api/parse-invoice", async (req, res) => {
   // ==========================================
 // Donation Logic (Ready-Made)
 // ==========================================
+
+
+app.post("/api/pos/invoice", async (req, res) => {
+  try {
+    const { orderDetails, gateway } = req.body; // gateway = "stripe" or "square"
+    if (!orderDetails || !gateway) {
+      return res.status(400).json({ error: "Missing orderDetails or gateway" });
+    }
+
+    const db = getFirestoreInstance();
+    if (!db) {
+      return res.status(500).json({ error: "Database not connected." });
+    }
+
+    // Write to Firestore as Pending_Payment
+    const orderId = orderDetails.id || `comm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const orderRef = doc(db, "orders", orderId);
+    
+    // Determine the invoice link
+    let invoiceUrl = "";
+    const origin = req.headers.origin || 'http://localhost:3000';
+    const successUrl = `${origin}/?status=order_confirmed&order_id=${orderId}`;
+    const cancelUrl = `${origin}/?status=cancelled`;
+
+    if (gateway === "stripe") {
+      const stripe = getStripe();
+      if (!stripe) throw new Error("Stripe is not configured.");
+      const session = await stripe.checkout.sessions.create({
+        line_items: [{
+          price_data: {
+            currency: 'usd',
+            product_data: { name: orderDetails.variation || orderDetails.baseModel || "Custom Commission" },
+            unit_amount: Math.round(orderDetails.amount * 100),
+          },
+          quantity: 1,
+        }],
+        mode: 'payment',
+        payment_method_types: ['card', 'klarna', 'afterpay_clearpay'],
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+        metadata: { orderId }
+      });
+      invoiceUrl = session.url;
+    } else if (gateway === "square") {
+      // Use existing internal Square link fetcher logic if needed, or implement Square link API
+      const config = await getSquareConfig();
+      if (!config.accessToken || !config.locationId) throw new Error("Square is not configured.");
+      
+      const response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${config.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          idempotency_key: `pos_inv_${orderId}`,
+          order: {
+            location_id: config.locationId,
+            line_items: [{
+              name: orderDetails.variation || orderDetails.baseModel || "Custom Commission",
+              quantity: "1",
+              base_price_money: { amount: Math.round(orderDetails.amount * 100), currency: "USD" }
+            }]
+          },
+          checkout_options: { redirect_url: successUrl }
+        })
+      });
+      const data = await response.json();
+      if (data.errors) {
+        throw new Error(data.errors[0].detail);
+      }
+      invoiceUrl = data.payment_link.url;
+    }
+
+    // Now write the pending document
+    await setDoc(orderRef, {
+      ...orderDetails,
+      id: orderId,
+      status: "Pending_Payment",
+      invoiceUrl,
+      gateway,
+      origin: "Studio_POS",
+      createdAt: new Date().toISOString()
+    });
+
+    res.json({ success: true, url: invoiceUrl, orderId });
+  } catch (err) {
+    console.error("Studio POS Invoice Error:", err);
+    res.status(500).json({ error: err.message || "Failed to generate invoice." });
+  }
+});
+
+app.post("/api/pos/checkout", async (req, res) => {
+  try {
+    const { cart, amount, tenderType, marketId, marketName, customerName, customerEmail } = req.body;
+    
+    if (!cart || !Array.isArray(cart) || cart.length === 0) {
+      return res.status(400).json({ error: "Cart is empty or invalid" });
+    }
+
+    const db = getFirestoreInstance();
+    if (!db) {
+      return res.status(500).json({ error: "Database not connected. Cannot process atomic transaction." });
+    }
+
+    const orderId = `pos_order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const timestamp = new Date().toISOString();
+    let decrementedItems = [];
+
+    await runTransaction(db, async (transaction) => {
+      // 1. Verify stock for all items
+      const bagRefs = cart.map(c => doc(db, "materials", c.item.id));
+      const bagSnaps = [];
+      for (const ref of bagRefs) {
+        const snap = await transaction.get(ref);
+        bagSnaps.push(snap);
+      }
+
+      for (let i = 0; i < cart.length; i++) {
+        const c = cart[i];
+        const snap = bagSnaps[i];
+        if (!snap.exists()) {
+          throw new Error(`Item ${c.item.name} not found in inventory.`);
+        }
+        const data = snap.data();
+        const currentStock = typeof data.stock === "number" ? data.stock : 0;
+        if (currentStock < c.quantity) {
+          throw new Error(`Insufficient stock for ${c.item.name}. Available: ${currentStock}`);
+        }
+      }
+
+      // 2. Decrement stock
+      for (let i = 0; i < cart.length; i++) {
+        const c = cart[i];
+        const snap = bagSnaps[i];
+        const data = snap.data();
+        const currentStock = typeof data.stock === "number" ? data.stock : 0;
+        transaction.update(bagRefs[i], { stock: currentStock - c.quantity });
+        decrementedItems.push({ id: c.item.id, name: c.item.name, quantity: c.quantity });
+      }
+
+      // 3. Create Order Document
+      const orderRef = doc(collection(db, "orders"));
+      transaction.set(orderRef, {
+        id: orderId,
+        items: cart.map(c => ({
+          id: c.item.id,
+          name: c.item.name,
+          quantity: c.quantity,
+          price: c.item.retailPrice
+        })),
+        totalAmount: amount,
+        status: "Paid & Complete",
+        origin: "Market_POS",
+        tenderType: tenderType || "CASH",
+        marketId: marketId || null,
+        marketName: marketName || null,
+        customerName: customerName || "Walk-up Customer",
+        customerEmail: customerEmail || "",
+        createdAt: timestamp,
+        updatedAt: timestamp
+      });
+    });
+
+    res.json({ success: true, orderId, decrementedItems, message: "Transaction completed atomically in Firebase." });
+  } catch (err) {
+    console.error("POS Checkout Error:", err);
+    res.status(500).json({ error: err.message || "Failed to process POS checkout" });
+  }
+});
+
 app.post("/api/donate-ready-made", async (req, res) => {
   try {
     const { itemId, itemName, eventName, quantity, retailValue } = req.body;
@@ -2201,7 +2429,10 @@ app.post("/api/donate-ready-made", async (req, res) => {
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { 
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { port: 24678 }
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);

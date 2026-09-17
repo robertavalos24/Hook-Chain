@@ -86,6 +86,8 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
   // Auto-generate listing title
   useEffect(() => {
+    fetch("/api/config/square").then(res=>res.json()).then(data=>{if(data.success) setSquareConfig(data)}).catch(e=>console.error(e));
+
     if (baseModel) {
       let title = baseModel;
       if (yarnId) {
@@ -113,7 +115,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
     }
   }, [baseModel, yarnId, yarns, addonIds, rawMaterials, handleType, handleYarnId]);
 
-  const { defaultSalePrice, cogs } = useMemo(() => {
+  const { defaultSalePrice, cogs, basePrice, totalSurcharges } = useMemo(() => {
     let cost = 0;
     let surcharges = 0;
     
@@ -147,7 +149,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
     });
 
     const calculatedSalePrice = base + surcharges;
-    return { defaultSalePrice: calculatedSalePrice, cogs: cost || (base * 0.3) };
+    return { defaultSalePrice: calculatedSalePrice, cogs: cost || (base * 0.3), basePrice: base, totalSurcharges: surcharges };
   }, [baseModel, yarnId, addonIds, yarns, rawMaterials, handleType, handleYarnId]);
 
   const currentSalePrice = Number(salePrice) || defaultSalePrice;
@@ -534,7 +536,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                   </div>
                   <div className="flex justify-between items-center text-[10px]">
                     <span className="font-bold text-stone-500">Materials:</span>
-                    <span className="font-bold text-stone-700">${Number(totalCosts || 0).toFixed(2)}</span>
+                    <span className="font-bold text-stone-700">${Number(cogs || 0).toFixed(2)}</span>
                   </div>
                   {Number(totalSurcharges || 0) > 0 && (
                   <div className="flex justify-between items-center text-[10px]">
