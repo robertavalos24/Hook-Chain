@@ -171,21 +171,46 @@ export const compressImageFile = (
   });
 };
 
-// Safe record sanitizer: extracts clean string URLs and rejects corrupted or nested objects
+// Safe record sanitizer: extracts clean string URLs and rejects corrupted or nested objects, preserving variation keys even if the photo is not yet linked
 export const cleanPhotosRecord = (input: any): Record<string, string> => {
   const result: Record<string, string> = {};
   if (!input || typeof input !== "object") return result;
 
   for (const [k, v] of Object.entries(input)) {
-    if (!k || k === "variationPhotos" || k === "imageUrl") continue;
-    if (typeof v === "string" && v.trim() !== "") {
-      result[k.trim()] = v.trim();
-    } else if (v && typeof v === "object" && typeof (v as any).url === "string" && (v as any).url.trim() !== "") {
-      result[k.trim()] = (v as any).url.trim();
+    if (!k || k === "variationPhotos" || k === "imageUrl" || k === "__primary__") continue;
+    const cleanKey = k.trim();
+    if (!cleanKey) continue;
+
+    if (typeof v === "string") {
+      result[cleanKey] = v.trim();
+    } else if (v && typeof v === "object" && typeof (v as any).url === "string") {
+      result[cleanKey] = (v as any).url.trim();
+    } else {
+      result[cleanKey] = "";
     }
   }
   return result;
 };
+
+// Known obsolete duplicate recipe IDs that should never be re-introduced
+const OBSOLETE_RECIPE_IDS = new Set([
+  "r1787629292060", // The Sam Clutch $5 placeholder
+  "r1787630717232", // Sam Clutch - No Handle $5 test
+  "r1787635681631", // Sam Clutch w/Nicole Sequins $5 test
+  "r1787650184274", // Sam Clutch w/ Courtney Fringe $5 test
+  "r1787729257298", // Sam Clutch w/Sequins No Handle $5 test
+  "r1787921575043", // Sam Clutch With Handle Sequin Fringe $5 test
+  "r1787923810184", // Sam Clutch No Handle Fringe $5 test
+  "r1787924002319", // Sam Clutch No Handle Fringe Sequins $5 test
+  "r1789684504125", // Duplicate Top Handle
+  "r1789684525775", // Duplicate Top Handle
+  "r1789684535917", // Duplicate Top Handle
+  "r1789684561864", // Duplicate Top Handle
+  "r1789685110242", // Duplicate Top Handle
+  "r1787629183219", // Chelsea - Test
+  "r1787629226507", // Chelsea Mini - Test
+  "r1787632058688", // Nicole - Sequins OLD
+]);
 
 // Master unified recipes for Hook & Chain
 const MASTER_SPEC_RECIPES: RecipeItem[] = [
@@ -207,12 +232,6 @@ const MASTER_SPEC_RECIPES: RecipeItem[] = [
     variationPhotos: {
       "Tight Stitch (Rigid Body)": "/Sam Clutch_beige.jpg",
       "Loose Stitch (Flexible & More Storage)": "/Sam Clutch_soft_beige.jpg",
-      "Tight Stitch - top": "/Sam Clutch_beige.jpg",
-      "Tight Stitch - inlayed": "/Sam Clutch_beige.jpg",
-      "Tight Stitch - none": "/Sam Clutch_beige.jpg",
-      "Loose Stitch - top": "/Sam Clutch_soft_beige.jpg",
-      "Loose Stitch - inlayed": "/Sam Clutch_soft_beige.jpg",
-      "Loose Stitch - none": "/Sam Clutch_soft_beige.jpg",
     },
     baselineSkeinsByVariation: {
       "Tight Stitch (Rigid Body)": 2.0,
@@ -421,24 +440,20 @@ export function RecipeBuilderMatrix({
     // Merge in any custom pricing, notes, materials, pictures from user recipes
     source.forEach((item) => {
       if (!item || !item.name) return;
+      if (item.id && OBSOLETE_RECIPE_IDS.has(item.id)) return;
       const lower = item.name.toLowerCase();
-      if (lower.includes("test") || lower.includes("old")) return;
+      if (lower.includes("test") || lower.includes("old") || lower.includes("$5")) return;
 
       if (lower.includes("sam") || lower.includes("clutch")) {
         const existing = masterMap.get("The Sam Clutch") || MASTER_SPEC_RECIPES[0];
         const isMasterOrMain = item.isMasterRecipe || item.name === "The Sam Clutch" || item.name === "Sam Clutch";
-        const existingPhotos = existing.variationPhotos || {};
-        const itemPhotos = item.variationPhotos || {};
 
-        const mergedPhotos = {
-          ...existingPhotos,
-          ...itemPhotos,
-        };
-        if (!mergedPhotos["Tight Stitch (Rigid Body)"]) {
-          mergedPhotos["Tight Stitch (Rigid Body)"] = item.imageUrl || existing.imageUrl || "/Sam Clutch_beige.jpg";
-        }
-        if (!mergedPhotos["Loose Stitch (Flexible & More Storage)"]) {
-          mergedPhotos["Loose Stitch (Flexible & More Storage)"] = "/Sam Clutch_soft_beige.jpg";
+        // Prioritize explicit user variationPhotos without re-injecting deleted variations
+        let finalPhotos: Record<string, string>;
+        if (item.variationPhotos && typeof item.variationPhotos === "object" && Object.keys(item.variationPhotos).length > 0) {
+          finalPhotos = cleanPhotosRecord(item.variationPhotos);
+        } else {
+          finalPhotos = cleanPhotosRecord(existing.variationPhotos);
         }
 
         const primaryImage = (isMasterOrMain && item.imageUrl) ? item.imageUrl : (existing.imageUrl || "/Sam Clutch_beige.jpg");
@@ -451,21 +466,18 @@ export function RecipeBuilderMatrix({
           retailPrice: isMasterOrMain ? (item.retailPrice || existing.retailPrice) : existing.retailPrice,
           tags: (isMasterOrMain && item.tags && item.tags.length > 0) ? item.tags : (existing.tags || ["Wrist Straps", "Top Handles"]),
           imageUrl: primaryImage,
-          variationPhotos: mergedPhotos,
+          variationPhotos: finalPhotos,
         });
       } else if (lower.includes("chelsea")) {
         const existing = masterMap.get("The Chelsea") || MASTER_SPEC_RECIPES[1];
         const isMainChelsea = item.isMasterRecipe || item.name === "Chelsea" || item.name === "The Chelsea";
-        const currentPhotos = (existing.variationPhotos || {});
-        const itemPhotos = (item.variationPhotos || {});
 
-        let miniPhoto = currentPhotos["MINI"] || "/Chelsea MINI_beige.jpg";
-        let doublePhoto = currentPhotos["Double"] || "/Chelsea Double_beige.jpg";
-        let regularPhoto = currentPhotos["Regular"] || "/Chelsea_beige.jpg";
-
-        if (lower.includes("mini") && item.imageUrl) miniPhoto = item.imageUrl;
-        if (lower.includes("double") && item.imageUrl) doublePhoto = item.imageUrl;
-        if (isMainChelsea && item.imageUrl) regularPhoto = item.imageUrl;
+        let finalPhotos: Record<string, string>;
+        if (item.variationPhotos && typeof item.variationPhotos === "object" && Object.keys(item.variationPhotos).length > 0) {
+          finalPhotos = cleanPhotosRecord(item.variationPhotos);
+        } else {
+          finalPhotos = cleanPhotosRecord(existing.variationPhotos);
+        }
 
         masterMap.set("The Chelsea", {
           ...existing,
@@ -475,13 +487,7 @@ export function RecipeBuilderMatrix({
           retailPrice: isMainChelsea ? (item.retailPrice || existing.retailPrice) : existing.retailPrice,
           tags: (isMainChelsea && item.tags && item.tags.length > 0) ? item.tags : (existing.tags || ["Top Handles", "Shoulder Straps", "Rolled Handles"]),
           imageUrl: isMainChelsea ? (item.imageUrl || existing.imageUrl) : (existing.imageUrl || "/Chelsea_beige.jpg"),
-          variationPhotos: {
-            ...currentPhotos,
-            ...itemPhotos,
-            "Regular": itemPhotos["Regular"] || regularPhoto,
-            "MINI": itemPhotos["MINI"] || miniPhoto,
-            "Double": itemPhotos["Double"] || doublePhoto,
-          },
+          variationPhotos: finalPhotos,
         });
       } else {
         if (!masterMap.has(item.name)) {
@@ -490,28 +496,29 @@ export function RecipeBuilderMatrix({
             isMasterRecipe: true,
             tags: item.tags || [],
             imageUrl: item.imageUrl,
-            variationPhotos: item.variationPhotos || {},
+            variationPhotos: item.variationPhotos ? cleanPhotosRecord(item.variationPhotos) : {},
           });
         }
       }
     });
 
-    // Finally, overlay verified user-saved photos from the dedicated photo cache
+    // Dedicated photo cache fallback: only fill if recipe has no variations defined
     Object.entries(photoCache).forEach(([key, cached]) => {
       if (!cached) return;
-      masterMap.forEach((rec, recKey) => {
+      masterMap.forEach((rec) => {
         const isMatch = rec.id === key || rec.name.toLowerCase() === key.toLowerCase() ||
           (key.toLowerCase().includes("clutch") && rec.name.toLowerCase().includes("clutch")) ||
           (key.toLowerCase().includes("chelsea") && rec.name.toLowerCase().includes("chelsea"));
 
         if (isMatch) {
-          if (cached.imageUrl && typeof cached.imageUrl === "string") rec.imageUrl = cached.imageUrl;
+          if (cached.imageUrl && typeof cached.imageUrl === "string" && !rec.imageUrl) {
+            rec.imageUrl = cached.imageUrl;
+          }
           if (cached.variationPhotos && typeof cached.variationPhotos === "object") {
             const cleanFromCache = cleanPhotosRecord(cached.variationPhotos);
-            rec.variationPhotos = {
-              ...cleanPhotosRecord(rec.variationPhotos),
-              ...cleanFromCache,
-            };
+            if (!rec.variationPhotos || Object.keys(rec.variationPhotos).length === 0) {
+              rec.variationPhotos = cleanFromCache;
+            }
           }
         }
       });
@@ -550,7 +557,7 @@ export function RecipeBuilderMatrix({
     return source.filter((m) => m.category === "Yarn" || m.unit === "skeins" || m.name?.toLowerCase().includes("cord") || m.name?.toLowerCase().includes("yarn"));
   }, [materials]);
 
-  // List of hardware, notions, frames, and accessories from workshop materials
+  // List of hardware, notions, frames, and accessories from workshop materials (strictly excluding ready-made bags)
   const availableHardwareMaterials = useMemo(() => {
     let stored: MaterialItem[] = [];
     try {
@@ -559,8 +566,12 @@ export function RecipeBuilderMatrix({
     } catch {}
     const source = (materials && materials.length > 0) ? materials : stored;
     return source.filter((m) => {
-      const isYarn = m.category === "Yarn" || m.unit === "skeins" || m.name?.toLowerCase().includes("cord") || m.name?.toLowerCase().includes("yarn");
-      return !isYarn;
+      const cat = (m.category || "").toLowerCase();
+      const unit = (m.unit || "").toLowerCase();
+      const name = (m.name || "").toLowerCase();
+      const isYarn = cat.includes("yarn") || unit.includes("skein") || name.includes("cord") || name.includes("yarn");
+      const isBagOrReadyMade = cat.includes("ready-made") || cat.includes("ready made") || cat.includes("bag") || unit.includes("bag");
+      return !isYarn && !isBagOrReadyMade;
     });
   }, [materials]);
 
@@ -799,6 +810,24 @@ export function RecipeBuilderMatrix({
     const validPhoto = Object.values(cleanedPhotos).find(u => typeof u === "string" && u.trim() !== "" && !u.includes("logo.svg"));
     const primaryImg = editPrimaryImage || validPhoto || editingRecipe.imageUrl || "/logo.svg";
 
+    // Generate synchronous yarnVariants for order builder and downstream UI
+    const generatedVariants = Object.entries(cleanedPhotos).map(([k, url], idx) => {
+      let skeins = editBaselineSkeins || 2.0;
+      const lowerK = k.toLowerCase();
+      if (lowerK.includes("loose")) skeins = 2.5;
+      if (lowerK.includes("double")) skeins = 4.0;
+      if (lowerK.includes("mini")) skeins = 1.5;
+
+      return {
+        id: `var_${k.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+        name: k,
+        yarnQuantity: skeins,
+        retailPrice: editRetail,
+        isDefault: idx === 0,
+        imageUrl: url || primaryImg,
+      };
+    });
+
     const updatedRecipe: RecipeItem = {
       ...editingRecipe,
       name: editName,
@@ -812,6 +841,7 @@ export function RecipeBuilderMatrix({
       imageUrl: primaryImg,
       tags: editTags,
       variationPhotos: { ...cleanedPhotos },
+      yarnVariants: generatedVariants,
       isMasterRecipe: true,
       materials: [
         { materialId: editBaselineYarnId, quantity: editBaselineSkeins, notes: `Baseline ${editBaselineSkeins} skeins (Customer selects color and tier à la carte)` },
@@ -846,6 +876,7 @@ export function RecipeBuilderMatrix({
             imageUrl: primaryImg,
             tags: editTags,
             variationPhotos: cleanedPhotos,
+            yarnVariants: generatedVariants,
             materials: updatedRecipe.materials,
           };
         }
