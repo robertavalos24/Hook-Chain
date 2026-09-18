@@ -7,7 +7,7 @@ service cloud.firestore {
 
     match /materials/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if true;
       allow update: if isOwner() || (
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock']) &&
         request.resource.data.stock is number &&
@@ -23,12 +23,12 @@ service cloud.firestore {
 
     match /recipes/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if true;
     }
 
     match /bagPatterns/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if true;
     }
 
     match /customers/{document=**} {
@@ -64,20 +64,20 @@ service cloud.firestore {
 
     match /socialPosts/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if true;
     }
 
     match /settings/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if true;
     }
     match /bagPhotos/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if true;
     }
     match /inspiration/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if true;
     }
 
     match /test_orders/{document=**} {

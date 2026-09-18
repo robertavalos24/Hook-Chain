@@ -172,6 +172,14 @@
         }
         
         window.addEventListener("hc_materials_updated", function() { if (isAdmin()) pushToServer(); });
+        var originalSetItem = localStorage.setItem;
+        localStorage.setItem = function(key, value) {
+          originalSetItem.apply(this, arguments);
+          if (key === 'hc_materials' && isAdmin()) {
+            clearTimeout(window._pushTimeout);
+            window._pushTimeout = setTimeout(pushToServer, 1000);
+          }
+        };
         window.addEventListener("storage", function(e) {
            if (e.key === "hc_materials" && isAdmin()) pushToServer();
         });

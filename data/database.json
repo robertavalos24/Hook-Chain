@@ -36,7 +36,8 @@
       "retailPrice": 110,
       "stock": 1,
       "notes": "",
-      "galleryImages": []
+      "galleryImages": [],
+      "lowStockThreshold": 5
     },
     {
       "id": "m1787627949367",
@@ -48,9 +49,9 @@
       "category": "Hardware",
       "lowStockThreshold": 5,
       "yarnType": "N/A",
-      "premiumSurcharge": 0,
-      "brandPremium": 0,
-      "retailSurcharge": 40,
+      "premiumSurcharge": 5,
+      "brandPremium": 5,
+      "retailSurcharge": 5,
       "link": "https://www.amazon.com/dp/B07HBT51J5?ref=ppx_yo2ov_dt_b_fed_asin_title",
       "purchasePackageType": "pack",
       "packageQuantity": 4,
@@ -71,7 +72,10 @@
       "purchasePackageType": "pair",
       "packageQuantity": 2,
       "packagePrice": 10.81,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "premiumSurcharge": 0,
+      "brandPremium": 0,
+      "retailSurcharge": 0
     },
     {
       "id": "m1787630454183",
@@ -340,7 +344,8 @@
           "name": "Purse Frame"
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": []
     },
     {
       "id": "m1787892719248",
@@ -379,7 +384,8 @@
           "unitCost": 5.405
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": []
     },
     {
       "id": "m1787896407505",
@@ -409,7 +415,9 @@
           "unit": "skeins"
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "yarnType": "Standard Cotton / Acrylic",
+      "galleryImages": []
     },
     {
       "id": "m1787972994836",
@@ -456,7 +464,10 @@
       "purchasePackageType": "pack",
       "packageQuantity": 4,
       "packagePrice": 10.81,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "premiumSurcharge": 5,
+      "brandPremium": 5,
+      "retailSurcharge": 5
     },
     {
       "id": "m1788160586379",
@@ -515,7 +526,10 @@
           "isRecipeDefault": true
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": [
+        "https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg"
+      ]
     },
     {
       "id": "m1788376853194",
@@ -687,7 +701,8 @@
           "category": "Hardware"
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": []
     },
     {
       "id": "m1788772465104",
@@ -706,7 +721,9 @@
       "purchasePackageType": "pack",
       "packageQuantity": 2,
       "packagePrice": 15,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "gramsPerUnit": 200,
+      "lengthMeters": 70
     },
     {
       "id": "m1788986109167",
@@ -745,7 +762,8 @@
           "materialId": "m1787629080810"
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": []
     },
     {
       "id": "m1789105313338",
@@ -759,7 +777,10 @@
       "brandPremium": 5,
       "retailSurcharge": 5,
       "link": "https://www.amazon.com/YarnArt-Sparkle-Metallic-Amigurumi-Cardigans/dp/B0DHXKV1Y3/ref=sxin_15_pa_sp_search_thematic_sspa?content-id=amzn1.sym.f3ef5b6e-928d-46a7-b777-dc583fd8199d%3Aamzn1.sym.f3ef5b6e-928d-46a7-b777-dc583fd8199d&crid=22GSJMR9WZH70&cv_ct_cx=red%2Bshimmer%2Byarn&keywords=red%2Bshimmer%2Byarn&pd_rd_i=B0DHXKV1Y3&pd_rd_r=1fb0e121-f2e0-429f-a9a1-eadfec28d6e2&pd_rd_w=VZaLp&pd_rd_wg=SEMOP&pf_rd_p=f3ef5b6e-928d-46a7-b777-dc583fd8199d&pf_rd_r=R49VCT16VBX9K234NHAR&qid=1789105157&sbo=RZvfv%2F%2FHxDF%2BO5021pAnSA%3D%3D&sprefix=red%2Bshimmer%2Byarn%2Caps%2C131&sr=1-4-6024b2a3-78e4-4fed-8fed-e1613be3bcce-spons&aref=aG3LcBmgEQ&sp_csd=d2lkZ2V0TmFtZT1zcF9zZWFyY2hfdGhlbWF0aWM&th=1",
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "yarnType": "Standard Cotton / Acrylic",
+      "gramsPerUnit": 25,
+      "lengthMeters": 146
     },
     {
       "id": "m1789107810664",
@@ -824,7 +845,8 @@
           "category": "Hardware"
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": []
     },
     {
       "id": "ready_made_1789433205323",
@@ -863,7 +885,8 @@
           "isRecipeDefault": false
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": []
     },
     {
       "id": "ready_made_1789447572231",
@@ -912,7 +935,8 @@
           "unitCost": 17.04
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": []
     },
     {
       "id": "ready_made_1789447783150",
@@ -961,7 +985,8 @@
           "isRecipeDefault": false
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": []
     },
     {
       "id": "ready_made_1789680120254",
@@ -1010,7 +1035,10 @@
           "name": "Bottom Base"
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": [
+        "https://res.cloudinary.com/k8ue88kp/image/upload/v1789679593/IMG_2392.jpg"
+      ]
     },
     {
       "id": "m1789682786925",
@@ -1116,7 +1144,80 @@
           "quantity": 4
         }
       ],
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "galleryImages": [
+        "https://res.cloudinary.com/k8ue88kp/image/upload/v1789683571/IMG_2395.jpg"
+      ]
+    },
+    {
+      "id": "ready_made_1789684025605",
+      "name": "The Sam Clutch - Black",
+      "unitCost": 20,
+      "stock": 0,
+      "unit": "bags",
+      "category": "Ready-Made Items",
+      "lowStockThreshold": 5,
+      "premiumSurcharge": 20,
+      "brandPremium": 20,
+      "retailSurcharge": 110,
+      "description": "Base Item: The Sam Clutch\nColor/Yarn: Black\nAdditions: Bottom Base, Gold Hardware",
+      "retailType": "bag",
+      "usedMaterials": [
+        {
+          "name": "Black",
+          "id": "yarn-m1788104770887",
+          "materialId": "m1788104770887",
+          "unitCost": 6.5,
+          "category": "Yarn",
+          "isYarn": true,
+          "unit": "skeins",
+          "quantity": 1.8,
+          "isRecipeDefault": true
+        },
+        {
+          "category": "Hardware",
+          "name": "Purse Frame",
+          "unitCost": 5.405,
+          "quantity": 1,
+          "materialId": "m1787629080810",
+          "isRecipeDefault": true,
+          "id": "rec-m1787629080810",
+          "unit": "pieces"
+        },
+        {
+          "id": "rec-m1789107810664",
+          "unit": "sets",
+          "category": "Hardware",
+          "isRecipeDefault": true,
+          "materialId": "m1789107810664",
+          "name": "Bottom Base",
+          "unitCost": 1.26,
+          "quantity": 1
+        },
+        {
+          "unit": "pieces",
+          "quantity": 4,
+          "isRecipeDefault": false,
+          "unitCost": 0.2142,
+          "materialId": "m1789682786925",
+          "category": "Hardware",
+          "id": "custom-m1789682786925-1789684046472",
+          "name": "Gold D-Rings"
+        },
+        {
+          "isRecipeDefault": false,
+          "category": "Hardware",
+          "name": "Gold Rings",
+          "id": "custom-m1789683295951-1789684049851",
+          "unitCost": 0.1947,
+          "quantity": 4,
+          "unit": "pieces",
+          "materialId": "m1789683295951"
+        }
+      ],
+      "variationPhotos": {},
+      "imageUrl": "https://res.cloudinary.com/k8ue88kp/image/upload/v1789265010/IMG_2336.jpg",
+      "galleryImages": []
     }
   ],
   "recipes": [],

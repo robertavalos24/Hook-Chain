@@ -181,7 +181,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
       retailPrice: currentSalePrice,
       stock: stockQty,
       notes,
-      imageUrl: photoUrl || undefined,
+      imageUrl: photoUrl || (galleryUrls.length > 0 ? galleryUrls[0] : undefined),
       galleryImages: galleryUrls.filter(u => u.trim() !== "")
     };
 
@@ -473,8 +473,8 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
             
             <div className="border border-stone-200 rounded-xl overflow-hidden bg-stone-50 shadow-sm">
               <div className="aspect-square bg-stone-200 relative">
-                {photoUrl ? (
-                  <img src={photoUrl} alt="Preview" className="w-full h-full object-cover" />
+                {(photoUrl || galleryUrls[0]) ? (
+                  <img src={photoUrl || galleryUrls[0]} alt="Preview" className="w-full h-full object-cover" />
                 ) : (
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-stone-400 p-6 text-center">
                     <ImageIcon size={32} className="mb-2 opacity-50" />
