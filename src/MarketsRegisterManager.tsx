@@ -202,11 +202,14 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
         cart, cartTotal, isDeposit, customerName, customerEmail, marketId, marketName
       }));
       
+      const receiptNotes = cart.map(item => `${item.quantity}x ${item.name}`).join(", ");
+      
       const parameters = {
         amount_money: {
           amount: Math.round(cartTotal * 100),
           currency_code: "USD"
         },
+        notes: receiptNotes + (isDeposit ? " (Deposit)" : ""),
         callback_url: window.location.origin + window.location.pathname,
         client_id: squareConfig?.applicationId || "sq0idp-YOUR_APP_ID",
         version: "1.3",
@@ -536,10 +539,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
               </div>
             </label>
 
-            <div className="space-y-2 mt-3">
-              <input type="text" value={customerName} onChange={e => setCustomerName(e.target.value)} placeholder="Customer Name (optional)" className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-900 placeholder:text-stone-400" />
-              <input type="email" value={customerEmail} onChange={e => setCustomerEmail(e.target.value)} placeholder="Receipt Email (optional)" className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-900 placeholder:text-stone-400" />
-            </div>
+            
 
             {/* Payment Tender Removed - Strict Square POS */}
 
