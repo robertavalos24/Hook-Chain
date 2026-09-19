@@ -1,6 +1,20 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import ReactDOM from "react-dom/client";
-import { Package, Trash2, Edit2, History } from "lucide-react";
+import { 
+  Package, 
+  Trash2, 
+  Edit2, 
+  History, 
+  Search, 
+  ShoppingCart, 
+  Layers, 
+  Plus, 
+  Minus, 
+  Tag, 
+  Sparkles,
+  ArrowLeft,
+  X 
+} from "lucide-react";
 
 interface BagItem {
   id: string;
@@ -34,6 +48,11 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
   const [editingItem, setEditingItem] = useState<BagItem | null>(null);
   const [isOfflineMode, setIsOfflineMode] = useState(!navigator.onLine);
   const [offlineQueue, setOfflineQueue] = useState<any[]>([]);
+
+  // Mobile & iPad Responsive UX State
+  const [mobileTab, setMobileTab] = useState<"catalog" | "cart">("catalog");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [showQuickAdd, setShowQuickAdd] = useState<boolean>(false);
   
   // Real-time toast notifications
   const showToast = (msg: string) => {
@@ -183,9 +202,17 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
     setCart(prev => prev.map(c => c.item.id === id ? { ...c, quantity: qty } : c));
   };
 
-  const cartSubtotal = cart.reduce((sum, c) => sum + (c.item.retailPrice * c.quantity), 0);
-  const cartTotal = Math.max(0, cartSubtotal - customDiscount);
-  const totalItems = cart.reduce((sum, c) => sum + c.quantity, 0);
+  const cartSubtotal = useMemo(() => {
+    return cart.reduce((sum, c) => sum + (c.item.retailPrice * c.quantity), 0);
+  }, [cart]);
+
+  const cartTotal = useMemo(() => {
+    return Math.max(0, cartSubtotal - customDiscount);
+  }, [cartSubtotal, customDiscount]);
+
+  const totalItems = useMemo(() => {
+    return cart.reduce((sum, c) => sum + c.quantity, 0);
+  }, [cart]);
 
   const handleRingUp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,109 +288,139 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
     showToast(`Updated ${editingItem.name}`);
   };
 
-  const filteredInventory = inventory.filter(item => showOutOfStock || item.stock > 0);
+  const filteredInventory = useMemo(() => {
+    return inventory.filter(item => {
+      const matchesStock = showOutOfStock || item.stock > 0;
+      if (!matchesStock) return false;
+      if (!searchQuery.trim()) return true;
+      return item.name.toLowerCase().includes(searchQuery.trim().toLowerCase());
+    });
+  }, [inventory, showOutOfStock, searchQuery]);
 
   return (
-    <div className="w-full max-w-6xl mx-auto flex flex-col md:flex-row gap-6 p-4 md:p-8 font-sans">
-      {/* Left Column: Register Core */}
-      <div className="flex-1 flex flex-col gap-6">
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-stone-200">
-          <div className="flex justify-between items-start mb-6">
-            <div>
-              <div className="flex items-center gap-3">
-    {onExit && (
-      <button onClick={onExit} className="w-8 h-8 flex items-center justify-center rounded-lg bg-stone-100 hover:bg-stone-200 transition-colors">
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-      </button>
-    )}
-    <h2 className="text-xl font-black text-stone-900 tracking-tight">Studio Point of Sale</h2>
-  </div>
-              <div className="flex items-center gap-3 mt-1">
-                {markets.length > 0 ? (
-                  <select
-                    value={marketId}
-                    onChange={(e) => {
-                      const selected = markets.find(m => String(m.id) === e.target.value);
-                      if (selected) {
-                        setMarketId(selected.id);
-                        setMarketName(selected.name);
-                      }
-                    }}
-                    className="bg-transparent border-b border-stone-300 text-stone-900 font-bold text-sm focus:outline-none focus:border-stone-900 transition-colors w-40 cursor-pointer"
-                  >
-                    {markets.map(m => (
-                      <option key={m.id} value={m.id}>{m.name}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <input 
-                    type="text" 
-                    value={marketName}
-                    onChange={(e) => setMarketName(e.target.value)}
-                    className="bg-transparent border-b border-stone-300 text-stone-500 font-bold text-sm focus:outline-none focus:border-stone-900 transition-colors w-40"
-                  />
-                )}
-                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-widest ${isOfflineMode ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                  {isOfflineMode ? 'Offline Mode' : 'Connected'}
-                </span>
-              </div>
+    <div className="w-full max-w-7xl mx-auto flex flex-col gap-4 p-3 sm:p-5 md:p-8 font-sans pb-24 md:pb-8">
+      {/* Top Header Bar */}
+      <header className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-stone-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          {onExit && (
+            <button 
+              onClick={onExit} 
+              className="w-10 h-10 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-stone-100 hover:bg-stone-200 active:bg-stone-300 text-stone-700 transition-colors"
+              title="Return"
+            >
+              <ArrowLeft size={18} />
+            </button>
+          )}
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-black text-stone-900 tracking-tight">Studio Point of Sale</h2>
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-widest ${isOfflineMode ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                {isOfflineMode ? 'Offline' : 'Online'}
+              </span>
             </div>
-            {cart.length > 0 && (
-              <button
-                onClick={() => setCart([])}
-                className="text-stone-400 hover:text-rose-500 transition-colors"
-                title="Clear Cart"
-              >
-                <Trash2 size={20} />
-              </button>
-            )}
-          </div>
-
-          {/* Current Cart */}
-          <div className="bg-stone-50 rounded-xl border border-stone-200 min-h-[160px] p-4 flex flex-col">
-            {cart.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-stone-400 space-y-2">
-                <Package size={32} className="opacity-20" />
-                <p className="text-sm font-bold">Cart is empty</p>
-              </div>
-            ) : (
-              <div className="flex-1 space-y-3">
-                {cart.map(c => (
-                  <div key={c.item.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-stone-200 shadow-xs">
-                    <div className="flex-1 pr-4 truncate">
-                      <div className="font-bold text-stone-900 truncate text-sm">{c.item.name}</div>
-                      <div className="text-xs text-stone-500">${c.item.retailPrice}</div>
-                    </div>
-                    <div className="flex items-center gap-3 bg-stone-50 p-1 rounded-md">
-                      <button onClick={() => updateCartQuantity(c.item.id, c.quantity - 1)} className="w-7 h-7 flex items-center justify-center bg-white rounded shadow-xs font-bold hover:bg-stone-100 text-stone-600 transition-colors">−</button>
-                      <span className="font-bold text-sm w-4 text-center">{c.quantity}</span>
-                      <button onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} className="w-7 h-7 flex items-center justify-center bg-white rounded shadow-xs font-bold hover:bg-stone-100 text-stone-600 transition-colors">+</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            
-            <div className="mt-4 pt-4 border-t border-stone-200 flex items-end justify-between">
-              <div>
-                <div className="text-[10px] font-bold text-stone-500 uppercase tracking-wider mb-1">Total Due</div>
-                <div className="text-2xl font-black text-stone-900">${cartTotal.toFixed(2)}</div>
-              </div>
-              <button 
-                onClick={() => setIsCheckoutOpen(true)}
-                disabled={cart.length === 0}
-                className="px-6 py-3 rounded-xl bg-stone-900 text-white font-black text-sm shadow-md transition-all active:scale-[0.98] hover:bg-stone-800 disabled:opacity-50 disabled:active:scale-100 disabled:cursor-not-allowed"
-              >
-                Checkout ({totalItems})
-              </button>
+            <div className="flex items-center gap-2 mt-1">
+              {markets.length > 0 ? (
+                <select
+                  value={marketId}
+                  onChange={(e) => {
+                    const selected = markets.find(m => String(m.id) === e.target.value);
+                    if (selected) {
+                      setMarketId(selected.id);
+                      setMarketName(selected.name);
+                    }
+                  }}
+                  className="bg-transparent border-b border-stone-300 text-stone-900 font-bold text-xs sm:text-sm focus:outline-none focus:border-stone-900 transition-colors cursor-pointer py-0.5"
+                >
+                  {markets.map(m => (
+                    <option key={m.id} value={m.id}>{m.name}</option>
+                  ))}
+                </select>
+              ) : (
+                <input 
+                  type="text" 
+                  value={marketName}
+                  onChange={(e) => setMarketName(e.target.value)}
+                  className="bg-transparent border-b border-stone-300 text-stone-700 font-bold text-xs sm:text-sm focus:outline-none focus:border-stone-900 transition-colors py-0.5"
+                />
+              )}
             </div>
           </div>
         </div>
 
-        {/* Quick Add Custom Bag (For un-inventoried items) */}
-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-stone-200">
-          <h3 className="text-xs font-extrabold text-stone-500 uppercase tracking-wider mb-4">Quick Add Custom Item</h3>
-          <form className="flex gap-3" onSubmit={(e) => {
+        {/* Mobile View Toggle & Action Header Buttons */}
+        <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+          {/* Mobile Tab Switcher (Visible strictly on small mobile screens < 768px) */}
+          <div className="flex md:hidden bg-stone-100 p-1 rounded-xl border border-stone-200">
+            <button
+              type="button"
+              onClick={() => setMobileTab("catalog")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all min-h-[36px] ${
+                mobileTab === "catalog" 
+                  ? "bg-white text-stone-950 shadow-xs" 
+                  : "text-stone-500 hover:text-stone-800"
+              }`}
+            >
+              <Layers size={14} />
+              Catalog
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab("cart")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all min-h-[36px] ${
+                mobileTab === "cart" 
+                  ? "bg-white text-stone-950 shadow-xs" 
+                  : "text-stone-500 hover:text-stone-800"
+              }`}
+            >
+              <ShoppingCart size={14} />
+              Cart ({totalItems})
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowQuickAdd(!showQuickAdd)}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors min-h-[44px] ${
+                showQuickAdd 
+                  ? "bg-amber-50 border-amber-300 text-amber-900" 
+                  : "bg-white border-stone-200 text-stone-700 hover:bg-stone-50"
+              }`}
+              title="Custom Item"
+            >
+              <Plus size={14} />
+              <span className="hidden sm:inline">Custom Item</span>
+            </button>
+            {cart.length > 0 && (
+              <button
+                onClick={() => setCart([])}
+                className="w-10 h-10 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-stone-100 hover:bg-rose-50 text-stone-400 hover:text-rose-600 transition-colors"
+                title="Clear Cart"
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Quick Add Custom Item Collapsible Panel */}
+      {showQuickAdd && (
+        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-stone-200 animate-in fade-in-50">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-black text-stone-600 uppercase tracking-wider flex items-center gap-2">
+              <Sparkles size={14} className="text-amber-600" />
+              Quick Custom Item (Uninventoried)
+            </h3>
+            <button 
+              type="button" 
+              onClick={() => setShowQuickAdd(false)}
+              className="text-stone-400 hover:text-stone-700 p-1"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <form className="flex flex-col sm:flex-row gap-2.5" onSubmit={(e) => {
             e.preventDefault();
             const form = e.target as HTMLFormElement;
             const nameInput = form.elements.namedItem("itemName") as HTMLInputElement;
@@ -378,215 +435,504 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
               });
               nameInput.value = "";
               priceInput.value = "";
+              setShowQuickAdd(false);
             }
           }}>
-            <input type="text" name="itemName" placeholder="Item Name (e.g. Custom Keychain)" required className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-4 py-2.5 text-sm font-bold text-stone-700 outline-none focus:border-stone-400 placeholder:font-medium" />
-            <div className="relative w-28 shrink-0">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-sm font-bold">$</span>
-              <input type="number" name="itemPrice" min="0" step="any" placeholder="0.00" required className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-7 pr-3 py-2.5 text-sm font-bold text-stone-700 outline-none focus:border-stone-400 placeholder:font-medium" />
+            <input 
+              type="text" 
+              name="itemName" 
+              placeholder="Item Name (e.g. Bespoke Strap)" 
+              required 
+              className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-4 py-3 text-sm font-bold text-stone-900 outline-none focus:border-stone-400 placeholder:font-normal min-h-[44px]" 
+            />
+            <div className="relative sm:w-36">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 text-sm font-bold">$</span>
+              <input 
+                type="number" 
+                name="itemPrice" 
+                min="0" 
+                step="any" 
+                placeholder="0.00" 
+                required 
+                className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-8 pr-3 py-3 text-sm font-bold text-stone-900 outline-none focus:border-stone-400 placeholder:font-normal min-h-[44px]" 
+              />
             </div>
-            <button type="submit" className="bg-stone-200 hover:bg-stone-300 text-stone-700 font-black px-4 rounded-xl transition-colors shrink-0">+</button>
+            <button 
+              type="submit" 
+              className="bg-stone-900 hover:bg-stone-800 text-white font-bold px-6 py-3 rounded-xl transition-colors min-h-[44px] flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <Plus size={16} />
+              Add to Cart
+            </button>
           </form>
         </div>
-      </div>
+      )}
 
-      {/* Right Column: Inventory Quick Tap */}
-      <div className="flex-1 md:max-w-md flex flex-col gap-6">
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-stone-200 flex-1 flex flex-col">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-xs font-extrabold text-stone-500 uppercase tracking-wider">Ready-Made Inventory Tap</h3>
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-stone-500">
-                <input 
-                  type="checkbox" 
-                  checked={showOutOfStock}
-                  onChange={(e) => setShowOutOfStock(e.target.checked)}
-                  className="rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+      {/* Main Two-Column Layout (Responsive: Stacked on Mobile with Tab Switcher, Side-by-Side on iPad/Desktop) */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 items-start">
+        
+        {/* CATALOG / INVENTORY COLUMN (md:col-span-7 lg:col-span-7) */}
+        <div className={`md:col-span-7 lg:col-span-7 flex flex-col gap-4 ${mobileTab === "cart" ? "hidden md:flex" : "flex"}`}>
+          <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-stone-200 flex flex-col">
+            
+            {/* Search & Stock Filter Header */}
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between mb-4">
+              <div className="relative flex-1">
+                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search market inventory..."
+                  className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-10 pr-8 py-2.5 text-sm font-medium text-stone-900 outline-none focus:border-stone-400 placeholder:text-stone-400 min-h-[44px]"
                 />
-                Show Out of Stock
-              </label>
-              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-md">{filteredInventory.length} Items</span>
+                {searchQuery && (
+                  <button 
+                    type="button" 
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-stone-600 min-h-[44px] select-none">
+                  <input 
+                    type="checkbox" 
+                    checked={showOutOfStock}
+                    onChange={(e) => setShowOutOfStock(e.target.checked)}
+                    className="w-4 h-4 rounded border-stone-300 text-stone-900 focus:ring-stone-900"
+                  />
+                  <span>Show Out of Stock</span>
+                </label>
+                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-100">
+                  {filteredInventory.length} Available
+                </span>
+              </div>
             </div>
-          </div>
-          
-          <div className="flex-1 overflow-y-auto pr-2 space-y-2 -mr-2 max-h-[60vh]">
-            {filteredInventory.length === 0 ? (
-               <div className="p-8 text-center text-stone-400 text-sm font-bold italic">
-                 No ready-made bags currently {showOutOfStock ? "available" : "in stock"}.
-               </div>
-            ) : (
-              filteredInventory.map(item => (
-                <div key={item.id} className="group relative flex items-center justify-between p-3 rounded-xl border border-stone-100 bg-stone-50 hover:border-amber-200 hover:bg-amber-50/30 transition-all">
-                  <div className="flex-1 min-w-0 pr-4 cursor-pointer flex items-center gap-3" onClick={() => addToCart(item)}>
-                    {item.imageUrl ? (
-                      <img src={item.imageUrl} alt={item.name} className="w-10 h-10 object-cover rounded-lg bg-stone-200 shrink-0 border border-stone-200/50" />
-                    ) : (
-                      <div className="w-10 h-10 rounded-lg bg-stone-200 flex items-center justify-center shrink-0 border border-stone-200/50">
-                        <Package size={20} className="text-stone-400" />
-                      </div>
-                    )}
-                    <div className="truncate">
-                      <div className="font-bold text-stone-900 text-sm truncate">{item.name}</div>
-                      <div className="text-xs text-stone-500 font-medium">${item.retailPrice} • {item.stock} in stock</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
+
+            {/* Inventory Items List (Touch friendly with large tap cards) */}
+            <div className="overflow-y-auto space-y-2.5 max-h-[68vh] pr-1">
+              {filteredInventory.length === 0 ? (
+                <div className="py-12 px-4 text-center text-stone-400 space-y-2">
+                  <Package size={36} className="mx-auto opacity-30" />
+                  <p className="text-sm font-bold">
+                    {searchQuery ? `No bags match "${searchQuery}"` : `No bags in stock`}
+                  </p>
+                  {searchQuery && (
                     <button 
-                      onClick={() => setEditingItem(item)}
-                      className="w-8 h-8 rounded-lg bg-white border border-stone-200 flex items-center justify-center text-stone-400 hover:text-stone-900 hover:border-stone-400 transition-colors shadow-xs"
-                      title="Edit Stock/Price"
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      className="text-xs text-amber-700 font-bold underline"
                     >
-                      <Edit2 size={14} />
+                      Clear search filter
                     </button>
-                    <button 
-                      onClick={() => addToCart(item)}
-                      className="px-3 py-1.5 rounded-lg bg-stone-900 text-white font-bold text-xs shadow-xs hover:bg-stone-800 transition-colors"
-                    >
-                      Add
-                    </button>
-                  </div>
+                  )}
                 </div>
-              ))
-            )}
+              ) : (
+                filteredInventory.map(item => {
+                  const isInStock = item.stock > 0;
+                  const itemInCart = cart.find(c => c.item.id === item.id);
+                  return (
+                    <div 
+                      key={item.id} 
+                      className={`group flex items-center justify-between p-3 sm:p-3.5 rounded-2xl border transition-all ${
+                        itemInCart 
+                          ? "bg-amber-50/40 border-amber-200" 
+                          : "bg-stone-50 border-stone-200/80 hover:bg-stone-100/60"
+                      } ${!isInStock ? "opacity-60" : ""}`}
+                    >
+                      <div 
+                        className="flex-1 min-w-0 pr-3 cursor-pointer flex items-center gap-3" 
+                        onClick={() => isInStock && addToCart(item)}
+                      >
+                        {item.imageUrl ? (
+                          <img 
+                            src={item.imageUrl} 
+                            alt={item.name} 
+                            className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-xl bg-stone-200 shrink-0 border border-stone-200/80" 
+                          />
+                        ) : (
+                          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-stone-200 flex items-center justify-center shrink-0 border border-stone-200/80">
+                            <Package size={22} className="text-stone-400" />
+                          </div>
+                        )}
+                        <div className="truncate">
+                          <div className="font-bold text-stone-900 text-sm sm:text-base truncate leading-snug">
+                            {item.name}
+                          </div>
+                          <div className="flex items-center gap-2 text-xs text-stone-500 font-medium mt-0.5">
+                            <span className="font-extrabold text-stone-900 text-sm">${item.retailPrice}</span>
+                            <span>•</span>
+                            <span className={isInStock ? "text-stone-600" : "text-rose-600 font-bold"}>
+                              {item.stock} in stock
+                            </span>
+                            {itemInCart && (
+                              <span className="ml-1 bg-amber-200/70 text-amber-900 px-1.5 py-0.5 rounded text-[10px] font-black">
+                                In Cart ({itemInCart.quantity})
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button 
+                          onClick={() => setEditingItem(item)}
+                          className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-white border border-stone-200 flex items-center justify-center text-stone-400 hover:text-stone-900 hover:border-stone-400 transition-colors shadow-xs"
+                          title="Edit Stock or Price"
+                        >
+                          <Edit2 size={15} />
+                        </button>
+                        <button 
+                          onClick={() => addToCart(item)}
+                          disabled={!isInStock}
+                          className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-stone-900 hover:bg-stone-800 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-xs transition-all disabled:opacity-40 disabled:active:scale-100 disabled:cursor-not-allowed flex items-center gap-1"
+                        >
+                          <Plus size={15} />
+                          <span>Add</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Offline Sync Status */}
-        {offlineQueue.length > 0 && (
-          <div className="bg-white rounded-2xl p-5 shadow-sm border border-stone-200 border-l-4 border-l-amber-500">
-            <div className="flex items-center gap-3 mb-3">
-              <History size={18} className="text-amber-500" />
-              <h3 className="text-xs font-extrabold text-stone-900 uppercase tracking-wider">Pending Offline Sync</h3>
+        {/* CART & SUMMARY COLUMN (md:col-span-5 lg:col-span-5) */}
+        <div className={`md:col-span-5 lg:col-span-5 flex flex-col gap-4 ${mobileTab === "catalog" ? "hidden md:flex" : "flex"}`}>
+          <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-stone-200 flex flex-col">
+            <div className="flex items-center justify-between mb-4 pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-2">
+                <ShoppingCart size={18} className="text-stone-700" />
+                <h3 className="text-xs sm:text-sm font-black text-stone-900 uppercase tracking-wider">
+                  Active Cart ({totalItems})
+                </h3>
+              </div>
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCart([])}
+                  className="text-xs font-bold text-rose-600 hover:text-rose-800 transition-colors py-1 px-2 rounded-lg hover:bg-rose-50"
+                >
+                  Empty Cart
+                </button>
+              )}
             </div>
-            {isOfflineMode ? (
-              <p className="text-xs font-medium text-stone-500">
-                You have {offlineQueue.length} sales waiting to sync. They will automatically upload when connectivity is restored.
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-32 overflow-y-auto">
-                {offlineQueue.map((q, idx) => (
-                  <div key={idx} className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between text-xs">
-                    <div>
-                      <div className="font-bold text-stone-900">{q.bagName}</div>
-                      <div className="text-[11px] text-stone-500">{new Date(q.timestamp).toLocaleTimeString()} • {q.tenderType}</div>
+
+            {/* Cart Items List */}
+            <div className="bg-stone-50 rounded-xl border border-stone-200/80 min-h-[160px] p-3 sm:p-3.5 flex flex-col mb-4">
+              {cart.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-stone-400 py-8 space-y-2">
+                  <Package size={32} className="opacity-20" />
+                  <p className="text-sm font-bold">Cart is empty</p>
+                  <p className="text-xs text-stone-400">Tap items from catalog to ring up</p>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-[38vh] overflow-y-auto pr-1">
+                  {cart.map(c => (
+                    <div key={c.item.id} className="flex items-center justify-between bg-white p-3 rounded-xl border border-stone-200/80 shadow-xs">
+                      <div className="flex-1 pr-3 truncate">
+                        <div className="font-bold text-stone-900 truncate text-sm">{c.item.name}</div>
+                        <div className="text-xs text-stone-500 font-medium">
+                          ${c.item.retailPrice} each • ${(c.item.retailPrice * c.quantity).toFixed(2)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 bg-stone-100 p-1 rounded-xl">
+                        <button 
+                          onClick={() => updateCartQuantity(c.item.id, c.quantity - 1)} 
+                          className="w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center bg-white rounded-lg shadow-xs font-black hover:bg-stone-50 text-stone-700 transition-colors active:scale-95"
+                          title="Decrease"
+                        >
+                          <Minus size={14} />
+                        </button>
+                        <span className="font-black text-sm w-6 text-center text-stone-900">{c.quantity}</span>
+                        <button 
+                          onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} 
+                          className="w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center bg-white rounded-lg shadow-xs font-black hover:bg-stone-50 text-stone-700 transition-colors active:scale-95"
+                          title="Increase"
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
                     </div>
-                    <div className="font-extrabold text-emerald-700">${q.amount}</div>
-                  </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Quick Discount Presets (iPad / Mobile friendly rapid tap chips) */}
+            <div className="mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[11px] font-black text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
+                  <Tag size={13} />
+                  Market Discounts
+                </span>
+                {customDiscount > 0 && (
+                  <button 
+                    type="button" 
+                    onClick={() => setCustomDiscount(0)}
+                    className="text-[11px] font-bold text-rose-600 hover:underline"
+                  >
+                    Reset Discount
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                {[5, 10, 15, 20].map((disc) => (
+                  <button
+                    key={disc}
+                    type="button"
+                    onClick={() => setCustomDiscount(customDiscount === disc ? 0 : disc)}
+                    className={`py-2 px-2 rounded-xl text-xs font-black border transition-all min-h-[38px] ${
+                      customDiscount === disc 
+                        ? "bg-amber-100 border-amber-400 text-amber-950 shadow-xs" 
+                        : "bg-stone-50 border-stone-200 text-stone-700 hover:bg-stone-100"
+                    }`}
+                  >
+                    -${disc}
+                  </button>
                 ))}
               </div>
-            )}
+            </div>
+
+            {/* Order Totals Breakdown */}
+            <div className="space-y-1.5 pt-3 border-t border-stone-200 mb-4">
+              <div className="flex justify-between text-xs text-stone-600 font-bold">
+                <span>Subtotal ({totalItems} items):</span>
+                <span>${cartSubtotal.toFixed(2)}</span>
+              </div>
+              {customDiscount > 0 && (
+                <div className="flex justify-between text-xs text-amber-700 font-bold">
+                  <span>Market Discount Applied:</span>
+                  <span>-${customDiscount.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-base sm:text-lg font-black text-stone-900 pt-1">
+                <span>Total Due:</span>
+                <span className="text-emerald-700">${cartTotal.toFixed(2)}</span>
+              </div>
+            </div>
+
+            {/* Ring Up / Checkout Action Button */}
+            <button 
+              onClick={() => setIsCheckoutOpen(true)}
+              disabled={cart.length === 0}
+              className="w-full py-3.5 px-6 rounded-xl bg-stone-900 hover:bg-stone-800 active:scale-[0.99] text-white font-black text-sm shadow-md transition-all disabled:opacity-40 disabled:active:scale-100 disabled:cursor-not-allowed min-h-[48px] flex items-center justify-center gap-2"
+            >
+              <span>Review & Pay</span>
+              <span>•</span>
+              <span>${cartTotal.toFixed(2)}</span>
+            </button>
           </div>
-        )}
+
+          {/* Pending Offline Sync Card */}
+          {offlineQueue.length > 0 && (
+            <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-stone-200 border-l-4 border-l-amber-500">
+              <div className="flex items-center gap-2 mb-2">
+                <History size={16} className="text-amber-600" />
+                <h3 className="text-xs font-black text-stone-900 uppercase tracking-wider">Pending Offline Sync</h3>
+              </div>
+              {isOfflineMode ? (
+                <p className="text-xs font-medium text-stone-500">
+                  {offlineQueue.length} sales recorded offline. Will sync automatically once reconnected.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-28 overflow-y-auto">
+                  {offlineQueue.map((q, idx) => (
+                    <div key={idx} className="p-2 rounded-lg bg-stone-50 border border-stone-200 flex items-center justify-between text-xs">
+                      <div className="truncate pr-2">
+                        <span className="font-bold text-stone-900 truncate block">{q.bagName}</span>
+                        <span className="text-[10px] text-stone-500">{new Date(q.timestamp).toLocaleTimeString()}</span>
+                      </div>
+                      <span className="font-black text-emerald-700 shrink-0">${q.amount}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Cart Checkout Modal */}
+      {/* STICKY BOTTOM CHECKOUT BAR (Mobile phone view only, when on catalog tab and cart has items) */}
+      {cart.length > 0 && mobileTab === "catalog" && (
+        <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 p-3 sm:p-4 shadow-lg md:hidden">
+          <div className="flex items-center justify-between gap-3 max-w-lg mx-auto">
+            <div>
+              <div className="text-[10px] font-black text-stone-500 uppercase tracking-wider">
+                Cart ({totalItems} items)
+              </div>
+              <div className="text-xl font-black text-stone-900 leading-tight">
+                ${cartTotal.toFixed(2)}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileTab("cart")}
+                className="px-4 py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:bg-stone-300 text-stone-800 font-bold text-xs min-h-[46px]"
+              >
+                View Cart
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCheckoutOpen(true)}
+                className="px-5 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 active:scale-95 text-white font-black text-xs sm:text-sm min-h-[46px] shadow-sm flex items-center gap-1.5"
+              >
+                <span>Pay Now</span>
+                <span className="text-amber-400 font-extrabold">→</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cart Checkout Modal (Optimized for Mobile & iPad keyboards and touch) */}
       {isCheckoutOpen && (
-        <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-[999999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
           <form 
             onSubmit={handleRingUp}
-            className="bg-white text-stone-900 w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl p-5 shadow-2xl border border-stone-200 space-y-4 animate-in zoom-in-95"
+            className="bg-white text-stone-900 w-full sm:max-w-md max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl shadow-2xl border border-stone-200 animate-in slide-in-from-bottom-5 sm:zoom-in-95"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-stone-200 sticky top-0 bg-white z-10">
-              <h3 className="font-extrabold text-sm text-stone-900">Ring Up Market Sale</h3>
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-stone-200 bg-white sticky top-0 z-10 rounded-t-3xl sm:rounded-t-2xl">
+              <div>
+                <h3 className="font-black text-base text-stone-900">Ring Up Market Sale</h3>
+                <p className="text-xs text-stone-500 font-medium">Square POS Checkout Integration</p>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsCheckoutOpen(false)}
-                className="w-7 h-7 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-xs"
+                className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-black text-sm flex items-center justify-center"
               >
                 ✕
               </button>
             </div>
 
-            {/* Cart Items List */}
-            <div className="space-y-3 max-h-48 overflow-y-auto pr-2">
-              {cart.map(c => (
-                <div key={c.item.id} className="flex justify-between items-start text-sm">
-                  <div className="flex-1">
-                    <div className="font-bold text-stone-900">{c.item.name}</div>
-                    <div className="text-xs text-stone-500">${c.item.retailPrice} each</div>
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+              {/* Cart Items List */}
+              <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1 bg-stone-50 p-3 rounded-xl border border-stone-200">
+                {cart.map(c => (
+                  <div key={c.item.id} className="flex justify-between items-center text-sm bg-white p-2.5 rounded-lg border border-stone-200/80">
+                    <div className="flex-1 pr-2 truncate">
+                      <div className="font-bold text-stone-900 truncate text-xs sm:text-sm">{c.item.name}</div>
+                      <div className="text-[11px] text-stone-500">${c.item.retailPrice} each</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 bg-stone-100 p-1 rounded-lg shrink-0">
+                      <button 
+                        type="button" 
+                        onClick={() => updateCartQuantity(c.item.id, c.quantity - 1)} 
+                        className="w-7 h-7 rounded bg-white hover:bg-stone-50 flex items-center justify-center font-bold text-stone-700 shadow-xs"
+                      >
+                        −
+                      </button>
+                      <span className="font-black w-4 text-center text-xs">{c.quantity}</span>
+                      <button 
+                        type="button" 
+                        onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} 
+                        className="w-7 h-7 rounded bg-white hover:bg-stone-50 flex items-center justify-center font-bold text-stone-700 shadow-xs"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => updateCartQuantity(c.item.id, c.quantity - 1)} className="w-6 h-6 rounded bg-stone-100 hover:bg-stone-200 flex items-center justify-center font-bold text-stone-600">−</button>
-                    <span className="font-bold w-4 text-center text-xs">{c.quantity}</span>
-                    <button type="button" onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} className="w-6 h-6 rounded bg-stone-100 hover:bg-stone-200 flex items-center justify-center font-bold text-stone-600">+</button>
-                  </div>
+                ))}
+              </div>
+
+              {/* Subtotal and Discount Controls */}
+              <div className="space-y-2 pt-2">
+                <div className="flex justify-between text-xs text-stone-600 font-bold">
+                  <span>Subtotal ({totalItems} items):</span>
+                  <span>${cartSubtotal.toFixed(2)}</span>
                 </div>
-              ))}
-            </div>
+                
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-stone-700">Market Special / Discount ($)</label>
+                    {customDiscount > 0 && (
+                      <span className="text-xs text-amber-700 font-bold">-${customDiscount} applied</span>
+                    )}
+                  </div>
+                  <input 
+                    type="number" 
+                    step="any" 
+                    min="0" 
+                    max={cartSubtotal}
+                    value={customDiscount}
+                    onChange={e => setCustomDiscount(Number(e.target.value) || 0)}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm font-bold min-h-[44px]"
+                  />
+                </div>
+              </div>
+              
+              {/* Optional Commission Deposit Toggle */}
+              <label className="flex items-start gap-2.5 cursor-pointer p-3 rounded-xl bg-amber-50/60 border border-amber-200">
+                <input 
+                  type="checkbox" 
+                  checked={isDeposit} 
+                  onChange={e => setIsDeposit(e.target.checked)} 
+                  className="mt-1 w-4 h-4 rounded text-amber-600 focus:ring-amber-500 cursor-pointer" 
+                />
+                <div>
+                  <span className="text-xs font-bold text-stone-900 block">Take Deposit for Custom Commission Order</span>
+                  <span className="text-[11px] text-stone-500 leading-tight block">
+                    Collecting deposit now, remaining balance due at completion.
+                  </span>
+                </div>
+              </label>
 
-            <div className="pt-2 border-t border-stone-200">
-              <div className="flex justify-between text-xs text-stone-600 font-bold mb-1">
-                <span>Subtotal ({totalItems} items):</span>
-                <span>${cartSubtotal.toFixed(2)}</span>
+              {/* Total Due Callout */}
+              <div className="p-3.5 bg-stone-100 rounded-xl flex items-center justify-between font-black text-stone-900">
+                <span className="text-sm">Total To Charge:</span>
+                <span className="text-xl text-emerald-800">
+                  ${cartTotal.toFixed(2)}
+                </span>
               </div>
             </div>
-            
-            {/* Custom Discount */}
-            <div>
-              <label className="block text-xs font-bold text-stone-700 mb-1">Market Special / Discount ($)</label>
-              <input type="number" step="any" min="0" max={cartSubtotal}
-                value={customDiscount}
-                onChange={e => setCustomDiscount(Number(e.target.value) || 0)}
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs"
-              />
+
+            {/* Modal Bottom Actions */}
+            <div className="p-4 sm:p-5 border-t border-stone-200 bg-white rounded-b-2xl">
+              <button
+                type="submit"
+                disabled={isProcessing || cart.length === 0}
+                className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-stone-950 font-black text-sm cursor-pointer shadow-md transition-all disabled:opacity-50 min-h-[48px]"
+              >
+                {isProcessing ? "Connecting to Square..." : `Pay $${cartTotal.toFixed(2)} with Square`}
+              </button>
             </div>
-            
-            <label className="flex items-start gap-2 cursor-pointer mt-3">
-              <input type="checkbox" checked={isDeposit} onChange={e => setIsDeposit(e.target.checked)} className="mt-0.5 rounded text-amber-600 focus:ring-amber-500 cursor-pointer" />
-              <div>
-                <span className="text-xs font-bold text-stone-900 block">Take Deposit for Custom Commission Order</span>
-                <span className="text-[11px] text-stone-500">Collecting deposit now, remaining balance due at completion.</span>
-              </div>
-            </label>
-
-            
-
-            {/* Payment Tender Removed - Strict Square POS */}
-
-            <div className="pt-2 border-t border-stone-200 flex items-center justify-between font-black text-stone-900">
-              <span>Total Charged:</span>
-              <span className="text-lg text-emerald-700">
-                ${cartTotal.toFixed(2)}
-              </span>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isProcessing || cart.length === 0}
-              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs cursor-pointer shadow-sm transition-all disabled:opacity-50"
-            >
-              {isProcessing ? "Processing Square Auth..." : "Pay with Square"}
-            </button>
           </form>
         </div>
       )}
 
       {/* Edit Bag Stock/Price Modal */}
       {editingItem && (
-        <div className="fixed inset-0 z-[999999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-[999999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
           <form 
             onSubmit={handleSaveEdit}
-            className="bg-white text-stone-900 w-full max-w-sm rounded-2xl p-5 shadow-2xl border border-stone-200 space-y-4 animate-in zoom-in-95"
+            className="bg-white text-stone-900 w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl border border-stone-200 space-y-4 animate-in slide-in-from-bottom-5 sm:zoom-in-95"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-stone-200">
-              <h3 className="font-extrabold text-sm text-stone-900">Edit Inventory</h3>
+            <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+              <h3 className="font-extrabold text-sm text-stone-900">Edit Inventory Item</h3>
               <button
                 type="button"
                 onClick={() => setEditingItem(null)}
-                className="w-7 h-7 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-xs"
+                className="w-8 h-8 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-xs flex items-center justify-center"
               >
                 ✕
               </button>
             </div>
             
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <div>
                 <label className="block text-xs font-bold text-stone-700 mb-1">Item Name</label>
                 <input
                   type="text"
                   value={editingItem.name}
                   onChange={e => setEditingItem({ ...editingItem, name: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs font-bold"
+                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm font-bold min-h-[44px]"
                 />
               </div>
               <div>
@@ -597,7 +943,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
                   step="0.01"
                   value={editingItem.retailPrice}
                   onChange={e => setEditingItem({ ...editingItem, retailPrice: Number(e.target.value) || 0 })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs"
+                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm font-bold min-h-[44px]"
                 />
               </div>
               <div>
@@ -607,15 +953,15 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
                   min="0"
                   step="any"
                   value={editingItem.stock}
-                  onChange={e => setEditingItem({ ...editingItem, stock: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-lg text-xs"
+                  onChange={e => setEditingItem({ ...editingItem, stock: Number(e.target.value) || 0 })}
+                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm font-bold min-h-[44px]"
                 />
               </div>
             </div>
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer shadow-sm transition-all mt-2"
+              className="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-black text-sm cursor-pointer shadow-md transition-all mt-2 min-h-[48px]"
             >
               Save Changes
             </button>
