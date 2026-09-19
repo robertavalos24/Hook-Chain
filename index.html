@@ -498,9 +498,32 @@
         will-change: opacity !important;
       }
       /* Ensure all fixed modal dialogs center reliably in current screen viewport */
-      div[class*="fixed"][class*="inset-0"][class*="items-center"]:not([class*="justify-end"]) > div {
-        margin-top: auto;
-        margin-bottom: auto;
+      div[role="dialog"],
+      div[class*="fixed"][class*="inset-0"][class*="z-"] {
+        z-index: 9999999 !important;
+      }
+      div[class*="fixed"][class*="inset-0"] {
+        padding-top: max(env(safe-area-inset-top, 0px), 16px) !important;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), 16px) !important;
+      }
+      div[class*="fixed"][class*="inset-0"][class*="items-center"]:not([class*="justify-end"]) > div,
+      div[class*="fixed"][class*="inset-0"][class*="items-center"]:not([class*="justify-end"]) > form {
+        margin-top: auto !important;
+        margin-bottom: auto !important;
+      }
+      .admin-page-transition:has(div[class*="fixed"][class*="inset-0"]) {
+        transform: none !important;
+        filter: none !important;
+        contain: none !important;
+      }
+
+      /* Prevent horizontal scrolling ("squirreling left and right") across Materials and Ready-Made */
+      .admin-page-transition {
+        max-width: 100vw;
+        overflow-x: hidden;
+      }
+      table.min-w-full {
+        max-width: 100% !important;
       }
     
       /* Responsive fluid auto-sizing for large and ultrawide screens */

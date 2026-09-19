@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import ReactDOM from "react-dom/client";
+import { createPortal } from "react-dom";
 import { 
   Package, 
   Trash2, 
@@ -791,14 +792,21 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
         </div>
       )}
 
-      {/* Cart Checkout Modal (Optimized for Mobile & iPad keyboards and touch) */}
-      {isCheckoutOpen && (
-        <div className="fixed inset-0 z-[999999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
+      {/* Cart Checkout Modal (Portaled directly to document.body to prevent clipping or header/footer nav overlap) */}
+      {isCheckoutOpen && typeof document !== "undefined" && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999999] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-stone-950/75 backdrop-blur-sm overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsCheckoutOpen(false);
+          }}
+        >
           <form 
             onSubmit={handleRingUp}
-            className="bg-white text-stone-900 w-full sm:max-w-md max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl shadow-2xl border border-stone-200 animate-in slide-in-from-bottom-5 sm:zoom-in-95"
+            className="bg-white text-stone-900 w-full sm:max-w-md max-h-[85vh] md:max-h-[88vh] flex flex-col rounded-2xl shadow-2xl border border-stone-200 animate-in fade-in zoom-in-95 my-auto overflow-hidden"
           >
-            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-stone-200 bg-white sticky top-0 z-10 rounded-t-3xl sm:rounded-t-2xl">
+            <div className="flex items-center justify-between p-4 sm:p-5 border-b border-stone-200 bg-white sticky top-0 z-10 rounded-t-2xl">
               <div>
                 <h3 className="font-black text-base text-stone-900">Ring Up Market Sale</h3>
                 <p className="text-xs text-stone-500 font-medium">Square POS Checkout Integration</p>
@@ -806,13 +814,14 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
               <button
                 type="button"
                 onClick={() => setIsCheckoutOpen(false)}
-                className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-black text-sm flex items-center justify-center"
+                className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-black text-sm flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Close modal"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 overscroll-contain">
               {/* Cart Items List */}
               <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1 bg-stone-50 p-3 rounded-xl border border-stone-200">
                 {cart.map(c => (
@@ -825,7 +834,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
                       <button 
                         type="button" 
                         onClick={() => updateCartQuantity(c.item.id, c.quantity - 1)} 
-                        className="w-7 h-7 rounded bg-white hover:bg-stone-50 flex items-center justify-center font-bold text-stone-700 shadow-xs"
+                        className="w-7 h-7 rounded bg-white hover:bg-stone-50 flex items-center justify-center font-bold text-stone-700 shadow-xs cursor-pointer"
                       >
                         −
                       </button>
@@ -833,7 +842,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
                       <button 
                         type="button" 
                         onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} 
-                        className="w-7 h-7 rounded bg-white hover:bg-stone-50 flex items-center justify-center font-bold text-stone-700 shadow-xs"
+                        className="w-7 h-7 rounded bg-white hover:bg-stone-50 flex items-center justify-center font-bold text-stone-700 shadow-xs cursor-pointer"
                       >
                         +
                       </button>
@@ -894,7 +903,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
             </div>
 
             {/* Modal Bottom Actions */}
-            <div className="p-4 sm:p-5 border-t border-stone-200 bg-white rounded-b-2xl">
+            <div className="p-4 sm:p-5 border-t border-stone-200 bg-white rounded-b-2xl sticky bottom-0 z-20 shadow-xs">
               <button
                 type="submit"
                 disabled={isProcessing || cart.length === 0}
@@ -904,22 +913,30 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* Edit Bag Stock/Price Modal */}
-      {editingItem && (
-        <div className="fixed inset-0 z-[999999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs">
+      {/* Edit Bag Stock/Price Modal (Portaled directly to document.body) */}
+      {editingItem && typeof document !== "undefined" && createPortal(
+        <div 
+          className="fixed inset-0 z-[9999999] flex items-center justify-center p-3 sm:p-4 bg-stone-950/75 backdrop-blur-sm overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingItem(null);
+          }}
+        >
           <form 
             onSubmit={handleSaveEdit}
-            className="bg-white text-stone-900 w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl border border-stone-200 space-y-4 animate-in slide-in-from-bottom-5 sm:zoom-in-95"
+            className="bg-white text-stone-900 w-full sm:max-w-sm rounded-2xl p-5 shadow-2xl border border-stone-200 space-y-4 animate-in fade-in zoom-in-95 my-auto"
           >
             <div className="flex items-center justify-between pb-3 border-b border-stone-200">
               <h3 className="font-extrabold text-sm text-stone-900">Edit Inventory Item</h3>
               <button
                 type="button"
                 onClick={() => setEditingItem(null)}
-                className="w-8 h-8 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-xs flex items-center justify-center"
+                className="w-8 h-8 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-xs flex items-center justify-center cursor-pointer"
               >
                 ✕
               </button>
@@ -966,7 +983,8 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
               Save Changes
             </button>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
