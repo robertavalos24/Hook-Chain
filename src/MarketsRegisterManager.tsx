@@ -30,7 +30,7 @@ interface CartItem {
   quantity: number;
 }
 
-export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}) => {
+export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: boolean}> = ({onExit, isModal = false}) => {
   const [marketName, setMarketName] = useState<string>("Local Market");
   const [marketId, setMarketId] = useState<string>("market-local");
   const [markets, setMarkets] = useState<any[]>([]);
@@ -297,8 +297,8 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
     });
   }, [inventory, showOutOfStock, searchQuery]);
 
-  return (
-    <div className="w-full max-w-7xl mx-auto flex flex-col gap-4 p-3 sm:p-5 md:p-8 font-sans pb-24 md:pb-8">
+  const content = (
+    <div className={`w-full max-w-7xl mx-auto flex flex-col gap-4 p-3 sm:p-5 md:p-8 font-sans pb-24 md:pb-8 ${isModal ? 'bg-stone-50 min-h-screen sm:min-h-0 sm:rounded-3xl sm:my-8 sm:border sm:border-stone-200 sm:shadow-2xl' : ''}`}>
       {/* Top Header Bar */}
       <header className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-stone-200 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -970,6 +970,16 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void}> = ({onExit}
       )}
     </div>
   );
+
+  if (isModal) {
+    return (
+      <div className="fixed inset-0 z-[999990] bg-stone-900/60 backdrop-blur-xs overflow-y-auto flex items-start justify-center p-0 sm:p-4 md:p-6">
+        {content}
+      </div>
+    );
+  }
+
+  return content;
 };
 
 // Global initializer
@@ -982,6 +992,7 @@ declare global {
 }
 
 window.renderMarketsRegister = function (containerOrId?: string | HTMLElement, props: any = {}) {
+  let isStandaloneModal = false;
   let el: HTMLElement | null = null;
   if (typeof containerOrId === "string") {
     el = document.getElementById(containerOrId);
@@ -989,6 +1000,7 @@ window.renderMarketsRegister = function (containerOrId?: string | HTMLElement, p
     el = containerOrId;
   }
   if (!el) {
+    isStandaloneModal = true;
     el = document.getElementById("hc-markets-register-root");
     if (!el) {
       el = document.createElement("div");
@@ -1000,7 +1012,24 @@ window.renderMarketsRegister = function (containerOrId?: string | HTMLElement, p
   if (!target._reactRoot) {
     target._reactRoot = ReactDOM.createRoot(target);
   }
-  target._reactRoot.render(React.createElement(MarketsRegisterManager, props));
+  target._reactRoot.render(
+    React.createElement(MarketsRegisterManager, {
+      ...props,
+      isModal: isStandaloneModal || props.isModal,
+      onExit: () => {
+        if (props.onExit) {
+          props.onExit();
+        }
+        if (isStandaloneModal && target._reactRoot) {
+          target._reactRoot.unmount();
+          delete target._reactRoot;
+          if (el && el.parentNode) {
+            el.parentNode.removeChild(el);
+          }
+        }
+      }
+    })
+  );
 };
 window.renderMarketsRegisterManager = window.renderMarketsRegister;
 window.MarketsRegisterManager = MarketsRegisterManager;

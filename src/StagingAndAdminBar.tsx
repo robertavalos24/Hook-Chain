@@ -112,10 +112,19 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
       clearTimeout(footerPressTimer);
     };
 
-    // D. Direct URL Hash Listener (#admin or #studio)
+    // D. Direct URL Hash & Search Query Listener (#admin, #studio, #pos, #register, ?mode=pos, ?mode=register)
     const handleHashCheck = () => {
       const hash = window.location.hash.toLowerCase();
-      if (hash === "#admin" || hash === "#studio") {
+      const params = new URLSearchParams(window.location.search);
+      const mode = params.get("mode")?.toLowerCase();
+
+      if (hash === "#pos" || hash === "#register" || mode === "pos" || mode === "register") {
+        if (window.renderMarketsRegister) {
+          window.renderMarketsRegister();
+        } else if ((window as any).__triggerAdminLogin) {
+          (window as any).__triggerAdminLogin();
+        }
+      } else if (hash === "#admin" || hash === "#studio") {
         if ((window as any).__triggerAdminLogin) {
           (window as any).__triggerAdminLogin();
         }
@@ -303,6 +312,23 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
               title="Open Unified Studio Settings Hub"
             >
               ⚙️ Settings Hub
+            </button>
+
+            {/* Staging Tool #8: One-Tap Market POS Quick Access */}
+            <button
+              type="button"
+              onClick={() => {
+                if (window.renderMarketsRegister) {
+                  window.renderMarketsRegister();
+                } else {
+                  showToast("Point of Sale module not loaded");
+                }
+              }}
+              className="px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold cursor-pointer transition-all shadow-xs ml-1 flex items-center gap-1"
+              title="Launch Market Point of Sale"
+            >
+              <span>📟</span>
+              <span>Market POS</span>
             </button>
           </div>
         )}

@@ -296,11 +296,19 @@
           window.addEventListener("load", startIdlePreload);
         }
 
-        // If URL hash targets admin/staging immediately, load admin modules right away
-        if (window.location.hash.includes("admin") || window.location.hash.includes("staging") || window.location.hash.includes("register")) {
+        // If URL hash or query targets admin/staging/pos immediately, load admin modules right away
+        var h = window.location.hash.toLowerCase();
+        var s = window.location.search.toLowerCase();
+        if (h.includes("admin") || h.includes("staging") || h.includes("register") || h.includes("pos") || s.includes("pos") || s.includes("register")) {
           window.hcLoadScript("/staging-and-admin-bar.js?v=4");
           window.hcLoadScript("/studio-settings-hub.js?v=4");
-          window.hcLoadScript("/markets-register-manager.js?v=4");
+          window.hcLoadScript("/markets-register-manager.js?v=4", function() {
+            if (h.includes("pos") || h.includes("register") || s.includes("mode=pos") || s.includes("mode=register")) {
+              if (window.renderMarketsRegister) {
+                window.renderMarketsRegister();
+              }
+            }
+          });
         }
       })();
     </script>
@@ -323,6 +331,23 @@
               window.hcLoadScript("/studio-settings-hub.js?v=4", function() {
                 if (window.renderStudioSettingsHub) window.renderStudioSettingsHub();
               });
+           }
+           return;
+        }
+
+        // Market Mode / POS Interceptor
+        if (text === "market mode" || text.includes("market pos") || text === "pos" || btn.getAttribute("href") === "#pos" || btn.getAttribute("href") === "#register") {
+           e.preventDefault();
+           e.stopPropagation();
+           var openPOS = function() {
+              if (window.renderMarketsRegister) {
+                window.renderMarketsRegister();
+              }
+           };
+           if (window.renderMarketsRegister) {
+              openPOS();
+           } else {
+              window.hcLoadScript("/markets-register-manager.js?v=4", openPOS);
            }
            return;
         }
