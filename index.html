@@ -5,7 +5,63 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Hook & Chain | Handcrafted Crochet & Custom Items</title>
     <script src="/api/config/version.js"></script>
-    <script>try{localStorage.removeItem('hc_quick_add_items');localStorage.removeItem('hc_recipe_photos');localStorage.removeItem('hc_auto_snapshot');}catch(e){}</script>
+    <script>
+      (function() {
+        // 1. Immediate eviction of bloated local caches to free up quota
+        var bloatedKeys = [
+          'hc_auto_snapshot',
+          'hc_snapshot_time',
+          'hc_recipe_photos',
+          'hc_quick_add_items'
+        ];
+        bloatedKeys.forEach(function(k) {
+          try { localStorage.removeItem(k); } catch(e) {}
+        });
+
+        // 2. Monkey-patch Storage.prototype.setItem to defend against QuotaExceededError
+        if (typeof window !== 'undefined' && window.Storage) {
+          var originalSetItem = Storage.prototype.setItem;
+          Storage.prototype.setItem = function(key, value) {
+            // Never write massive full-database snapshots or raw photo maps to localStorage
+            if (key === 'hc_auto_snapshot' || key === 'hc_recipe_photos') {
+              return;
+            }
+
+            try {
+              originalSetItem.call(this, key, value);
+            } catch (err) {
+              var isQuota = err && (
+                err.name === 'QuotaExceededError' ||
+                err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+                err.code === 22 ||
+                err.code === 1014 ||
+                (typeof err.message === 'string' && err.message.toLowerCase().indexOf('quota') !== -1)
+              );
+
+              if (isQuota) {
+                console.warn('[Hook & Chain Storage Guard] Quota exceeded on setItem for key: "' + key + '". Evicting transient storage cache...');
+                // Evict non-essential items
+                bloatedKeys.forEach(function(k) {
+                  try { localStorage.removeItem(k); } catch(e) {}
+                });
+                try { localStorage.removeItem('hc_inspiration_posts'); } catch(e) {}
+                try { localStorage.removeItem('hc_pending_pos_cart'); } catch(e) {}
+
+                // Retry once after eviction
+                try {
+                  originalSetItem.call(this, key, value);
+                } catch (retryErr) {
+                  // Gracefully ignore write so the app and React never crash
+                  console.warn('[Hook & Chain Storage Guard] Suppressed storage overflow for key: "' + key + '". Firestore is the 100% single source of truth.');
+                }
+              } else {
+                console.warn('[Hook & Chain Storage Guard] Storage error for key: "' + key + '":', err);
+              }
+            }
+          };
+        }
+      })();
+    </script>
     <meta name="description" content="Handcrafted crochet items, custom artisan commissions, and handcrafted crochet studio." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg" />

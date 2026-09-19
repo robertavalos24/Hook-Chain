@@ -617,6 +617,43 @@ app.post("/api/db/sync", async (req, res) => {
   }
 });
 
+// Dedicated Recipe Deletion Endpoint (Purges from Firestore and local database by ID or Name matching)
+app.delete("/api/recipes/:id", async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    if (!targetId) {
+      return res.status(400).json({ error: "Missing recipe ID" });
+    }
+
+    // 1. Delete from Firestore if available
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        await deleteDoc(doc(db, "recipes", targetId));
+      } catch (fErr) {
+        console.warn("Firestore recipe delete notice:", fErr);
+      }
+    }
+
+    // 2. Remove from stored database
+    const current = await getStoredDatabase();
+    if (Array.isArray(current.recipes)) {
+      const targetLower = targetId.toLowerCase().trim();
+      current.recipes = current.recipes.filter((r: any) => {
+        if (!r) return false;
+        if (String(r.id).toLowerCase() === targetLower) return false;
+        if (r.name && String(r.name).toLowerCase().trim() === targetLower) return false;
+        return true;
+      });
+      await saveStoredDatabase(current);
+    }
+    res.json({ success: true, message: `Recipe ${targetId} deleted from database and cloud` });
+  } catch (err: any) {
+    console.error("Error in DELETE /api/recipes/:id:", err);
+    res.status(500).json({ error: err.message || "Failed to delete recipe" });
+  }
+});
+
 app.post("/api/db/save-all", async (req, res) => {
   try {
     const snapshot = req.body;
@@ -1428,6 +1465,77 @@ app.delete("/api/variations/:id", async (req, res) => {
   } catch (err) {
     console.error("Variations DELETE Error:", err);
     res.status(500).json({ error: "Failed to delete variation" });
+  }
+});
+
+// ==========================================
+// Product Recipes (Firestore & Persistent DB)
+// ==========================================
+app.get("/api/recipes", async (req, res) => {
+  try {
+    const { productionOnly } = req.query;
+    const db = getFirestoreInstance();
+    let recipes: any[] = [];
+
+    if (db) {
+      try {
+        const snapshot = await getDocs(collection(db, "recipes"));
+        snapshot.forEach(docSnap => {
+          recipes.push({ id: docSnap.id, ...docSnap.data() });
+        });
+      } catch (err) {
+        console.warn("Firestore recipes load notice, falling back to stored db:", err);
+      }
+    }
+
+    if (recipes.length === 0) {
+      const current = await getStoredDatabase();
+      recipes = Array.isArray(current.recipes) ? current.recipes : [];
+    }
+
+    // Filter by isProductionReady if productionOnly query param is true
+    if (productionOnly === "true") {
+      recipes = recipes.filter(r => r.isProductionReady === true);
+    }
+
+    res.json({ success: true, data: recipes });
+  } catch (err: any) {
+    console.error("Recipes GET Error:", err);
+    res.status(500).json({ error: "Failed to fetch recipes" });
+  }
+});
+
+app.put("/api/recipes/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updates = req.body;
+    const db = getFirestoreInstance();
+
+    // 1. Update in Firestore if available
+    if (db) {
+      try {
+        const docRef = doc(db, "recipes", id);
+        await setDoc(docRef, updates, { merge: true });
+      } catch (fErr) {
+        console.warn("Firestore recipe update notice:", fErr);
+      }
+    }
+
+    // 2. Update in stored database
+    const current = await getStoredDatabase();
+    current.recipes = Array.isArray(current.recipes) ? current.recipes : [];
+    const idx = current.recipes.findIndex((r: any) => String(r.id) === String(id));
+    if (idx >= 0) {
+      current.recipes[idx] = { ...current.recipes[idx], ...updates };
+    } else {
+      current.recipes.push({ id, ...updates });
+    }
+    await saveStoredDatabase(current);
+
+    res.json({ success: true, message: "Recipe updated successfully" });
+  } catch (err: any) {
+    console.error("Recipes PUT Error:", err);
+    res.status(500).json({ error: "Failed to update recipe" });
   }
 });
 

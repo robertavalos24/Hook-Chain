@@ -37,8 +37,9 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderModalProps> = ({ 
       const storedRecipes = localStorage.getItem("hc_recipes");
       if (storedRecipes) {
         const parsed = JSON.parse(storedRecipes);
-        setChelseaRecipeData(parsed.find((r: any) => r.id === "bag_chelsea") || null);
-        setClutchRecipeData(parsed.find((r: any) => r.id === "bag_clutch") || null);
+        const live = Array.isArray(parsed) ? parsed.filter((r: any) => r.isProductionReady !== false && r.status !== "draft" && !r.isDraft && !r.isHidden) : [];
+        setChelseaRecipeData(live.find((r: any) => r.id === "bag_chelsea" || r.id === "rec-chelsea-oval-tote" || r.name?.toLowerCase().includes("chelsea")) || null);
+        setClutchRecipeData(live.find((r: any) => r.id === "bag_clutch" || r.id === "rec-sam-clutch-master" || r.name?.toLowerCase().includes("clutch")) || null);
       }
     } catch (e) {
       console.warn("Failed to load initial data from localStorage", e);
@@ -58,10 +59,20 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderModalProps> = ({ 
       fetch("/api/recipes")
         .then(res => res.json())
         .then(data => {
-          if (data.success && data.data) {
-            setChelseaRecipeData(data.data.find((r: any) => r.id === "bag_chelsea") || null);
-            setClutchRecipeData(data.data.find((r: any) => r.id === "bag_clutch") || null);
-            localStorage.setItem("hc_recipes", JSON.stringify(data.data));
+          if (data.success && Array.isArray(data.data)) {
+            // Sort production recipes ascending by price, prioritizing Sam Clutch
+            const sorted = [...data.data].sort((a: any, b: any) => {
+              const pa = Number(a.retailPrice) || 0;
+              const pb = Number(b.retailPrice) || 0;
+              const aSam = String(a.name || "").toLowerCase().includes("clutch") || String(a.name || "").toLowerCase().includes("sam");
+              const bSam = String(b.name || "").toLowerCase().includes("clutch") || String(b.name || "").toLowerCase().includes("sam");
+              if (aSam && !bSam) return -1;
+              if (!aSam && bSam) return 1;
+              return pa - pb;
+            });
+            const live = sorted.filter((r: any) => r.isProductionReady !== false && r.status !== "draft" && !r.isDraft && !r.isHidden);
+            setChelseaRecipeData(live.find((r: any) => r.id === "bag_chelsea" || r.id === "rec-chelsea-oval-tote" || r.name?.toLowerCase().includes("chelsea")) || null);
+            setClutchRecipeData(live.find((r: any) => r.id === "bag_clutch" || r.id === "rec-sam-clutch-master" || r.name?.toLowerCase().includes("clutch") || r.name?.toLowerCase().includes("sam")) || null);
           }
         }).catch(err => console.error("Recipes load failed", err));
     }
@@ -339,27 +350,38 @@ export const CommissionBuilderModal: React.FC<CommissionBuilderModalProps> = ({ 
                     <h3 className="text-lg font-black text-stone-900 mb-6">Select Base Silhouette</h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       
-                      <div 
-                        onClick={() => handleSelectBase("clutch")}
-                        className={`hc-modal-container relative p-5 rounded-2xl cursor-pointer transition-all ${selectedBase === "clutch" ? 'ring-2 ring-stone-900 bg-stone-50' : 'hover:border-stone-400 bg-white'}`}
-                      >
-                        {selectedBase === "clutch" && <div className="absolute top-4 right-4 w-5 h-5 bg-stone-900 rounded-full flex items-center justify-center text-white text-xs">✓</div>}
-                        <div className="w-12 h-12 bg-stone-200 rounded-xl mb-4 flex items-center justify-center text-xl">👜</div>
-                        <h4 className="font-black text-stone-900 mb-1">The Sam Clutch</h4>
-                        <p className="text-xs font-medium text-stone-500 leading-relaxed">Our signature structured clutch. Stiff, elegant, and timeless. Perfect for evening wear.</p>
-                        <div className="mt-4 text-xs font-extrabold text-stone-400 uppercase tracking-wider">Starting at ${clutchRecipeData?.retailPrice || 85}</div>
-                      </div>
+                      {clutchRecipeData && clutchRecipeData.isProductionReady !== false && (
+                        <div 
+                          onClick={() => handleSelectBase("clutch")}
+                          className={`hc-modal-container relative p-5 rounded-2xl cursor-pointer transition-all ${selectedBase === "clutch" ? 'ring-2 ring-stone-900 bg-stone-50' : 'hover:border-stone-400 bg-white'}`}
+                        >
+                          {selectedBase === "clutch" && <div className="absolute top-4 right-4 w-5 h-5 bg-stone-900 rounded-full flex items-center justify-center text-white text-xs">✓</div>}
+                          <div className="w-12 h-12 bg-stone-200 rounded-xl mb-4 flex items-center justify-center text-xl">👜</div>
+                          <h4 className="font-black text-stone-900 mb-1">The Sam Clutch</h4>
+                          <p className="text-xs font-medium text-stone-500 leading-relaxed">Our signature structured clutch. Stiff, elegant, and timeless. Perfect for evening wear.</p>
+                          <div className="mt-4 text-xs font-extrabold text-stone-400 uppercase tracking-wider">Starting at ${clutchRecipeData?.retailPrice || 85}</div>
+                        </div>
+                      )}
 
-                      <div 
-                        onClick={() => handleSelectBase("chelsea")}
-                        className={`hc-modal-container relative p-5 rounded-2xl cursor-pointer transition-all ${selectedBase === "chelsea" ? 'ring-2 ring-stone-900 bg-stone-50' : 'hover:border-stone-400 bg-white'}`}
-                      >
-                        {selectedBase === "chelsea" && <div className="absolute top-4 right-4 w-5 h-5 bg-stone-900 rounded-full flex items-center justify-center text-white text-xs">✓</div>}
-                        <div className="w-12 h-12 bg-stone-200 rounded-xl mb-4 flex items-center justify-center text-xl">🛍️</div>
-                        <h4 className="font-black text-stone-900 mb-1">The Chelsea</h4>
-                        <p className="text-xs font-medium text-stone-500 leading-relaxed">A softer, slouchier handbag with a relaxed profile. Everyday versatile.</p>
-                        <div className="mt-4 text-xs font-extrabold text-stone-400 uppercase tracking-wider">Starting at ${chelseaRecipeData?.retailPrice || 120}</div>
-                      </div>
+                      {chelseaRecipeData && chelseaRecipeData.isProductionReady !== false && (
+                        <div 
+                          onClick={() => handleSelectBase("chelsea")}
+                          className={`hc-modal-container relative p-5 rounded-2xl cursor-pointer transition-all ${selectedBase === "chelsea" ? 'ring-2 ring-stone-900 bg-stone-50' : 'hover:border-stone-400 bg-white'}`}
+                        >
+                          {selectedBase === "chelsea" && <div className="absolute top-4 right-4 w-5 h-5 bg-stone-900 rounded-full flex items-center justify-center text-white text-xs">✓</div>}
+                          <div className="w-12 h-12 bg-stone-200 rounded-xl mb-4 flex items-center justify-center text-xl">🛍️</div>
+                          <h4 className="font-black text-stone-900 mb-1">The Chelsea</h4>
+                          <p className="text-xs font-medium text-stone-500 leading-relaxed">A softer, slouchier handbag with a relaxed profile. Everyday versatile.</p>
+                          <div className="mt-4 text-xs font-extrabold text-stone-400 uppercase tracking-wider">Starting at ${chelseaRecipeData?.retailPrice || 120}</div>
+                        </div>
+                      )}
+
+                      {(!clutchRecipeData || clutchRecipeData.isProductionReady === false) && (!chelseaRecipeData || chelseaRecipeData.isProductionReady === false) && (
+                        <div className="col-span-full py-10 text-center bg-stone-50 rounded-2xl border border-stone-200 p-6">
+                          <p className="font-serif text-stone-900 font-bold text-base mb-1">Workshop Custom Silhouette Development</p>
+                          <p className="text-xs text-stone-500 max-w-md mx-auto">All bespoke commission recipes are currently undergoing workshop refinement and testing. Please check back shortly for live booking.</p>
+                        </div>
+                      )}
 
                     </div>
                   </div>

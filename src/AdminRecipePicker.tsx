@@ -6,6 +6,7 @@ const { useState, useMemo, useEffect, useRef } = (window as any).HookAndChainRea
 // Specific obsolete test/duplicate IDs identified from database analysis
 const OBSOLETE_RECIPE_IDS = new Set([
   "r1787629292060", // The Sam Clutch $5 placeholder
+  "r1789714210701", // Malformed untitled recipe
   "r1787630717232", // Sam Clutch - No Handle $5 test
   "r1787635681631", // Sam Clutch w/Nicole Sequins $5 test
   "r1787650184274", // Sam Clutch w/ Courtney Fringe $5 test
