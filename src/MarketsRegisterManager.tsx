@@ -552,7 +552,11 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
                           <img 
                             src={item.imageUrl} 
                             alt={item.name} 
-                            className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-xl bg-stone-200 shrink-0 border border-stone-200/80" 
+                            data-hover-preview={item.imageUrl}
+                            data-preview-title={item.name}
+                            data-preview-price={`$${item.retailPrice}`}
+                            data-preview-badge={`${item.stock} in stock`}
+                            className="w-12 h-12 sm:w-14 sm:h-14 object-cover rounded-xl bg-stone-200 shrink-0 border border-stone-200/80 cursor-zoom-in transition-transform duration-200 hover:scale-105" 
                           />
                         ) : (
                           <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-stone-200 flex items-center justify-center shrink-0 border border-stone-200/80">

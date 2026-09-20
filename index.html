@@ -989,6 +989,200 @@
   </head>
   <body class="antialiased text-stone-900 bg-stone-50 selection:bg-stone-200">
     <main id="root" role="main"></main>
+
+    <!-- Hook & Chain Studio Image Hover-Preview Popover Engine -->
+    <div id="hc-hover-preview-popover" class="hidden fixed z-[99999999] pointer-events-none transition-all duration-150 ease-out" style="top: -9999px; left: -9999px;">
+      <div id="hc-hover-preview-card" class="bg-white/98 backdrop-blur-md rounded-2xl shadow-2xl border border-stone-200/90 p-2.5 w-[280px] max-w-[calc(100vw-24px)] flex flex-col transform transition-transform duration-150 origin-center scale-95 opacity-0">
+        <div id="hc-hover-preview-media-container" class="relative aspect-square w-full rounded-xl overflow-hidden bg-stone-100/90 border border-stone-200/60 flex items-center justify-center">
+          <img id="hc-hover-preview-img" src="" alt="Enlarged Preview" class="w-full h-full object-contain p-1 rounded-lg" crossorigin="anonymous" referrerpolicy="no-referrer" />
+          <div id="hc-hover-preview-color" class="hidden w-full h-full flex flex-col items-center justify-center p-4">
+            <div id="hc-hover-preview-color-box" class="w-24 h-24 rounded-2xl shadow-md border border-black/10 mb-2"></div>
+            <span id="hc-hover-preview-color-code" class="text-xs font-mono font-bold text-stone-700 bg-white/80 px-2 py-0.5 rounded-md border border-stone-200"></span>
+          </div>
+        </div>
+        <div class="mt-2.5 px-1 pb-1">
+          <h4 id="hc-hover-preview-title" class="font-bold text-stone-900 text-xs leading-snug line-clamp-2">Product Title</h4>
+          <div class="flex items-center gap-1.5 mt-1.5 flex-wrap">
+            <span id="hc-hover-preview-price" class="hidden text-[11px] font-black text-amber-950 bg-amber-100/80 px-1.5 py-0.5 rounded-md border border-amber-200/80">$0.00</span>
+            <span id="hc-hover-preview-badge" class="hidden text-[10px] font-bold text-stone-600 bg-stone-100 px-1.5 py-0.5 rounded-md border border-stone-200/70">Category</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function() {
+        var popover = document.getElementById('hc-hover-preview-popover');
+        var card = document.getElementById('hc-hover-preview-card');
+        var img = document.getElementById('hc-hover-preview-img');
+        var colorBox = document.getElementById('hc-hover-preview-color');
+        var colorSwatch = document.getElementById('hc-hover-preview-color-box');
+        var colorCode = document.getElementById('hc-hover-preview-color-code');
+        var titleEl = document.getElementById('hc-hover-preview-title');
+        var priceEl = document.getElementById('hc-hover-preview-price');
+        var badgeEl = document.getElementById('hc-hover-preview-badge');
+
+        var currentTarget = null;
+        var hideTimeout = null;
+
+        function findPreviewTarget(target) {
+          if (!target || target === document || target === document.body) return null;
+          
+          // 1. Direct preview attribute
+          var el = target.closest('[data-hover-preview], [data-preview-color]');
+          if (el) return el;
+
+          // 2. Any image in table cells (e.g. materials or inventory tables)
+          var tableImg = target.closest('table tbody tr img, table tbody td img');
+          if (tableImg) return tableImg;
+
+          // 3. Any product photo in card media containers (e.g. ready-made bags)
+          var cardImg = target.closest('.aspect-4\\/3 img, [class*="aspect-"] img, .group img');
+          if (cardImg && cardImg.src && !cardImg.src.includes('data:image/svg')) return cardImg;
+
+          return null;
+        }
+
+        function extractData(el) {
+          var previewUrl = el.getAttribute('data-hover-preview') || el.src;
+          var previewColor = el.getAttribute('data-preview-color');
+          if (!previewColor && el.style && el.style.backgroundColor && el.style.backgroundColor.startsWith('#')) {
+            previewColor = el.style.backgroundColor;
+          }
+
+          var title = el.getAttribute('data-preview-title') || el.alt;
+          if (!title) {
+            var row = el.closest('tr, [class*="rounded-2xl"], [class*="group"]');
+            if (row) {
+              var heading = row.querySelector('h3, h4, [class*="font-bold"], [class*="font-extrabold"]');
+              if (heading) title = heading.textContent.trim();
+            }
+          }
+          if (!title) title = 'Inventory Item';
+
+          var price = el.getAttribute('data-preview-price');
+          var badge = el.getAttribute('data-preview-badge');
+
+          return {
+            url: previewUrl,
+            color: previewColor,
+            title: title,
+            price: price,
+            badge: badge
+          };
+        }
+
+        function positionPopover(targetRect) {
+          var popWidth = 280;
+          var popHeight = 330;
+          var margin = 14;
+
+          // Check horizontal space
+          var left;
+          if (targetRect.right + margin + popWidth <= window.innerWidth - 8) {
+            left = targetRect.right + margin;
+          } else if (targetRect.left - margin - popWidth >= 8) {
+            left = targetRect.left - margin - popWidth;
+          } else {
+            left = Math.max(8, (window.innerWidth - popWidth) / 2);
+          }
+
+          // Center vertically with target
+          var top = targetRect.top + (targetRect.height / 2) - (popHeight / 2);
+          top = Math.max(12, Math.min(window.innerHeight - popHeight - 12, top));
+
+          popover.style.left = Math.round(left) + 'px';
+          popover.style.top = Math.round(top) + 'px';
+        }
+
+        function showPreview(target) {
+          if (!target) return;
+          var data = extractData(target);
+          if (!data.url && !data.color) return;
+
+          currentTarget = target;
+          clearTimeout(hideTimeout);
+
+          if (data.color) {
+            img.classList.add('hidden');
+            colorBox.classList.remove('hidden');
+            colorSwatch.style.backgroundColor = data.color;
+            colorCode.textContent = data.color;
+          } else {
+            colorBox.classList.add('hidden');
+            img.classList.remove('hidden');
+            img.src = data.url;
+          }
+
+          titleEl.textContent = data.title;
+
+          if (data.price) {
+            priceEl.textContent = data.price;
+            priceEl.classList.remove('hidden');
+          } else {
+            priceEl.classList.add('hidden');
+          }
+
+          if (data.badge) {
+            badgeEl.textContent = data.badge;
+            badgeEl.classList.remove('hidden');
+          } else {
+            badgeEl.classList.add('hidden');
+          }
+
+          positionPopover(target.getBoundingClientRect());
+          popover.classList.remove('hidden');
+
+          requestAnimationFrame(function() {
+            card.classList.remove('scale-95', 'opacity-0');
+            card.classList.add('scale-100', 'opacity-100');
+          });
+        }
+
+        function hidePreview() {
+          currentTarget = null;
+          card.classList.remove('scale-100', 'opacity-100');
+          card.classList.add('scale-95', 'opacity-0');
+          hideTimeout = setTimeout(function() {
+            popover.classList.add('hidden');
+            img.src = '';
+          }, 150);
+        }
+
+        document.addEventListener('mouseover', function(e) {
+          var target = findPreviewTarget(e.target);
+          if (target) {
+            showPreview(target);
+          } else if (currentTarget && !e.target.closest('#hc-hover-preview-popover')) {
+            hidePreview();
+          }
+        }, { passive: true });
+
+        document.addEventListener('mouseout', function(e) {
+          if (currentTarget && !e.relatedTarget) {
+            hidePreview();
+          }
+        }, { passive: true });
+
+        window.addEventListener('scroll', function() {
+          if (currentTarget) hidePreview();
+        }, { passive: true });
+
+        // Touch device tap-to-preview support
+        document.addEventListener('click', function(e) {
+          var target = findPreviewTarget(e.target);
+          if (target && ('ontouchstart' in window || navigator.maxTouchPoints > 0)) {
+            if (currentTarget === target) {
+              hidePreview();
+            } else {
+              showPreview(target);
+            }
+          } else if (currentTarget && !e.target.closest('#hc-hover-preview-popover')) {
+            hidePreview();
+          }
+        }, { passive: true });
+      })();
+    </script>
   </body>
 </html>
 
