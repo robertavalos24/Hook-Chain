@@ -39,6 +39,8 @@ import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
 import { ReadyMadeBuilderModal } from '../ReadyMadeBuilderModal';
 import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
+import { EditMaterialModal } from '../components/EditMaterialModal';
+import { EditReadyMadeBagModal } from '../components/EditReadyMadeBagModal';
 import { MarketsRegisterManager } from '../MarketsRegisterManager';
 import { StudioSettingsHub } from '../StudioSettingsHub';
 import { ProductionKanbanBoard } from '../ProductionKanbanBoard';
@@ -60,6 +62,7 @@ import {
   persistOrderToFirestore,
   deleteFirestoreMaterial,
   updateFirestoreMaterialStock,
+  updateFirestoreMaterial,
   setFirestoreMaterial,
   deleteFirestoreOrder,
   updateFirestoreOrder,
@@ -227,6 +230,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // Add Material Modal State
   const [isAddMaterialModalOpen, setIsAddMaterialModalOpen] = useState(false);
+  const [isEditMaterialModalOpen, setIsEditMaterialModalOpen] = useState(false);
+  const [editingMaterial, setEditingMaterial] = useState<any | null>(null);
+
+  // Edit Ready-Made Bag Modal State
+  const [isEditReadyMadeModalOpen, setIsEditReadyMadeModalOpen] = useState(false);
+  const [editingReadyMadeBag, setEditingReadyMadeBag] = useState<any | null>(null);
+
   const [newMaterial, setNewMaterial] = useState({
     name: '',
     category: 'Yarn',
@@ -852,6 +862,50 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   };
 
+  // Open Edit Material Modal
+  const handleOpenEditMaterial = (m: any) => {
+    setEditingMaterial(m);
+    setIsEditMaterialModalOpen(true);
+  };
+
+  // Save Edited Material to Firestore and server
+  const handleSaveEditedMaterial = async (updatedMaterial: any) => {
+    try {
+      await updateFirestoreMaterial(updatedMaterial.id, updatedMaterial);
+      await syncServerEntity('materials', updatedMaterial.id, updatedMaterial);
+      setMaterials(prev => prev.map(m => m.id === updatedMaterial.id ? { ...m, ...updatedMaterial } : m));
+      showToast(`Material "${updatedMaterial.name}" updated successfully.`);
+    } catch (err: any) {
+      console.error('Failed to update material in Firestore:', err);
+      // Fallback server sync
+      await syncServerEntity('materials', updatedMaterial.id, updatedMaterial);
+      setMaterials(prev => prev.map(m => m.id === updatedMaterial.id ? { ...m, ...updatedMaterial } : m));
+      showToast(`Material "${updatedMaterial.name}" updated via server sync.`);
+    }
+  };
+
+  // Open Edit Ready-Made Bag Modal
+  const handleOpenEditReadyMadeBag = (bag: any) => {
+    setEditingReadyMadeBag(bag);
+    setIsEditReadyMadeModalOpen(true);
+  };
+
+  // Save Edited Ready-Made Bag to Firestore and server
+  const handleSaveEditedReadyMadeBag = async (updatedBag: any) => {
+    try {
+      await updateFirestoreMaterial(updatedBag.id, updatedBag);
+      await syncServerEntity('materials', updatedBag.id, updatedBag);
+      setMaterials(prev => prev.map(m => m.id === updatedBag.id ? { ...m, ...updatedBag } : m));
+      showToast(`Ready-made piece "${updatedBag.name}" updated ($${Number(updatedBag.retailPrice || updatedBag.price || 0).toFixed(2)}).`);
+    } catch (err: any) {
+      console.error('Failed to update ready-made bag in Firestore:', err);
+      // Fallback server sync
+      await syncServerEntity('materials', updatedBag.id, updatedBag);
+      setMaterials(prev => prev.map(m => m.id === updatedBag.id ? { ...m, ...updatedBag } : m));
+      showToast(`Ready-made piece "${updatedBag.name}" updated via server sync.`);
+    }
+  };
+
   // Ready-Made Pieces Management (Donate & Delete)
   const handleOpenDonateModal = (bag: any) => {
     setDonateBag(bag);
@@ -1353,9 +1407,22 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return cleaned || rawColor;
   }, []);
 
-  // Filtered Materials for Display
+  // Helper to distinguish raw supplies from finished bags
+  const isRawMaterial = useCallback((m: any) => {
+    if (!m) return false;
+    if (isReadyMadeBag(m)) return false;
+    const cat = String(m.category || '').toLowerCase();
+    if (cat.includes('ready') || cat.includes('finished')) return false;
+    return true;
+  }, []);
+
+  const rawMaterials = useMemo(() => {
+    return materials.filter(isRawMaterial);
+  }, [materials, isRawMaterial]);
+
+  // Filtered Materials for Display (Raw supplies only, strictly excluding ready-made finished bags)
   const filteredMaterials = useMemo(() => {
-    return materials.filter(m => {
+    return rawMaterials.filter(m => {
       if (materialCategoryFilter !== 'All' && m.category !== materialCategoryFilter) {
         return false;
       }
@@ -1368,14 +1435,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       }
       return true;
     });
-  }, [materials, materialCategoryFilter, materialSearchQuery]);
+  }, [rawMaterials, materialCategoryFilter, materialSearchQuery]);
 
-  // Available Categories in current inventory
+  // Available Categories in raw atelier supplies inventory
   const materialCategories = useMemo(() => {
-    const defaultCats = ['All', 'Yarn', 'Hardware', 'Chains & Straps', 'Lining & Fabric', 'Ready-Made Items', 'Accessories', 'Packaging'];
-    const custom = Array.from(new Set(materials.map(m => m.category).filter(Boolean)));
-    return Array.from(new Set([...defaultCats, ...custom]));
-  }, [materials]);
+    const defaultCats = ['All', 'Yarn', 'Hardware', 'Chains & Straps', 'Lining & Fabric', 'Accessories', 'Packaging', 'Tags'];
+    const custom = Array.from(new Set(rawMaterials.map(m => m.category).filter(Boolean)));
+    return Array.from(new Set([...defaultCats, ...custom])).filter(c => !c.toLowerCase().includes('ready'));
+  }, [rawMaterials]);
 
   // ==========================================
   // VIEW: PIN UNLOCK PROMPT (If unauthenticated)
@@ -2176,7 +2243,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <th className="py-3 px-4">Retail Surcharge</th>
                       <th className="py-3 px-4">Bag COGS &amp; Margin</th>
                       <th className="py-3 px-4">Supplier</th>
-                      <th className="py-3 px-4 text-right">Delete</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100 text-xs">
@@ -2298,13 +2365,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               )}
                             </td>
                             <td className="py-3 px-4 text-right">
-                              <button
-                                onClick={() => handleDeleteMaterial(m.id, m.name)}
-                                className="p-1.5 text-stone-300 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
-                                title="Delete Material"
-                              >
-                                <Trash2 size={14} />
-                              </button>
+                              <div className="flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditMaterial(m)}
+                                  className="p-1.5 text-stone-400 hover:text-[#008080] rounded-lg hover:bg-emerald-50 transition-colors cursor-pointer"
+                                  title="Edit Material Specs"
+                                >
+                                  <Edit3 size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMaterial(m.id, m.name)}
+                                  className="p-1.5 text-stone-300 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                                  title="Delete Material"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2314,6 +2392,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </table>
               </div>
             </div>
+
+            {/* Edit Raw Material Modal */}
+            <EditMaterialModal
+              isOpen={isEditMaterialModalOpen}
+              onClose={() => {
+                setIsEditMaterialModalOpen(false);
+                setEditingMaterial(null);
+              }}
+              material={editingMaterial}
+              onSave={handleSaveEditedMaterial}
+            />
           </div>
         )}
 
@@ -2359,7 +2448,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {activeTab === 'ready-made' && (
           <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
             <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                 <div>
                   <h3 className="font-serif font-bold text-xl">Ready-To-Ship Atelier Catalog</h3>
                   <p className="text-xs text-stone-500 mt-1">
@@ -2373,6 +2462,30 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <Plus size={15} />
                   <span>Build Ready-Made Item</span>
                 </button>
+              </div>
+
+              {/* Ready-Made Production & Live Inventory Callout */}
+              <div className="mb-6 p-4 bg-[#FAF8F5] border border-stone-200/90 rounded-2xl flex items-start gap-3.5 shadow-2xs">
+                <div className="w-9 h-9 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-[#008080] shrink-0 mt-0.5 shadow-2xs">
+                  <Package size={18} />
+                </div>
+                <div className="space-y-1 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-serif font-bold text-stone-900 text-sm">
+                      Ready-Made Production &amp; Live Inventory Hub
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                      Synchronized to Boutique &amp; POS
+                    </span>
+                  </div>
+                  <p className="text-stone-600 leading-relaxed">
+                    To craft a new ready-to-ship bag, click <strong className="text-stone-900">"Build Ready-Made Item"</strong> above. Formulate the piece by selecting your silhouette recipe, fiber colorway, and hardware.
+                  </p>
+                  <p className="text-stone-500 text-[11px] font-mono">
+                    &bull; <strong>Inventory Location:</strong> Finished bag stock is tracked directly in this catalog and automatically syncs to your online <strong>Boutique</strong> and <strong>POS Register</strong>.<br />
+                    &bull; <strong>Raw Materials:</strong> Fiber skeins and metal rings consumed are automatically deducted from your <strong>Materials &amp; Stock</strong> matrix.
+                  </p>
+                </div>
               </div>
 
               {/* Ready-Made Filter Controls */}
@@ -2556,31 +2669,44 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             </div>
                           </div>
 
-                          {/* Admin Action Buttons: Phase Out / Reactivate, Donate, Delete */}
+                          {/* Admin Action Buttons: Edit, Phase Out / Reactivate, Donate, Delete */}
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
-                            {/* Phase Out / Reactivate Toggle */}
-                            <button
-                              type="button"
-                              onClick={() => handleTogglePhaseOutReadyMade(bag)}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer shadow-2xs ${
-                                isPhased
-                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                                  : 'bg-white text-stone-700 border border-stone-200 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-200'
-                              }`}
-                              title={isPhased ? 'Reactivate piece to Active In-Stock catalog' : 'Phase out piece and archive to Studio Vault'}
-                            >
-                              {isPhased ? (
-                                <>
-                                  <RotateCcw size={12} className="text-emerald-700" />
-                                  <span>Reactivate</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Archive size={12} className="text-stone-500" />
-                                  <span>Phase Out</span>
-                                </>
-                              )}
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              {/* Edit Button */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditReadyMadeBag(bag)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-stone-800 bg-white border border-stone-200 hover:bg-[#008080] hover:text-white hover:border-[#008080] transition-colors shadow-2xs cursor-pointer"
+                                title="Edit Bag Name, Retail Price & Details"
+                              >
+                                <Edit3 size={12} />
+                                <span>Edit</span>
+                              </button>
+
+                              {/* Phase Out / Reactivate Toggle */}
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePhaseOutReadyMade(bag)}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer shadow-2xs ${
+                                  isPhased
+                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-white text-stone-700 border border-stone-200 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-200'
+                                }`}
+                                title={isPhased ? 'Reactivate piece to Active In-Stock catalog' : 'Phase out piece and archive to Studio Vault'}
+                              >
+                                {isPhased ? (
+                                  <>
+                                    <RotateCcw size={12} className="text-emerald-700" />
+                                    <span>Reactivate</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Archive size={12} className="text-stone-500" />
+                                    <span>Phase Out</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
 
                             <div className="flex items-center gap-1.5">
                               {/* Donate Button */}
@@ -2628,10 +2754,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   category: 'Ready-Made Items',
                   retailType: 'ready-made',
                   productType: 'Ready-Made Item',
+                  isReadyMade: true,
+                  type: 'ready-made',
                   unit: 'bags',
                   stock: Number(bag.stockQty || bag.stock) || 1,
                   Current_Stock: Number(bag.stockQty || bag.stock) || 1,
                   retailPrice: Number(bag.salePrice || bag.retailPrice) || 110,
+                  price: Number(bag.salePrice || bag.retailPrice) || 110,
                   createdAt: new Date().toISOString(),
                   updatedAt: new Date().toISOString()
                 };
@@ -2669,6 +2798,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 showToast(`🎁 Donated ${qty}x piece(s) to ${eventName}. Ledger updated & zero-revenue order recorded.`);
                 fetchStudioState();
               }}
+            />
+
+            {/* Edit Ready-Made Bag Modal */}
+            <EditReadyMadeBagModal
+              isOpen={isEditReadyMadeModalOpen}
+              onClose={() => {
+                setIsEditReadyMadeModalOpen(false);
+                setEditingReadyMadeBag(null);
+              }}
+              bag={editingReadyMadeBag}
+              onSave={handleSaveEditedReadyMadeBag}
             />
           </div>
         )}

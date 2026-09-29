@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan to enable complete modal editing for raw materials, provide dedicated name/price/stock editing for ready-made bags, and strictly separate finished bag inventory from the raw materials catalog.",
+  "updatedAt":  "2026-09-29T12:41:00.840470008Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
