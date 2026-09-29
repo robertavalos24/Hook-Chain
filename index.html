@@ -3,10 +3,142 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Hook & Chain | Handcrafted Crochet & Custom Items</title>
+    <title>Hook &amp; Chain | Custom Crochet Bags, Bespoke Clutches &amp; Slow Fashion • Dallas 75219</title>
+    <!-- Square Web Payments SDK -->
+    <script type="text/javascript" src="https://web.squarecdn.com/v1/square.js"></script>
     <script src="/api/config/version.js"></script>
     <script>
       (function() {
+        if (typeof window !== 'undefined') {
+          // Pre-initialize global React and HookAndChainReact stub so no early-executing script
+          // can ever throw "Cannot destructure property 'useState' from null or undefined value".
+          var noop = function() {};
+          var stubHook = function(val) { return [typeof val === 'function' ? val() : val, noop]; };
+          var safeReactStub = {
+            useState: stubHook,
+            useEffect: noop,
+            useLayoutEffect: noop,
+            useCallback: function(fn) { return fn; },
+            useMemo: function(fn) { return typeof fn === 'function' ? fn() : fn; },
+            useRef: function(val) { return { current: val }; },
+            useContext: function() { return {}; },
+            useReducer: function(reducer, init) { return [init, noop]; },
+            useId: function() { return 'hc_' + Math.random().toString(36).substring(2, 9); },
+            createElement: function() { return null; },
+            createContext: function() { return { Provider: function(p) { return p && p.children; }, Consumer: function(p) { return p && p.children; } }; }
+          };
+
+          if (!window.React) {
+            window.React = safeReactStub;
+          }
+          if (!window.HookAndChainReact) {
+            window.HookAndChainReact = window.React;
+          }
+
+          // 0. Defense against styled-components Error #17 and early hook destructuring exceptions
+          window.addEventListener('error', function(ev) {
+            var msg = (ev && ev.message) ? String(ev.message) : '';
+            if (msg.indexOf('styled-components') !== -1 || msg.indexOf('errors.md#17') !== -1 || msg.indexOf('CSSStyleSheet') !== -1) {
+              if (ev.preventDefault) ev.preventDefault();
+              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+              console.warn('[Hook & Chain Resilience Guard] Handled styled-components stylesheet query safely.');
+              return true;
+            }
+            if (msg.indexOf('Cannot destructure property') !== -1 && msg.indexOf('useState') !== -1) {
+              if (ev.preventDefault) ev.preventDefault();
+              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+              console.warn('[Hook & Chain Resilience Guard] Handled early hook destructuring notice safely.');
+              return true;
+            }
+          }, true);
+
+          window.addEventListener('unhandledrejection', function(ev) {
+            var reason = ev && ev.reason;
+            var msg = reason && (reason.message || String(reason));
+            if (msg && (msg.indexOf('styled-components') !== -1 || msg.indexOf('errors.md#17') !== -1 || msg.indexOf('CSSStyleSheet') !== -1)) {
+              if (ev.preventDefault) ev.preventDefault();
+              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+              console.warn('[Hook & Chain Resilience Guard] Handled styled-components rejection safely.');
+            }
+          }, true);
+
+          var originalConsoleError = console.error;
+          console.error = function() {
+            var args = Array.prototype.slice.call(arguments);
+            var firstStr = args.length > 0 ? String(args[0]) : '';
+            if (firstStr.indexOf('styled-components') !== -1 && (firstStr.indexOf('errors.md#17') !== -1 || firstStr.indexOf('CSSStyleSheet') !== -1)) {
+              console.warn('[Hook & Chain Resilience Guard] Suppressed styled-components #17 console warning.');
+              return;
+            }
+            if (originalConsoleError) {
+              originalConsoleError.apply(console, args);
+            }
+          };
+
+          if (typeof HTMLStyleElement !== 'undefined') {
+            try {
+              var styleProto = HTMLStyleElement.prototype;
+              var originalSheetDesc = Object.getOwnPropertyDescriptor(styleProto, 'sheet') ||
+                Object.getOwnPropertyDescriptor(Element.prototype, 'sheet');
+
+              var fallbackStyleNode = null;
+
+              Object.defineProperty(styleProto, 'sheet', {
+                configurable: true,
+                enumerable: true,
+                get: function() {
+                  var sheet = null;
+                  if (originalSheetDesc && originalSheetDesc.get) {
+                    try {
+                      sheet = originalSheetDesc.get.call(this);
+                    } catch(e) {}
+                  }
+                  if (sheet) return sheet;
+
+                  try {
+                    if (!this.isConnected && document.head && !this.parentNode) {
+                      document.head.appendChild(this);
+                      if (originalSheetDesc && originalSheetDesc.get) {
+                        sheet = originalSheetDesc.get.call(this);
+                      }
+                    }
+                  } catch(e) {}
+
+                  if (sheet) return sheet;
+
+                  try {
+                    var allSheets = document.styleSheets;
+                    for (var i = 0; i < allSheets.length; i++) {
+                      if (allSheets[i].ownerNode === this) {
+                        return allSheets[i];
+                      }
+                    }
+                  } catch(e) {}
+
+                  try {
+                    if (!fallbackStyleNode || !fallbackStyleNode.isConnected) {
+                      fallbackStyleNode = document.createElement('style');
+                      fallbackStyleNode.setAttribute('data-hc-sc-fallback', 'true');
+                      fallbackStyleNode.setAttribute('type', 'text/css');
+                      if (document.head) {
+                        document.head.appendChild(fallbackStyleNode);
+                      }
+                    }
+                    if (fallbackStyleNode && originalSheetDesc && originalSheetDesc.get) {
+                      var fbSheet = originalSheetDesc.get.call(fallbackStyleNode);
+                      if (fbSheet) return fbSheet;
+                    }
+                  } catch(e) {}
+
+                  return sheet;
+                }
+              });
+            } catch(protoErr) {
+              console.warn('[Hook & Chain Resilience Guard] Style prototype patch skipped:', protoErr);
+            }
+          }
+        }
+
         // 1. Immediate eviction of bloated local caches to free up quota
         var bloatedKeys = [
           'hc_auto_snapshot',
@@ -62,17 +194,229 @@
         }
       })();
     </script>
-    <meta name="description" content="Handcrafted crochet items, custom artisan commissions, and handcrafted crochet studio." />
+    <!-- Primary Global Meta Tags -->
+    <meta name="description" content="Slow-fashion artisan atelier based in Dallas, TX 75219 crafting custom crochet bags, bespoke clutches, and heirloom totes from recycled t-shirt yarn. Made to order &amp; ready to ship." />
+    <meta name="keywords" content="Hook &amp; Chain, Hook and Chain, Hook and Chain Dallas, custom crochet bags, bespoke clutches, slow fashion Dallas, recycled t-shirt yarn, artisanal handbags, handmade clutch, slow fashion Dallas TX 75219, luxury crochet bags, Sam Clutch, Chelsea Double, sustainable designer bags, Dallas slow fashion, handcrafted evening bags, LGBTQ Latinx owned atelier" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="author" content="Hook &amp; Chain" />
+    <link rel="canonical" href="https://hookandchain.co/" />
+
+    <!-- Geo-Targeting Tags for Dallas, TX 75219 Local Search & Maps Indexing -->
+    <meta name="geo.region" content="US-TX" />
+    <meta name="geo.placename" content="Dallas" />
+    <meta name="geo.position" content="32.8125;-96.8087" />
+    <meta name="ICBM" content="32.8125, -96.8087" />
+
+    <!-- Favicon & Touch Icons -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="shortcut icon" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
-    <meta property="og:title" content="Hook & Chain | Handcrafted Crochet & Custom Items" />
-    <meta property="og:description" content="Handcrafted crochet items, custom artisan commissions, and handcrafted crochet studio." />
-    <meta property="og:image" content="/logo.svg" />
+
+    <!-- OpenGraph Social Cards (Facebook, LinkedIn, iMessage) -->
+    <meta property="og:site_name" content="Hook &amp; Chain" />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://hookandchain.co/" />
+    <meta property="og:title" content="Hook &amp; Chain | Custom Crochet Bags, Bespoke Clutches &amp; Slow Fashion • Dallas 75219" />
+    <meta property="og:description" content="Slow-fashion artisan atelier based in Dallas, TX 75219 crafting custom crochet bags, bespoke clutches, and heirloom totes from recycled t-shirt yarn. Made to order &amp; ready to ship." />
+    <meta property="og:image" content="https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg" />
+    <meta property="og:image:alt" content="Hook &amp; Chain Bespoke Handcrafted Crochet Bags in Dallas TX" />
+    <meta property="og:locale" content="en_US" />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content="/logo.svg" />
+    <meta name="twitter:site" content="@hook_an_chain" />
+    <meta name="twitter:creator" content="@hook_an_chain" />
+    <meta name="twitter:title" content="Hook &amp; Chain | Custom Crochet Bags, Bespoke Clutches &amp; Slow Fashion • Dallas 75219" />
+    <meta name="twitter:description" content="Slow-fashion artisan atelier based in Dallas, TX 75219 crafting custom crochet bags, bespoke clutches, and heirloom totes from recycled t-shirt yarn." />
+    <meta name="twitter:image" content="https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg" />
+
+    <!-- JSON-LD WebSite Structured Data (Google Site Name Badge & Discoverability) -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "@id": "https://hookandchain.co/#website",
+      "name": "Hook & Chain",
+      "alternateName": [
+        "Hook and Chain",
+        "Hook & Chain Atelier",
+        "Hook and Chain Dallas",
+        "Hook and Chain Co",
+        "hookandchain.co"
+      ],
+      "url": "https://hookandchain.co",
+      "inLanguage": "en-US",
+      "description": "Dallas slow-fashion artisan studio handcrafting bespoke crochet bags and clutches from recycled t-shirt yarn."
+    }
+    </script>
+
+    <!-- JSON-LD LocalBusiness Structured Data -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "LocalBusiness",
+      "@id": "https://hookandchain.co/#localbusiness",
+      "name": "Hook and Chain",
+      "alternateName": [
+        "Hook & Chain",
+        "Hook & Chain Atelier",
+        "Hook and Chain Dallas",
+        "Hook and Chain Co"
+      ],
+      "url": "https://hookandchain.co",
+      "logo": "https://hookandchain.co/logo.svg",
+      "image": "https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg",
+      "description": "Slow-fashion artisan studio based in Dallas, TX 75219 handcrafting custom crochet bags, bespoke clutches, and heirloom totes from recycled t-shirt yarn.",
+      "priceRange": "$50 - $200",
+      "currenciesAccepted": "USD",
+      "paymentAccepted": "Credit Card, Square, Stripe, Apple Pay, Google Pay, Cash",
+      "areaServed": {
+        "@type": "AdministrativeArea",
+        "name": "Dallas, TX 75219"
+      },
+      "address": {
+        "@type": "PostalAddress",
+        "addressLocality": "Dallas",
+        "addressRegion": "TX",
+        "postalCode": "75219",
+        "addressCountry": "US"
+      },
+      "geo": {
+        "@type": "GeoCoordinates",
+        "latitude": 32.8125,
+        "longitude": -96.8087
+      },
+      "sameAs": [
+        "https://instagram.com/hook_an_chain"
+      ],
+      "openingHoursSpecification": [
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+          "opens": "10:00",
+          "closes": "18:00"
+        }
+      ],
+      "hasOfferCatalog": {
+        "@type": "OfferCatalog",
+        "name": "Handcrafted Slow-Fashion Bags & Custom Commissions",
+        "itemListElement": [
+          {
+            "@type": "Offer",
+            "itemOffered": {
+              "@type": "Product",
+              "name": "The Sam Clutch",
+              "description": "Foundational bespoke handheld evening clutch sculpted with recycled t-shirt yarn."
+            },
+            "price": "80.00",
+            "priceCurrency": "USD"
+          },
+          {
+            "@type": "Offer",
+            "itemOffered": {
+              "@type": "Product",
+              "name": "The Chelsea Purse",
+              "description": "Flagship structured everyday tote with ergonomic shoulder drape and seamless gusset."
+            },
+            "price": "120.00",
+            "priceCurrency": "USD"
+          },
+          {
+            "@type": "Offer",
+            "itemOffered": {
+              "@type": "Product",
+              "name": "The Chelsea Mini",
+              "description": "Petite micro-luxury crossbody and shoulder carry crafted from sustainable cordage."
+            },
+            "price": "50.00",
+            "priceCurrency": "USD"
+          },
+          {
+            "@type": "Offer",
+            "itemOffered": {
+              "@type": "Product",
+              "name": "The Chelsea Double",
+              "description": "Oversized dual-yarn heavy volume tote engineered for heavy load-bearing statement carry."
+            },
+            "price": "200.00",
+            "priceCurrency": "USD"
+          }
+        ]
+      }
+    }
+    </script>
+
+    <!-- JSON-LD FAQPage Schema for Rich Search Result Snippets -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "@id": "https://hookandchain.co/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is Hook & Chain's turnaround time for custom bespoke bag commissions?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Every bespoke Hook & Chain commission is handcrafted from scratch in our Dallas studio with an artisanal production turnaround of approximately 5 to 7 business days before delivery or studio pickup."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What materials are used to handcraft Hook & Chain bags?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Hook & Chain pieces are sculpted from sustainable recycled cotton t-shirt yarn, premium Portuguese cordage, and durable solid metal hardware, embodying sustainable slow-fashion luxury."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Where is Hook & Chain based and do you offer local pickup?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Hook & Chain is an independent LGBTQ+ and Latinx-owned slow-fashion atelier proudly based in Dallas, Texas (75219). We offer direct local Dallas pickups as well as insured nationwide shipping."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I customize the color, handle, and hardware of my crochet bag?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes! Through our interactive Bespoke Commission Builder, you can choose foundational silhouettes (The Sam Clutch, The Chelsea, Chelsea Double), custom yarn color palettes, inlaid or braided handles, and metal hardware finishes."
+          }
+        }
+      ]
+    }
+    </script>
+
+    <!-- JSON-LD BreadcrumbList Schema for Google Search Breadcrumb Navigation -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Atelier Home",
+          "item": "https://hookandchain.co/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Bespoke Commissions",
+          "item": "https://hookandchain.co/commission"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Ready-Made Boutique",
+          "item": "https://hookandchain.co/boutique"
+        }
+      ]
+    }
+    </script>
     
     <!-- Google Fonts for Premium Visual Identity (Asynchronously loaded to prevent render-blocking) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -246,30 +590,87 @@
       // High-performance asynchronous and on-demand loader for auxiliary studio modules
       window.hcLoadScript = function(src, cb) {
         var cleanSrc = src.split('?')[0];
-        if (document.querySelector('script[src*="' + cleanSrc + '"]')) {
+        // If export already exists, fire callback synchronously
+        if (cleanSrc.includes("commission-builder-modal") && typeof window.openCommissionBuilder === "function") {
           if (cb) cb();
           return;
         }
-        var s = document.createElement("script");
-        s.src = src;
-        s.defer = true;
-        if (cb) s.onload = cb;
-        document.head.appendChild(s);
+        if (cleanSrc.includes("ready-made-builder") && typeof window.renderReadyMadeBuilderModal === "function") {
+          if (cb) cb();
+          return;
+        }
+        if (cleanSrc.includes("staging-and-admin") && typeof window.renderStagingAndAdminBar === "function") {
+          if (cb) cb();
+          return;
+        }
+        if (cleanSrc.includes("studio-settings") && typeof window.renderStudioSettingsHub === "function") {
+          if (cb) cb();
+          return;
+        }
+        if (cleanSrc.includes("markets-register") && typeof window.renderMarketsRegister === "function") {
+          if (cb) cb();
+          return;
+        }
+
+        var existing = document.querySelector('script[src*="' + cleanSrc + '"]');
+        if (existing) {
+          if (existing.dataset.loaded === "true") {
+            if (cb) cb();
+            return;
+          }
+          if (cb) {
+            existing.addEventListener("load", function() { cb(); }, { once: true });
+          }
+          return;
+        }
+        var attemptLoad = function(retriesLeft) {
+          var s = document.createElement("script");
+          s.src = src;
+          s.defer = true;
+          s.addEventListener("load", function() {
+            s.dataset.loaded = "true";
+            if (cb) cb();
+          }, { once: true });
+          s.addEventListener("error", function(err) {
+            s.remove();
+            if (retriesLeft > 0) {
+              setTimeout(function() { attemptLoad(retriesLeft - 1); }, 400);
+            } else {
+              console.warn("[Hook & Chain] Script load retry exhausted:", src);
+            }
+          }, { once: true });
+          document.head.appendChild(s);
+        };
+        attemptLoad(2);
       };
 
-      // Idle scheduler: preloads modal toolkits in background only after initial store is interactive
+      // Resilient Master Commission Atelier Launcher -> Dedicated Full-Page Route
+      window.hcOpenCommissionBuilder = function(initialBase) {
+        if (initialBase && typeof initialBase === "string") {
+          var model = initialBase;
+          var low = initialBase.toLowerCase();
+          if (low.includes("clutch")) model = "The Sam Clutch";
+          else if (low.includes("double")) model = "The Chelsea Double";
+          else if (low.includes("mini")) model = "The Chelsea Mini";
+          else if (low.includes("chelsea")) model = "The Chelsea";
+          window.location.href = "/commission?model=" + encodeURIComponent(model);
+        } else {
+          window.location.href = "/commission";
+        }
+      };
+
+      // Idle scheduler: preloads auxiliary studio toolkits in background
       (function() {
         var secondaryModules = [
+          "/editorial-brand-story.js?v=2",
           "/staging-and-admin-bar.js?v=4",
-          "/commission-builder-modal.js?v=4",
           "/ready-made-builder-modal.js?v=4",
-          "/studio-settings-hub.js?v=4",
+          "/studio-settings-hub.js?v=5",
           "/order-status-dashboard.js?v=4",
           "/admin-recipe-picker.js?v=5",
           "/recipe-builder-matrix.js?v=4",
           "/markets-register-manager.js?v=4",
-          "/inspiration-social-manager.js?v=4",
-          "/jsQR.js"
+          "/inspiration-social-manager.js?v=4"
         ];
         var idx = 0;
         function loadNextModule() {
@@ -296,9 +697,34 @@
           window.addEventListener("load", startIdlePreload);
         }
 
-        // If URL hash or query targets admin/staging/pos immediately, load admin modules right away
+        // If URL pathname is /commission, render the dedicated split-screen page immediately
+        var p = window.location.pathname.toLowerCase();
         var h = window.location.hash.toLowerCase();
         var s = window.location.search.toLowerCase();
+        function mountCommissionAtelier() {
+          var rootEl = document.getElementById("root");
+          if (!rootEl) {
+            if (document.readyState === "loading") {
+              document.addEventListener("DOMContentLoaded", mountCommissionAtelier);
+            } else {
+              setTimeout(mountCommissionAtelier, 40);
+            }
+            return;
+          }
+          if (rootEl.hasChildNodes && rootEl.hasChildNodes()) {
+            return; // Already mounted by React Router
+          }
+          window.hcLoadScript("/commission-page.js?v=" + Date.now(), function() {
+            if (typeof window.renderCommissionPage === "function") {
+              if (!rootEl.hasChildNodes || !rootEl.hasChildNodes()) {
+                window.renderCommissionPage("root");
+              }
+            }
+          });
+        }
+        if (p.startsWith("/commission")) {
+          mountCommissionAtelier();
+        }
         if (h.includes("admin") || h.includes("staging") || h.includes("register") || h.includes("pos") || s.includes("pos") || s.includes("register")) {
           window.hcLoadScript("/staging-and-admin-bar.js?v=4");
           window.hcLoadScript("/studio-settings-hub.js?v=4");
@@ -376,21 +802,52 @@
         }
 
         // Commission Builder Interceptor
-        if (
-          (text.includes("commission") && (text.includes("start") || text.includes("build") || text.includes("customize") || text.includes("create"))) && !text.includes("receive immediate email alerts") ||
-          btn.getAttribute("data-action") === "open-commission-builder" ||
-          btn.getAttribute("href") === "#custom-builder"
-        ) {
+        var isCommissionTrigger = (
+          (text.includes("custom commission") || 
+           text.includes("customizer") ||
+           text.includes("bespoke") ||
+           (text.includes("commission") && (text.includes("start") || text.includes("build") || text.includes("customize") || text.includes("create") || text.includes("bespoke") || text.includes("order") || text.includes("this piece")))) && 
+          !text.includes("receive immediate email alerts") && 
+          !text.includes("settings") && 
+          !text.includes("slot") && 
+          !text.includes("deposit")
+        ) ||
+        btn.getAttribute("data-action") === "open-commission-builder" ||
+        btn.getAttribute("href") === "#custom-builder" ||
+        btn.getAttribute("href") === "#commission" ||
+        btn.getAttribute("href") === "/commission" ||
+        (btn.getAttribute("href") && btn.getAttribute("href").indexOf("/commission") !== -1);
+
+        if (isCommissionTrigger) {
           e.preventDefault();
           e.stopPropagation();
-          var initial = text.includes("clutch") ? "clutch" : "chelsea";
-          if (window.openCommissionBuilder) {
-            window.openCommissionBuilder(initial);
-          } else {
-            window.hcLoadScript("/commission-builder-modal.js?v=4", function() {
-              if (window.openCommissionBuilder) window.openCommissionBuilder(initial);
-            });
+          var modelAttr = btn.getAttribute("data-model") || btn.getAttribute("data-bag");
+          if (!modelAttr && btn.getAttribute("href") && btn.getAttribute("href").includes("model=")) {
+            try {
+              var hrefUrl = new URL(btn.getAttribute("href"), window.location.origin);
+              modelAttr = hrefUrl.searchParams.get("model");
+            } catch(err) {}
           }
+          if (modelAttr) {
+            window.location.href = "/commission?model=" + encodeURIComponent(modelAttr);
+            return;
+          }
+          // Specific bag text triggers
+          if (text.includes("clutch")) {
+            window.location.href = "/commission?model=" + encodeURIComponent("The Sam Clutch");
+            return;
+          }
+          if (text.includes("chelsea mini")) {
+            window.location.href = "/commission?model=" + encodeURIComponent("The Chelsea Mini");
+            return;
+          }
+          if (text.includes("chelsea double")) {
+            window.location.href = "/commission?model=" + encodeURIComponent("The Chelsea Double");
+            return;
+          }
+          // Generic commission entry: always route to Foundation flow (Select Base Silhouette)
+          window.location.href = "/commission";
+          return;
         }
       }, true);
 
@@ -411,7 +868,8 @@
     
     <script>
       window.__MarketsWrapper = function(props) {
-        var v = window.HookAndChainReact;
+        var v = window.HookAndChainReact || window.React;
+        if (!v || !v.useRef) return null;
         var ref = v.useRef(null);
         v.useEffect(function() {
           if (ref.current && window.renderMarketsRegisterManager) {
@@ -421,9 +879,7 @@
         return v.createElement("div", {ref: ref, style: {width: '100%', height: '100%'}, className: "w-full h-full flex flex-col flex-1 relative"});
       };
     </script>
-    <script type="module" crossorigin src="/assets/index-DvHwwmCa.js"></script>
 
-    <link rel="stylesheet" crossorigin href="/assets/index-lUdnuf-x.css">
     <style>
       html, body {
         overflow-x: clip !important;
@@ -440,6 +896,30 @@
         max-width: 100vw !important;
         width: 100% !important;
         min-height: 100vh;
+      }
+      /* Responsive Commission Atelier Split-Screen & Pinned Manifesto Utilities: lg:grid-cols-12 lg:col-span-5 lg:col-span-7 lg:sticky lg:top-28 lg:pr-2 lg:hidden */
+      @media (min-width: 1024px) {
+        .lg\:hidden, [class*="lg:hidden"] {
+          display: none !important;
+        }
+        .lg\:grid-cols-12, [class*="lg:grid-cols-12"] {
+          grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+        }
+        .lg\:col-span-5, [class*="lg:col-span-5"] {
+          grid-column: span 5 / span 5 !important;
+        }
+        .lg\:col-span-7, [class*="lg:col-span-7"] {
+          grid-column: span 7 / span 7 !important;
+        }
+        .lg\:sticky, [class*="lg:sticky"] {
+          position: sticky !important;
+        }
+        .lg\:top-28, [class*="lg:top-28"] {
+          top: 7rem !important;
+        }
+        .lg\:pr-2, [class*="lg:pr-2"] {
+          padding-right: 0.5rem !important;
+        }
       }
       /* High-performance hardware-accelerated scrolling for Ready-Made bags catalog and inventory */
       .grid:has(> div.hover\:shadow-md),
@@ -944,10 +1424,14 @@
 
     <!-- Core Brand Visual Identity overrides -->
     <style id="hc-brand-visual-identity">
-      /* 1. Artisan Typography: Map Playfair Display to main headings & key titles */
+      /* 1. Artisan Typography: Map Playfair Display to main headings & key titles with high contrast */
       h1, h2, h3, .font-serif-preview {
         font-family: 'Playfair Display', serif !important;
         letter-spacing: -0.01em;
+        color: #1C1917;
+      }
+      aside h1 {
+        color: #1C1917 !important;
       }
       /* Soften the extreme font weights of system sans-serif when switching to serif */
       .font-black, .font-extrabold {
@@ -989,6 +1473,7 @@
   </head>
   <body class="antialiased text-stone-900 bg-stone-50 selection:bg-stone-200">
     <main id="root" role="main"></main>
+    <script type="module" src="/src/main.tsx"></script>
 
     <!-- Hook & Chain Studio Image Hover-Preview Popover Engine -->
     <div id="hc-hover-preview-popover" class="hidden fixed z-[99999999] pointer-events-none transition-all duration-150 ease-out" style="top: -9999px; left: -9999px;">
@@ -1027,18 +1512,22 @@
 
         function findPreviewTarget(target) {
           if (!target || target === document || target === document.body) return null;
-          
-          // 1. Direct preview attribute
-          var el = target.closest('[data-hover-preview], [data-preview-color]');
-          if (el) return el;
 
-          // 2. Any image in table cells (e.g. materials or inventory tables)
+          // Never trigger hover preview on option cards, buttons, add-ons, or custom builder controls
+          if (target.closest('button, [role="button"], [class*="cursor-pointer"], .border-2, form, section, .grid')) {
+            // Only allow if an element is explicitly designated as a standalone preview thumbnail with data-hover-preview
+            var direct = target.closest('[data-hover-preview]');
+            if (direct && direct.getAttribute('data-hover-preview-main') === 'true') return direct;
+            return null;
+          }
+          
+          // 1. Explicit preview attribute only (e.g. designated gallery inspect items)
+          var el = target.closest('[data-hover-preview], [data-preview-color]');
+          if (el && !el.closest('button, [role="button"]')) return el;
+
+          // 2. Images in materials or inventory table rows only
           var tableImg = target.closest('table tbody tr img, table tbody td img');
           if (tableImg) return tableImg;
-
-          // 3. Any product photo in card media containers (e.g. ready-made bags)
-          var cardImg = target.closest('.aspect-4\\/3 img, [class*="aspect-"] img, .group img');
-          if (cardImg && cardImg.src && !cardImg.src.includes('data:image/svg')) return cardImg;
 
           return null;
         }

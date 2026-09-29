@@ -1,0 +1,1580 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { 
+  ShoppingBag, 
+  Archive, 
+  Sparkles, 
+  ShieldCheck, 
+  Truck, 
+  Clock, 
+  CheckCircle2, 
+  ArrowRight, 
+  X,
+  ExternalLink,
+  Lock,
+  Layers,
+  Info
+} from 'lucide-react';
+import { subscribeToReadyMadeBags, ReadyMadeBag } from '../lib/firebase';
+import { initializeSquarePayments } from '../utils/squarePayment';
+import { optimizeCloudinaryUrl } from '../utils/cloudinary';
+
+export default function Boutique() {
+  const [searchParams] = useSearchParams();
+  const orderConfirmed = searchParams.get('status') === 'order_confirmed';
+  const orderId = searchParams.get('order_id');
+
+  // State Management
+  const [bags, setBags] = useState<ReadyMadeBag[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isHidingSoldOut, setIsHidingSoldOut] = useState<boolean>(true);
+  
+  // Checkout Modal State
+  const [selectedBag, setSelectedBag] = useState<ReadyMadeBag | null>(null);
+  const [deliveryMethod, setDeliveryMethod] = useState<'shipping' | 'pickup'>('shipping');
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [shippingAddress, setShippingAddress] = useState('');
+  const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [cardInstance, setCardInstance] = useState<any>(null);
+  const [applePayInstance, setApplePayInstance] = useState<any>(null);
+  const [googlePayInstance, setGooglePayInstance] = useState<any>(null);
+  const [isSquareInitializing, setIsSquareInitializing] = useState<boolean>(false);
+  const [isReserving, setIsReserving] = useState<boolean>(false);
+  const [orderCompletedReceipt, setOrderCompletedReceipt] = useState<any>(null);
+  const [holdDurationDays, setHoldDurationDays] = useState<number>(() => {
+    try {
+      const stored = localStorage.getItem("hc_reservation_hold_days");
+      return stored ? Number(stored) || 5 : 5;
+    } catch {
+      return 5;
+    }
+  });
+
+  // Dynamic Socials Profile
+  const [socials, setSocials] = useState<{ instagram?: string; handle?: string }>(() => {
+    try {
+      const cached = localStorage.getItem("hc_studio_socials");
+      if (cached) return JSON.parse(cached);
+    } catch (_) {}
+    return { instagram: "https://instagram.com/hookandchain", handle: "@hookandchain" };
+  });
+
+  useEffect(() => {
+    fetch("/api/config/socials")
+      .then(res => res.json())
+      .then(data => {
+        if (data.success && data.data) {
+          setSocials(data.data);
+          try {
+            localStorage.setItem("hc_studio_socials", JSON.stringify(data.data));
+          } catch (_) {}
+        }
+      })
+      .catch(console.warn);
+
+    const handleSocialsUpdated = (e: any) => {
+      if (e.detail) setSocials(e.detail);
+    };
+    window.addEventListener("hc_socials_updated", handleSocialsUpdated);
+    return () => window.removeEventListener("hc_socials_updated", handleSocialsUpdated);
+  }, []);
+
+  // Mount real-time Firestore listener
+  useEffect(() => {
+    setIsLoading(true);
+    const unsubscribe = subscribeToReadyMadeBags(
+      (items) => {
+        setBags(items);
+        setIsLoading(false);
+      },
+      (error) => {
+        console.warn('Real-time listener notice:', error);
+        setIsLoading(false);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // Helper to extract numeric price
+  const getBagPrice = (bag: ReadyMadeBag): number => {
+    if (typeof bag.price === 'number' && bag.price > 0) return bag.price;
+    if (typeof bag.retailPrice === 'number' && bag.retailPrice > 0) return bag.retailPrice;
+    if (typeof bag.retailSurcharge === 'number' && bag.retailSurcharge > 0) return bag.retailSurcharge;
+    if (typeof bag.retail_price === 'number' && bag.retail_price > 0) return bag.retail_price;
+    return 100;
+  };
+
+  // Helper to extract numeric stock
+  const getBagStock = (bag: ReadyMadeBag): number => {
+    if (typeof bag.Current_Stock === 'number') return bag.Current_Stock;
+    if (typeof bag.current_stock === 'number') return bag.current_stock;
+    if (typeof bag.CurrentStock === 'number') return bag.CurrentStock;
+    if (typeof bag.stock === 'number') return bag.stock;
+    return 0;
+  };
+
+  // Helper to determine if a bag is available for purchase
+  const isBagAvailable = (bag: ReadyMadeBag): boolean => {
+    if (bag.phasedOut || bag.status === 'Phased Out' || bag.status === 'Archived' || bag.status === 'Discontinued') {
+      return false;
+    }
+    return getBagStock(bag) > 0;
+  };
+
+  // The Double Sort:
+  // Primary: availability (Available & in stock first, phased-out/sold-out archived second)
+  // Secondary: price (lowest to highest)
+  const sortedBags = useMemo(() => {
+    return [...bags].sort((a, b) => {
+      const availA = isBagAvailable(a) ? 1 : 0;
+      const availB = isBagAvailable(b) ? 1 : 0;
+
+      // Primary sort by availability
+      if (availA !== availB) {
+        return availB - availA; // Available (1) before sold out / phased out (0)
+      }
+
+      // Secondary sort by price (ascending)
+      const priceA = getBagPrice(a);
+      const priceB = getBagPrice(b);
+      return priceA - priceB;
+    });
+  }, [bags]);
+
+  // Counts for available vs sold-out / phased out
+  const availableCount = useMemo(() => {
+    return bags.filter(isBagAvailable).length;
+  }, [bags]);
+
+  const soldOutCount = useMemo(() => {
+    return bags.filter((b) => !isBagAvailable(b)).length;
+  }, [bags]);
+
+  // Filter based on isHidingSoldOut toggle
+  const visibleBags = useMemo(() => {
+    if (isHidingSoldOut) {
+      return sortedBags.filter(isBagAvailable);
+    }
+    return sortedBags;
+  }, [sortedBags, isHidingSoldOut]);
+
+  // Dynamic SEO Head Injection & Schema.org ItemList / Product JSON-LD
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = 'Ready-to-Ship Handcrafted Crochet Purses | Hook and Chain';
+
+    // Track elements created by this effect for clean teardown
+    const createdElements: HTMLElement[] = [];
+    const originalMetaValues: Record<string, string | null> = {};
+
+    const setMetaTag = (attr: 'name' | 'property', key: string, content: string) => {
+      let element = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!element) {
+        element = document.createElement('meta');
+        element.setAttribute(attr, key);
+        document.head.appendChild(element);
+        createdElements.push(element);
+      } else if (originalMetaValues[`${attr}:${key}`] === undefined) {
+        originalMetaValues[`${attr}:${key}`] = element.getAttribute('content');
+      }
+      element.setAttribute('content', content);
+    };
+
+    // Primary Meta Tags
+    setMetaTag(
+      'name',
+      'description',
+      'Browse ready-to-ship handcrafted 1-of-1 heirloom crochet bags, clutches, and purses from the Hook & Chain atelier in Dallas, TX (75219). Instant dispatch or studio pickup.'
+    );
+    setMetaTag(
+      'name',
+      'keywords',
+      'crochet bags, handcrafted purses, artisan clutches, Dallas slow fashion, 1-of-1 bags, Hook and Chain, ready to ship purses'
+    );
+
+    // OpenGraph Tags
+    setMetaTag('property', 'og:type', 'website');
+    setMetaTag('property', 'og:title', 'Ready-to-Ship Handcrafted Crochet Purses | Hook and Chain');
+    setMetaTag(
+      'property',
+      'og:description',
+      'Explore ready-to-ship 1-of-1 heirloom crochet bags, clutches, and purses handcrafted in Dallas, TX. Made-to-order slow fashion.'
+    );
+    setMetaTag('property', 'og:url', 'https://hookandchain.co/boutique');
+    setMetaTag('property', 'og:site_name', 'Hook & Chain');
+
+    // Twitter Tags
+    setMetaTag('name', 'twitter:card', 'summary_large_image');
+    setMetaTag('name', 'twitter:title', 'Ready-to-Ship Handcrafted Crochet Purses | Hook and Chain');
+    setMetaTag(
+      'name',
+      'twitter:description',
+      'Explore ready-to-ship 1-of-1 heirloom crochet bags, clutches, and purses handcrafted in Dallas, TX.'
+    );
+
+    // Canonical Link
+    let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    let prevCanonical: string | null = null;
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalEl);
+      createdElements.push(canonicalEl);
+    } else {
+      prevCanonical = canonicalEl.getAttribute('href');
+    }
+    canonicalEl.setAttribute('href', 'https://hookandchain.co/boutique');
+
+    // In-Stock Inventory Product Schema (Schema.org ItemList with nested Product elements)
+    const inStockBags = bags.filter((b) => getBagStock(b) > 0);
+    const primaryImage = inStockBags.find((b) => b.imageUrl)?.imageUrl || 'https://hookandchain.co/ICON.jpg';
+    const formattedPrimaryImage = primaryImage.startsWith('http') 
+      ? primaryImage 
+      : `https://hookandchain.co${primaryImage.startsWith('/') ? '' : '/'}${primaryImage}`;
+    
+    setMetaTag('property', 'og:image', formattedPrimaryImage);
+    setMetaTag('name', 'twitter:image', formattedPrimaryImage);
+
+    const productSchema = {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: 'Ready-to-Ship Handcrafted Crochet Purses | Hook & Chain',
+      description: 'One-of-a-kind handcrafted heirloom crochet bags, clutches, and totes available for immediate dispatch or Dallas studio pickup.',
+      url: 'https://hookandchain.co/boutique',
+      numberOfItems: inStockBags.length,
+      itemListElement: inStockBags.map((bag, index) => {
+        const bagPrice = getBagPrice(bag);
+        const bagImage = bag.imageUrl
+          ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
+          : 'https://hookandchain.co/ICON.jpg';
+        return {
+          '@type': 'ListItem',
+          position: index + 1,
+          item: {
+            '@type': 'Product',
+            name: bag.name,
+            description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`,
+            image: bagImage,
+            sku: `HC-${bag.id || index + 1}`,
+            brand: {
+              '@type': 'Brand',
+              name: 'Hook & Chain'
+            },
+            offers: {
+              '@type': 'Offer',
+              price: bagPrice.toFixed(2),
+              priceCurrency: 'USD',
+              availability: 'https://schema.org/InStock',
+              itemCondition: 'https://schema.org/NewCondition',
+              url: `https://hookandchain.co/boutique?bag=${bag.id}`,
+              seller: {
+                '@type': 'Organization',
+                name: 'Hook & Chain',
+                url: 'https://hookandchain.co'
+              }
+            }
+          }
+        };
+      })
+    };
+
+    let scriptEl = document.getElementById('hc-boutique-product-schema') as HTMLScriptElement | null;
+    if (!scriptEl) {
+      scriptEl = document.createElement('script');
+      scriptEl.id = 'hc-boutique-product-schema';
+      scriptEl.type = 'application/ld+json';
+      document.head.appendChild(scriptEl);
+    }
+    scriptEl.textContent = JSON.stringify(productSchema, null, 2);
+
+    return () => {
+      document.title = prevTitle;
+      if (scriptEl && scriptEl.parentNode) {
+        scriptEl.parentNode.removeChild(scriptEl);
+      }
+      createdElements.forEach((el) => {
+        if (el && el.parentNode) {
+          el.parentNode.removeChild(el);
+        }
+      });
+      Object.entries(originalMetaValues).forEach(([attrKey, origVal]) => {
+        const [attr, key] = attrKey.split(':');
+        const existing = document.querySelector(`meta[${attr}="${key}"]`);
+        if (existing) {
+          if (origVal !== null) {
+            existing.setAttribute('content', origVal);
+          } else {
+            existing.parentNode?.removeChild(existing);
+          }
+        }
+      });
+      if (canonicalEl && prevCanonical) {
+        canonicalEl.setAttribute('href', prevCanonical);
+      }
+    };
+  }, [bags]);
+
+  // Mount Square Web Payments SDK (Digital Wallets & Card) when selectedBag is active
+  useEffect(() => {
+    let isMounted = true;
+    let localCard: any = null;
+    let localApplePay: any = null;
+    let localGooglePay: any = null;
+    let applePayCleanup: (() => void) | null = null;
+    let googlePayCleanup: (() => void) | null = null;
+
+    if (!selectedBag) {
+      if (cardInstance) {
+        try { cardInstance.destroy(); } catch (_) {}
+        setCardInstance(null);
+      }
+      if (applePayInstance) {
+        try { applePayInstance.destroy(); } catch (_) {}
+        setApplePayInstance(null);
+      }
+      if (googlePayInstance) {
+        try { googlePayInstance.destroy(); } catch (_) {}
+        setGooglePayInstance(null);
+      }
+      return;
+    }
+
+    async function attachSquarePayments() {
+      setIsSquareInitializing(true);
+      setCheckoutError(null);
+      try {
+        const cardContainer = document.getElementById('card-container');
+        const applePayContainer = document.getElementById('apple-pay-button');
+        const googlePayContainer = document.getElementById('google-pay-button');
+
+        if (!cardContainer || !isMounted) return;
+
+        cardContainer.innerHTML = '';
+        if (applePayContainer) applePayContainer.innerHTML = '';
+        if (googlePayContainer) googlePayContainer.innerHTML = '';
+
+        const { payments } = await initializeSquarePayments();
+        const resolvedPayments = payments && typeof payments.then === 'function'
+          ? await payments
+          : payments;
+
+        if (!resolvedPayments) {
+          console.warn('Square payments instance not available.');
+          if (isMounted) setIsSquareInitializing(false);
+          return;
+        }
+
+        // 1. Initialize Square PaymentRequest for 1-click digital wallets
+        const price = getBagPrice(selectedBag);
+        const shippingFee = deliveryMethod === 'shipping' ? 10 : 0;
+        const totalAmountStr = (price + shippingFee).toFixed(2);
+
+        let paymentRequest: any = null;
+        if (typeof resolvedPayments.paymentRequest === 'function') {
+          try {
+            paymentRequest = resolvedPayments.paymentRequest({
+              countryCode: 'US',
+              currencyCode: 'USD',
+              total: {
+                amount: totalAmountStr,
+                label: selectedBag.name || 'Hook & Chain Atelier'
+              }
+            });
+          } catch (reqErr) {
+            console.warn('Square paymentRequest initialization notice:', reqErr);
+          }
+        }
+
+        // 2. Safe Apple Pay Mounting (isolated in try/catch for domain verification / device safety)
+        if (paymentRequest && typeof resolvedPayments.applePay === 'function' && applePayContainer) {
+          try {
+            const applePay = await resolvedPayments.applePay(paymentRequest);
+            if (isMounted) {
+              await applePay.attach('#apple-pay-button');
+              localApplePay = applePay;
+              setApplePayInstance(applePay);
+
+              const handleApplePayClick = async (e: Event) => {
+                e.preventDefault();
+                await handleWalletPayment(applePay, 'Apple Pay', paymentRequest);
+              };
+              applePayContainer.addEventListener('click', handleApplePayClick);
+              applePayCleanup = () => {
+                applePayContainer.removeEventListener('click', handleApplePayClick);
+              };
+            }
+          } catch (appleErr) {
+            console.warn('Square Apple Pay initialization notice (domain verification / device requirement):', appleErr);
+          }
+        }
+
+        // 3. Safe Google Pay Mounting (isolated in try/catch)
+        if (paymentRequest && typeof resolvedPayments.googlePay === 'function' && googlePayContainer) {
+          try {
+            const googlePay = await resolvedPayments.googlePay(paymentRequest);
+            if (isMounted) {
+              await googlePay.attach('#google-pay-button');
+              localGooglePay = googlePay;
+              setGooglePayInstance(googlePay);
+
+              const handleGooglePayClick = async (e: Event) => {
+                e.preventDefault();
+                await handleWalletPayment(googlePay, 'Google Pay', paymentRequest);
+              };
+              googlePayContainer.addEventListener('click', handleGooglePayClick);
+              googlePayCleanup = () => {
+                googlePayContainer.removeEventListener('click', handleGooglePayClick);
+              };
+            }
+          } catch (gpayErr) {
+            console.warn('Square Google Pay initialization notice:', gpayErr);
+          }
+        }
+
+        // 4. Mount manual encrypted card field
+        if (typeof resolvedPayments.card === 'function') {
+          const card = await resolvedPayments.card({
+            style: {
+              input: {
+                backgroundColor: '#FFFFFF',
+                color: '#1C1917',
+                fontSize: '14px'
+              },
+              'input::placeholder': {
+                color: '#A8A29E'
+              },
+              '.input-container.is-focus': {
+                borderColor: '#008080'
+              }
+            }
+          });
+
+          if (!isMounted) {
+            try { card.destroy(); } catch (_) {}
+            return;
+          }
+
+          await card.attach('#card-container');
+          localCard = card;
+
+          if (isMounted) {
+            setCardInstance(card);
+            setIsSquareInitializing(false);
+          }
+        }
+      } catch (err: any) {
+        console.warn('Square payments initialization notice:', err);
+        if (isMounted) {
+          setIsSquareInitializing(false);
+        }
+      }
+    }
+
+    const timer = setTimeout(attachSquarePayments, 100);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+      if (applePayCleanup) applePayCleanup();
+      if (googlePayCleanup) googlePayCleanup();
+      if (localApplePay) {
+        try { localApplePay.destroy(); } catch (_) {}
+      }
+      if (localGooglePay) {
+        try { localGooglePay.destroy(); } catch (_) {}
+      }
+      if (localCard) {
+        try { localCard.destroy(); } catch (_) {}
+      }
+      setCardInstance(null);
+      setApplePayInstance(null);
+      setGooglePayInstance(null);
+    };
+  }, [selectedBag, deliveryMethod]);
+
+  // Handle 1-Click Digital Wallet Tokenization (Apple Pay & Google Pay)
+  const handleWalletPayment = async (
+    wallet: any,
+    walletName: string,
+    paymentReq?: any
+  ) => {
+    if (!selectedBag) return;
+
+    setIsProcessingCheckout(true);
+    setCheckoutError(null);
+
+    const price = getBagPrice(selectedBag);
+    const shippingFee = deliveryMethod === 'shipping' ? 10 : 0;
+    const totalAmount = price + shippingFee;
+
+    try {
+      if (paymentReq && typeof paymentReq.update === 'function') {
+        try {
+          paymentReq.update({
+            total: {
+              amount: totalAmount.toFixed(2),
+              label: selectedBag.name
+            }
+          });
+        } catch (_) {}
+      }
+
+      const tokenResult = await wallet.tokenize();
+      if (tokenResult.status !== 'OK' || !tokenResult.token) {
+        if (tokenResult.errors && Array.isArray(tokenResult.errors) && tokenResult.errors.length > 0) {
+          const fieldIssues = tokenResult.errors.map((err: any) => err.message).filter(Boolean);
+          throw new Error(fieldIssues.join(' '));
+        }
+        throw new Error(`${walletName} authorization was cancelled or failed.`);
+      }
+
+      const sourceId = tokenResult.token;
+
+      // Submit authorized token directly to live backend endpoint
+      const response = await fetch('/api/ready-made/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bagId: selectedBag.id,
+          bagName: selectedBag.name,
+          sourceId,
+          amount: totalAmount,
+          deliveryMethod,
+          shippingFee,
+          customerName: customerName.trim() || undefined,
+          customerEmail: customerEmail.trim() || undefined,
+          customerPhone: customerPhone.trim() || undefined,
+          shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)'
+        })
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || `Failed to complete ${walletName} authorization.`);
+      }
+
+      setOrderCompletedReceipt(data);
+      setIsProcessingCheckout(false);
+    } catch (err: any) {
+      console.error(`${walletName} Checkout Error:`, err);
+      setCheckoutError(err.message || `Unable to complete payment via ${walletName}.`);
+      setIsProcessingCheckout(false);
+    }
+  };
+
+  // Launch live Square Online Checkout Link (Zero Mock / Real Gateway)
+  const handleInitiateSquareCheckout = async (bag: ReadyMadeBag) => {
+    setSelectedBag(bag);
+    setCheckoutError(null);
+    setOrderCompletedReceipt(null);
+  };
+
+  const handleExecuteSquareCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBag) return;
+
+    setCheckoutError(null);
+
+    // Validate required contact details with smooth scroll-to-focus
+    if (!customerEmail.trim()) {
+      const emailEl = document.getElementById('customer-email-input');
+      if (emailEl) {
+        emailEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        emailEl.focus();
+      }
+      setCheckoutError('Please enter your email address to receive your order receipt and tracking.');
+      return;
+    }
+
+    if (deliveryMethod === 'shipping' && !shippingAddress.trim()) {
+      const addrEl = document.getElementById('shipping-address-input');
+      if (addrEl) {
+        addrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        addrEl.focus();
+      }
+      setCheckoutError('Please enter your shipping address for insured studio dispatch.');
+      return;
+    }
+
+    setIsProcessingCheckout(true);
+
+    const price = getBagPrice(selectedBag);
+    const shippingFee = deliveryMethod === 'shipping' ? 10 : 0;
+    const totalAmount = price + shippingFee;
+
+    try {
+      // 1. If in-app Square card instance is mounted, tokenize first!
+      if (cardInstance && typeof cardInstance.tokenize === 'function') {
+        const tokenResult = await cardInstance.tokenize();
+        if (tokenResult.status !== 'OK' || !tokenResult.token) {
+          if (tokenResult.errors && Array.isArray(tokenResult.errors) && tokenResult.errors.length > 0) {
+            const fieldIssues = tokenResult.errors.map((err: any) => {
+              const msg = (err.message || '').replace(/\.$/, '');
+              return msg;
+            }).filter(Boolean);
+            const formatted = fieldIssues.length > 1
+              ? `Please check your card details: ${fieldIssues.join(', ')}.`
+              : (fieldIssues[0] || 'Card validation failed.');
+            throw new Error(formatted);
+          }
+          throw new Error(`Card validation failed (${tokenResult.status}). Please verify your card details.`);
+        }
+
+        const sourceId = tokenResult.token;
+
+        // Call direct ready-made boutique checkout endpoint
+        const response = await fetch('/api/ready-made/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bagId: selectedBag.id,
+            bagName: selectedBag.name,
+            sourceId,
+            amount: totalAmount,
+            deliveryMethod,
+            shippingFee,
+            customerName: customerName.trim() || undefined,
+            customerEmail: customerEmail.trim() || undefined,
+            customerPhone: customerPhone.trim() || undefined,
+            shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)'
+          })
+        });
+
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || 'Failed to complete Square card authorization.');
+        }
+
+        // Show receipt in modal
+        setOrderCompletedReceipt(data);
+        setIsProcessingCheckout(false);
+        return;
+      }
+
+      // 2. Fallback to hosted Square Checkout Link if card element was bypassed
+      const response = await fetch('/api/square/create-checkout-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [
+            {
+              id: selectedBag.id,
+              name: selectedBag.name,
+              price: price,
+              quantity: 1
+            }
+          ],
+          bagId: selectedBag.id,
+          bagName: selectedBag.name,
+          unitPrice: price,
+          shippingFee: shippingFee,
+          deliveryMethod: deliveryMethod,
+          customerName: customerName.trim() || undefined,
+          customerEmail: customerEmail.trim() || undefined,
+          customerPhone: customerPhone.trim() || undefined,
+          shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
+          successUrl: `${window.location.origin}/boutique?status=order_confirmed&order_id={CHECKOUT_ORDER_ID}`,
+          cancelUrl: `${window.location.origin}/boutique`
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success || !data.url) {
+        throw new Error(data.error || 'Failed to initialize Square secure checkout.');
+      }
+
+      // Redirect directly to Square hosted payment rail
+      window.location.href = data.url;
+    } catch (err: any) {
+      console.error('Square Checkout Error:', err);
+      setCheckoutError(
+        err.message || 'Unable to connect to Square payment gateway. Please verify your card details.'
+      );
+      setIsProcessingCheckout(false);
+    }
+  };
+
+  // Handle Free Atelier Reservation for Local Studio Pickup (Dallas, TX 75219)
+  const handleReserveBag = async () => {
+    if (!selectedBag) return;
+
+    setIsReserving(true);
+    setCheckoutError(null);
+
+    try {
+      const response = await fetch('/api/ready-made/reserve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bagId: selectedBag.id,
+          bagName: selectedBag.name,
+          customerName: customerName.trim() || undefined,
+          customerEmail: customerEmail.trim() || undefined,
+          customerPhone: customerPhone.trim() || undefined,
+          holdDurationDays
+        })
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Unable to reserve this piece. Please verify availability.');
+      }
+
+      setOrderCompletedReceipt({
+        ...data,
+        isReservation: true,
+        orderId: data.reservationId,
+        bagName: selectedBag.name
+      });
+      setIsReserving(false);
+    } catch (err: any) {
+      console.error('Studio Reservation Error:', err);
+      setCheckoutError(err.message || 'Failed to reserve this bag for Dallas studio pickup.');
+      setIsReserving(false);
+    }
+  };
+
+  // Product Schema.org JSON-LD for Search Engine Rich Snippets (Prices & InStock availability)
+  const productSchemaJson = useMemo(() => {
+    const inStockBags = bags.filter((b) => getBagStock(b) > 0);
+    const activeList = inStockBags.length > 0 ? inStockBags : bags;
+
+    const items = activeList.map((bag, index) => {
+      const bagPrice = getBagPrice(bag);
+      const isAvailable = getBagStock(bag) > 0;
+      const bagImage = bag.imageUrl
+        ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
+        : 'https://hookandchain.co/ICON.jpg';
+
+      return {
+        '@type': 'ListItem',
+        position: index + 1,
+        item: {
+          '@type': 'Product',
+          '@id': `https://hookandchain.co/boutique#${bag.id || index + 1}`,
+          name: bag.name || 'Handcrafted Crochet Bag',
+          description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219). Hand-stitched with recycled t-shirt yarn.`,
+          image: bagImage,
+          sku: `HC-${bag.id || index + 1}`,
+          category: 'Handbags & Clutches',
+          material: 'Premium T-Shirt Yarn (Polyester Blend)',
+          brand: {
+            '@type': 'Brand',
+            name: 'Hook & Chain'
+          },
+          offers: {
+            '@type': 'Offer',
+            price: bagPrice.toFixed(2),
+            priceCurrency: 'USD',
+            availability: isAvailable ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+            itemCondition: 'https://schema.org/NewCondition',
+            url: `https://hookandchain.co/boutique?bag=${encodeURIComponent(bag.id || String(index + 1))}`,
+            seller: {
+              '@type': 'Organization',
+              name: 'Hook & Chain',
+              url: 'https://hookandchain.co'
+            }
+          }
+        }
+      };
+    });
+
+    return JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: 'Ready-to-Ship Handcrafted Crochet Purses | Hook & Chain',
+      description: 'One-of-a-kind handcrafted heirloom crochet bags, clutches, and totes available for immediate dispatch or Dallas studio pickup.',
+      url: 'https://hookandchain.co/boutique',
+      numberOfItems: items.length,
+      itemListElement: items
+    });
+  }, [bags]);
+
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white flex flex-col">
+      {/* Schema.org Product Rich Results Structured Data */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: productSchemaJson }}
+      />
+      {/* Studio Global Navigation */}
+      <header className="sticky top-0 z-40 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#1C1917]/10">
+        <nav className="max-w-[1400px] mx-auto px-4 sm:px-8 md:px-12 py-4 sm:py-5 flex items-center justify-between">
+          <Link
+            to="/home"
+            data-studio-logo="true"
+            title="Hook & Chain Studio"
+            className="flex items-center gap-3 group cursor-pointer"
+          >
+            <img
+              src="/icon.svg"
+              alt="Hook & Chain Monogram"
+              className="w-8 h-8 rounded-full border border-[#1C1917]/20 object-contain bg-white shadow-2xs transition-transform duration-300 group-hover:scale-105"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fallback) {
+                  img.dataset.fallback = 'true';
+                  img.src = '/ICON.jpg';
+                }
+              }}
+            />
+            <span className="font-serif text-xl tracking-widest font-light text-[#1C1917]">
+              HOOK <span className="italic font-normal">&amp;</span> CHAIN
+            </span>
+          </Link>
+          <div className="flex items-center gap-3 sm:gap-6 text-xs uppercase tracking-[0.2em] font-semibold">
+            <Link
+              to="/home"
+              className="text-[#1C1917]/80 hover:text-[#1C1917] transition-colors py-2 hidden md:inline-block"
+            >
+              Atelier Home
+            </Link>
+            <Link
+              to="/commission?model=The%20Sam%20Clutch"
+              className="border border-[#1C1917]/30 px-3.5 py-2 hover:border-[#1C1917] transition-all duration-300"
+            >
+              Custom Commission
+            </Link>
+            <Link
+              to="/boutique"
+              className="border border-[#1C1917] bg-[#1C1917] text-white px-3.5 py-2 shadow-2xs font-semibold"
+            >
+              Ready-Made Boutique
+            </Link>
+          </div>
+        </nav>
+      </header>
+
+      {/* Main Container */}
+      <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-8 md:px-12 py-8 sm:py-12">
+        {/* Order Confirmed Banner */}
+        {orderConfirmed && (
+          <div className="mb-10 p-6 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs animate-in fade-in slide-in-from-top-4 duration-500">
+            <div className="flex items-start gap-4">
+              <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-serif text-lg font-normal tracking-wide text-emerald-900">
+                  Payment Confirmed &mdash; Thank You For Supporting Slow Fashion
+                </h2>
+                <p className="text-xs text-emerald-800 mt-1 leading-relaxed">
+                  Your Square order has been finalized. We are carefully packing your handcrafted 1-of-1 heirloom for immediate dispatch from our Dallas studio.
+                  {orderId && (
+                    <span className="block mt-1 font-mono text-xs text-emerald-700 font-semibold">
+                      Square Reference: {orderId}
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/boutique"
+              className="text-xs uppercase tracking-widest text-emerald-800 font-bold underline hover:text-emerald-950 shrink-0 self-end sm:self-center"
+            >
+              Dismiss
+            </Link>
+          </div>
+        )}
+
+        {/* Studio Hero Header */}
+        <section className="mb-10 sm:mb-14">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[#1C1917]/15 pb-8">
+            <div className="max-w-2xl">
+              <div className="flex items-center gap-2 mb-3">
+                <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#008080]"></span>
+                <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]">
+                  Slow-Fashion Atelier &bull; Dallas, TX 75219
+                </span>
+              </div>
+              <h1 className="text-3xl sm:text-5xl font-serif font-light tracking-tight text-[#1C1917] leading-tight">
+                Ready-Made Boutique
+              </h1>
+              <p className="mt-4 text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed">
+                Each piece below is an individually sculpted 1-of-1 original, hand-crocheted with structural tension and premium fiber chords in our Dallas workspace. Available for immediate studio pickup or prompt insured shipment.
+              </p>
+            </div>
+
+            {/* Atelier Transparency Badges */}
+            <div className="flex flex-wrap gap-4 text-xs text-[#1C1917] font-medium pt-2 lg:pt-0">
+              <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
+                <Sparkles size={14} className="text-[#008080]" />
+                <span>1-of-1 Heirloom Originals</span>
+              </div>
+              <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
+                <Truck size={14} className="text-amber-800" />
+                <span>Prompt Dispatch (1&ndash;2 Days)</span>
+              </div>
+              <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
+                <ShieldCheck size={14} className="text-stone-800" />
+                <span>Square 256-Bit SSL Checkout</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Controls Bar: Inventory Counts + Sleek Archive Toggle */}
+          <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3 text-xs text-[#1C1917]/80 font-medium">
+              <span>
+                <strong className="font-bold text-[#1C1917]">{availableCount}</strong>{' '}
+                {availableCount === 1 ? 'bag available' : 'bags available'} to ship
+              </span>
+              {soldOutCount > 0 && (
+                <>
+                  <span className="text-[#1C1917]/40">&bull;</span>
+                  <span>
+                    <strong className="font-bold text-[#1C1917]">{soldOutCount}</strong>{' '}
+                    archived in studio vault
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Sleek Toggle Button for Studio Archive */}
+            {soldOutCount > 0 && (
+              <button
+                type="button"
+                id="toggle-archive-button"
+                onClick={() => setIsHidingSoldOut((prev) => !prev)}
+                className={`group flex items-center gap-2.5 px-4 py-2.5 rounded-full border text-xs tracking-wider uppercase transition-all duration-300 cursor-pointer min-h-[44px] ${
+                  isHidingSoldOut
+                    ? 'border-[#1C1917]/20 bg-white hover:border-[#1C1917] text-[#1C1917]'
+                    : 'border-[#1C1917] bg-[#1C1917] text-white shadow-sm'
+                }`}
+                aria-pressed={!isHidingSoldOut}
+              >
+                <Archive
+                  size={14}
+                  className={`transition-transform duration-300 ${
+                    isHidingSoldOut ? 'text-[#1C1917]/60 group-hover:scale-110' : 'text-white'
+                  }`}
+                />
+                <span className="font-medium text-[11px]">
+                  {isHidingSoldOut ? (
+                    <>
+                      View Studio Archive{' '}
+                      <span className="opacity-60">({soldOutCount} Sold)</span>
+                    </>
+                  ) : (
+                    <>
+                      Hide Sold Out{' '}
+                      <span className="opacity-80">({soldOutCount} Archived)</span>
+                    </>
+                  )}
+                </span>
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* Loading State */}
+        {isLoading && (
+          <div className="py-24 text-center">
+            <div className="inline-block w-8 h-8 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin mb-4" />
+            <p className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/60">
+              Querying Atelier Firestore Vault...
+            </p>
+          </div>
+        )}
+
+        {/* Empty State */}
+        {!isLoading && visibleBags.length === 0 && (
+          <div className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 max-w-lg mx-auto shadow-2xs">
+            <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
+            <h3 className="font-serif text-xl text-[#1C1917] mb-2 font-normal">
+              All Ready-Made Pieces Currently Claimed
+            </h3>
+            <p className="text-xs sm:text-sm text-[#1C1917]/85 leading-relaxed mb-6 font-normal">
+              Every ready-to-ship piece has found a patron. You can view past creations in our archive or commission an heirloom made precisely to your specifications.
+            </p>
+            <div className="flex flex-col sm:flex-row justify-center gap-3">
+              {soldOutCount > 0 && isHidingSoldOut && (
+                <button
+                  onClick={() => setIsHidingSoldOut(false)}
+                  className="border border-[#1C1917]/30 px-6 py-3 text-xs uppercase tracking-widest hover:border-[#1C1917] transition-all"
+                >
+                  View Studio Archive
+                </button>
+              )}
+              <Link
+                to="/commission?model=The%20Sam%20Clutch"
+                className="bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1917]/90 transition-all shadow-2xs"
+              >
+                Commission Bespoke Bag &rarr;
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* Product Grid: 1 Col Mobile, 2 Col Tablet, 3 Col Desktop (Warm Studio Minimal) */}
+        {!isLoading && visibleBags.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
+            {visibleBags.map((bag) => {
+              const price = getBagPrice(bag);
+              const stock = getBagStock(bag);
+              const isSoldOut = !isBagAvailable(bag);
+
+              return (
+                <article
+                  key={bag.id}
+                  id={`bag-card-${bag.id}`}
+                  className={`group relative flex flex-col bg-white border rounded-2xl overflow-hidden transition-all duration-300 ${
+                    isSoldOut
+                      ? 'border-[#1C1917]/10 opacity-90'
+                      : 'border-[#1C1917]/10 hover:border-[#1C1917]/30 shadow-xs hover:shadow-md'
+                  }`}
+                >
+                  {/* Bag Image Presentation Container */}
+                  <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden">
+                    <img
+                      src={optimizeCloudinaryUrl(bag.imageUrl || '/Sam Clutch_beige.jpg', 'f_auto,q_auto,w_800')}
+                      alt={bag.name}
+                      className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102 ${
+                        isSoldOut ? 'filter grayscale-25 opacity-80' : ''
+                      }`}
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (!img.dataset.fallback) {
+                          img.dataset.fallback = 'true';
+                          img.src = '/Sam Clutch_beige.jpg';
+                        }
+                      }}
+                    />
+
+                    {/* Minimalist Stock Tag for In-Stock Items */}
+                    {!isSoldOut && (
+                      <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10">
+                        <span className="bg-[#1C1917]/95 text-[#FAF8F5] text-xs font-mono uppercase tracking-[0.2em] px-3.5 py-1.5 rounded-full backdrop-blur-xs border border-white/20 shadow-2xs font-semibold">
+                          1-of-1 Atelier
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Refined Sold Out / Phased Out Dark Overlay & Banner */}
+                    {isSoldOut && (
+                      <div className="absolute inset-0 bg-[#1C1917]/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-20 transition-opacity duration-300">
+                        <div className="bg-[#1C1917]/95 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-2.5 rounded-full shadow-lg">
+                          <span className="font-sans font-bold text-xs uppercase tracking-[0.25em] text-[#FAF8F5]">
+                            {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out Edition' : 'Vault Archived \u2022 Sold'}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Card Details Body (Editorial Serif & Space Grotesk Hierarchy) */}
+                  <div className="flex-1 flex flex-col justify-between p-6 sm:p-7 bg-white">
+                    <div>
+                      {/* Category or Spec Tag */}
+                      <div className="flex items-center justify-between mb-2.5">
+                        <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-semibold">
+                          {bag.category || 'Handcrafted Heirloom'}
+                        </span>
+                        {stock > 0 && stock <= 2 && (
+                          <span className="text-xs text-amber-950 font-mono tracking-wider font-bold bg-amber-100/80 px-2 py-0.5 rounded border border-amber-300">
+                            Only {stock} Left
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Bag Name in Editorial Serif (Cormorant Garamond / Playfair Display feel) */}
+                      <h2 className="font-serif text-2xl font-normal text-[#1C1917] tracking-tight group-hover:text-[#008080] transition-colors duration-200 line-clamp-2 break-words">
+                        {bag.name}
+                      </h2>
+
+                      {/* Short Description or Materials Spec */}
+                      <p className="mt-2.5 text-xs sm:text-sm text-[#1C1917]/85 line-clamp-2 leading-relaxed font-normal">
+                        {bag.description ||
+                          (bag.specs
+                            ? bag.specs
+                            : 'Sculpted with dense crochet ribbing, durable hardware, and slow-crafted structural tension.')}
+                      </p>
+                    </div>
+
+                    {/* Pricing & Purchase Action Section */}
+                    <div className="mt-7 pt-5 border-t border-[#1C1917]/15 flex items-center justify-between gap-4">
+                      <div>
+                        <span className="block text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-bold font-mono">
+                          Artisan Price
+                        </span>
+                        <span className="text-2xl font-mono font-bold text-[#1C1917] tracking-tight">
+                          ${price.toFixed(2)}
+                        </span>
+                      </div>
+
+                      {/* Primary Action Button */}
+                      {isSoldOut ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="px-6 py-3.5 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.2em] cursor-not-allowed min-h-[44px]"
+                        >
+                          {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out' : 'Sold Out'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          id={`purchase-btn-${bag.id}`}
+                          onClick={() => handleInitiateSquareCheckout(bag)}
+                          className="px-6 py-3.5 rounded-xl bg-[#1C1917] hover:bg-[#008080] active:scale-[0.98] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.2em] transition-all duration-300 shadow-2xs cursor-pointer min-h-[44px] flex items-center gap-2"
+                        >
+                          <span>Acquire</span>
+                          <ArrowRight size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Studio Commission Callout Section */}
+        <section className="mt-16 sm:mt-24 p-8 sm:p-12 bg-white border border-[#1C1917]/10 rounded-2xl shadow-2xs">
+          <div className="max-w-3xl">
+            <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#008080] mb-2 block">
+              Made-To-Order Atelier
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-serif font-light text-[#1C1917]">
+              Seeking a Custom Palette or Specific Silhouette?
+            </h2>
+            <p className="mt-3 text-xs sm:text-sm text-[#1C1917]/90 font-normal leading-relaxed">
+              If your desired hue is currently archived or you wish to choose specific hardware finishes, our Dallas studio accepts bespoke commissions with a ~5&ndash;7 business day production turnaround.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-4">
+              <Link
+                to="/commission?model=The%20Sam%20Clutch"
+                className="bg-[#1C1917] hover:bg-[#1C1917]/90 text-white px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all shadow-xs"
+              >
+                Open Commission Builder &rarr;
+              </Link>
+              <Link
+                to="/home"
+                className="border border-[#1C1917]/20 hover:border-[#1C1917] px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all"
+              >
+                Explore Namesake Archive
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Live Square Checkout Drawer / Modal (Zero Simulation) */}
+      {selectedBag && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-stone-950/70 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedBag(null);
+          }}
+        >
+          <div className="bg-[#FAF8F5] text-[#1C1917] w-full max-w-lg h-[92dvh] sm:h-[85dvh] max-h-[720px] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in slide-in-from-bottom-6 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 flex flex-col">
+            {/* Modal Header - Pinned */}
+            <div className="p-4 sm:p-5 border-b border-[#1C1917]/10 bg-white flex items-center justify-between shrink-0">
+              <div>
+                <span className="text-xs uppercase tracking-[0.2em] text-[#008080] font-semibold block">
+                  Square Secure Checkout
+                </span>
+                <h3 className="font-serif text-lg sm:text-xl font-normal text-[#1C1917]">
+                  Acquire {selectedBag.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedBag(null)}
+                className="w-8 h-8 rounded-full border border-stone-200 flex items-center justify-center hover:bg-stone-100 transition-colors cursor-pointer"
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Modal Form or Receipt Confirmation */}
+            {orderCompletedReceipt ? (
+              <div className="p-6 sm:p-8 flex-1 flex flex-col items-center justify-center text-center space-y-4">
+                <div className="w-14 h-14 rounded-full bg-[#008080]/10 text-[#008080] flex items-center justify-center">
+                  <CheckCircle2 size={32} />
+                </div>
+                {orderCompletedReceipt.isReservation ? (
+                  <div>
+                    <span className="text-xs uppercase tracking-[0.25em] text-[#008080] font-bold block">
+                      Dallas Studio Reservation Confirmed
+                    </span>
+                    <h3 className="font-serif text-2xl font-light text-[#1C1917] mt-1">
+                      Reserved for Atelier Pickup
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#1C1917]/85 mt-2 max-w-sm mx-auto leading-relaxed">
+                      We have secured <span className="font-semibold text-[#1C1917]">{orderCompletedReceipt.bagName || selectedBag?.name}</span> for you under reservation <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span>.
+                    </p>
+                    <div className="mt-4 p-4 bg-stone-50 border border-stone-200 rounded-xl text-left max-w-sm mx-auto space-y-2 text-xs">
+                      <div className="flex items-center justify-between text-[#1C1917]/80 border-b border-stone-200/80 pb-2">
+                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1917]/80">Atelier Location</span>
+                        <span className="font-semibold text-[#1C1917]">Dallas, TX 75219</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#1C1917]/80 border-b border-stone-200/80 pb-2">
+                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1917]/80">Pickup Window</span>
+                        <span className="font-semibold text-[#1C1917]">Ready in 1–2 Business Days</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#1C1917]/80 pt-0.5">
+                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1917]/80">Hold Policy</span>
+                        <span className="font-bold text-[#008080]">
+                          Held for {orderCompletedReceipt.holdDurationDays || holdDurationDays} days
+                          {orderCompletedReceipt.expiresAt && ` (until ${new Date(orderCompletedReceipt.expiresAt).toLocaleDateString()})`}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-xs text-[#1C1917]/75 mt-3 max-w-xs mx-auto font-medium">
+                      Pay in-studio via Square contactless terminal upon inspection &amp; collection.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <span className="text-xs uppercase tracking-[0.25em] text-[#008080] font-bold block">
+                      Square Payment Authorized
+                    </span>
+                    <h3 className="font-serif text-2xl font-light text-[#1C1917] mt-1">
+                      Heirloom Acquired
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#1C1917]/85 mt-2 max-w-sm mx-auto leading-relaxed">
+                      Thank you for supporting slow fashion. Your order <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span> has been confirmed.
+                    </p>
+                  </div>
+                )}
+
+                {orderCompletedReceipt.receiptUrl && (
+                  <a
+                    href={orderCompletedReceipt.receiptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs text-[#008080] hover:underline font-bold"
+                  >
+                    View Official Square Receipt <ExternalLink size={13} />
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedBag(null);
+                    setOrderCompletedReceipt(null);
+                  }}
+                  className="mt-4 px-8 py-3.5 bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.25em] rounded-xl hover:bg-[#008080] transition-colors cursor-pointer"
+                >
+                  Return to Boutique
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleExecuteSquareCheckout} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                {/* Scrollable Form Body */}
+                <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0">
+                  {/* Selected Bag Preview */}
+                  <div className="flex gap-4 p-3.5 bg-white border border-[#1C1917]/10 rounded-xl">
+                    <img
+                      src={optimizeCloudinaryUrl(selectedBag.imageUrl || '/Sam Clutch_beige.jpg', 'f_auto,q_auto,w_300')}
+                      alt={selectedBag.name}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-16 h-20 object-cover rounded-lg bg-stone-100 shrink-0"
+                    />
+                    <div className="flex-1 flex flex-col justify-between">
+                      <div>
+                        <h4 className="font-serif text-sm font-medium text-[#1C1917] line-clamp-1">
+                          {selectedBag.name}
+                        </h4>
+                        <p className="text-xs text-[#1C1917]/80 line-clamp-1 mt-0.5 font-medium">
+                          1-of-1 Ready-Made Heirloom
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-[#1C1917]/80 font-mono font-medium">Unit Total</span>
+                        <span className="text-base font-mono font-bold text-[#1C1917]">
+                          ${getBagPrice(selectedBag).toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Delivery Selection */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold tracking-wider uppercase text-[#1C1917]/70">
+                      Fulfillment Method
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setDeliveryMethod('shipping')}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          deliveryMethod === 'shipping'
+                            ? 'border-[#008080] bg-[#008080]/5 ring-1 ring-[#008080]'
+                            : 'border-stone-200 bg-white hover:bg-stone-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-xs font-medium">Insured Shipping</span>
+                          <span className="text-xs font-mono font-bold">$10.00</span>
+                        </div>
+                        <p className="text-xs text-[#1C1917]/80">Prompt courier delivery</p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDeliveryMethod('pickup')}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          deliveryMethod === 'pickup'
+                            ? 'border-[#008080] bg-[#008080]/5 ring-1 ring-[#008080]'
+                            : 'border-stone-200 bg-white hover:bg-stone-50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-xs font-medium">Studio Pickup</span>
+                          <span className="text-xs font-mono font-bold text-emerald-800">FREE</span>
+                        </div>
+                        <p className="text-xs text-[#1C1917]/80">Dallas Atelier (75219)</p>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Customer Info (Pre-populates Square checkout) */}
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85 mb-1">
+                        Your Name (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="e.g., Jordan Miller"
+                        className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080] focus:ring-1 focus:ring-[#008080]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85 mb-1">
+                          Email for Receipt
+                        </label>
+                        <input
+                          id="customer-email-input"
+                          type="email"
+                          required
+                          value={customerEmail}
+                          onChange={(e) => setCustomerEmail(e.target.value)}
+                          placeholder="jordan@example.com"
+                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080] focus:ring-1 focus:ring-[#008080]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85 mb-1">
+                          Mobile Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          placeholder="(214) 555-0199"
+                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080] focus:ring-1 focus:ring-[#008080]"
+                        />
+                      </div>
+                    </div>
+
+                    {deliveryMethod === 'shipping' && (
+                      <div>
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85 mb-1">
+                          Destination Shipping Address
+                        </label>
+                        <input
+                          id="shipping-address-input"
+                          type="text"
+                          required
+                          value={shippingAddress}
+                          onChange={(e) => setShippingAddress(e.target.value)}
+                          placeholder="Street address, City, State, ZIP"
+                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080] focus:ring-1 focus:ring-[#008080]"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 1-Click Digital Wallets (Square Apple Pay & Google Pay) */}
+                  <div className="pt-1">
+                    <div id="apple-pay-button" className="w-full mb-3"></div>
+                    <div id="google-pay-button" className="w-full mb-3"></div>
+                    <div className="text-xs text-center text-[#1C1917]/75 my-4 uppercase tracking-widest font-semibold">
+                      — Or Pay With Card —
+                    </div>
+                  </div>
+
+                  {/* Square Web Payments Card Authorization */}
+                  <div className="space-y-2.5 pt-1">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85">
+                      Encrypted Card Authorization (Square Web SDK)
+                    </label>
+                    <div className={`p-3.5 bg-white border rounded-xl transition-colors ${
+                      checkoutError ? 'border-red-300 ring-1 ring-red-200' : 'border-stone-200'
+                    }`}>
+                      {isSquareInitializing && (
+                        <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#1C1917]/60">
+                          <div className="w-3.5 h-3.5 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin" />
+                          <span>Initializing Square secure card field...</span>
+                        </div>
+                      )}
+                      <div id="card-container" className="min-h-[85px]" />
+                    </div>
+
+                    {/* Inline Error Notice in Scroll Area */}
+                    {checkoutError && (
+                      <div className="p-3 bg-red-50/90 border border-red-200 rounded-xl text-xs text-red-900 leading-relaxed flex items-start gap-2 animate-in fade-in duration-200">
+                        <Info size={14} className="text-red-600 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-semibold block text-xs uppercase tracking-wider text-red-800 font-semibold mb-0.5">
+                            Card Verification Notice
+                          </span>
+                          <span>{checkoutError}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Order Total Breakdown */}
+                  <div className="p-3.5 bg-stone-100 rounded-xl space-y-1.5 text-xs">
+                    <div className="flex justify-between text-[#1C1917]/85 font-medium">
+                      <span>Subtotal</span>
+                      <span className="font-mono">${getBagPrice(selectedBag).toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-[#1C1917]/85 font-medium">
+                      <span>Shipping</span>
+                      <span className="font-mono">
+                        {deliveryMethod === 'shipping' ? '$10.00' : 'FREE'}
+                      </span>
+                    </div>
+                    <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1917]">
+                      <span>Estimated Total</span>
+                      <span className="font-mono text-[#008080] text-base">
+                        ${(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? 10 : 0)).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pinned Sticky Footer - ALWAYS 100% VISIBLE ON SCREEN */}
+                <div className="p-3.5 sm:p-4 border-t border-[#1C1917]/10 bg-white/98 backdrop-blur-md shrink-0 space-y-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+                  {/* Real-time Inline Error in Footer */}
+                  {checkoutError && (
+                    <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 leading-snug flex items-center gap-2 animate-in fade-in duration-200">
+                      <Info size={14} className="text-red-600 shrink-0" />
+                      <span className="font-medium text-xs line-clamp-2">{checkoutError}</span>
+                    </div>
+                  )}
+
+                  {/* Due Summary Line */}
+                  <div className="flex items-center justify-between text-xs px-1">
+                    <div className="flex items-center gap-1.5 text-[#1C1917]/85 font-medium">
+                      <span className="font-bold text-[#1C1917]">Total Due</span>
+                      <span className="text-xs text-[#1C1917]/50">•</span>
+                      <span className="text-xs text-[#008080] font-bold">
+                        {deliveryMethod === 'shipping' ? '$10 Insured Shipping' : 'Free Studio Pickup'}
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-base text-[#1C1917]">
+                      ${(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? 10 : 0)).toFixed(2)}
+                    </span>
+                  </div>
+
+                  {/* Primary Payment Action Button */}
+                  <button
+                    type="submit"
+                    id="authorize-card-payment-btn"
+                    disabled={isProcessingCheckout || isSquareInitializing || isReserving}
+                    className="w-full bg-[#1C1917] text-[#FAF8F5] py-4 text-xs uppercase tracking-[0.25em] font-semibold hover:bg-[#008080] active:scale-[0.99] transition-all duration-200 disabled:opacity-50 cursor-pointer rounded-xl flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    {isProcessingCheckout ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
+                        <span>Processing Authorization...</span>
+                      </>
+                    ) : isSquareInitializing ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
+                        <span>Mounting Secure Checkout...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock size={14} className="shrink-0" />
+                        <span>
+                          Authorize Payment ($
+                          {(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? 10 : 0)).toFixed(2)}
+                          )
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Secondary Action: Reserve for Studio Pickup & Security Disclaimer */}
+                  <div className="flex items-center justify-between pt-1 px-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={handleReserveBag}
+                      disabled={isProcessingCheckout || isSquareInitializing || isReserving}
+                      className="uppercase tracking-widest text-[#1C1917]/80 hover:text-[#008080] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-40 font-semibold"
+                    >
+                      {isReserving ? 'Reserving Heirloom...' : 'Reserve for Studio Pickup (Free)'}
+                    </button>
+                    <div className="flex items-center gap-1.5 text-[#1C1917]/70 uppercase tracking-widest text-xs font-semibold">
+                      <ShieldCheck size={13} className="text-[#008080]" />
+                      <span>Square 256-Bit SSL</span>
+                    </div>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Atelier Footer */}
+      <footer className="mt-auto border-t border-[#1C1917]/15 bg-white">
+        <div className="max-w-[1400px] mx-auto px-4 sm:px-8 md:px-12 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#1C1917]/80 font-medium">
+          <div>
+            &copy; {new Date().getFullYear()} Hook &amp; Chain Studio. Handcrafted in Dallas, TX 75219.
+          </div>
+          <div className="flex items-center gap-6 font-semibold">
+            <Link to="/home" className="hover:text-[#1C1917] transition-colors">
+              Atelier
+            </Link>
+            <Link to="/commission?model=The%20Sam%20Clutch" className="hover:text-[#1C1917] transition-colors">
+              Commissions
+            </Link>
+            <Link to="/boutique" className="hover:text-[#1C1917] transition-colors text-[#1C1917]">
+              Boutique
+            </Link>
+            <Link to="/policies" className="hover:text-[#008080] transition-colors">
+              Studio Policies &amp; Legal
+            </Link>
+            {socials?.instagram && (
+              <a
+                href={socials.instagram.startsWith("http") ? socials.instagram : `https://instagram.com/${socials.instagram.replace(/^@/, "")}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-[#008080] transition-colors"
+                title={`Follow ${socials.handle || 'Hook & Chain'} on Instagram`}
+              >
+                Instagram
+              </a>
+            )}
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

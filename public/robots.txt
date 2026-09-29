@@ -1,4 +1,13 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /pos
+Disallow: /orders
+Disallow: /materials
+Disallow: /recipes
+Disallow: /ready-made
+Disallow: /settings
+Disallow: /api/
 
 Sitemap: https://hookandchain.co/sitemap.xml

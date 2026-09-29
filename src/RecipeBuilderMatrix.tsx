@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { useState, useMemo, useEffect } from "react";
 import * as ReactDOM from "react-dom/client";
+import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl } from "./utils/cloudinary";
+import { updateFirestoreRecipe, deleteFirestoreRecipe } from "./lib/firebase";
 
 export interface MaterialItem {
   id: string;
@@ -221,6 +223,8 @@ const MASTER_SPEC_RECIPES: RecipeItem[] = [
     name: "The Sam Clutch",
     isMasterRecipe: true,
     isProductionReady: true,
+    imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
+    coverImageOverride: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
     modelType: "Envelope Clutch",
     collection: "Sam Clutch Line",
     retailPrice: 95,
@@ -232,16 +236,10 @@ const MASTER_SPEC_RECIPES: RecipeItem[] = [
     difficulty: "Intermediate",
     description: "Signature envelope silhouette. Available in Tight Stitch (rigid body) or Loose Stitch (flexible high-capacity carry). All yarn colors and specialty tiers are selected à la carte by customers.",
     tags: ["Wrist Straps", "Top Handles"],
-    variationPhotos: {
-      "Tight Stitch (Rigid Body)": "/Sam Clutch_beige.jpg",
-      "Loose Stitch (Flexible & More Storage)": "/Sam Clutch_soft_beige.jpg",
-    },
-    baselineSkeinsByVariation: {
-      "Tight Stitch (Rigid Body)": 2.0,
-      "Loose Stitch (Flexible & More Storage)": 2.5,
-    },
+    variationPhotos: {},
+    baselineSkeinsByVariation: {},
     materials: [
-      { materialId: "mat-yarn-cotton-chunky", quantity: 2.0, notes: "Baseline 5mm Cotton Cord (Colors & Tiers selected à la carte by customer)" },
+      { materialId: "mat-yarn-tshirt-standard", quantity: 2.0, notes: "Baseline 5mm T-Shirt Yarn (Polyester Blend) (Colors & Tiers selected à la carte by customer)" },
       { materialId: "mat-hw-snap-mag", quantity: 1, notes: "High-power concealed magnetic clasp" },
       { materialId: "mat-hw-swivel-brass", quantity: 1, notes: "Wristlet swivel trigger clip" },
       { materialId: "mat-hw-oring-brass", quantity: 1, notes: "Anchor ring for wrist loop" },
@@ -268,20 +266,14 @@ const MASTER_SPEC_RECIPES: RecipeItem[] = [
     stitchPattern: "Waistcoat knit-look stitch on reinforced oval base with crab stitch border",
     dimensions: "13.5\" W x 10\" H x 5\" D",
     difficulty: "Intermediate",
-    description: "Flagship Hook & Chain tote. Configurable as Chelsea Regular (3.0 skeins), Chelsea MINI (2.0 skeins, -$20), or Chelsea Double (5.0 skeins, +$35). Yarn colors selected à la carte.",
+    description: "Flagship Hook & Chain tote. Handcrafted slow-fashion tote with reinforced oval base.",
     tags: ["Top Handles", "Shoulder Straps", "Rolled Handles"],
-    variationPhotos: {
-      "Regular": "/Chelsea_beige.jpg",
-      "MINI": "/Chelsea MINI_beige.jpg",
-      "Double": "/Chelsea Double_beige.jpg",
-    },
-    baselineSkeinsByVariation: {
-      "Regular": 3.0,
-      "MINI": 2.0,
-      "Double": 5.0,
-    },
+    imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg",
+    coverImageOverride: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg",
+    variationPhotos: {},
+    baselineSkeinsByVariation: {},
     materials: [
-      { materialId: "mat-yarn-cotton-chunky", quantity: 3.0, notes: "Baseline Chunky Cotton Cord (Colors & Tiers selected à la carte by customer)" },
+      { materialId: "mat-yarn-tshirt-standard", quantity: 3.0, notes: "Baseline Chunky T-Shirt Yarn (Polyester Blend) (Colors & Tiers selected à la carte by customer)" },
       { materialId: "mat-hw-swivel-brass", quantity: 2, notes: "Heavy-duty brass swivel clasps" },
       { materialId: "mat-hw-oring-brass", quantity: 2, notes: "32mm cast solid brass O-rings" },
       { materialId: "mat-hw-snap-mag", quantity: 1, notes: "18mm concealed magnetic snap" },
@@ -369,12 +361,15 @@ export function RecipeBuilderMatrix({
   // Master Recipe formulation / variation photo editor state
   const [editingRecipe, setEditingRecipe] = useState<RecipeItem | null>(null);
   const [editPrimaryImage, setEditPrimaryImage] = useState<string>("");
+  const [editGalleryImages, setEditGalleryImages] = useState<string[]>([]);
+  const [newGalleryUrl, setNewGalleryUrl] = useState<string>("");
   const [editPhotos, setEditPhotos] = useState<Record<string, string>>({});
   
   const [newVarKey, setNewVarKey] = useState<string>("");
   const [newVarUrl, setNewVarUrl] = useState<string>("");
 
   const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
   const [editRetail, setEditRetail] = useState<number>(95);
   const [editSurcharge, setEditSurcharge] = useState<number>(0);
   const [editCategory, setEditCategory] = useState<string>("Bags");
@@ -383,16 +378,143 @@ export function RecipeBuilderMatrix({
   const [editCoverImageOverride, setEditCoverImageOverride] = useState("");
   const [editDefaultVariation, setEditDefaultVariation] = useState("");
   const [editIsProductionReady, setEditIsProductionReady] = useState<boolean>(false);
-  const [editBaselineYarnId, setEditBaselineYarnId] = useState("mat-yarn-cotton-chunky");
+  const [editBaselineYarnId, setEditBaselineYarnId] = useState("mat-yarn-tshirt-standard");
   const [editBaselineSkeins, setEditBaselineSkeins] = useState<number | string>(2.0);
   const [editMaterials, setEditMaterials] = useState<RecipeMaterialSpec[]>([]);
   const [editVariationPrices, setEditVariationPrices] = useState<Record<string, number>>({});
   const [editVariationSkeins, setEditVariationSkeins] = useState<Record<string, number>>({});
+  const [editVariationDescriptions, setEditVariationDescriptions] = useState<Record<string, string>>({});
   const [editingVariationName, setEditingVariationName] = useState<string | null>(null);
   const [tempVarName, setTempVarName] = useState<string>("");
   const [newHardwareId, setNewHardwareId] = useState<string>("");
   const [newHardwareQty, setNewHardwareQty] = useState<number>(1);
   const [newHardwareIncluded, setNewHardwareIncluded] = useState<boolean>(true);
+
+  // Quick inline Master Recipe name renaming state
+  const [inlineEditingRecipeId, setInlineEditingRecipeId] = useState<string | null>(null);
+  const [inlineEditingName, setInlineEditingName] = useState<string>("");
+
+  // Quick inline Master Recipe description editing state
+  const [inlineEditingDescRecipeId, setInlineEditingDescRecipeId] = useState<string | null>(null);
+  const [inlineEditingDesc, setInlineEditingDesc] = useState<string>("");
+
+  const handleStartInlineDesc = (recipe: RecipeItem) => {
+    setInlineEditingDescRecipeId(recipe.id);
+    setInlineEditingDesc(recipe.description || "");
+  };
+
+  const handleSaveInlineDesc = (recipe: RecipeItem) => {
+    const trimmed = inlineEditingDesc.trim();
+    const updatedRecipe: RecipeItem = {
+      ...recipe,
+      description: trimmed,
+    };
+
+    // 1. Update in local storage
+    try {
+      const raw = localStorage.getItem("hc_recipes");
+      let stored: RecipeItem[] = raw ? JSON.parse(raw) : [];
+      let found = false;
+      stored = stored.map((r) => {
+        if (r.id === recipe.id) {
+          found = true;
+          return { ...r, description: trimmed };
+        }
+        return r;
+      });
+      if (!found) {
+        stored.push(updatedRecipe);
+      }
+      localStorage.setItem("hc_recipes", JSON.stringify(stored));
+      setStorageVersion((v) => v + 1);
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
+    } catch (err) {
+      console.warn("Storage update notice:", err);
+    }
+
+    // 2. Direct Firestore atomic update and server sync
+    try {
+      if (recipe.id) {
+        updateFirestoreRecipe(recipe.id, updatedRecipe).catch(console.warn);
+        fetch(`/api/recipes/${encodeURIComponent(recipe.id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updatedRecipe),
+        }).catch(() => {});
+      }
+    } catch (err) {
+      console.warn("Recipe inline description sync notice:", err);
+    }
+
+    if (onUpdateRecipe && recipe.id) {
+      onUpdateRecipe(recipe.id, updatedRecipe);
+    }
+
+    setInlineEditingDescRecipeId(null);
+    showToast(`Updated description for "${recipe.name}"`);
+  };
+
+  const handleStartInlineRename = (recipe: RecipeItem) => {
+    setInlineEditingRecipeId(recipe.id);
+    setInlineEditingName(recipe.name || "");
+  };
+
+  const handleSaveInlineName = (recipe: RecipeItem) => {
+    const trimmed = inlineEditingName.trim();
+    if (!trimmed || trimmed === recipe.name) {
+      setInlineEditingRecipeId(null);
+      return;
+    }
+    const updatedRecipe: RecipeItem = {
+      ...recipe,
+      name: trimmed,
+    };
+
+    // 1. Update in local storage
+    try {
+      const raw = localStorage.getItem("hc_recipes");
+      let stored: RecipeItem[] = raw ? JSON.parse(raw) : [];
+      let found = false;
+      stored = stored.map((r) => {
+        if (r.id === recipe.id) {
+          found = true;
+          return { ...r, name: trimmed };
+        }
+        return r;
+      });
+      if (!found) {
+        stored.push(updatedRecipe);
+      }
+      localStorage.setItem("hc_recipes", JSON.stringify(stored));
+      setStorageVersion((v) => v + 1);
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
+    } catch (err) {
+      console.warn("Storage update notice:", err);
+    }
+
+    // 2. Direct Firestore atomic update and server sync
+    try {
+      if (recipe.id) {
+        updateFirestoreRecipe(recipe.id, updatedRecipe).catch(console.warn);
+        fetch(`/api/recipes/${encodeURIComponent(recipe.id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updatedRecipe),
+        }).catch(() => {});
+      }
+    } catch (err) {
+      console.warn("Recipe inline rename sync notice:", err);
+    }
+
+    if (onUpdateRecipe && recipe.id) {
+      onUpdateRecipe(recipe.id, updatedRecipe);
+    }
+
+    setInlineEditingRecipeId(null);
+    showToast(`Renamed recipe to "${trimmed}"`);
+  };
 
   // Simulator dynamic sandbox values
   const [simName, setSimName] = useState("The Sam Clutch");
@@ -455,46 +577,63 @@ export function RecipeBuilderMatrix({
       if (raw) stored = JSON.parse(raw);
     } catch {}
 
+
     const source = (recipes && recipes.length > 0) ? recipes : (stored && stored.length > 0 ? stored : MASTER_SPEC_RECIPES);
 
-    // Group items into clean Master Recipes
+    // Group items into clean Master Recipes keyed by unique ID
     const masterMap = new Map<string, RecipeItem>();
+
+    // Helper to find existing master in map by id, alias, or silhouette name
+    const findMaster = (id?: string, name?: string): { key: string; item: RecipeItem } | null => {
+      if (id && masterMap.has(id)) return { key: id, item: masterMap.get(id)! };
+      // Check canonical aliases for Sam Clutch
+      if (id === "rec-sam-clutch-master" || (name && (name.toLowerCase() === "the sam clutch" || name.toLowerCase() === "sam clutch"))) {
+        for (const [k, v] of masterMap.entries()) {
+          if (k === "rec-sam-clutch-master" || v.id === "rec-sam-clutch-master") return { key: k, item: v };
+        }
+      }
+      // Check canonical aliases for Chelsea
+      if (id === "rec-chelsea-oval-tote" || id === "r1787629928760" || (name && (name.toLowerCase() === "the chelsea" || name.toLowerCase() === "chelsea"))) {
+        for (const [k, v] of masterMap.entries()) {
+          if (k === "rec-chelsea-oval-tote" || k === "r1787629928760" || v.id === "r1787629928760" || v.id === "rec-chelsea-oval-tote") return { key: k, item: v };
+        }
+      }
+      // Check by exact name match if id not found
+      if (name) {
+        for (const [k, v] of masterMap.entries()) {
+          if (v.name && v.name.toLowerCase().trim() === name.toLowerCase().trim()) return { key: k, item: v };
+        }
+      }
+      return null;
+    };
 
     // Seed with Master Spec default silhouettes if not deleted
     MASTER_SPEC_RECIPES.forEach((master) => {
       const isDeleted = (master.id && deletedSet.has(master.id.toLowerCase())) ||
                         (master.name && deletedSet.has(master.name.toLowerCase().trim()));
       if (!isDeleted) {
-        masterMap.set(master.name, { ...master });
+        masterMap.set(master.id, { ...master });
       }
     });
-
-    // Load dedicated photo cache to guarantee user-configured photos are never clobbered by legacy variants
-    let photoCache: Record<string, { imageUrl?: string; variationPhotos?: Record<string, string> }> = {};
-    try {
-      const cacheRaw = localStorage.getItem("hc_recipe_photos");
-      if (cacheRaw) photoCache = JSON.parse(cacheRaw);
-    } catch {}
 
     // Merge in any custom pricing, notes, materials, pictures from user recipes
     source.forEach((item) => {
       if (!item) return;
-      if (!item.name || item.name.trim() === "") return;
-      if (item.name.toLowerCase() === "untitled recipe" && (!item.materials || item.materials.length === 0)) return;
+      const rawName = (item.name || "").trim();
+      if (!rawName) return;
+      if (rawName.toLowerCase() === "untitled recipe" && (!item.materials || item.materials.length === 0)) return;
       if (item.id && OBSOLETE_RECIPE_IDS.has(item.id)) return;
       if (item.id && deletedSet.has(item.id.toLowerCase())) return;
-      if (item.name && deletedSet.has(item.name.toLowerCase().trim())) return;
-      const baseNameClean = item.name.split(/(w\/|with)/i)[0].trim().toLowerCase();
+      if (deletedSet.has(rawName.toLowerCase())) return;
+      const baseNameClean = rawName.split(/(w\/|with)/i)[0].trim().toLowerCase();
       if (baseNameClean && deletedSet.has(baseNameClean)) return;
-      const lower = item.name.toLowerCase();
+      const lower = rawName.toLowerCase();
       if (lower.includes("test") || lower.includes("old") || lower.includes("$5")) return;
 
-      if (lower.includes("sam") || lower.includes("clutch")) {
-        if (deletedSet.has("the sam clutch") || deletedSet.has("sam clutch") || deletedSet.has("recipe-sam-clutch")) {
-          return;
-        }
-        const existing = masterMap.get("The Sam Clutch") || MASTER_SPEC_RECIPES[0];
-        const isMasterOrMain = item.isMasterRecipe || item.name === "The Sam Clutch" || item.name === "Sam Clutch";
+      const matched = findMaster(item.id, rawName);
+      if (matched) {
+        const existing = matched.item;
+        const targetId = item.id || existing.id;
 
         // Prioritize explicit user variationPhotos without re-injecting deleted variations
         let finalPhotos: Record<string, string>;
@@ -504,87 +643,40 @@ export function RecipeBuilderMatrix({
           finalPhotos = cleanPhotosRecord(existing.variationPhotos);
         }
 
-        const primaryImage = (isMasterOrMain && item.imageUrl) ? item.imageUrl : (existing.imageUrl || "/Sam Clutch_beige.jpg");
+        const primaryImage = item.imageUrl || existing.imageUrl;
+        const isReady = item.isProductionReady !== undefined ? !!item.isProductionReady : (existing.isProductionReady !== undefined ? !!existing.isProductionReady : true);
 
-        const samIsProductionReady = isMasterOrMain
-          ? (item.isProductionReady !== undefined ? !!item.isProductionReady : (existing.isProductionReady !== undefined ? !!existing.isProductionReady : true))
-          : (existing.isProductionReady !== undefined ? !!existing.isProductionReady : true);
+        // If the matched key is different from targetId (e.g., alias rec-chelsea-oval-tote vs r1787629928760), clean up old key
+        if (matched.key !== targetId) {
+          masterMap.delete(matched.key);
+        }
 
-        masterMap.set("The Sam Clutch", {
+        masterMap.set(targetId, {
           ...existing,
-          ...(isMasterOrMain ? item : {}),
-          id: isMasterOrMain ? (item.id || existing.id) : existing.id,
-          name: "The Sam Clutch",
-          retailPrice: isMasterOrMain ? (item.retailPrice || existing.retailPrice) : existing.retailPrice,
-          tags: (isMasterOrMain && item.tags && item.tags.length > 0) ? item.tags : (existing.tags || ["Wrist Straps", "Top Handles"]),
+          ...item,
+          id: targetId,
+          name: rawName, // Keep user's exact customized/renamed name without forcing static strings
+          retailPrice: item.retailPrice !== undefined ? item.retailPrice : existing.retailPrice,
+          tags: (item.tags && item.tags.length > 0) ? item.tags : (existing.tags || []),
           imageUrl: primaryImage,
           variationPhotos: finalPhotos,
-          isProductionReady: samIsProductionReady,
-        });
-      } else if (lower.includes("chelsea")) {
-        if (deletedSet.has("the chelsea") || deletedSet.has("chelsea") || deletedSet.has("recipe-chelsea")) {
-          return;
-        }
-        const existing = masterMap.get("The Chelsea") || MASTER_SPEC_RECIPES[1];
-        const isMainChelsea = item.isMasterRecipe || item.name === "Chelsea" || item.name === "The Chelsea";
-
-        let finalPhotos: Record<string, string>;
-        if (item.variationPhotos && typeof item.variationPhotos === "object" && Object.keys(item.variationPhotos).length > 0) {
-          finalPhotos = cleanPhotosRecord(item.variationPhotos);
-        } else {
-          finalPhotos = cleanPhotosRecord(existing.variationPhotos);
-        }
-
-        const chelseaIsProductionReady = isMainChelsea
-          ? (item.isProductionReady !== undefined ? !!item.isProductionReady : (existing.isProductionReady !== undefined ? !!existing.isProductionReady : true))
-          : (existing.isProductionReady !== undefined ? !!existing.isProductionReady : true);
-
-        masterMap.set("The Chelsea", {
-          ...existing,
-          ...(isMainChelsea ? item : {}),
-          id: isMainChelsea ? item.id : (existing.id || item.id),
-          name: "The Chelsea",
-          retailPrice: isMainChelsea ? (item.retailPrice || existing.retailPrice) : existing.retailPrice,
-          tags: (isMainChelsea && item.tags && item.tags.length > 0) ? item.tags : (existing.tags || ["Top Handles", "Shoulder Straps", "Rolled Handles"]),
-          imageUrl: isMainChelsea ? (item.imageUrl || existing.imageUrl) : (existing.imageUrl || "/Chelsea_beige.jpg"),
-          variationPhotos: finalPhotos,
-          isProductionReady: chelseaIsProductionReady,
+          isProductionReady: isReady,
         });
       } else {
-        if (!masterMap.has(item.name)) {
-          masterMap.set(item.name, {
-            ...item,
-            isMasterRecipe: true,
-            isProductionReady: item.isProductionReady !== undefined ? !!item.isProductionReady : false,
-            tags: item.tags || [],
-            imageUrl: item.imageUrl,
-            variationPhotos: item.variationPhotos ? cleanPhotosRecord(item.variationPhotos) : {},
-          });
-        }
+        const newId = item.id || `rec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+        masterMap.set(newId, {
+          ...item,
+          id: newId,
+          name: rawName,
+          isMasterRecipe: true,
+          isProductionReady: item.isProductionReady !== undefined ? !!item.isProductionReady : false,
+          tags: item.tags || [],
+          imageUrl: item.imageUrl,
+          variationPhotos: item.variationPhotos ? cleanPhotosRecord(item.variationPhotos) : {},
+        });
       }
     });
 
-    // Dedicated photo cache fallback: only fill if recipe has no variations defined
-    Object.entries(photoCache).forEach(([key, cached]) => {
-      if (!cached) return;
-      masterMap.forEach((rec) => {
-        const isMatch = rec.id === key || rec.name.toLowerCase() === key.toLowerCase() ||
-          (key.toLowerCase().includes("clutch") && rec.name.toLowerCase().includes("clutch")) ||
-          (key.toLowerCase().includes("chelsea") && rec.name.toLowerCase().includes("chelsea"));
-
-        if (isMatch) {
-          if (cached.imageUrl && typeof cached.imageUrl === "string" && !rec.imageUrl) {
-            rec.imageUrl = cached.imageUrl;
-          }
-          if (cached.variationPhotos && typeof cached.variationPhotos === "object") {
-            const cleanFromCache = cleanPhotosRecord(cached.variationPhotos);
-            if (!rec.variationPhotos || Object.keys(rec.variationPhotos).length === 0) {
-              rec.variationPhotos = cleanFromCache;
-            }
-          }
-        }
-      });
-    });
 
     return Array.from(masterMap.values());
   }, [recipes, storageVersion]);
@@ -670,6 +762,7 @@ export function RecipeBuilderMatrix({
       setEditRetail(typeof recipe.retailPrice === "number" ? recipe.retailPrice : parseFloat(String(recipe.retailPrice || 95)) || 95);
       setEditHook(recipe.hookSize || "7.0mm");
       setEditDimensions(recipe.dimensions || "");
+      setEditDescription(recipe.description || "");
       setEditCoverImageOverride(recipe.coverImageOverride || "");
       setEditDefaultVariation(recipe.defaultVariation || "");
       setEditIsProductionReady(recipe.isProductionReady !== undefined ? !!recipe.isProductionReady : false);
@@ -679,45 +772,21 @@ export function RecipeBuilderMatrix({
       // Load existing variation photos safely
       const photos: Record<string, string> = cleanPhotosRecord(recipe.variationPhotos);
 
-      // Check persistent cache
-      try {
-        const cacheRaw = localStorage.getItem("hc_recipe_photos");
-        if (cacheRaw) {
-          const cached = JSON.parse(cacheRaw);
-          const entry = cached[recipe.id] || cached[recipe.name] ||
-            (recipe.name.toLowerCase().includes("clutch") ? (cached["The Sam Clutch"] || cached["Sam Clutch"]) : null) ||
-            (recipe.name.toLowerCase().includes("chelsea") ? (cached["The Chelsea"] || cached["Chelsea"]) : null);
-
-          if (entry && typeof entry === "object") {
-            if (!primary && typeof entry.imageUrl === "string" && entry.imageUrl.trim() !== "") {
-              primary = entry.imageUrl;
-            }
-            if (entry.variationPhotos && typeof entry.variationPhotos === "object") {
-              const fromCache = cleanPhotosRecord(entry.variationPhotos);
-              Object.assign(photos, fromCache);
-            }
-            // Also check direct string keys in case it was stored as a flat key-value map
-            Object.entries(entry).forEach(([k, v]) => {
-              if (k !== "imageUrl" && k !== "variationPhotos" && typeof v === "string" && v.trim() !== "") {
-                photos[k] = v.trim();
-              }
-            });
-          }
-        }
-      } catch (e) {
-        console.warn("Could not load cached photos", e);
-      }
 
       setEditPrimaryImage(primary);
+      setEditGalleryImages(Array.isArray(recipe.galleryImages) && recipe.galleryImages.length > 0 ? [...recipe.galleryImages] : (primary ? [primary] : []));
+      setNewGalleryUrl("");
       setEditPhotos(photos);
-      // Populate variation prices and yarn skein requirements
+      // Populate variation prices, yarn skein requirements, and custom descriptions
       const initialVarPrices: Record<string, number> = {};
       const initialVarSkeins: Record<string, number> = {};
+      const initialVarDescriptions: Record<string, string> = {};
       if (Array.isArray(recipe.yarnVariants)) {
         recipe.yarnVariants.forEach((v) => {
           if (v && v.name) {
             if (v.retailPrice !== undefined) initialVarPrices[v.name] = Number(v.retailPrice);
             if (v.yarnQuantity !== undefined) initialVarSkeins[v.name] = Number(v.yarnQuantity);
+            if (v.description) initialVarDescriptions[v.name] = String(v.description);
           }
         });
       }
@@ -726,6 +795,7 @@ export function RecipeBuilderMatrix({
       }
       setEditVariationPrices(initialVarPrices);
       setEditVariationSkeins(initialVarSkeins);
+      setEditVariationDescriptions(initialVarDescriptions);
 
       setEditTags(Array.isArray(recipe.tags) && recipe.tags.length > 0 ? [...recipe.tags] : (
         recipe.name.toLowerCase().includes("clutch") ? ["Wrist Straps", "Top Handles"] :
@@ -737,7 +807,7 @@ export function RecipeBuilderMatrix({
         setEditBaselineYarnId(primaryMat.materialId);
         setEditBaselineSkeins(typeof primaryMat.quantity === "number" ? primaryMat.quantity : parseFloat(String(primaryMat.quantity || 2.0)) || 2.0);
       } else {
-        setEditBaselineYarnId("mat-yarn-cotton-chunky");
+        setEditBaselineYarnId("mat-yarn-tshirt-standard");
         setEditBaselineSkeins(2.0);
       }
 
@@ -773,9 +843,9 @@ export function RecipeBuilderMatrix({
       retailPrice: 95.0,
       hookSize: "7.0mm",
       dimensions: "10\" W x 7\" H x 2.5\" D",
-      description: "Handcrafted artisan crochet bag tailored with premium cord.",
+      description: "Handcrafted artisan crochet bag tailored with premium T-shirt yarn (polyester blend).",
       materials: [
-        { materialId: "mat-yarn-cotton-chunky", quantity: 2.0, notes: "Baseline 2.0 skeins" },
+        { materialId: "mat-yarn-tshirt-standard", quantity: 2.0, notes: "Baseline 2.0 skeins T-shirt yarn (polyester blend)" },
       ],
       tags: ["Top Handles", "Wrist Straps"],
       isMasterRecipe: true,
@@ -789,18 +859,34 @@ export function RecipeBuilderMatrix({
     setEditCategory("Bags");
     setEditHook("7.0mm");
     setEditDimensions(blankRecipe.dimensions || "");
+    setEditDescription(blankRecipe.description || "");
     setEditCoverImageOverride("");
     setEditDefaultVariation("");
     setEditIsProductionReady(false);
     setEditPrimaryImage("");
     setEditPhotos({});
     setEditTags(["Top Handles", "Wrist Straps"]);
-    setEditBaselineYarnId("mat-yarn-cotton-chunky");
+    setEditBaselineYarnId("mat-yarn-tshirt-standard");
     setEditBaselineSkeins(2.0);
     setEditMaterials([]);
     setNewHardwareId("");
     setNewHardwareQty(1);
     setNewHardwareIncluded(true);
+  };
+
+  // Helper to match a recipe or any of its silhouette variations
+  const isSameSilhouette = (target: RecipeItem, candidate: RecipeItem | any) => {
+    if (!target || !candidate) return false;
+    if (target.id && candidate.id && target.id === candidate.id) return true;
+    const tName = String(target.name || "").toLowerCase().trim();
+    const cName = String(candidate.name || "").toLowerCase().trim();
+    if (tName === cName) return true;
+    if (tName.includes("chelsea") && cName.includes("chelsea")) return true;
+    if ((tName.includes("sam") || tName.includes("clutch")) && (cName.includes("sam") || cName.includes("clutch"))) return true;
+    const baseT = tName.split(/(w\/|with)/i)[0].trim();
+    const baseC = cName.split(/(w\/|with)/i)[0].trim();
+    if (baseT && baseC && baseT === baseC) return true;
+    return false;
   };
 
   // Prompt delete with custom in-DOM modal (avoids iframe-blocked native window.confirm)
@@ -850,18 +936,14 @@ export function RecipeBuilderMatrix({
       // 3. Delete from server API and Firestore
       try {
         if (recipeId) {
+          deleteFirestoreRecipe(recipeId).catch(console.warn);
           fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, { method: "DELETE" }).catch(() => {});
-          if (typeof (window as any).__firestoreDeleteDoc === "function") {
-            (window as any).__firestoreDeleteDoc("recipes", recipeId);
-          }
         }
         // Also clean up any matching silhouette recipes
         (recipes || []).forEach((r) => {
           if (r.id && r.id !== recipeId && isSameSilhouette({ id: recipeId, name: recipeName }, r)) {
+            deleteFirestoreRecipe(r.id).catch(console.warn);
             fetch(`/api/recipes/${encodeURIComponent(r.id)}`, { method: "DELETE" }).catch(() => {});
-            if (typeof (window as any).__firestoreDeleteDoc === "function") {
-              (window as any).__firestoreDeleteDoc("recipes", r.id);
-            }
           }
         });
       } catch (fErr) {
@@ -924,6 +1006,11 @@ export function RecipeBuilderMatrix({
         delete next[varKey];
         return next;
       });
+      setEditVariationDescriptions((prev) => {
+        const next = { ...prev };
+        delete next[varKey];
+        return next;
+      });
       setEditingVariationName((prev) => (prev === varKey ? null : prev));
     }
   };
@@ -946,12 +1033,16 @@ export function RecipeBuilderMatrix({
       ...prev,
       [key]: prev[key] !== undefined ? prev[key] : Number(editBaselineSkeins) || 2.0
     }));
+    setEditVariationDescriptions((prev) => ({
+      ...prev,
+      [key]: ""
+    }));
     setNewVarKey("");
     setNewVarUrl("");
     showToast(`Added variation slot: "${key}"`);
   };
 
-  // Rename a variation key across photos, pricing, and skein requirements
+  // Rename a variation key across photos, pricing, skein requirements, and custom descriptions
   const handleRenameVariation = (oldKey: string, newKey: string) => {
     const trimmed = newKey.trim();
     if (!trimmed || trimmed === oldKey) {
@@ -974,6 +1065,14 @@ export function RecipeBuilderMatrix({
       return next;
     });
     setEditVariationSkeins((prev) => {
+      const next = { ...prev };
+      if (next[oldKey] !== undefined) {
+        next[trimmed] = next[oldKey];
+        delete next[oldKey];
+      }
+      return next;
+    });
+    setEditVariationDescriptions((prev) => {
       const next = { ...prev };
       if (next[oldKey] !== undefined) {
         next[trimmed] = next[oldKey];
@@ -1020,6 +1119,7 @@ export function RecipeBuilderMatrix({
         name: k,
         yarnQuantity: Number(skeins),
         retailPrice: editVariationPrices[k] !== undefined ? Number(editVariationPrices[k]) : editRetail,
+        description: editVariationDescriptions[k] ? editVariationDescriptions[k].trim() : "",
         isDefault: idx === 0 || k.toLowerCase() === editDefaultVariation.toLowerCase(),
         imageUrl: url || primaryImg,
       };
@@ -1033,10 +1133,12 @@ export function RecipeBuilderMatrix({
       surcharge: editSurcharge,
       hookSize: editHook,
       dimensions: editDimensions,
+      description: editDescription.trim(),
       coverImageOverride: editCoverImageOverride,
       defaultVariation: editDefaultVariation,
       imageUrl: primaryImg,
       tags: editTags,
+      galleryImages: editGalleryImages.filter(url => typeof url === "string" && url.trim() !== ""),
       variationPhotos: { ...cleanedPhotos },
       baselineSkeinsByVariation: { ...editVariationSkeins },
       yarnVariants: generatedVariants,
@@ -1057,23 +1159,24 @@ export function RecipeBuilderMatrix({
 
       stored = stored.map((r) => {
         const isExactMatch = r.id === updatedRecipe.id;
-        const isNameMatch = (r.name && updatedRecipe.name && r.name.toLowerCase() === updatedRecipe.name.toLowerCase());
-        const isClutchMatch = updatedRecipe.name.toLowerCase().includes("clutch") && (r.name.toLowerCase().includes("sam") || r.name.toLowerCase().includes("clutch"));
-        const isChelseaMatch = updatedRecipe.name.toLowerCase().includes("chelsea") && (r.name.toLowerCase() === "chelsea" || r.name.toLowerCase() === "the chelsea");
+        const isNameMatch = !r.id && (r.name && editingRecipe.name && r.name.toLowerCase() === editingRecipe.name.toLowerCase());
 
-        if (isExactMatch || isNameMatch || isClutchMatch || isChelseaMatch) {
+        if (isExactMatch || isNameMatch) {
           found = true;
           return {
             ...r,
-            name: r.name || updatedRecipe.name,
+            ...updatedRecipe,
+            name: (updatedRecipe.name || "").trim() || r.name,
             category: updatedRecipe.category || r.category || "Bags",
             retailPrice: updatedRecipe.retailPrice,
             hookSize: updatedRecipe.hookSize,
             dimensions: updatedRecipe.dimensions,
+            description: updatedRecipe.description !== undefined ? updatedRecipe.description : r.description,
             coverImageOverride: updatedRecipe.coverImageOverride,
             defaultVariation: updatedRecipe.defaultVariation,
             imageUrl: primaryImg,
             tags: editTags,
+            galleryImages: updatedRecipe.galleryImages,
             variationPhotos: cleanedPhotos,
             yarnVariants: generatedVariants,
             isProductionReady: updatedRecipe.isProductionReady,
@@ -1105,6 +1208,7 @@ export function RecipeBuilderMatrix({
         console.warn("[Hook & Chain Atelier] LocalStorage cache notice (Firestore is source of truth):", err);
       }
 
+      setStorageVersion((v) => v + 1);
       window.dispatchEvent(new Event("storage"));
       window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
     } catch (err: any) {
@@ -1113,14 +1217,13 @@ export function RecipeBuilderMatrix({
 
     // Direct Firestore and Server API persistence
     try {
-      fetch(`/api/recipes/${updatedRecipe.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updatedRecipe),
-      }).catch((apiErr) => console.warn("Direct /api/recipes sync notice:", apiErr));
-
-      if (typeof (window as any).__firestoreSaveDoc === "function") {
-        (window as any).__firestoreSaveDoc("recipes", updatedRecipe.id, updatedRecipe);
+      if (updatedRecipe.id) {
+        updateFirestoreRecipe(updatedRecipe.id, updatedRecipe).catch(console.warn);
+        fetch(`/api/recipes/${encodeURIComponent(updatedRecipe.id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updatedRecipe),
+        }).catch((apiErr) => console.warn("Direct /api/recipes sync notice:", apiErr));
       }
     } catch (fErr) {
       console.warn("Direct Firestore update notice:", fErr);
@@ -1159,8 +1262,17 @@ export function RecipeBuilderMatrix({
         }).catch(err => console.error("Auto-sync load failed", err));
     }
 
-    // Propagate to AppContext
-    if (!found && onAddRecipe) {
+    // Propagate to AppContext and Parent Workspace
+    const isExisting = recipes.some((r) => r.id === updatedRecipe.id) ||
+      (editingRecipe && editingRecipe.id && !editingRecipe.id.startsWith("recipe-custom-") && recipes.some((r) => r.name?.toLowerCase() === editingRecipe.name?.toLowerCase()));
+
+    if (isExisting && onUpdateRecipe) {
+      try {
+        onUpdateRecipe(updatedRecipe.id, updatedRecipe);
+      } catch (err) {
+        console.error("onUpdateRecipe error:", err);
+      }
+    } else if (!isExisting && onAddRecipe) {
       try {
         onAddRecipe(updatedRecipe);
       } catch (err) {
@@ -1170,8 +1282,9 @@ export function RecipeBuilderMatrix({
       try {
         if (updatedRecipe.id) {
           onUpdateRecipe(updatedRecipe.id, updatedRecipe);
+        } else {
+          onUpdateRecipe(updatedRecipe);
         }
-        onUpdateRecipe(updatedRecipe);
       } catch (err) {
         console.error("onUpdateRecipe error:", err);
       }
@@ -1179,21 +1292,6 @@ export function RecipeBuilderMatrix({
 
     showToast(`✅ Saved pictures and Master Recipe for "${updatedRecipe.name}"!`);
     setEditingRecipe(null);
-  };
-
-  // Helper to match a recipe or any of its silhouette variations
-  const isSameSilhouette = (target: RecipeItem, candidate: RecipeItem | any) => {
-    if (!target || !candidate) return false;
-    if (target.id && candidate.id && target.id === candidate.id) return true;
-    const tName = String(target.name || "").toLowerCase().trim();
-    const cName = String(candidate.name || "").toLowerCase().trim();
-    if (tName === cName) return true;
-    if (tName.includes("chelsea") && cName.includes("chelsea")) return true;
-    if ((tName.includes("sam") || tName.includes("clutch")) && (cName.includes("sam") || cName.includes("clutch"))) return true;
-    const baseT = tName.split(/(w\/|with)/i)[0].trim();
-    const baseC = cName.split(/(w\/|with)/i)[0].trim();
-    if (baseT && baseC && baseT === baseC) return true;
-    return false;
   };
 
   // Immediate atomic toggle for Ready for Production (propagates to all silhouette variations)
@@ -1237,10 +1335,8 @@ export function RecipeBuilderMatrix({
 
       for (const affected of affectedRecipes) {
         if (!affected.id) continue;
-        if (typeof (window as any).__firestoreSaveDoc === "function") {
-          (window as any).__firestoreSaveDoc("recipes", affected.id, { isProductionReady: nextVal });
-        }
-        fetch(`/api/recipes/${affected.id}`, {
+        updateFirestoreRecipe(affected.id, { isProductionReady: nextVal }).catch(console.warn);
+        fetch(`/api/recipes/${encodeURIComponent(affected.id)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ isProductionReady: nextVal }),
@@ -1652,7 +1748,7 @@ export function RecipeBuilderMatrix({
                 <span>À La Carte Yarn Selection</span>
               </div>
               <p className="text-[11px] text-stone-600 leading-relaxed">
-                In the Recipe Builder, select your <strong>Standard Baseline Yarn</strong> (e.g. 2.0 skeins of Standard Cotton Cord). Customers pick specific colors and specialty tiers (+ $20 for Manufacturer B) à la carte in the Commission Builder.
+                In the Recipe Builder, select your <strong>Standard Baseline Yarn</strong> (e.g. 2.0 skeins of Standard T-Shirt Yarn). Customers pick specific colors and specialty tiers (+ $20 for Manufacturer B) à la carte in the Commission Builder.
               </p>
             </div>
 
@@ -1662,7 +1758,7 @@ export function RecipeBuilderMatrix({
                 <span>The Sam Clutch Master Setup</span>
               </div>
               <p className="text-[11px] text-stone-600 leading-relaxed">
-                You only need <strong>1 Master Recipe</strong>: <em>The Sam Clutch</em> ($95.00). Baseline yarn: <strong>Standard Cotton Cord (2.0 skeins)</strong>. It automatically handles both Tight & Loose stitch variations, all yarn colors, and hardware finishes.
+                You only need <strong>1 Master Recipe</strong>: <em>The Sam Clutch</em> ($95.00). Baseline yarn: <strong>Standard T-Shirt Yarn (Polyester Blend - 2.0 skeins)</strong>. It automatically handles all variations, yarn colors, and options.
               </p>
             </div>
           </div>
@@ -1695,15 +1791,102 @@ export function RecipeBuilderMatrix({
                 <tr key={row.recipe.id} className="hover:bg-amber-50/20 transition-colors">
                   {/* Master Model */}
                   <td className="p-3">
-                    <div className="font-bold font-serif text-stone-900 text-sm flex items-center gap-1.5">
-                      <span>{row.recipe.name}</span>
-                      <span className="text-[10px] font-sans px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold">
-                        Master
-                      </span>
-                    </div>
+                    {inlineEditingRecipeId === row.recipe.id ? (
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <input
+                          type="text"
+                          value={inlineEditingName}
+                          onChange={(e) => setInlineEditingName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleSaveInlineName(row.recipe);
+                            } else if (e.key === "Escape") {
+                              setInlineEditingRecipeId(null);
+                            }
+                          }}
+                          className="px-2 py-1 text-xs font-serif font-bold text-stone-900 border border-amber-500 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveInlineName(row.recipe)}
+                          className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInlineEditingRecipeId(null)}
+                          className="px-1.5 py-1 text-stone-500 hover:text-stone-700 text-[10px] cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="font-bold font-serif text-stone-900 text-sm flex items-center gap-1.5 group/rename">
+                        <span 
+                          onClick={() => handleStartInlineRename(row.recipe)}
+                          className="hover:text-amber-800 cursor-pointer underline decoration-dotted decoration-stone-300 hover:decoration-amber-600"
+                          title="Click to quickly rename recipe"
+                        >
+                          {row.recipe.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleStartInlineRename(row.recipe)}
+                          title="Rename recipe"
+                          className="text-stone-300 hover:text-amber-700 text-xs opacity-0 group-hover/rename:opacity-100 transition-opacity cursor-pointer"
+                        >
+                          ✏️
+                        </button>
+                        <span className="text-[10px] font-sans px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold">
+                          Master
+                        </span>
+                      </div>
+                    )}
                     <div className="text-[11px] text-stone-500 mt-0.5">
                       {row.recipe.collection} • {row.recipe.difficulty}
                     </div>
+                    {inlineEditingDescRecipeId === row.recipe.id ? (
+                      <div className="mt-1.5 p-2 bg-amber-50/80 border border-amber-300 rounded-lg max-w-md space-y-1.5 shadow-2xs">
+                        <textarea
+                          rows={2}
+                          value={inlineEditingDesc}
+                          onChange={(e) => setInlineEditingDesc(e.target.value)}
+                          className="w-full text-xs p-1.5 border border-stone-300 rounded bg-white text-stone-900 focus:outline-none focus:border-amber-600 leading-snug"
+                          placeholder="Enter bag description..."
+                          autoFocus
+                        />
+                        <div className="flex items-center gap-1.5 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setInlineEditingDescRecipeId(null)}
+                            className="px-2 py-0.5 text-stone-500 hover:text-stone-700 text-[10px] font-medium cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveInlineDesc(row.recipe)}
+                            className="px-2.5 py-0.5 bg-amber-800 hover:bg-amber-900 text-white rounded text-[10px] font-bold cursor-pointer shadow-2xs"
+                          >
+                            Save Description
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div 
+                        onClick={() => handleStartInlineDesc(row.recipe)}
+                        className="group/desc cursor-pointer mt-1 max-w-sm"
+                        title="Click to edit bag description"
+                      >
+                        <p className="text-[11px] text-stone-600 line-clamp-2 italic group-hover/desc:text-amber-900 group-hover/desc:underline decoration-dotted transition-colors">
+                          {row.recipe.description ? `“${row.recipe.description}”` : <span className="text-stone-400 not-italic font-sans text-[10px]">+ Add patron description...</span>}
+                          <span className="inline-block ml-1 opacity-0 group-hover/desc:opacity-100 transition-opacity text-[10px]">✏️</span>
+                        </p>
+                      </div>
+                    )}
                     {/* Handle & Strap Tags */}
                     <div className="flex items-center gap-1 flex-wrap mt-1.5">
                       {Array.from(new Set(row.recipe.tags && row.recipe.tags.length > 0 ? row.recipe.tags : (row.recipe.name.toLowerCase().includes("clutch") ? ["Wrist Straps", "Top Handles"] : ["Top Handles", "Shoulder Straps", "Rolled Handles"]))).map((tagName, tagIdx) => {
@@ -1988,6 +2171,28 @@ export function RecipeBuilderMatrix({
                 </div>
               </div>
 
+              {/* Master Silhouette Description (Customer Storefront & Commission Builder) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-stone-700">
+                    Master Silhouette Description &amp; Patron Story
+                  </label>
+                  <span className="text-[10px] font-mono text-stone-400">
+                    Displayed under bag title &amp; pricing in Commission Builder
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs leading-relaxed text-stone-900 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 bg-white"
+                  placeholder="e.g. Flagship Hook & Chain tote. Configurable as Chelsea Regular (3.0 skeins), Chelsea MINI (2.0 skeins), or Chelsea Double (5.0 skeins). Yarn colors selected à la carte."
+                />
+                <p className="text-[10px] text-stone-500 mt-1">
+                  This description is shown to customers directly beneath the bag name and price in the Commission Builder, lookbook cards, and ready-made vault.
+                </p>
+              </div>
+
               {/* Face of the Model & Default Variation */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -2119,7 +2324,7 @@ export function RecipeBuilderMatrix({
                       {availableYarns.map((y) => (
                         <option key={y.id} value={y.id}>{y.name} (${typeof y.cost === 'number' ? y.cost.toFixed(2) : '7.50'}/skein)</option>
                       ))}
-                      <option value="mat-yarn-cotton-chunky">Chunky Cotton Cord ($7.50/skein)</option>
+                      <option value="mat-yarn-tshirt-standard">Chunky T-Shirt Yarn (Polyester Blend - $7.50/skein)</option>
                     </select>
                   </div>
                   <div>
@@ -2381,6 +2586,106 @@ export function RecipeBuilderMatrix({
                 </div>
               </div>
 
+              {/* Atelier Angle & Craftsmanship Gallery Archive */}
+              <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-xs font-bold text-stone-900 flex items-center gap-1.5">
+                      <span>🎨</span>
+                      <span>Atelier Craftsmanship &amp; Angle Archive (3–5 Photos)</span>
+                    </label>
+                    <span className="text-[11px] text-stone-500">
+                      Curated multi-angle photography shown in the VIP consultation modal and commission showcase (e.g. Profile, Detail, Drape, Interior)
+                    </span>
+                  </div>
+                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">
+                    {editGalleryImages.length} photo{editGalleryImages.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+
+                {/* Gallery Thumbnails Grid */}
+                {editGalleryImages.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
+                    {editGalleryImages.map((imgUrl, idx) => (
+                      <div key={`gal-${idx}`} className="group relative rounded-xl overflow-hidden border border-stone-300 bg-white aspect-square shadow-2xs">
+                        <img
+                          src={imgUrl}
+                          alt={`Angle ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                          onError={(e) => { (e.target as HTMLImageElement).src = "/logo.svg"; }}
+                        />
+                        <div className="absolute inset-0 bg-stone-900/75 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 p-1">
+                          <span className="text-[10px] text-white font-mono font-bold">Angle #{idx + 1}</span>
+                          <button
+                            type="button"
+                            onClick={() => setEditPrimaryImage(imgUrl)}
+                            className="px-1.5 py-0.5 bg-amber-500 hover:bg-amber-600 text-stone-900 text-[9px] font-bold rounded cursor-pointer"
+                            title="Set as primary cover"
+                          >
+                            Set Cover
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditGalleryImages(prev => prev.filter((_, i) => i !== idx))}
+                            className="px-1.5 py-0.5 bg-rose-600 hover:bg-rose-700 text-white text-[9px] font-bold rounded cursor-pointer"
+                            title="Remove photo"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-3 bg-white rounded-lg border border-dashed border-stone-300 text-stone-400 text-xs">
+                    No angle archive photos yet. Paste direct image URLs below to showcase multi-angle atelier craftsmanship.
+                  </div>
+                )}
+
+                {/* Add Photo URL Field */}
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="url"
+                    value={newGalleryUrl}
+                    onChange={(e) => setNewGalleryUrl(e.target.value)}
+                    placeholder="Paste direct Cloudinary image URL..."
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-700"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const val = newGalleryUrl.trim();
+                        if (val) {
+                          if (val.startsWith("data:image/") || val.includes(";base64,")) {
+                            alert("Base64 image data is strictly prohibited. Please provide a direct http://, https://, or Cloudinary URL.");
+                            return;
+                          }
+                          setEditGalleryImages(prev => [...prev, val]);
+                          setNewGalleryUrl("");
+                        }
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = newGalleryUrl.trim();
+                      if (val) {
+                        if (val.startsWith("data:image/") || val.includes(";base64,")) {
+                          alert("Base64 image data is strictly prohibited. Please provide a direct http://, https://, or Cloudinary URL.");
+                          return;
+                        }
+                        setEditGalleryImages(prev => [...prev, val]);
+                        setNewGalleryUrl("");
+                      }
+                    }}
+                    disabled={!newGalleryUrl.trim()}
+                    className="px-3 py-1.5 bg-[#008080] hover:bg-[#006666] disabled:opacity-40 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                  >
+                    + Add Angle Photo
+                  </button>
+                </div>
+              </div>
+
               {/* Dynamic Variation Photos Manager - Numbered List with Quick Tags */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -2536,7 +2841,26 @@ export function RecipeBuilderMatrix({
                                   value={photoUrlStr}
                                   onChange={(e) => setEditPhotos({ ...editPhotos, [varKey]: e.target.value })}
                                   className="w-full px-2.5 py-1 bg-white border border-stone-300 rounded text-xs font-mono text-stone-700 placeholder-stone-400 focus:outline-none focus:border-amber-500"
-                                  placeholder="Paste Cloudinary URL or image path..."
+                                  placeholder={`Paste Cloudinary URL (${CLOUDINARY_CLOUD_NAME}) or image path...`}
+                                />
+                              </div>
+
+                              {/* Variation Description Input */}
+                              <div className="flex flex-col gap-1 pt-0.5">
+                                <label className="text-[10px] uppercase tracking-wider font-semibold text-stone-500 flex items-center justify-between">
+                                  <span>Variation Description (Patron Atelier View):</span>
+                                  {editVariationDescriptions[varKey] && (
+                                    <span className="text-[9px] font-mono text-stone-400 font-normal">
+                                      {editVariationDescriptions[varKey].length} chars
+                                    </span>
+                                  )}
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={editVariationDescriptions[varKey] || ""}
+                                  onChange={(e) => setEditVariationDescriptions({ ...editVariationDescriptions, [varKey]: e.target.value })}
+                                  placeholder={`Enter authentic description for ${varKey} (displayed in Commission Builder)...`}
+                                  className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-500 resize-none leading-relaxed"
                                 />
                               </div>
                             </div>

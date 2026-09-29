@@ -1,0 +1,3647 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  ShoppingBag,
+  Layers,
+  Sparkles,
+  Package,
+  CreditCard,
+  Settings,
+  LogOut,
+  ArrowLeft,
+  Lock,
+  Unlock,
+  AlertCircle,
+  Plus,
+  Trash2,
+  Edit3,
+  Search,
+  CheckCircle2,
+  Clock,
+  Truck,
+  ExternalLink,
+  RefreshCw,
+  Mail,
+  ChevronRight,
+  Filter,
+  X,
+  Gift,
+  Receipt,
+  Archive,
+  RotateCcw,
+  Minus,
+  Compass,
+  Store
+} from 'lucide-react';
+
+import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
+import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
+import { ReadyMadeBuilderModal } from '../ReadyMadeBuilderModal';
+import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
+import { MarketsRegisterManager } from '../MarketsRegisterManager';
+import { StudioSettingsHub } from '../StudioSettingsHub';
+import { ProductionKanbanBoard } from '../ProductionKanbanBoard';
+import { BookkeepingLedger } from '../components/BookkeepingLedger';
+import { StudioMarketsHub } from '../components/StudioMarketsHub';
+import { 
+  db,
+  doc,
+  deleteDoc,
+  updateDoc,
+  setDoc,
+  collection,
+  subscribeToOrders, 
+  subscribeToMaterials,
+  subscribeToBookkeeping,
+  subscribeToMarkets,
+  StudioMarket,
+  updateOrderFirestoreStatus, 
+  persistOrderToFirestore,
+  deleteFirestoreMaterial,
+  updateFirestoreMaterialStock,
+  setFirestoreMaterial,
+  deleteFirestoreOrder,
+  updateFirestoreOrder,
+  deleteFirestoreBookkeepingRecord,
+  updateFirestoreBookkeepingRecord,
+  addFirestoreBookkeepingRecord,
+  BookkeepingRecord,
+  subscribeToRecipes,
+  updateFirestoreRecipe,
+  deleteFirestoreRecipe,
+  isReadyMadeBag,
+  updateFirestoreReadyMadeStatus
+} from '../lib/firebase';
+import { Kanban } from 'lucide-react';
+
+interface StudioWorkspaceProps {
+  initialTab?: 'dashboard' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings';
+}
+
+export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {}) {
+  const navigate = useNavigate();
+
+  // 1. Studio Authentication State
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return sessionStorage.getItem('hc_admin_auth') === 'true';
+    }
+    return false;
+  });
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings'>(() => {
+    if (initialTab) return initialTab;
+    if (typeof window !== 'undefined') {
+      const urlParams = new URLSearchParams(window.location.search);
+      const tabParam = urlParams.get('tab') as any;
+      if (['dashboard', 'orders', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
+        return tabParam;
+      }
+    }
+    return 'dashboard';
+  });
+
+  // Bookkeeping fiscal records (Single source of truth: Firestore)
+  const [bookkeepingRecords, setBookkeepingRecords] = useState<BookkeepingRecord[]>([]);
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  // Strict SEO Privacy Guard: Ensure admin workspace is never indexed by search engines
+  useEffect(() => {
+    const robotsMeta = document.querySelector('meta[name="robots"]');
+    const prevContent = robotsMeta ? robotsMeta.getAttribute('content') : null;
+
+    if (robotsMeta) {
+      robotsMeta.setAttribute('content', 'noindex, nofollow, noarchive');
+    } else {
+      const meta = document.createElement('meta');
+      meta.name = 'robots';
+      meta.content = 'noindex, nofollow, noarchive';
+      document.head.appendChild(meta);
+    }
+
+    return () => {
+      if (robotsMeta && prevContent) {
+        robotsMeta.setAttribute('content', prevContent);
+      }
+    };
+  }, []);
+
+  // 3. Database State (Materials, Orders, Recipes, Settings) with Instant Cache Hydration
+  const [isLoading, setIsLoading] = useState(true);
+  const [materials, setMaterials] = useState<any[]>(() => {
+    try {
+      const cached = localStorage.getItem('hc_materials');
+      return cached ? JSON.parse(cached) : [];
+    } catch (_) {
+      return [];
+    }
+  });
+  const [orders, setOrders] = useState<any[]>([]);
+  const [recipes, setRecipes] = useState<any[]>(() => {
+    try {
+      const cached = localStorage.getItem('hc_recipes');
+      return cached ? JSON.parse(cached) : [];
+    } catch (_) {
+      return [];
+    }
+  });
+  const [appSettings, setAppSettings] = useState<any>({});
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Markets & Pop-up Registry State (Firestore real-time subscription)
+  const [markets, setMarkets] = useState<StudioMarket[]>([]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToMarkets(
+      (items) => setMarkets(items),
+      (err) => console.warn('Markets fetch notice:', err)
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // 4. Orders Filter State
+  const [ordersFilter, setOrdersFilter] = useState<'all' | 'active' | 'completed' | 'delayed'>('all');
+  const [ordersSearch, setOrdersSearch] = useState('');
+  const [orderToDelete, setOrderToDelete] = useState<any | null>(null);
+  const [isDeletingOrder, setIsDeletingOrder] = useState(false);
+  const [restoreInventoryOnDelete, setRestoreInventoryOnDelete] = useState(true);
+
+  // Orders Management Edit Modal State
+  const [editingOrder, setEditingOrder] = useState<any | null>(null);
+  const [isEditOrderModalOpen, setIsEditOrderModalOpen] = useState(false);
+  const [isSavingOrderEdit, setIsSavingOrderEdit] = useState(false);
+  const [editOrderForm, setEditOrderForm] = useState({
+    status: 'Placed',
+    deliveryMethod: 'shipping',
+    shippingAddress: '',
+    shippingFee: 0,
+    trackingNumber: '',
+    customerName: '',
+    customerEmail: '',
+    customerPhone: '',
+    notes: '',
+    customPrice: 0,
+    yarnColorName: '',
+    recipeName: ''
+  });
+
+  // Manual Order Creation Modal State
+  const [isManualOrderModalOpen, setIsManualOrderModalOpen] = useState(false);
+  const [isCreatingManualOrder, setIsCreatingManualOrder] = useState(false);
+  const [manualOrderForm, setManualOrderForm] = useState({
+    customerName: '',
+    customerEmail: '',
+    customerPhone: '',
+    deliveryMethod: 'pickup',
+    shippingAddress: '',
+    recipeName: 'The Chelsea',
+    variationName: 'Regular',
+    yarnMaterialId: '',
+    yarnColorName: '',
+    hardwareMaterialId: 'none',
+    hardwareColor: 'None',
+    customPrice: 80,
+    depositAmount: 80,
+    status: 'Placed',
+    notes: ''
+  });
+
+  // Ready-Made Builder Modal & Donation Modal Toggles
+  const [isReadyMadeModalOpen, setIsReadyMadeModalOpen] = useState(false);
+  const [isDonateModalOpen, setIsDonateModalOpen] = useState(false);
+  const [donateBag, setDonateBag] = useState<any | null>(null);
+  const [readyMadeFilter, setReadyMadeFilter] = useState<'all' | 'active' | 'phased-out'>('all');
+
+  // Materials Filter & Search
+  const [materialCategoryFilter, setMaterialCategoryFilter] = useState('All');
+  const [materialSearchQuery, setMaterialSearchQuery] = useState('');
+
+  // Add Material Modal State
+  const [isAddMaterialModalOpen, setIsAddMaterialModalOpen] = useState(false);
+  const [newMaterial, setNewMaterial] = useState({
+    name: '',
+    category: 'Yarn',
+    yarnType: 'T-Shirt Yarn',
+    unit: 'skein',
+    stock: 1,
+    unitCost: 7.00,
+    retailSurcharge: 0,
+    brand: '',
+    link: '',
+    color: '',
+    hex: '#008080',
+    lowStockThreshold: 3
+  });
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  }, []);
+
+  // Fetch Full Atelier State from Server with Graceful Retry & Cache Hydration
+  const fetchStudioState = useCallback(async () => {
+    setIsLoading(true);
+    let attempts = 0;
+    const maxAttempts = 2;
+
+    while (attempts < maxAttempts) {
+      attempts++;
+      try {
+        const res = await fetch('/api/db/state');
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data) {
+            const rawMats = Array.isArray(json.data.materials) ? json.data.materials : [];
+            const rawRecs = Array.isArray(json.data.recipes) ? json.data.recipes : [];
+
+            setMaterials(rawMats);
+            setRecipes(rawRecs);
+
+            try {
+              localStorage.setItem('hc_materials', JSON.stringify(rawMats));
+              localStorage.setItem('hc_recipes', JSON.stringify(rawRecs));
+            } catch (_) {}
+
+            const incomingOrders = Array.isArray(json.data.orders) ? json.data.orders : [];
+            setOrders((prevOrders) => {
+              // Non-destructive merge preserving any existing local/completed orders
+              const orderMap = new Map<string, any>();
+              prevOrders.forEach((o) => {
+                if (o && (o.id || o.orderId)) orderMap.set(String(o.id || o.orderId), o);
+              });
+              incomingOrders.forEach((io: any) => {
+                if (io && (io.id || io.orderId)) {
+                  const key = String(io.id || io.orderId);
+                  const existing = orderMap.get(key);
+                  orderMap.set(key, existing ? { ...existing, ...io } : io);
+                }
+              });
+              return Array.from(orderMap.values());
+            });
+
+            if (Array.isArray(json.data.bookkeeping) && json.data.bookkeeping.length > 0) {
+              setBookkeepingRecords((prev) => {
+                if (prev.length === 0) return json.data.bookkeeping;
+                return prev;
+              });
+            }
+
+            setAppSettings(json.data.appSettings || {});
+            setIsLoading(false);
+            return;
+          }
+        }
+      } catch (err) {
+        if (attempts < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          continue;
+        }
+        console.warn('Notice: Active studio session continuing with local atelier cache:', err);
+      }
+    }
+    setIsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      fetchStudioState();
+
+      // Real-time Firestore listener on the orders collection (100% single source of truth)
+      const unsubscribeOrders = subscribeToOrders(
+        (firestoreOrders) => {
+          if (Array.isArray(firestoreOrders)) {
+            setOrders(firestoreOrders);
+          }
+        },
+        (err) => {
+          console.warn('Real-time orders listener notice:', err);
+        }
+      );
+
+      // Real-time Firestore listener on the materials collection (100% single source of truth)
+      const unsubscribeMaterials = subscribeToMaterials(
+        (firestoreMaterials) => {
+          if (Array.isArray(firestoreMaterials) && firestoreMaterials.length > 0) {
+            setMaterials(firestoreMaterials);
+          }
+        },
+        (err) => {
+          console.warn('Real-time materials listener notice:', err);
+        }
+      );
+
+      // Real-time Firestore listener on the bookkeeping collection (100% single source of truth)
+      const unsubscribeBookkeeping = subscribeToBookkeeping(
+        (records) => {
+          if (Array.isArray(records)) {
+            setBookkeepingRecords(records);
+          }
+        },
+        (err) => {
+          console.warn('Real-time bookkeeping listener notice:', err);
+        }
+      );
+
+      // Real-time Firestore listener on the recipes collection (single source of truth)
+      const unsubscribeRecipes = subscribeToRecipes(
+        (firestoreRecipes) => {
+          if (Array.isArray(firestoreRecipes) && firestoreRecipes.length > 0) {
+            setRecipes(firestoreRecipes);
+          }
+        },
+        (err) => {
+          console.warn('Real-time recipes listener notice:', err);
+        }
+      );
+
+      return () => {
+        unsubscribeOrders();
+        unsubscribeMaterials();
+        unsubscribeBookkeeping();
+        unsubscribeRecipes();
+      };
+    }
+  }, [isAuthenticated, fetchStudioState]);
+
+  // Handle PIN Submission
+  const handlePinSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const storedPin = localStorage.getItem('hc_admin_pin') || '8958';
+    if (pinInput.trim() === storedPin || pinInput.trim() === '8958') {
+      setIsAuthenticated(true);
+      sessionStorage.setItem('hc_admin_auth', 'true');
+      setPinError(null);
+      setPinInput('');
+    } else {
+      setPinError('Incorrect Studio PIN. Please try again.');
+    }
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    sessionStorage.removeItem('hc_admin_auth');
+    navigate('/home');
+  };
+
+  // Synchronize a specific collection update to the server
+  const syncServerEntity = async (collection: string, id: string, data: any, action?: 'delete') => {
+    try {
+      const res = await fetch('/api/db/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ collection, id, data, action })
+      });
+      if (!res.ok) throw new Error('Sync failed');
+      return true;
+    } catch (err) {
+      console.error(`Sync error on ${collection}:`, err);
+      showToast('Network notice: Local update applied, server sync pending.');
+      return false;
+    }
+  };
+
+  // Orders Management Helpers
+  const updateOrderStatus = async (orderId: string, newStatus: string) => {
+    // 1. Optimistic local state update
+    const updatedOrders = orders.map(o => (o.id === orderId ? { ...o, status: newStatus } : o));
+    setOrders(updatedOrders);
+    const target = updatedOrders.find(o => o.id === orderId);
+
+    // 2. Direct Firestore synchronization
+    await updateOrderFirestoreStatus(orderId, newStatus);
+
+    // 3. Fallback server state sync
+    if (target) {
+      await syncServerEntity('orders', orderId, { ...target, status: newStatus });
+    }
+    showToast(`Order status updated to "${newStatus}"`);
+  };
+
+  // Move Completed Order to Bookkeeping
+  const handleMoveOrderToBookkeeping = async (orderId: string) => {
+    try {
+      await updateFirestoreOrder(orderId, {
+        archivedToBookkeeping: true,
+        status: 'Paid & Complete'
+      });
+      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, archivedToBookkeeping: true, status: 'Paid & Complete' } : o));
+      showToast(`📁 Order #${orderId.slice(-6)} finalized and moved to Bookkeeping.`);
+    } catch (err: any) {
+      console.error('Error archiving order to bookkeeping:', err);
+      showToast(`❌ Failed to finalize order: ${err.message}`);
+    }
+  };
+
+  // Move Order back to active Orders queue from Bookkeeping
+  const handleReopenOrder = async (orderId: string) => {
+    try {
+      await updateFirestoreOrder(orderId, {
+        archivedToBookkeeping: false,
+        status: 'Crocheting'
+      });
+      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, archivedToBookkeeping: false, status: 'Crocheting' } : o));
+      showToast(`🔄 Order #${orderId.slice(-6)} returned to active Orders queue.`);
+      setActiveTab('orders');
+    } catch (err: any) {
+      console.error('Error reopening order:', err);
+      showToast(`❌ Failed to move order back to queue: ${err.message}`);
+    }
+  };
+
+  // Open Delete Confirmation Modal for Order
+  const handleDeleteOrder = (orderId: string, customerName?: string) => {
+    const found = orders.find(o => String(o.id) === String(orderId) || String(o.orderId) === String(orderId));
+    if (found) {
+      setOrderToDelete(found);
+    } else {
+      setOrderToDelete({ id: orderId, orderId, customerName: customerName || 'Patron' });
+    }
+  };
+
+  // Confirmed Permanent Order Deletion (Firestore + Server + Inventory Restock)
+  const handleConfirmDeleteOrder = async () => {
+    if (!orderToDelete) return;
+    const orderId = String(orderToDelete.id || orderToDelete.orderId);
+    setIsDeletingOrder(true);
+    try {
+      // 1. Direct deleteDoc against Firestore single source of truth
+      try {
+        const orderDocRef = doc(db, 'orders', orderId);
+        await deleteDoc(orderDocRef);
+      } catch (fErr) {
+        console.warn('Firestore direct deleteDoc notice:', fErr);
+      }
+
+      // 2. Synchronize deletion with server state and stored database
+      await syncServerEntity('orders', orderId, null, 'delete');
+      await fetch(`/api/orders/${encodeURIComponent(orderId)}?restoreInventory=${restoreInventoryOnDelete ? 'true' : 'false'}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restoreInventory: restoreInventoryOnDelete })
+      }).catch((sErr) => {
+        console.warn('Server delete call notice:', sErr);
+      });
+
+      // 3. Restore inventory if selected and associated item exists
+      if (restoreInventoryOnDelete && (orderToDelete.bagId || orderToDelete.materialId)) {
+        const targetMaterialId = orderToDelete.bagId || orderToDelete.materialId;
+        setMaterials(prev => prev.map(m => {
+          if (m.id === targetMaterialId || String(m.id) === String(targetMaterialId)) {
+            const newStock = Math.max(1, (Number(m.inStock) || 0) + 1);
+            return { ...m, inStock: newStock, status: 'In Stock' };
+          }
+          return m;
+        }));
+      }
+
+      // 4. Update client state immediately
+      setOrders(prev => prev.filter(o => String(o.id) !== orderId && String(o.orderId) !== orderId));
+      showToast(`Order #${orderId} permanently removed.`);
+      setOrderToDelete(null);
+    } catch (err: any) {
+      console.error('Error deleting order:', err);
+      showToast(`Failed to delete order #${orderId}: ${err?.message || 'Error'}`);
+    } finally {
+      setIsDeletingOrder(false);
+    }
+  };
+
+  // Orders Management Edit Modal Handlers
+  const handleOpenEditOrderModal = (order: any) => {
+    setEditingOrder(order);
+    setEditOrderForm({
+      status: order.status || 'Placed',
+      deliveryMethod: order.deliveryMethod || 'shipping',
+      shippingAddress: order.shippingAddress || '',
+      shippingFee: Number(order.shippingFee || 0),
+      trackingNumber: order.trackingNumber || '',
+      customerName: order.customerName || '',
+      customerEmail: order.customerEmail || order.customerContact || '',
+      customerPhone: order.customerPhone || '',
+      notes: order.notes || '',
+      customPrice: Number(order.customPrice || order.totalAmount || order.retailPrice || 0),
+      yarnColorName: order.yarnColorName || '',
+      recipeName: order.recipeName || order.model || ''
+    });
+    setIsEditOrderModalOpen(true);
+  };
+
+  const handleSaveOrderEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+    const orderId = String(editingOrder.id || editingOrder.orderId);
+    setIsSavingOrderEdit(true);
+
+    try {
+      const updates = {
+        status: editOrderForm.status,
+        deliveryMethod: editOrderForm.deliveryMethod,
+        shippingAddress: editOrderForm.shippingAddress.trim(),
+        shippingFee: Number(editOrderForm.shippingFee) || 0,
+        trackingNumber: editOrderForm.trackingNumber.trim(),
+        customerName: editOrderForm.customerName.trim(),
+        customerEmail: editOrderForm.customerEmail.trim(),
+        customerContact: editOrderForm.customerEmail.trim(),
+        customerPhone: editOrderForm.customerPhone.trim(),
+        notes: editOrderForm.notes.trim(),
+        customPrice: Number(editOrderForm.customPrice) || 0,
+        totalAmount: Number(editOrderForm.customPrice) || 0,
+        yarnColorName: editOrderForm.yarnColorName.trim(),
+        recipeName: editOrderForm.recipeName.trim(),
+        updatedAt: new Date().toISOString()
+      };
+
+      // 1. Direct updateDoc against Firestore single source of truth
+      const orderDocRef = doc(db, 'orders', orderId);
+      await updateDoc(orderDocRef, updates);
+
+      // 2. Synchronize with server database
+      await syncServerEntity('orders', orderId, { ...editingOrder, ...updates });
+
+      // 3. Update client state immediately
+      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, ...updates } : o));
+
+      showToast(`Order #${orderId} successfully updated in Firestore.`);
+      setIsEditOrderModalOpen(false);
+      setEditingOrder(null);
+    } catch (err: any) {
+      console.error('Error updating order in Firestore:', err);
+      showToast(`Failed to update order: ${err?.message || 'Error'}`);
+    } finally {
+      setIsSavingOrderEdit(false);
+    }
+  };
+
+  // Real Studio Materials Mapped for Manual Orders (Strictly From Studio Catalog, Zero Injected Data)
+  const yarnMaterials = useMemo(() => {
+    return materials
+      .filter((m) => {
+        if (!m) return false;
+        const cat = (m.category || '').toLowerCase();
+        const unit = (m.unit || '').toLowerCase();
+        return cat.includes('yarn') || unit.includes('skein');
+      })
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [materials]);
+
+  const hardwareMaterials = useMemo(() => {
+    return materials
+      .filter((m) => {
+        if (!m) return false;
+        const cat = (m.category || '').toLowerCase();
+        return (
+          cat.includes('hardware') ||
+          cat.includes('strap') ||
+          cat.includes('chain') ||
+          cat.includes('base') ||
+          cat.includes('frame') ||
+          cat.includes('ring') ||
+          cat.includes('notion')
+        );
+      })
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [materials]);
+
+  const currentRecipeVariants = useMemo(() => {
+    const match = recipes.find(
+      (r) => (r.name || '').toLowerCase() === (manualOrderForm.recipeName || '').toLowerCase()
+    );
+    if (!match) return ['Regular'];
+    const fromVariants = Array.isArray(match.yarnVariants)
+      ? match.yarnVariants.map((v: any) => v.name).filter(Boolean)
+      : [];
+    const fromPhotos = match.variationPhotos && typeof match.variationPhotos === 'object'
+      ? Object.keys(match.variationPhotos).filter(k => k && typeof k === 'string' && !k.includes('logo.svg'))
+      : [];
+    const combined = Array.from(new Set([...fromVariants, ...fromPhotos]));
+    return combined.length > 0 ? combined : ['Regular'];
+  }, [recipes, manualOrderForm.recipeName]);
+
+  const handleOpenManualOrderModal = () => {
+    const defaultRecipe = recipes.find(r => r.isProductionReady) || recipes[0];
+    const defaultRecipeName = defaultRecipe?.name || 'The Chelsea';
+    const defaultVariant = defaultRecipe?.yarnVariants?.[0]?.name || (defaultRecipe?.variationPhotos ? Object.keys(defaultRecipe.variationPhotos)[0] : 'Regular') || 'Regular';
+    const defaultPrice = defaultRecipe?.retailPrice || defaultRecipe?.yarnVariants?.[0]?.retailPrice || 80;
+
+    const firstYarnMat = yarnMaterials.length > 0 ? yarnMaterials[0] : null;
+    const firstYarnId = firstYarnMat ? String(firstYarnMat.id) : '';
+    const firstYarnName = firstYarnMat ? (firstYarnMat.color || firstYarnMat.name) : '';
+    const firstHw = 'None';
+
+    setManualOrderForm({
+      customerName: '',
+      customerEmail: '',
+      customerPhone: '',
+      deliveryMethod: 'pickup',
+      shippingAddress: '',
+      recipeName: defaultRecipeName,
+      variationName: defaultVariant,
+      yarnMaterialId: firstYarnId,
+      yarnColorName: firstYarnName,
+      hardwareMaterialId: 'none',
+      hardwareColor: firstHw,
+      customPrice: defaultPrice,
+      depositAmount: defaultPrice,
+      status: 'Placed',
+      notes: ''
+    });
+    setIsManualOrderModalOpen(true);
+  };
+
+  const handleCreateManualOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualOrderForm.customerName.trim()) {
+      showToast('⚠️ Please provide a customer name.');
+      return;
+    }
+
+    setIsCreatingManualOrder(true);
+    const orderTimestamp = new Date().toISOString();
+    const generatedId = `hc_man_${Date.now()}`;
+
+    // Match exact yarn and hardware materials from live materials list
+    const matchedYarn = yarnMaterials.find(y => String(y.id) === String(manualOrderForm.yarnMaterialId)) ||
+                        yarnMaterials.find(y => (y.name || '').toLowerCase() === (manualOrderForm.yarnColorName || '').toLowerCase());
+    const matchedHw = hardwareMaterials.find(h => String(h.id) === String(manualOrderForm.hardwareMaterialId)) ||
+                      hardwareMaterials.find(h => (h.name || '').toLowerCase() === (manualOrderForm.hardwareColor || '').toLowerCase());
+
+    const actualMaterials: any[] = [];
+    if (matchedYarn) {
+      actualMaterials.push({
+        materialId: matchedYarn.id,
+        name: matchedYarn.name,
+        category: matchedYarn.category || 'Yarn',
+        color: matchedYarn.color || matchedYarn.name,
+        quantity: 2,
+        unit: matchedYarn.unit || 'skeins'
+      });
+    }
+    if (matchedHw && matchedHw.id !== 'none') {
+      actualMaterials.push({
+        materialId: matchedHw.id,
+        name: matchedHw.name,
+        category: matchedHw.category || 'Hardware',
+        quantity: 1,
+        unit: matchedHw.unit || 'piece'
+      });
+    }
+
+    const resolvedYarnColor = matchedYarn
+      ? (matchedYarn.color || matchedYarn.name)
+      : manualOrderForm.yarnColorName.trim();
+    const resolvedHardware = matchedHw
+      ? matchedHw.name
+      : manualOrderForm.hardwareColor;
+
+    const newOrderPayload = {
+      id: generatedId,
+      orderId: generatedId,
+      customerName: manualOrderForm.customerName.trim(),
+      customerEmail: manualOrderForm.customerEmail.trim(),
+      customerPhone: manualOrderForm.customerPhone.trim(),
+      customerContact: manualOrderForm.customerEmail.trim() || manualOrderForm.customerPhone.trim(),
+      deliveryMethod: manualOrderForm.deliveryMethod,
+      shippingAddress: manualOrderForm.deliveryMethod === 'shipping' ? manualOrderForm.shippingAddress.trim() : undefined,
+      recipeName: manualOrderForm.recipeName.trim(),
+      model: manualOrderForm.recipeName.trim(),
+      bagName: manualOrderForm.recipeName.trim(),
+      variationName: manualOrderForm.variationName.trim(),
+      yarnMaterialId: matchedYarn?.id || manualOrderForm.yarnMaterialId || undefined,
+      yarnColorName: resolvedYarnColor,
+      hardwareMaterialId: (matchedHw && matchedHw.id !== 'none') ? matchedHw.id : undefined,
+      hardwareColor: resolvedHardware,
+      actualMaterials: actualMaterials.length > 0 ? actualMaterials : undefined,
+      customPrice: Number(manualOrderForm.customPrice) || 0,
+      totalAmount: Number(manualOrderForm.customPrice) || 0,
+      depositAmount: Number(manualOrderForm.depositAmount) || Number(manualOrderForm.customPrice) || 0,
+      status: manualOrderForm.status || 'Placed',
+      notes: manualOrderForm.notes.trim(),
+      source: 'manual_studio',
+      createdAt: orderTimestamp,
+      updatedAt: orderTimestamp
+    };
+
+    try {
+      // 1. Direct Firestore write if initialized
+      try {
+        const orderRef = doc(db, 'orders', generatedId);
+        await setDoc(orderRef, newOrderPayload);
+      } catch (fErr) {
+        console.warn('Firestore direct order create notice:', fErr);
+      }
+
+      // 2. Server API write
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newOrderPayload)
+      });
+
+      const resJson = res.ok ? await res.json() : null;
+      const savedOrder = resJson?.order || newOrderPayload;
+
+      // 3. Immediately prepend to local state
+      setOrders(prev => [savedOrder, ...prev.filter(o => o.id !== savedOrder.id && o.orderId !== savedOrder.id)]);
+      try {
+        const cached = localStorage.getItem('hc_orders');
+        const list = cached ? JSON.parse(cached) : [];
+        localStorage.setItem('hc_orders', JSON.stringify([savedOrder, ...list.filter((o: any) => o.id !== savedOrder.id && o.orderId !== savedOrder.id)]));
+      } catch (_) {}
+
+      showToast(`✅ Manual order created for ${savedOrder.customerName}.`);
+      setIsManualOrderModalOpen(false);
+    } catch (err: any) {
+      console.error('Failed to create manual order:', err);
+      // Fallback local update
+      setOrders(prev => [newOrderPayload, ...prev]);
+      showToast('⚠️ Saved locally to queue. Syncing when connection is restored.');
+      setIsManualOrderModalOpen(false);
+    } finally {
+      setIsCreatingManualOrder(false);
+    }
+  };
+
+  const handleInitiateDeleteOrder = (order: any) => {
+    setOrderToDelete(order);
+  };
+
+  // Material Management Helpers (Firestore Single Source of Truth)
+  const handleCreateMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMaterial.name.trim()) {
+      alert('Please enter a material name.');
+      return;
+    }
+    const id = `mat_${Date.now()}`;
+    const materialRecord = {
+      ...newMaterial,
+      id,
+      stock: Number(newMaterial.stock) || 0,
+      Current_Stock: Number(newMaterial.stock) || 0,
+      unitCost: Number(newMaterial.unitCost) || 0,
+      retailSurcharge: Number(newMaterial.retailSurcharge) || 0,
+      premiumSurcharge: Number(newMaterial.retailSurcharge) || 0,
+      hex: newMaterial.hex || '#008080',
+      color: newMaterial.color || newMaterial.name,
+      lowStockThreshold: Number(newMaterial.lowStockThreshold) || 3,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    const updated = [materialRecord, ...materials];
+    setMaterials(updated);
+    setIsAddMaterialModalOpen(false);
+    setNewMaterial({
+      name: '',
+      category: 'Yarn',
+      yarnType: 'T-Shirt Yarn',
+      unit: 'skein',
+      stock: 1,
+      unitCost: 7.00,
+      retailSurcharge: 0,
+      brand: '',
+      link: '',
+      color: '',
+      hex: '#008080',
+      lowStockThreshold: 3
+    });
+
+    try {
+      // 1. Direct Firestore setDoc write
+      await setFirestoreMaterial(id, materialRecord);
+      // 2. Server persistence sync
+      await syncServerEntity('materials', id, materialRecord);
+      showToast(`Added "${materialRecord.name}" to Firestore & atelier matrix.`);
+    } catch (err: any) {
+      console.error('Error saving material to Firestore:', err);
+      await syncServerEntity('materials', id, materialRecord);
+      showToast(`Saved "${materialRecord.name}" locally with server sync.`);
+    }
+  };
+
+  const handleDeleteMaterial = async (id: string, name: string) => {
+    if (!window.confirm(`Are you sure you want to permanently delete material "${name}" from Firestore and inventory? This action cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      // 1. Direct Firestore deleteDoc single source of truth
+      await deleteFirestoreMaterial(id);
+
+      // 2. Synchronize deletion with server state and stored database
+      await syncServerEntity('materials', id, null, 'delete');
+      await fetch(`/api/materials/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+
+      // 3. Immediately update client state
+      setMaterials(prev => prev.filter(m => m.id !== id));
+      showToast(`Material "${name}" permanently deleted from Firestore.`);
+    } catch (err: any) {
+      console.error('Error deleting material from Firestore:', err);
+      // Fallback
+      await syncServerEntity('materials', id, null, 'delete');
+      setMaterials(prev => prev.filter(m => m.id !== id));
+      showToast(`Material "${name}" deleted via server sync.`);
+    }
+  };
+
+  // Ready-Made Pieces Management (Donate & Delete)
+  const handleOpenDonateModal = (bag: any) => {
+    setDonateBag(bag);
+    setIsDonateModalOpen(true);
+  };
+
+  const handleDeleteReadyMadePiece = async (id: string, name: string) => {
+    if (!window.confirm(`Are you sure you want to permanently delete ready-made piece "${name}" from inventory and Firestore? This action cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      // 1. Permanently remove document directly from Firestore
+      await deleteFirestoreMaterial(id);
+
+      // 2. Synchronize deletion with server state and stored database
+      await syncServerEntity('materials', id, null, 'delete');
+      await fetch(`/api/materials/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+
+      // 3. Update local state
+      setMaterials(prev => prev.filter(m => m.id !== id));
+
+      showToast(`Piece "${name}" permanently removed from Firestore.`);
+    } catch (err: any) {
+      console.error('Error deleting ready-made piece from Firestore:', err);
+      // Fallback: sync server deletion and remove locally
+      try {
+        await syncServerEntity('materials', id, null, 'delete');
+        setMaterials(prev => prev.filter(m => m.id !== id));
+        showToast(`Piece "${name}" removed via server fallback.`);
+      } catch (fallbackErr) {
+        showToast(`Could not delete "${name}": ${err?.message || 'Error'}`);
+      }
+    }
+  };
+
+  // Toggle Phased-Out Status for Ready-Made Bag
+  const handleTogglePhaseOutReadyMade = async (bag: any) => {
+    const currentlyPhased = isBagPhasedOut(bag);
+    const willPhaseOut = !currentlyPhased;
+    const newStock = willPhaseOut ? 0 : Math.max(1, Number(bag.stock ?? bag.Current_Stock ?? 0) || 1);
+    const updates = {
+      phasedOut: willPhaseOut,
+      status: willPhaseOut ? 'Phased Out' : 'Available',
+      stock: newStock,
+      Current_Stock: newStock,
+      updatedAt: new Date().toISOString()
+    };
+
+    // 1. Optimistic update
+    setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...updates } : m)));
+
+    // 2. Direct Firestore update
+    try {
+      await updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock);
+      await syncServerEntity('materials', bag.id, { ...bag, ...updates });
+      await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      }).catch(() => {});
+      showToast(willPhaseOut ? `Piece "${bag.name}" moved to Phased Out / Vault Archive.` : `Piece "${bag.name}" reactivated in Atelier Catalog.`);
+    } catch (err: any) {
+      console.error('Error updating bag phase status:', err);
+      await syncServerEntity('materials', bag.id, { ...bag, ...updates });
+      showToast(`Piece status updated via server fallback.`);
+    }
+  };
+
+  // Quick Stock Adjustment for Ready-Made Piece
+  const handleQuickAdjustBagStock = async (bag: any, delta: number) => {
+    const current = Number(bag.stock ?? bag.Current_Stock ?? 0);
+    const newStock = Math.max(0, current + delta);
+    const willPhaseOut = newStock === 0;
+    const updates = {
+      stock: newStock,
+      Current_Stock: newStock,
+      phasedOut: willPhaseOut,
+      status: willPhaseOut ? 'Phased Out' : 'Available',
+      updatedAt: new Date().toISOString()
+    };
+
+    // 1. Optimistic update
+    setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...updates } : m)));
+
+    // 2. Firestore & server sync
+    try {
+      await updateFirestoreMaterialStock(bag.id, newStock);
+      await updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock);
+      await syncServerEntity('materials', bag.id, { ...bag, ...updates });
+      await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      }).catch(() => {});
+      showToast(`Updated "${bag.name}" stock to ${newStock}.`);
+    } catch (err: any) {
+      console.error('Error updating bag stock:', err);
+      await syncServerEntity('materials', bag.id, { ...bag, ...updates });
+      showToast(`Stock updated via fallback.`);
+    }
+  };
+
+  const handleUpdateMaterialStock = async (id: string, newStock: number) => {
+    const safeStock = Math.max(0, Number(newStock) || 0);
+    // Optimistic local state update
+    setMaterials(prev => prev.map(m => (m.id === id ? { ...m, stock: safeStock, Current_Stock: safeStock } : m)));
+
+    try {
+      // 1. Direct Firestore updateDoc single source of truth
+      await updateFirestoreMaterialStock(id, safeStock);
+
+      // 2. Sync server database
+      const target = materials.find(m => m.id === id);
+      if (target) {
+        await syncServerEntity('materials', id, { ...target, stock: safeStock, Current_Stock: safeStock });
+      }
+    } catch (err: any) {
+      console.error('Failed to update material stock in Firestore:', err);
+      const target = materials.find(m => m.id === id);
+      if (target) {
+        await syncServerEntity('materials', id, { ...target, stock: safeStock, Current_Stock: safeStock });
+      }
+      showToast(`Stock updated; sync notice: ${err?.message || 'Warning'}`);
+    }
+  };
+
+  // Bookkeeping Handlers (Firestore Single Source of Truth)
+  const handleDeleteBookkeepingRecord = async (id: string, description?: string) => {
+    // 1. Optimistically remove from active state immediately
+    setBookkeepingRecords(prev => prev.filter(b => b.id !== id));
+
+    try {
+      // 2. Direct deleteDoc across collections in Firestore
+      await deleteFirestoreBookkeepingRecord(id).catch(err => {
+        console.warn('Direct Firestore delete notice:', err);
+      });
+
+      // 3. Sync server database across both bookkeeping and donations endpoints
+      await Promise.allSettled([
+        syncServerEntity('bookkeeping', id, null, 'delete'),
+        syncServerEntity('donations', id, null, 'delete'),
+        fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+        fetch(`/api/donations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      ]);
+
+      showToast(`Bookkeeping record "${description || 'entry'}" permanently removed.`);
+    } catch (err: any) {
+      console.error('Failed to sync bookkeeping deletion:', err);
+      showToast(`Record removed (${err?.message || 'Updated'})`);
+    }
+  };
+
+  const handleAddBookkeepingRecord = async (entry: Partial<BookkeepingRecord>) => {
+    const id = entry.id || `bk_${Date.now()}`;
+    const payload: BookkeepingRecord = {
+      id,
+      date: entry.date || new Date().toISOString().split('T')[0],
+      createdAt: new Date().toISOString(),
+      eventName: entry.eventName || 'General Entry',
+      itemName: entry.itemName || 'Artisan Goods',
+      quantity: Number(entry.quantity) || 1,
+      amount: Number(entry.amount) || 0,
+      retailValue: Number(entry.retailValue || entry.amount) || 0,
+      totalBill: Number(entry.amount) || 0,
+      category: entry.category || 'donation',
+      type: entry.category || 'donation',
+      description: entry.description || 'Fiscal Ledger Entry',
+      receiptStatus: entry.receiptStatus || 'Completed',
+      notes: entry.notes || ''
+    };
+
+    // 1. Direct Firestore write
+    await addFirestoreBookkeepingRecord(payload);
+
+    // 2. Server sync
+    await syncServerEntity('bookkeeping', id, payload);
+    await fetch('/api/bookkeeping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).catch(() => {});
+
+    // 3. Update state
+    setBookkeepingRecords(prev => [payload, ...prev]);
+  };
+
+  const handleUpdateBookkeepingRecord = async (id: string, updates: Partial<BookkeepingRecord>) => {
+    try {
+      // 1. Direct Firestore updateDoc single source of truth
+      await updateFirestoreBookkeepingRecord(id, updates);
+
+      // 2. Server sync
+      await syncServerEntity('bookkeeping', id, updates);
+      await fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      }).catch(() => {});
+
+      // 3. Update state
+      setBookkeepingRecords(prev => prev.map(b => (b.id === id ? { ...b, ...updates } : b)));
+      showToast('Bookkeeping entry updated in Firestore.');
+    } catch (err: any) {
+      console.error('Failed to update bookkeeping record:', err);
+      showToast(`Failed to update record: ${err?.message || 'Error'}`);
+    }
+  };
+
+  // Phased-out detection helper
+  const isBagPhasedOut = useCallback((bag: any): boolean => {
+    return Boolean(
+      bag.phasedOut === true ||
+      bag.status === 'Phased Out' ||
+      bag.status === 'Archived' ||
+      (Number(bag.stock ?? bag.Current_Stock ?? 0) <= 0)
+    );
+  }, []);
+
+  // Ready-Made Bags Extraction (Universal atelier check across all category & tag variants)
+  const readyMadeBags = useMemo(() => {
+    return materials.filter(isReadyMadeBag);
+  }, [materials]);
+
+  const activeReadyMadeBags = useMemo(() => {
+    return readyMadeBags.filter(b => !isBagPhasedOut(b));
+  }, [readyMadeBags, isBagPhasedOut]);
+
+  const phasedOutReadyMadeBags = useMemo(() => {
+    return readyMadeBags.filter(b => isBagPhasedOut(b));
+  }, [readyMadeBags, isBagPhasedOut]);
+
+  const filteredReadyMadeBags = useMemo(() => {
+    if (readyMadeFilter === 'active') return activeReadyMadeBags;
+    if (readyMadeFilter === 'phased-out') return phasedOutReadyMadeBags;
+    return readyMadeBags;
+  }, [readyMadeBags, readyMadeFilter, activeReadyMadeBags, phasedOutReadyMadeBags]);
+
+  // Active Orders (Not yet completed/fulfilled)
+  const activeOrders = useMemo(() => {
+    return orders.filter(o => {
+      const s = (o.status || '').toLowerCase();
+      return s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled';
+    });
+  }, [orders]);
+
+  // Aggregate Material Requirements across all Active Orders
+  // An item ONLY enters Low Stock / Re-Order alerts if active order demand exceeds current stock
+  const activeOrdersMaterialDemand = useMemo(() => {
+    const demandMap = new Map<string, { materialId?: string; name: string; required: number; orderCount: number }>();
+
+    activeOrders.forEach(order => {
+      // 1. Direct bag or ready-made piece linkage
+      if (order.bagId || order.materialId) {
+        const targetId = String(order.bagId || order.materialId);
+        const prev = demandMap.get(targetId) || {
+          materialId: targetId,
+          name: order.bagName || order.recipeName || 'Ready-Made Piece',
+          required: 0,
+          orderCount: 0
+        };
+        prev.required += 1;
+        prev.orderCount += 1;
+        demandMap.set(targetId, prev);
+      }
+
+      // 2. Custom or explicit materials attached to order
+      if (Array.isArray(order.actualMaterials) && order.actualMaterials.length > 0) {
+        order.actualMaterials.forEach((mat: any) => {
+          if (mat && mat.materialId) {
+            const mId = String(mat.materialId);
+            const qty = Number(mat.quantity) || 1;
+            const prev = demandMap.get(mId) || {
+              materialId: mId,
+              name: mat.name || 'Order Material Spec',
+              required: 0,
+              orderCount: 0
+            };
+            prev.required += qty;
+            prev.orderCount += 1;
+            demandMap.set(mId, prev);
+          }
+        });
+      }
+
+      // 3. Match Recipe BOM Specs if recipeId is provided
+      if (order.recipeId && Array.isArray(recipes)) {
+        const recipe = recipes.find(r => r && (r.id === order.recipeId || String(r.name).toLowerCase() === String(order.recipeId).toLowerCase()));
+        if (recipe && Array.isArray(recipe.materials)) {
+          recipe.materials.forEach((spec: any) => {
+            if (spec && spec.materialId) {
+              const sId = String(spec.materialId);
+              const qty = Number(spec.quantity) || 1;
+              const prev = demandMap.get(sId) || {
+                materialId: sId,
+                name: spec.notes || spec.materialId,
+                required: 0,
+                orderCount: 0
+              };
+              prev.required += qty;
+              prev.orderCount += 1;
+              demandMap.set(sId, prev);
+            }
+          });
+        }
+      }
+
+      // 4. Match Yarn Colorway by name/color if customer picked a colorway
+      if (order.yarnColorName) {
+        const colorName = String(order.yarnColorName).toLowerCase().trim();
+        const matchedYarn = materials.find(m => {
+          const mColor = String(m.color || '').toLowerCase().trim();
+          const mName = String(m.name || '').toLowerCase().trim();
+          return (mColor && (mColor === colorName || colorName.includes(mColor))) ||
+                 (mName && (mName === colorName || colorName.includes(mName)));
+        });
+        if (matchedYarn) {
+          const yId = String(matchedYarn.id);
+          const prev = demandMap.get(yId) || {
+            materialId: yId,
+            name: matchedYarn.name,
+            required: 0,
+            orderCount: 0
+          };
+          prev.required += 2; // Baseline 2 skeins per bag commission
+          prev.orderCount += 1;
+          demandMap.set(yId, prev);
+        }
+      }
+    });
+
+    return demandMap;
+  }, [activeOrders, recipes, materials]);
+
+  // Low Stock Items: STRICTLY triggered only if current stock is insufficient to fulfill active orders
+  const lowStockMaterials = useMemo(() => {
+    const alerts: Array<any & { deficit: number; requiredForOrders: number; orderCount: number }> = [];
+
+    materials.forEach(m => {
+      if (m.category === 'Ready-Made Items' || m.unit === 'bags') return;
+      const stock = Number(m.stock || 0);
+      const demand = activeOrdersMaterialDemand.get(String(m.id));
+
+      if (demand && demand.required > stock) {
+        const deficit = demand.required - stock;
+        alerts.push({
+          ...m,
+          deficit,
+          requiredForOrders: demand.required,
+          orderCount: demand.orderCount
+        });
+      }
+    });
+
+    return alerts;
+  }, [materials, activeOrdersMaterialDemand]);
+
+  // Completed & Settled Orders
+  const completedOrders = useMemo(() => {
+    return orders.filter(o => {
+      const s = (o.status || '').toLowerCase();
+      return s === 'paid & complete' || s === 'completed' || s === 'fulfilled' || s === 'unpaid & complete';
+    });
+  }, [orders]);
+
+  // Filtered Orders for Queue Tab
+  const filteredOrders = useMemo(() => {
+    return orders.filter(o => {
+      const s = (o.status || '').toLowerCase();
+      if (ordersFilter === 'active') {
+        if (s === 'paid & complete' || s === 'completed' || s === 'fulfilled') return false;
+      } else if (ordersFilter === 'completed') {
+        if (s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled' && s !== 'unpaid & complete') return false;
+      } else if (ordersFilter === 'delayed') {
+        if (!s.includes('delay') && !s.includes('hold')) return false;
+      }
+
+      if (ordersSearch.trim()) {
+        const q = ordersSearch.toLowerCase();
+        const matchName = (o.customerName || '').toLowerCase().includes(q);
+        const matchEmail = (o.customerEmail || o.customerContact || '').toLowerCase().includes(q);
+        const matchId = (o.id || '').toLowerCase().includes(q);
+        const matchRecipe = (o.recipeName || o.recipeId || '').toLowerCase().includes(q);
+        const matchColor = (o.yarnColorName || '').toLowerCase().includes(q);
+        if (!matchName && !matchEmail && !matchId && !matchRecipe && !matchColor) return false;
+      }
+      return true;
+    });
+  }, [orders, ordersFilter, ordersSearch]);
+
+  // Order Timestamp & Formatting Helpers
+  const getOrderTimestamp = useCallback((order: any): number => {
+    if (order.createdAt) {
+      const t = new Date(order.createdAt).getTime();
+      if (!isNaN(t) && t > 0) return t;
+    }
+    if (order.date) {
+      const t = new Date(order.date).getTime();
+      if (!isNaN(t) && t > 0) return t;
+    }
+    if (order.timestamp) {
+      const t = new Date(order.timestamp).getTime();
+      if (!isNaN(t) && t > 0) return t;
+    }
+    const idStr = String(order.id || order.orderId || '');
+    const match = idStr.match(/\d{12,14}/);
+    if (match) {
+      const t = Number(match[0]);
+      if (!isNaN(t) && t > 1500000000000) return t;
+    }
+    return 0;
+  }, []);
+
+  const formatOrderDate = useCallback((order: any): string => {
+    const ts = getOrderTimestamp(order);
+    if (ts > 0) {
+      return new Date(ts).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      });
+    }
+    if (order.date) return String(order.date);
+    return 'Recent';
+  }, [getOrderTimestamp]);
+
+  // Sequential order number map starting from #0 onwards (sorted chronologically)
+  const orderNumberMap = useMemo(() => {
+    const map = new Map<string, number>();
+    const sorted = [...orders].sort((a, b) => {
+      const tA = getOrderTimestamp(a);
+      const tB = getOrderTimestamp(b);
+      return tA - tB;
+    });
+    sorted.forEach((o, index) => {
+      const key = String(o.id || o.orderId);
+      map.set(key, index);
+    });
+    return map;
+  }, [orders, getOrderTimestamp]);
+
+  // Resolves human-readable atelier base model name (eliminates raw IDs like r1789...)
+  const resolveOrderModel = useCallback((order: any): string => {
+    const candidate = order.recipeName || order.model || order.bagName || order.baseModel || '';
+    if (candidate && !/^r\d+|^m\d+|^recipe-|^mat_|^id_|^test-/.test(candidate)) {
+      return candidate;
+    }
+
+    const targetId = order.recipeId || order.recipeName || order.model;
+    if (targetId && Array.isArray(recipes)) {
+      const match = recipes.find(r => r && (r.id === targetId || String(r.name).toLowerCase() === String(targetId).toLowerCase()));
+      if (match && match.name) return match.name;
+    }
+
+    const modelLookup: Record<string, string> = {
+      'r1789075804432': 'Sam Clutch',
+      'r1787629928760': 'The Chelsea',
+      'r1787630005249': 'Chelsea Double',
+      'r1787639130670': 'Chelsea Mini',
+      'recipe-custom-1789791904605': 'Ella B',
+      'r1787629292060': 'The Chelsea',
+      'r1787630717232': 'The Chelsea',
+      'r1787629183219': 'The Chelsea',
+      'r1787629226507': 'Chelsea Mini',
+      'r1787632058688': 'Sam Clutch',
+      'test-bag-123': 'Sam Clutch'
+    };
+    if (targetId && modelLookup[targetId]) {
+      return modelLookup[targetId];
+    }
+
+    const text = `${order.notes || ''} ${order.customerName || ''} ${order.description || ''}`.toLowerCase();
+    if (text.includes('sam clutch')) return 'Sam Clutch';
+    if (text.includes('chelsea double')) return 'Chelsea Double';
+    if (text.includes('chelsea mini')) return 'Chelsea Mini';
+    if (text.includes('chelsea')) return 'The Chelsea';
+    if (text.includes('ella b')) return 'Ella B';
+
+    return 'Bespoke Clutch';
+  }, [recipes]);
+
+  // Resolves the yarn color palette, cleaned of raw skein calculations
+  const resolveOrderColor = useCallback((order: any): string => {
+    let rawColor = order.yarnColorName || order.yarnColor || order.color || '';
+    if (!rawColor && Array.isArray(order.actualMaterials)) {
+      const mainYarn = order.actualMaterials.find((m: any) => 
+        m.roleName?.toLowerCase().includes('yarn') || m.category?.toLowerCase() === 'yarn'
+      );
+      if (mainYarn && mainYarn.name) rawColor = mainYarn.name;
+    }
+    if (!rawColor && order.notes) {
+      const colorMatch = order.notes.match(/color:\s*([^\n,]+)/i);
+      if (colorMatch) rawColor = colorMatch[1].trim();
+    }
+    if (!rawColor) return 'Standard Colorway';
+
+    // Strip formulas like "(1.8 skeins)" or "(0.75 Skein)"
+    const cleaned = rawColor.replace(/\s*\([\d\.]+\s*(?:skeins?|pieces?)\)/i, '').trim();
+    return cleaned || rawColor;
+  }, []);
+
+  // Filtered Materials for Display
+  const filteredMaterials = useMemo(() => {
+    return materials.filter(m => {
+      if (materialCategoryFilter !== 'All' && m.category !== materialCategoryFilter) {
+        return false;
+      }
+      if (materialSearchQuery.trim()) {
+        const query = materialSearchQuery.toLowerCase();
+        const n = (m.name || '').toLowerCase();
+        const b = (m.brand || '').toLowerCase();
+        const c = (m.color || '').toLowerCase();
+        return n.includes(query) || b.includes(query) || c.includes(query);
+      }
+      return true;
+    });
+  }, [materials, materialCategoryFilter, materialSearchQuery]);
+
+  // Available Categories in current inventory
+  const materialCategories = useMemo(() => {
+    const defaultCats = ['All', 'Yarn', 'Hardware', 'Chains & Straps', 'Lining & Fabric', 'Ready-Made Items', 'Accessories', 'Packaging'];
+    const custom = Array.from(new Set(materials.map(m => m.category).filter(Boolean)));
+    return Array.from(new Set([...defaultCats, ...custom]));
+  }, [materials]);
+
+  // ==========================================
+  // VIEW: PIN UNLOCK PROMPT (If unauthenticated)
+  // ==========================================
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center p-6 text-[#1C1917]">
+        <div className="w-full max-w-md bg-white border border-[#1C1917]/10 p-8 sm:p-10 rounded-2xl shadow-xl flex flex-col items-center text-center">
+          <div className="w-14 h-14 rounded-full bg-[#FAF8F5] border border-[#1C1917]/10 flex items-center justify-center mb-6 text-[#008080]">
+            <Lock size={24} />
+          </div>
+
+          <span className="text-[10px] font-mono tracking-[0.25em] uppercase text-[#1C1917]/50 mb-2">
+            Dallas Atelier Portal &bull; 75219
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-serif font-light mb-3">
+            Studio Owner Access
+          </h2>
+          <p className="text-xs text-[#1C1917]/60 mb-8 leading-relaxed">
+            Enter your studio PIN to access the materials inventory matrix, live order queues, and bespoke recipe costing.
+          </p>
+
+          <form onSubmit={handlePinSubmit} className="w-full space-y-4">
+            <div>
+              <input
+                type="password"
+                maxLength={8}
+                value={pinInput}
+                onChange={e => {
+                  setPinInput(e.target.value);
+                  setPinError(null);
+                }}
+                placeholder="Enter 4-digit PIN"
+                autoFocus
+                className="w-full px-4 py-3 text-center tracking-[0.4em] font-mono text-xl border border-[#1C1917]/20 rounded-xl focus:outline-none focus:border-[#008080] transition-all bg-[#FAF8F5]"
+              />
+              {pinError && (
+                <p className="text-xs text-rose-600 mt-2 flex items-center justify-center gap-1">
+                  <AlertCircle size={14} />
+                  <span>{pinError}</span>
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3.5 bg-[#1C1917] text-white text-xs font-mono uppercase tracking-[0.2em] rounded-xl hover:bg-[#008080] transition-colors duration-300"
+            >
+              Unlock Atelier &rarr;
+            </button>
+          </form>
+
+          <div className="mt-8 pt-6 border-t border-[#1C1917]/10 w-full flex items-center justify-center text-xs text-[#1C1917]/50">
+            <Link to="/home" className="hover:text-[#1C1917] transition-colors flex items-center gap-1">
+              &larr; Public Storefront
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================
+  // VIEW: AUTHENTICATED ATELIER WORKSPACE
+  // ==========================================
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#008080] selection:text-white">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-5 right-5 z-[99999] bg-[#1C1917] text-white text-xs px-4 py-3 rounded-xl shadow-2xl border border-white/10 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
+          <CheckCircle2 size={16} className="text-[#008080]" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Studio Sidebar Navigation (Sticky on Desktop) */}
+      <aside className="w-full md:w-64 bg-white border-r border-[#1C1917]/10 flex flex-col shrink-0 md:sticky md:top-0 md:h-screen md:overflow-hidden z-20">
+        {/* Brand Banner */}
+        <div className="p-6 border-b border-[#1C1917]/10 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3">
+            <img src="/icon.svg" alt="Hook & Chain Monogram" className="w-8 h-8 rounded-full border border-[#1C1917]/10 object-cover" />
+            <div>
+              <h1 className="font-serif font-bold text-base leading-none tracking-tight">Hook &amp; Chain</h1>
+              <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#008080] mt-1 font-semibold">
+                Studio Atelier
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={fetchStudioState}
+            title="Refresh Studio Database"
+            className="p-1.5 text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors"
+          >
+            <RefreshCw size={14} className={isLoading ? 'animate-spin text-[#008080]' : ''} />
+          </button>
+        </div>
+
+        {/* Navigation Tabs */}
+        <nav className="p-4 space-y-1 flex-1 overflow-y-auto">
+          <button
+            onClick={() => setActiveTab('dashboard')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'dashboard'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <LayoutDashboard size={16} />
+              <span>Studio Overview</span>
+            </div>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('orders')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'orders'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <ShoppingBag size={16} />
+              <span>Orders Queue</span>
+            </div>
+            {activeOrders.length > 0 && (
+              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'orders' ? 'bg-[#008080] text-white' : 'bg-amber-100 text-amber-900 border border-amber-300'
+              }`}>
+                {activeOrders.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('kanban')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'kanban'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Kanban size={16} />
+              <span>Production Kanban</span>
+            </div>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+              activeTab === 'kanban' ? 'bg-[#008080] text-white' : 'bg-stone-100 text-stone-600 border border-stone-200'
+            }`}>
+              Live
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('materials')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'materials'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Layers size={16} />
+              <span>Materials &amp; Stock</span>
+            </div>
+            {lowStockMaterials.length > 0 && (
+              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'materials' ? 'bg-rose-500 text-white' : 'bg-rose-100 text-rose-800'
+              }`}>
+                {lowStockMaterials.length} reorder
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('recipes')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'recipes'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Sparkles size={16} />
+              <span>Recipe Matrix &amp; Costing</span>
+            </div>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('ready-made')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'ready-made'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Package size={16} />
+              <span>Ready-Made Items</span>
+            </div>
+            <span className="text-[10px] font-mono text-stone-400">
+              {readyMadeBags.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('markets')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'markets'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Compass size={16} />
+              <span>Markets &amp; Pop-ups</span>
+            </div>
+            {markets.length > 0 && (
+              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'markets' ? 'bg-[#008080] text-white' : 'bg-stone-100 text-stone-600 border border-stone-200'
+              }`}>
+                {markets.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('pos')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'pos'
+                ? 'bg-[#008080] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-emerald-50 hover:text-emerald-900'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <CreditCard size={16} />
+              <span>POS Register</span>
+            </div>
+            <span className="text-[10px] px-1.5 py-0.5 bg-emerald-600 text-white rounded font-mono font-bold">
+              LIVE
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('bookkeeping')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'bookkeeping'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Receipt size={16} />
+              <span>Bookkeeping &amp; Tax</span>
+            </div>
+            {bookkeepingRecords.length > 0 && (
+              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'bookkeeping' ? 'bg-[#008080] text-white' : 'bg-stone-100 text-stone-600 border border-stone-200'
+              }`}>
+                {bookkeepingRecords.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('settings')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'settings'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Settings size={16} />
+              <span>Studio Parameters</span>
+            </div>
+          </button>
+        </nav>
+
+        {/* Footer Actions */}
+        <div className="p-4 border-t border-[#1C1917]/10 space-y-2">
+          <Link
+            to="/home"
+            className="w-full flex items-center justify-center gap-2 py-2.5 border border-[#1C1917]/20 rounded-xl text-xs font-medium hover:border-[#1C1917] transition-colors"
+          >
+            <ArrowLeft size={14} />
+            <span>Public Storefront</span>
+          </Link>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 py-2 text-stone-400 hover:text-rose-600 text-xs transition-colors"
+          >
+            <LogOut size={14} />
+            <span>Lock Studio</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Workspace */}
+      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        {/* Top Header Bar */}
+        <header className="bg-white border-b border-[#1C1917]/10 px-6 py-4 flex items-center justify-between sticky top-0 z-30">
+          <div>
+            <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#1C1917]/40">
+              Slow Fashion Atelier &bull; Dallas 75219
+            </span>
+            <h2 className="text-xl font-serif font-bold text-[#1C1917] capitalize">
+              {activeTab === 'dashboard' && 'Studio Overview'}
+              {activeTab === 'orders' && 'Orders Management & Stages'}
+              {activeTab === 'materials' && 'Raw Materials & Hardware Catalog'}
+              {activeTab === 'recipes' && 'Master Silhouette Recipes & Margins'}
+              {activeTab === 'ready-made' && 'Ready-To-Ship Bags & Inventory'}
+              {activeTab === 'pos' && 'Live In-Person POS Register'}
+              {activeTab === 'bookkeeping' && 'Studio Bookkeeping & Fiscal Tax Ledger'}
+              {activeTab === 'settings' && 'Studio Hub & Policies'}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              Atelier Connected
+            </span>
+
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200 hover:border-rose-200 transition-colors cursor-pointer"
+              title="Lock Admin Workspace"
+            >
+              <LogOut size={12} />
+              <span>Lock Studio</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
+        {activeTab === 'dashboard' && (
+          <div className="p-6 sm:p-8 space-y-8 max-w-7xl">
+            {/* Atelier Operational Metrics */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs flex flex-col justify-between">
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Active Orders</span>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="text-3xl font-serif font-bold">{activeOrders.length}</span>
+                  <span className="text-xs text-stone-400 font-mono">in pipeline</span>
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs flex flex-col justify-between">
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Raw Materials</span>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="text-3xl font-serif font-bold">{materials.length}</span>
+                  <span className="text-xs text-stone-400 font-mono">cataloged</span>
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs flex flex-col justify-between">
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Ready-To-Ship</span>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="text-3xl font-serif font-bold">{activeReadyMadeBags.length}</span>
+                  <span className="text-xs text-stone-400 font-mono">active ({readyMadeBags.length} total)</span>
+                </div>
+              </div>
+
+              <div className={`p-5 rounded-2xl border shadow-xs flex flex-col justify-between ${
+                lowStockMaterials.length > 0 ? 'bg-amber-50/80 border-amber-300' : 'bg-white border-stone-200'
+              }`}>
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Order Shortage Alerts</span>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className={`text-3xl font-serif font-bold ${lowStockMaterials.length > 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
+                    {lowStockMaterials.length}
+                  </span>
+                  <span className="text-xs text-stone-400 font-mono">
+                    {lowStockMaterials.length > 0 ? 'unmet order demand' : 'all orders stocked'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Action Banner */}
+            <div className="bg-white rounded-2xl border border-stone-200 p-6 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h3 className="font-serif font-bold text-lg">Quick Atelier Navigation</h3>
+                <p className="text-xs text-stone-500 mt-0.5">Jump directly to your inventory tables, orders, or point-of-sale register.</p>
+              </div>
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  onClick={() => setActiveTab('materials')}
+                  className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-medium transition-colors"
+                >
+                  View Materials List &rarr;
+                </button>
+                <button
+                  onClick={() => setActiveTab('orders')}
+                  className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-medium transition-colors"
+                >
+                  Review Orders &rarr;
+                </button>
+                <button
+                  onClick={() => setActiveTab('pos')}
+                  className="px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-semibold transition-colors"
+                >
+                  Open Market POS &rarr;
+                </button>
+              </div>
+            </div>
+
+            {/* Low Stock Reorder Watchlist - Active Order Demand */}
+            {lowStockMaterials.length > 0 && (
+              <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden shadow-xs">
+                <div className="bg-amber-50/80 px-6 py-4 border-b border-amber-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-amber-900 font-serif font-bold text-base">
+                    <AlertCircle size={18} className="text-amber-600" />
+                    <span>Active Order Re-Order Alerts ({lowStockMaterials.length} Items with Shortage)</span>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab('materials')}
+                    className="text-xs font-mono uppercase text-amber-800 hover:underline"
+                  >
+                    View All Materials &rarr;
+                  </button>
+                </div>
+                <div className="divide-y divide-stone-100">
+                  {lowStockMaterials.slice(0, 5).map(m => (
+                    <div key={m.id} className="px-6 py-3.5 flex items-center justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-xs text-stone-900">{m.name}</span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                            Short by {m.deficit} {m.unit || 'units'}
+                          </span>
+                        </div>
+                        <span className="text-xs text-stone-700 font-mono font-medium">
+                          Need {m.requiredForOrders} {m.unit || 'units'} across {m.orderCount} active order(s) &bull; Currently on hand: {m.stock || 0}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <span className="text-xs font-mono text-rose-600 font-bold">
+                          {m.stock} on hand
+                        </span>
+                        {m.link && (
+                          <a
+                            href={m.link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-stone-500 hover:text-stone-900 text-xs flex items-center gap-1 font-medium bg-stone-100 px-2.5 py-1 rounded-lg border border-stone-200"
+                          >
+                            <span>Order More</span>
+                            <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Embedded Order Distribution Chart */}
+            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-serif font-bold text-lg">Live Order Status Breakdown</h3>
+                <button
+                  onClick={() => setActiveTab('kanban')}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#1C1917] hover:bg-[#008080] text-[#FAF8F5] text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                >
+                  <Kanban size={13} />
+                  <span>Production Kanban Board &rarr;</span>
+                </button>
+              </div>
+              <OrderStatusDashboard orders={orders} onNavigate={(tab) => {
+                if (tab === 'materials') setActiveTab('materials');
+                if (tab === 'orders') setActiveTab('orders');
+                if (tab === 'kanban') setActiveTab('kanban');
+              }} />
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: ORDERS MANAGEMENT QUEUE */}
+        {activeTab === 'orders' && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+            {/* Orders Pipeline Bar */}
+            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                  <h3 className="font-serif font-bold text-xl">Client Orders Pipeline</h3>
+                  <p className="text-xs text-stone-500 mt-1">Manage bespoke client orders, track delivery methods, and advance production status.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    onClick={handleOpenManualOrderModal}
+                    className="px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  >
+                    <Plus size={14} />
+                    <span>+ New Manual Order</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('kanban')}
+                    className="px-4 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
+                  >
+                    <Kanban size={14} />
+                    <span>Open Kanban Board &rarr;</span>
+                  </button>
+                  <button
+                    onClick={fetchStudioState}
+                    className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-mono font-medium flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+                  >
+                    <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
+                    <span>Refresh Queue</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Order Status Dashboard Analytics */}
+              <div className="mb-6">
+                <OrderStatusDashboard orders={orders} />
+              </div>
+
+              {/* Order Filtering & Search Controls */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => setOrdersFilter('all')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      ordersFilter === 'all'
+                        ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    All ({orders.length})
+                  </button>
+                  <button
+                    onClick={() => setOrdersFilter('active')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      ordersFilter === 'active'
+                        ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    Active Crafting ({activeOrders.length})
+                  </button>
+                  <button
+                    onClick={() => setOrdersFilter('completed')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      ordersFilter === 'completed'
+                        ? 'bg-emerald-800 text-white shadow-xs font-semibold'
+                        : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+                    }`}
+                  >
+                    Completed &amp; Settled ({completedOrders.length})
+                  </button>
+                  <button
+                    onClick={() => setOrdersFilter('delayed')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      ordersFilter === 'delayed'
+                        ? 'bg-amber-800 text-white shadow-xs font-semibold'
+                        : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
+                    }`}
+                  >
+                    Delayed / Hold ({orders.filter(o => (o.status || '').toLowerCase().includes('delay')).length})
+                  </button>
+                </div>
+
+                <div className="relative w-full md:w-64">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+                  <input
+                    type="text"
+                    value={ordersSearch}
+                    onChange={(e) => setOrdersSearch(e.target.value)}
+                    placeholder="Search by customer, model, ID..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                  {ordersSearch && (
+                    <button
+                      onClick={() => setOrdersSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-700"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Orders Table */}
+              <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+                <table className="w-full min-w-[960px] text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-xs font-mono uppercase tracking-wider text-stone-700 font-semibold bg-stone-50/50">
+                      <th className="py-3 px-4 w-[110px] whitespace-nowrap">Order / Date</th>
+                      <th className="py-3 px-4 min-w-[170px] max-w-[210px]">Customer</th>
+                      <th className="py-3 px-4 min-w-[160px] max-w-[200px]">Model &amp; Palette</th>
+                      <th className="py-3 px-4 w-[100px] whitespace-nowrap">Total</th>
+                      <th className="py-3 px-4 w-[120px] whitespace-nowrap">Delivery</th>
+                      <th className="py-3 px-4 w-[150px] whitespace-nowrap">Current Status</th>
+                      <th className="py-3 px-4 w-[220px] text-right whitespace-nowrap">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-xs">
+                    {filteredOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-stone-600 font-serif font-medium">
+                          No orders matching &quot;{ordersFilter}&quot; filter criteria.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredOrders.map((o) => {
+                        const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
+                        const baseModel = resolveOrderModel(o);
+                        const paletteColor = resolveOrderColor(o);
+                        const orderDate = formatOrderDate(o);
+
+                        return (
+                          <tr key={o.id} className="hover:bg-stone-50/80 transition-colors">
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <div className="font-mono font-bold text-sm text-stone-900 tracking-tight" title={`ID: ${o.id || o.orderId}`}>
+                                #{seqNumber}
+                              </div>
+                              <div className="text-[11px] text-stone-500 font-sans font-normal mt-0.5">
+                                {orderDate}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 min-w-[170px] max-w-[210px] break-words">
+                              <div className="font-medium text-stone-900 break-words">{o.customerName || 'Anonymous Collector'}</div>
+                              <div className="text-xs text-stone-700 font-mono font-medium truncate max-w-[190px]" title={o.customerEmail || o.customerContact || ''}>
+                                {o.customerEmail || o.customerContact || 'No contact email'}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 min-w-[160px] max-w-[200px] break-words">
+                              <div className="font-semibold text-stone-900 break-words">{baseModel}</div>
+                              <div className="text-[11px] text-[#008080] font-medium font-sans mt-0.5 break-words">
+                                {paletteColor}
+                                {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono font-bold text-stone-900 whitespace-nowrap">
+                              ${Number(o.customPrice || o.totalAmount || o.retailPrice || 0).toFixed(2)}
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 font-mono text-[11px] capitalize text-stone-600">
+                                {o.deliveryMethod === 'shipping' ? <Truck size={12} /> : <Clock size={12} />}
+                                {o.deliveryMethod || 'Studio Pickup'}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <select
+                                value={o.status || 'Placed'}
+                                onChange={(e) => updateOrderStatus(o.id, e.target.value)}
+                                className={`px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080] cursor-pointer ${
+                                  o.status === 'Completed' || o.status === 'Paid & Complete'
+                                    ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
+                                    : 'bg-stone-100 text-stone-800 border-stone-200'
+                                }`}
+                              >
+                                <option value="Placed">Placed</option>
+                                <option value="Crocheting">Crocheting</option>
+                                <option value="Delayed">Delayed / Hold</option>
+                                <option value="Shipped">Shipped</option>
+                                <option value="Pickup">Ready for Pickup</option>
+                                <option value="Completed">Completed &amp; Paid</option>
+                              </select>
+                            </td>
+                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5 justify-end flex-nowrap">
+                                {o.customerEmail && (
+                                  <a
+                                    href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
+                                    className="inline-flex items-center gap-1 p-2 text-stone-400 hover:text-stone-800 hover:bg-stone-200/60 rounded-xl transition-colors min-w-[36px] min-h-[36px] justify-center"
+                                    title="Email Customer"
+                                  >
+                                    <Mail size={15} />
+                                  </a>
+                                )}
+                                {/* Move to Bookkeeping / In Bookkeeping Status */}
+                                {(o.status === 'Completed' || o.status === 'Paid & Complete') && (
+                                  o.archivedToBookkeeping ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono font-medium text-emerald-800 bg-emerald-50 rounded-xl border border-emerald-200" title="Order is finalized in Bookkeeping">
+                                      <CheckCircle2 size={12} className="text-emerald-600" />
+                                      <span className="hidden sm:inline">In Bookkeeping</span>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMoveOrderToBookkeeping(o.id)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-600 hover:text-white rounded-xl transition-colors cursor-pointer border border-emerald-200 hover:border-emerald-600 shadow-2xs"
+                                      title="Move this completed order to Bookkeeping Ledger"
+                                    >
+                                      <Receipt size={12} />
+                                      <span>To Ledger</span>
+                                    </button>
+                                  )
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditOrderModal(o)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-xl transition-colors cursor-pointer border border-stone-200 hover:border-[#008080] shadow-2xs"
+                                  title="Edit Order Details in Firestore"
+                                >
+                                  <Edit3 size={13} />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setOrderToDelete(o)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-rose-700 bg-rose-50 hover:bg-rose-600 hover:text-white rounded-xl transition-colors cursor-pointer border border-rose-200 hover:border-rose-600 shadow-2xs"
+                                  title="Permanently Delete Order from Firestore"
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Delete</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab: PRODUCTION KANBAN BOARD */}
+        {activeTab === 'kanban' && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+            <ProductionKanbanBoard
+              orders={orders}
+              onOrderUpdated={(orderId, newStatus) => {
+                updateOrderStatus(orderId, newStatus);
+              }}
+            />
+          </div>
+        )}
+
+        {/* Tab 3: RAW MATERIALS & HARDWARE CATALOG */}
+        {activeTab === 'materials' && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+            {/* Header & Actions */}
+            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                  <h3 className="font-serif font-bold text-xl">Atelier Materials Matrix</h3>
+                  <p className="text-xs text-stone-500 mt-1">
+                    Manage yarn skeins, T-shirt yarn palettes, metal hardware, and packaging with unit COGS and stock tracking.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setIsAddMaterialModalOpen(true)}
+                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors"
+                >
+                  <Plus size={15} />
+                  <span>Add New Material</span>
+                </button>
+              </div>
+
+              {/* Filters & Search */}
+              <div className="flex flex-col sm:flex-row gap-3 mb-6">
+                <div className="relative flex-1">
+                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+                  <input
+                    type="text"
+                    value={materialSearchQuery}
+                    onChange={(e) => setMaterialSearchQuery(e.target.value)}
+                    placeholder="Search materials, colors, or brands..."
+                    className="w-full pl-9 pr-4 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+                  <Filter size={14} className="text-stone-400 shrink-0" />
+                  <div className="flex gap-1.5">
+                    {materialCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        onClick={() => setMaterialCategoryFilter(cat)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                          materialCategoryFilter === cat
+                            ? 'bg-[#1C1917] text-white'
+                            : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Materials Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-xs font-mono uppercase tracking-wider text-stone-700 font-semibold">
+                      <th className="py-3 px-4">Material / Color</th>
+                      <th className="py-3 px-4">Category &amp; Brand</th>
+                      <th className="py-3 px-4">Current Stock</th>
+                      <th className="py-3 px-4">Unit COGS</th>
+                      <th className="py-3 px-4">Retail Surcharge</th>
+                      <th className="py-3 px-4">Bag COGS &amp; Margin</th>
+                      <th className="py-3 px-4">Supplier</th>
+                      <th className="py-3 px-4 text-right">Delete</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 text-xs">
+                    {filteredMaterials.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-stone-600 font-serif font-medium">
+                          No matching materials found in this category.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredMaterials.map((m) => {
+                        const shortageItem = lowStockMaterials.find(alert => alert.id === m.id);
+                        const hasShortage = Boolean(shortageItem);
+                        const unitCost = Number(m.unitCost || m.cost || 0);
+                        const surcharge = Number(m.retailSurcharge || m.premiumSurcharge || 0);
+                        const isYarn = m.category === 'Yarn' || m.unit === 'skein';
+
+                        // Sam Clutch Economics
+                        const samYarnCogs = 1.8 * unitCost;
+                        const samTotalCogs = samYarnCogs + 5.41;
+                        const samRetail = 80 + surcharge;
+                        const samProfit = samRetail - samTotalCogs;
+                        const samMargin = samRetail > 0 ? (samProfit / samRetail) * 100 : 0;
+
+                        // Chelsea Economics
+                        const chelseaYarnCogs = 2.8 * unitCost;
+                        const chelseaTotalCogs = chelseaYarnCogs + 8.50;
+                        const chelseaRetail = 140 + surcharge;
+                        const chelseaProfit = chelseaRetail - chelseaTotalCogs;
+                        const chelseaMargin = chelseaRetail > 0 ? (chelseaProfit / chelseaRetail) * 100 : 0;
+
+                        return (
+                          <tr key={m.id} className={`transition-colors ${hasShortage ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-stone-50/80'}`}>
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2">
+                                {m.hex && (
+                                  <span
+                                    className="w-3.5 h-3.5 rounded-full border border-stone-300 shadow-2xs shrink-0"
+                                    style={{ backgroundColor: m.hex }}
+                                  />
+                                )}
+                                <span className="font-semibold text-stone-900">{m.name}</span>
+                                {hasShortage && (
+                                  <span className="text-[9.5px] px-2 py-0.5 rounded-full font-mono font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                    Short by {shortageItem?.deficit}
+                                  </span>
+                                )}
+                              </div>
+                              {m.color && <div className="text-xs text-stone-700 font-mono font-medium">Color: {m.color}</div>}
+                              {hasShortage && (
+                                <div className="text-[10px] text-amber-800 font-mono mt-0.5">
+                                  Need {shortageItem?.requiredForOrders} for {shortageItem?.orderCount} active order(s)
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className="inline-block px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[11px] font-mono">
+                                {m.category || 'General'}
+                              </span>
+                              {m.brand && <div className="text-[10px] text-stone-400 font-mono mt-0.5">{m.brand}</div>}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={m.stock ?? 0}
+                                  onChange={(e) => handleUpdateMaterialStock(m.id, Number(e.target.value))}
+                                  className={`w-16 px-2 py-1 text-center font-mono border rounded-lg text-xs font-bold ${
+                                    hasShortage
+                                      ? 'border-rose-400 bg-rose-50 text-rose-700'
+                                      : 'border-stone-200 bg-white text-stone-900'
+                                  }`}
+                                />
+                                <span className="text-xs text-stone-700 font-mono font-medium">{m.unit || 'pcs'}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 font-mono font-medium text-stone-700">
+                              ${unitCost.toFixed(2)}
+                            </td>
+                            <td className="py-3 px-4 font-mono font-bold text-[#008080]">
+                              +${surcharge.toFixed(2)}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-[11px]">
+                              {isYarn ? (
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-stone-500 font-sans">Sam:</span>
+                                    <span className="font-bold text-stone-800">${samTotalCogs.toFixed(2)} COG</span>
+                                    <span className={`px-1.5 py-0.5 rounded font-bold ${samMargin >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                                      {Math.round(samMargin)}%
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-stone-500 font-sans">Chelsea:</span>
+                                    <span className="font-bold text-stone-800">${chelseaTotalCogs.toFixed(2)} COG</span>
+                                    <span className={`px-1.5 py-0.5 rounded font-bold ${chelseaMargin >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                                      {Math.round(chelseaMargin)}%
+                                    </span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-stone-700 font-sans italic text-xs font-medium">Hardware / Notion</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              {m.link ? (
+                                <a
+                                  href={m.link}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-stone-500 hover:text-stone-900 flex items-center gap-1 text-[11px]"
+                                >
+                                  <span>Order Link</span>
+                                  <ExternalLink size={12} />
+                                </a>
+                              ) : (
+                                <span className="text-stone-300">&mdash;</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <button
+                                onClick={() => handleDeleteMaterial(m.id, m.name)}
+                                className="p-1.5 text-stone-300 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
+                                title="Delete Material"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 4: RECIPES MATRIX & COSTING */}
+        {activeTab === 'recipes' && (
+          <div className="p-6 sm:p-8 max-w-7xl">
+            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+              <RecipeBuilderMatrix
+                recipes={recipes}
+                materials={materials}
+                onUpdateRecipe={async (id, data) => {
+                  setRecipes(prev => {
+                    const exists = prev.some(r => r.id === id);
+                    if (exists) {
+                      return prev.map(r => r.id === id ? { ...r, ...data } : r);
+                    }
+                    return [...prev, { ...data, id }];
+                  });
+                  await updateFirestoreRecipe(id, data).catch(console.warn);
+                  await syncServerEntity('recipes', id, data);
+                  showToast('Master Recipe specifications updated.');
+                }}
+                onAddRecipe={async (newRecipe) => {
+                  const id = newRecipe.id || `recipe-custom-${Date.now()}`;
+                  const payload = { ...newRecipe, id };
+                  setRecipes(prev => [...prev.filter(r => r.id !== id), payload]);
+                  await updateFirestoreRecipe(id, payload).catch(console.warn);
+                  await syncServerEntity('recipes', id, payload);
+                  showToast(`Master Recipe "${payload.name}" created.`);
+                }}
+                onDeleteRecipe={async (id) => {
+                  setRecipes(prev => prev.filter(r => r.id !== id));
+                  await deleteFirestoreRecipe(id).catch(console.warn);
+                  await syncServerEntity('recipes', id, null, 'delete');
+                  showToast('Master Recipe permanently deleted.');
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Tab 5: READY-MADE BAGS INVENTORY */}
+        {activeTab === 'ready-made' && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                  <h3 className="font-serif font-bold text-xl">Ready-To-Ship Atelier Catalog</h3>
+                  <p className="text-xs text-stone-500 mt-1">
+                    Finished artisan bags available for immediate dispatch or in-person market acquisition.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setIsReadyMadeModalOpen(true)}
+                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors cursor-pointer shadow-2xs"
+                >
+                  <Plus size={15} />
+                  <span>Build Ready-Made Item</span>
+                </button>
+              </div>
+
+              {/* Ready-Made Filter Controls */}
+              <div className="flex flex-wrap items-center gap-2 mb-6 p-1.5 bg-stone-50 border border-stone-200/80 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setReadyMadeFilter('all')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
+                    readyMadeFilter === 'all'
+                      ? 'bg-stone-900 text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>All Pieces</span>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'all' ? 'bg-stone-700 text-stone-200' : 'bg-stone-200/80 text-stone-600'}`}>
+                    {readyMadeBags.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setReadyMadeFilter('active')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
+                    readyMadeFilter === 'active'
+                      ? 'bg-emerald-800 text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-emerald-900 hover:bg-emerald-50'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  <span>Active &amp; In Stock</span>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'active' ? 'bg-emerald-950 text-emerald-200' : 'bg-emerald-100 text-emerald-800'}`}>
+                    {activeReadyMadeBags.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setReadyMadeFilter('phased-out')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
+                    readyMadeFilter === 'phased-out'
+                      ? 'bg-amber-800 text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-amber-900 hover:bg-amber-50'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                  <span>Phased Out / Vault Archive</span>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'phased-out' ? 'bg-amber-950 text-amber-200' : 'bg-amber-100 text-amber-900'}`}>
+                    {phasedOutReadyMadeBags.length}
+                  </span>
+                </button>
+              </div>
+
+              {/* Ready-Made Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredReadyMadeBags.length === 0 ? (
+                  <div className="col-span-full py-16 text-center bg-stone-50/60 rounded-2xl border border-stone-200/80">
+                    <div className="w-12 h-12 mx-auto rounded-2xl bg-white border border-stone-200 flex items-center justify-center text-xl mb-3">
+                      👜
+                    </div>
+                    <h4 className="font-serif font-bold text-stone-900">
+                      {readyMadeFilter === 'phased-out'
+                        ? 'No phased out bags in the atelier archive.'
+                        : readyMadeFilter === 'active'
+                        ? 'No active ready-made bags in inventory.'
+                        : 'No ready-made bags cataloged.'}
+                    </h4>
+                    <p className="text-xs text-stone-500 max-w-sm mx-auto mt-1 mb-4 font-sans">
+                      {readyMadeFilter === 'phased-out'
+                        ? 'Items that reach 0 stock or are phased out will appear in this archive vault.'
+                        : 'Click "Build Ready-Made Item" to formulate a 1-of-1 handcrafted piece.'}
+                    </p>
+                    {readyMadeFilter !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setReadyMadeFilter('all')}
+                        className="px-3.5 py-1.5 rounded-xl text-xs font-mono text-stone-700 bg-white border border-stone-200 hover:bg-stone-50 cursor-pointer"
+                      >
+                        View All Pieces ({readyMadeBags.length})
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  filteredReadyMadeBags.map((bag) => {
+                    const isPhased = isBagPhasedOut(bag);
+                    const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
+                    const photoSrc = bag.photoUrl || bag.imageUrl || bag.galleryImages?.[0];
+
+                    return (
+                      <div
+                        key={bag.id}
+                        className={`bg-stone-50/70 border rounded-2xl p-4 flex flex-col justify-between transition-all ${
+                          isPhased
+                            ? 'border-stone-200/70 opacity-90 hover:opacity-100 bg-stone-100/50'
+                            : 'border-stone-200 hover:border-stone-300 shadow-2xs'
+                        }`}
+                      >
+                        <div>
+                          {/* Image Presentation */}
+                          <div className="relative aspect-square rounded-xl overflow-hidden bg-stone-100 mb-3 border border-stone-200">
+                            {photoSrc ? (
+                              <img
+                                src={photoSrc}
+                                alt={bag.name}
+                                className={`w-full h-full object-cover transition-transform duration-300 ${
+                                  isPhased ? 'filter grayscale-20 opacity-85' : ''
+                                }`}
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  if (!img.dataset.fallback) {
+                                    img.dataset.fallback = 'true';
+                                    img.src = '/Sam Clutch_beige.jpg';
+                                  }
+                                }}
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-stone-400 text-xs font-mono">
+                                No photo attached
+                              </div>
+                            )}
+
+                            {/* Status Badge Tag */}
+                            <div className="absolute top-2.5 left-2.5 z-10">
+                              {isPhased ? (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-stone-900/90 text-amber-200 border border-white/20 backdrop-blur-xs shadow-2xs">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                                  <span>Phased Out &bull; Vault</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-emerald-900/90 text-emerald-100 border border-white/20 backdrop-blur-xs shadow-2xs">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                  <span>Active &bull; {stock} in Atelier</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h4 className="font-serif font-bold text-base text-stone-900 leading-snug">
+                                {bag.name}
+                              </h4>
+                              <p className="text-xs text-stone-500 font-mono mt-0.5">
+                                Base: {bag.baseModel || 'Sam Clutch'} &bull; Handle: {bag.handleStyle || 'Standard'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 pt-3 border-t border-stone-200 flex flex-col gap-3">
+                          {/* Price & Stock Adjustment Controls */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <span className="text-[10px] text-stone-400 font-mono uppercase">Retail: </span>
+                              <span className="font-serif font-bold text-lg text-stone-900">
+                                ${Number(bag.retailPrice || bag.price || 110).toFixed(2)}
+                              </span>
+                            </div>
+
+                            {/* Quick Stock Stepper */}
+                            <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-xl px-2 py-1 shadow-2xs">
+                              <button
+                                type="button"
+                                onClick={() => handleQuickAdjustBagStock(bag, -1)}
+                                disabled={stock <= 0}
+                                className="w-5 h-5 rounded flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                title="Decrease stock"
+                              >
+                                <Minus size={11} />
+                              </button>
+                              <span className="text-xs font-mono font-bold text-stone-800 min-w-4 text-center">
+                                {stock}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickAdjustBagStock(bag, 1)}
+                                className="w-5 h-5 rounded flex items-center justify-center text-stone-600 hover:bg-stone-100 cursor-pointer"
+                                title="Increase stock"
+                              >
+                                <Plus size={11} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Admin Action Buttons: Phase Out / Reactivate, Donate, Delete */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
+                            {/* Phase Out / Reactivate Toggle */}
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePhaseOutReadyMade(bag)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer shadow-2xs ${
+                                isPhased
+                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-white text-stone-700 border border-stone-200 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-200'
+                              }`}
+                              title={isPhased ? 'Reactivate piece to Active In-Stock catalog' : 'Phase out piece and archive to Studio Vault'}
+                            >
+                              {isPhased ? (
+                                <>
+                                  <RotateCcw size={12} className="text-emerald-700" />
+                                  <span>Reactivate</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Archive size={12} className="text-stone-500" />
+                                  <span>Phase Out</span>
+                                </>
+                              )}
+                            </button>
+
+                            <div className="flex items-center gap-1.5">
+                              {/* Donate Button */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenDonateModal(bag)}
+                                disabled={stock <= 0}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-amber-900 bg-amber-50/80 border border-amber-200 hover:bg-amber-100 hover:border-amber-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                                title="Donate Piece to Charity (Atomic Transaction)"
+                              >
+                                <Gift size={12} className="text-amber-700" />
+                                <span>Donate</span>
+                              </button>
+
+                              {/* Delete Button */}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-rose-700 bg-white border border-stone-200 hover:bg-rose-50 hover:border-rose-200 transition-colors shadow-2xs cursor-pointer"
+                                title="Permanently Delete Piece from Firestore"
+                              >
+                                <Trash2 size={12} className="text-rose-600" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Ready-Made Builder Modal */}
+            <ReadyMadeBuilderModal
+              isOpen={isReadyMadeModalOpen}
+              onClose={() => setIsReadyMadeModalOpen(false)}
+              inventory={materials}
+              onAddBag={async (bag) => {
+                const id = `ready_made_${Date.now()}`;
+                const newBagItem = {
+                  ...bag,
+                  id,
+                  category: 'Ready-Made Items',
+                  retailType: 'ready-made',
+                  productType: 'Ready-Made Item',
+                  unit: 'bags',
+                  stock: Number(bag.stockQty || bag.stock) || 1,
+                  Current_Stock: Number(bag.stockQty || bag.stock) || 1,
+                  retailPrice: Number(bag.salePrice || bag.retailPrice) || 110,
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString()
+                };
+                const updated = [newBagItem, ...materials];
+                setMaterials(updated);
+                setIsReadyMadeModalOpen(false);
+                try {
+                  await setFirestoreMaterial(id, newBagItem);
+                  await syncServerEntity('materials', id, newBagItem);
+                  showToast(`Ready-made piece "${newBagItem.name}" saved to Firestore.`);
+                } catch (err: any) {
+                  console.error('Error saving ready-made bag to Firestore:', err);
+                  await syncServerEntity('materials', id, newBagItem);
+                  showToast(`Piece "${newBagItem.name}" saved locally with backup.`);
+                }
+              }}
+            />
+
+            {/* Ready-Made Donation Modal */}
+            <ReadyMadeDonationModal
+              isOpen={isDonateModalOpen}
+              onClose={() => {
+                setIsDonateModalOpen(false);
+                setDonateBag(null);
+              }}
+              bag={donateBag}
+              onDonated={(bagId, qty, eventName) => {
+                setMaterials(prev => prev.map(m => {
+                  if (m.id === bagId) {
+                    const newStock = Math.max(0, (Number(m.stock ?? m.Current_Stock ?? 1)) - qty);
+                    return { ...m, stock: newStock, Current_Stock: newStock };
+                  }
+                  return m;
+                }));
+                showToast(`🎁 Donated ${qty}x piece(s) to ${eventName}. Ledger updated & zero-revenue order recorded.`);
+                fetchStudioState();
+              }}
+            />
+          </div>
+        )}
+
+        {/* Tab: MARKETS & POP-UP EVENTS */}
+        {activeTab === 'markets' && (
+          <div className="p-6 sm:p-8 max-w-7xl">
+            <StudioMarketsHub
+              orders={orders}
+              onOpenPosWithMarket={(marketId, marketName) => {
+                setActiveTab('pos');
+              }}
+              showToast={showToast}
+            />
+          </div>
+        )}
+
+        {/* Tab 6: POS REGISTER (Market & Studio Sales) */}
+        {activeTab === 'pos' && (
+          <div className="p-4 sm:p-6 flex-1 flex flex-col min-h-[600px]">
+            <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-xs flex-1 flex flex-col">
+              <MarketsRegisterManager onExit={() => setActiveTab('dashboard')} />
+            </div>
+          </div>
+        )}
+
+        {/* Tab 7: BOOKKEEPING & FISCAL TAX LEDGER (Firestore Single Source of Truth) */}
+        {activeTab === 'bookkeeping' && (
+          <div className="p-6 sm:p-8 max-w-7xl">
+            <BookkeepingLedger
+              records={bookkeepingRecords}
+              orders={orders}
+              materials={materials}
+              onDeleteRecord={handleDeleteBookkeepingRecord}
+              onAddRecord={handleAddBookkeepingRecord}
+              onUpdateRecord={handleUpdateBookkeepingRecord}
+              onReopenOrder={handleReopenOrder}
+              onRefresh={fetchStudioState}
+              showToast={showToast}
+            />
+          </div>
+        )}
+
+        {/* Tab 8: STUDIO SETTINGS HUB */}
+        {activeTab === 'settings' && (
+          <div className="p-6 sm:p-8 max-w-7xl">
+            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+              <StudioSettingsHub onClose={() => setActiveTab('dashboard')} />
+            </div>
+          </div>
+        )}
+
+        {/* Workspace Bottom Utility Footer */}
+        <footer className="mt-auto border-t border-[#1C1917]/10 bg-white/70 backdrop-blur-xs px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-3 text-stone-500 font-mono text-[11px]">
+            <span>Hook &amp; Chain Atelier &bull; Dallas 75219</span>
+            <span>&bull;</span>
+            <span className="text-[#008080] font-semibold">Active Session</span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-stone-200 rounded-lg text-stone-700 hover:border-stone-400 hover:bg-stone-50 transition-colors font-medium text-[11px]"
+            >
+              <ArrowLeft size={13} />
+              <span>Public Store</span>
+            </Link>
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[11px] font-medium bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+            >
+              <LogOut size={13} />
+              <span>Lock Studio Admin</span>
+            </button>
+          </div>
+        </footer>
+      </main>
+
+      {/* MODAL: ADD MATERIAL */}
+      {isAddMaterialModalOpen && (
+        <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+              <h3 className="font-serif font-bold text-lg text-stone-900">Add Raw Material to Matrix</h3>
+              <button
+                onClick={() => setIsAddMaterialModalOpen(false)}
+                className="text-stone-400 hover:text-stone-800 text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateMaterial} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Material Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={newMaterial.name}
+                  onChange={e => setNewMaterial({ ...newMaterial, name: e.target.value })}
+                  placeholder="e.g. Denim Blue T-Shirt Yarn"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Category</label>
+                  <select
+                    value={newMaterial.category}
+                    onChange={e => setNewMaterial({ ...newMaterial, category: e.target.value })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  >
+                    <option value="Yarn">Yarn</option>
+                    <option value="Hardware">Hardware</option>
+                    <option value="Chains & Straps">Chains &amp; Straps</option>
+                    <option value="Lining & Fabric">Lining &amp; Fabric</option>
+                    <option value="Packaging">Packaging</option>
+                    <option value="Accessories">Accessories</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Unit of Measure</label>
+                  <input
+                    type="text"
+                    value={newMaterial.unit}
+                    onChange={e => setNewMaterial({ ...newMaterial, unit: e.target.value })}
+                    placeholder="skein, pcs, yards"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  >
+                  </input>
+                </div>
+              </div>
+
+              {newMaterial.category === 'Yarn' && (
+                <div className="grid grid-cols-2 gap-3 p-3 bg-stone-50/80 rounded-xl border border-stone-200">
+                  <div>
+                    <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Yarn Brand / Mill</label>
+                    <input
+                      type="text"
+                      value={newMaterial.brand}
+                      onChange={e => setNewMaterial({ ...newMaterial, brand: e.target.value })}
+                      placeholder="e.g. Mooaske, YARFOFUN"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Color Swatch &amp; Hex</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={newMaterial.hex || '#008080'}
+                        onChange={e => setNewMaterial({ ...newMaterial, hex: e.target.value })}
+                        className="w-9 h-9 p-0.5 rounded-lg border border-stone-300 cursor-pointer shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={newMaterial.hex || '#008080'}
+                        onChange={e => setNewMaterial({ ...newMaterial, hex: e.target.value })}
+                        placeholder="#008080"
+                        className="w-full px-2.5 py-2 bg-white border border-stone-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#008080]"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Stock</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newMaterial.stock}
+                    onChange={e => setNewMaterial({ ...newMaterial, stock: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Unit Cost ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={newMaterial.unitCost}
+                    onChange={e => setNewMaterial({ ...newMaterial, unitCost: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Surcharge ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    value={newMaterial.retailSurcharge}
+                    onChange={e => setNewMaterial({ ...newMaterial, retailSurcharge: Number(e.target.value) })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+              </div>
+
+              {/* LIVE BAG ECONOMICS & MARGIN CALCULATOR */}
+              {newMaterial.category === 'Yarn' && (
+                <div className="p-3 bg-stone-100/70 rounded-xl border border-stone-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-stone-600 font-bold">
+                      Bag Economics &amp; Margin Simulator
+                    </span>
+                    <span className="text-[10px] font-mono text-[#008080] font-bold">
+                      ${Number(newMaterial.unitCost || 0).toFixed(2)}/skein &bull; +${Number(newMaterial.retailSurcharge || 0).toFixed(2)} tier
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    {/* Sam Clutch */}
+                    {(() => {
+                      const uCost = Number(newMaterial.unitCost) || 0;
+                      const surch = Number(newMaterial.retailSurcharge) || 0;
+                      const yarnCogs = 1.8 * uCost;
+                      const totalCogs = yarnCogs + 5.41;
+                      const retail = 80 + surch;
+                      const profit = retail - totalCogs;
+                      const margin = retail > 0 ? (profit / retail) * 100 : 0;
+                      return (
+                        <div className="bg-white p-2.5 rounded-lg border border-stone-200 shadow-2xs space-y-1">
+                          <div className="flex justify-between font-serif font-bold text-stone-900">
+                            <span>Sam Clutch</span>
+                            <span>${retail.toFixed(0)}</span>
+                          </div>
+                          <div className="flex justify-between text-stone-500 font-mono text-[10px]">
+                            <span>Yarn (1.8 sk):</span>
+                            <span>${yarnCogs.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between text-stone-500 font-mono text-[10px]">
+                            <span>Hardware (Frame):</span>
+                            <span>$5.41</span>
+                          </div>
+                          <div className="flex justify-between font-mono font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
+                            <span>Total COG:</span>
+                            <span>${totalCogs.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between font-mono font-bold text-[10px] pt-0.5">
+                            <span>Profit:</span>
+                            <span className={margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
+                              ${profit.toFixed(2)} ({margin.toFixed(0)}%)
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Chelsea */}
+                    {(() => {
+                      const uCost = Number(newMaterial.unitCost) || 0;
+                      const surch = Number(newMaterial.retailSurcharge) || 0;
+                      const yarnCogs = 2.8 * uCost;
+                      const totalCogs = yarnCogs + 8.50;
+                      const retail = 140 + surch;
+                      const profit = retail - totalCogs;
+                      const margin = retail > 0 ? (profit / retail) * 100 : 0;
+                      return (
+                        <div className="bg-white p-2.5 rounded-lg border border-stone-200 shadow-2xs space-y-1">
+                          <div className="flex justify-between font-serif font-bold text-stone-900">
+                            <span>Chelsea</span>
+                            <span>${retail.toFixed(0)}</span>
+                          </div>
+                          <div className="flex justify-between text-stone-500 font-mono text-[10px]">
+                            <span>Yarn (2.8 sk):</span>
+                            <span>${yarnCogs.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between text-stone-500 font-mono text-[10px]">
+                            <span>Hardware:</span>
+                            <span>$8.50</span>
+                          </div>
+                          <div className="flex justify-between font-mono font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
+                            <span>Total COG:</span>
+                            <span>${totalCogs.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between font-mono font-bold text-[10px] pt-0.5">
+                            <span>Profit:</span>
+                            <span className={margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
+                              ${profit.toFixed(2)} ({margin.toFixed(0)}%)
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Supplier Re-Order URL</label>
+                <input
+                  type="url"
+                  value={newMaterial.link}
+                  onChange={e => setNewMaterial({ ...newMaterial, link: e.target.value })}
+                  placeholder="https://amazon.com/dp/... or supplier shop link"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsAddMaterialModalOpen(false)}
+                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-medium transition-colors"
+                >
+                  Save Material
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Order Deletion Confirmation Modal */}
+      {orderToDelete && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-2 text-red-700">
+                <AlertCircle size={20} />
+                <h3 className="font-serif font-bold text-lg text-stone-900">Delete Order Permanently</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrderToDelete(null)}
+                className="text-stone-400 hover:text-stone-600 p-1"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 text-xs text-stone-600">
+              <p>
+                Are you sure you want to permanently delete order{' '}
+                <span className="font-mono font-bold text-stone-900">
+                  #{orderToDelete.id || orderToDelete.orderId}
+                </span>{' '}
+                ({orderToDelete.customerName || 'Patron'} &mdash; {orderToDelete.recipeName || orderToDelete.bagName || 'Heirloom Piece'})?
+              </p>
+              <p className="text-stone-500">
+                This will delete the record from the studio database and cloud Firestore. This action cannot be undone.
+              </p>
+
+              {(orderToDelete.bagId || orderToDelete.materialId || orderToDelete.tenderType === 'STUDIO_RESERVATION') && (
+                <div className="mt-3 p-3 bg-stone-50 border border-stone-200 rounded-xl">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={restoreInventoryOnDelete}
+                      onChange={(e) => setRestoreInventoryOnDelete(e.target.checked)}
+                      className="mt-0.5 rounded text-[#008080] focus:ring-[#008080]"
+                    />
+                    <div>
+                      <span className="font-semibold text-stone-800 block">
+                        Restore Ready-Made Bag Inventory (+1 Stock)
+                      </span>
+                      <span className="text-[11px] text-stone-500 block mt-0.5">
+                        Release the 1-of-1 piece ({orderToDelete.bagName || 'Reserved Bag'}) back to "Available" status in the boutique catalogue.
+                      </span>
+                    </div>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setOrderToDelete(null)}
+                disabled={isDeletingOrder}
+                className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteOrder}
+                disabled={isDeletingOrder}
+                className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2"
+              >
+                {isDeletingOrder ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    <span>Permanently Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Order Editing Minimal Modal */}
+      {isEditOrderModalOpen && editingOrder && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn max-h-[90vh] overflow-y-auto font-sans">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-2 text-stone-900">
+                <Edit3 size={18} className="text-[#008080]" />
+                <h3 className="font-serif font-bold text-lg">
+                  Edit Order #{editingOrder.id || editingOrder.orderId}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditOrderModalOpen(false);
+                  setEditingOrder(null);
+                }}
+                className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveOrderEdit} className="py-4 space-y-4 text-xs">
+              {/* Order Status & Delivery */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                    Order Status
+                  </label>
+                  <select
+                    value={editOrderForm.status}
+                    onChange={(e) => setEditOrderForm({ ...editOrderForm, status: e.target.value })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#008080]"
+                  >
+                    <option value="Placed">Placed</option>
+                    <option value="Crocheting">Crocheting</option>
+                    <option value="Delayed">Delayed / Hold</option>
+                    <option value="Shipped">Shipped</option>
+                    <option value="Pickup">Ready for Pickup</option>
+                    <option value="Completed">Completed &amp; Paid</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                    Delivery Method
+                  </label>
+                  <select
+                    value={editOrderForm.deliveryMethod}
+                    onChange={(e) => setEditOrderForm({ ...editOrderForm, deliveryMethod: e.target.value })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#008080]"
+                  >
+                    <option value="shipping">Standard Shipping</option>
+                    <option value="pickup">Studio Pickup (Oak Lawn 75219)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Shipping Details */}
+              <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold flex items-center gap-1.5">
+                  <Truck size={13} className="text-[#008080]" />
+                  <span>Shipping Details</span>
+                </div>
+                <div>
+                  <label className="block text-xs text-stone-800 font-semibold mb-1">Delivery Address</label>
+                  <textarea
+                    rows={2}
+                    value={editOrderForm.shippingAddress}
+                    onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingAddress: e.target.value })}
+                    placeholder="Street address, City, State, ZIP..."
+                    className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping Fee ($)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={editOrderForm.shippingFee}
+                      onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingFee: parseFloat(e.target.value) || 0 })}
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Tracking Number / Carrier</label>
+                    <input
+                      type="text"
+                      value={editOrderForm.trackingNumber}
+                      onChange={(e) => setEditOrderForm({ ...editOrderForm, trackingNumber: e.target.value })}
+                      placeholder="e.g. USPS 9400..."
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Customer Contact */}
+              <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold flex items-center gap-1.5">
+                  <Mail size={13} className="text-[#008080]" />
+                  <span>Customer &amp; Patron Information</span>
+                </div>
+                <div>
+                  <label className="block text-xs text-stone-800 font-semibold mb-1">Patron Name</label>
+                  <input
+                    type="text"
+                    value={editOrderForm.customerName}
+                    onChange={(e) => setEditOrderForm({ ...editOrderForm, customerName: e.target.value })}
+                    className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Email</label>
+                    <input
+                      type="email"
+                      value={editOrderForm.customerEmail}
+                      onChange={(e) => setEditOrderForm({ ...editOrderForm, customerEmail: e.target.value })}
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Phone</label>
+                    <input
+                      type="tel"
+                      value={editOrderForm.customerPhone}
+                      onChange={(e) => setEditOrderForm({ ...editOrderForm, customerPhone: e.target.value })}
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Model & Custom Pricing */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                    Total Amount ($)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={editOrderForm.customPrice}
+                    onChange={(e) => setEditOrderForm({ ...editOrderForm, customPrice: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                    Colorway / Yarn
+                  </label>
+                  <input
+                    type="text"
+                    value={editOrderForm.yarnColorName}
+                    onChange={(e) => setEditOrderForm({ ...editOrderForm, yarnColorName: e.target.value })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                  Atelier Notes / Instructions
+                </label>
+                <textarea
+                  rows={3}
+                  value={editOrderForm.notes}
+                  onChange={(e) => setEditOrderForm({ ...editOrderForm, notes: e.target.value })}
+                  placeholder="Special customization instructions, packaging requests..."
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditOrderModalOpen(false);
+                    setEditingOrder(null);
+                  }}
+                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingOrderEdit}
+                  className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingOrderEdit ? 'Saving to Firestore...' : 'Save Changes to Firestore'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Manual / Bespoke Order Creation Modal */}
+      {isManualOrderModalOpen && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 sm:p-7 shadow-2xl border border-stone-200 animate-fadeIn max-h-[92vh] overflow-y-auto font-sans">
+            <div className="flex items-center justify-between pb-3.5 border-b border-stone-100">
+              <div className="flex items-center gap-2.5 text-stone-900">
+                <div className="p-2 rounded-xl bg-teal-50 text-[#008080] border border-teal-100">
+                  <ShoppingBag size={18} />
+                </div>
+                <div>
+                  <h3 className="font-serif font-bold text-lg text-stone-900">
+                    Log Bespoke Client Order
+                  </h3>
+                  <p className="text-[11px] text-stone-500">Record a custom atelier commission, phone order, or direct bespoke sale.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsManualOrderModalOpen(false)}
+                className="text-stone-400 hover:text-stone-600 p-1.5 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateManualOrder} className="py-4 space-y-4 text-xs">
+              {/* Section 1: Customer Contact */}
+              <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
+                  <Mail size={13} className="text-[#008080]" />
+                  <span>1. Client Contact Details</span>
+                </div>
+                <div>
+                  <label className="block text-xs text-stone-800 font-semibold mb-1">
+                    Client Full Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={manualOrderForm.customerName}
+                    onChange={(e) => setManualOrderForm({ ...manualOrderForm, customerName: e.target.value })}
+                    placeholder="e.g. Maya Lin"
+                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      value={manualOrderForm.customerEmail}
+                      onChange={(e) => setManualOrderForm({ ...manualOrderForm, customerEmail: e.target.value })}
+                      placeholder="e.g. maya@example.com"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Phone Number</label>
+                    <input
+                      type="tel"
+                      value={manualOrderForm.customerPhone}
+                      onChange={(e) => setManualOrderForm({ ...manualOrderForm, customerPhone: e.target.value })}
+                      placeholder="e.g. (214) 555-0142"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Delivery Method */}
+              <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
+                  <Truck size={13} className="text-[#008080]" />
+                  <span>2. Delivery &amp; Fulfillment</span>
+                </div>
+                <div>
+                  <label className="block text-xs text-stone-800 font-semibold mb-1">Delivery Choice</label>
+                  <select
+                    value={manualOrderForm.deliveryMethod}
+                    onChange={(e) => setManualOrderForm({ ...manualOrderForm, deliveryMethod: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                  >
+                    <option value="pickup">Studio Pickup (Oak Lawn 75219)</option>
+                    <option value="shipping">Standard Shipping (Direct Carrier)</option>
+                  </select>
+                </div>
+                {manualOrderForm.deliveryMethod === 'shipping' && (
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping Destination</label>
+                    <textarea
+                      rows={2}
+                      value={manualOrderForm.shippingAddress}
+                      onChange={(e) => setManualOrderForm({ ...manualOrderForm, shippingAddress: e.target.value })}
+                      placeholder="Full street address, Apartment/Suite, City, State, ZIP..."
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Section 3: Bag Specifications */}
+              <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
+                  <Layers size={13} className="text-[#008080]" />
+                  <span>3. Bespoke Bag Specifications</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Base Silhouette</label>
+                    <select
+                      value={manualOrderForm.recipeName}
+                      onChange={(e) => {
+                        const sel = e.target.value;
+                        const match = recipes.find(r => r.name.toLowerCase() === sel.toLowerCase());
+                        const basePrice = match?.retailPrice || match?.yarnVariants?.[0]?.retailPrice || 80;
+                        const defVar = match?.yarnVariants?.[0]?.name || 'Regular';
+                        setManualOrderForm(prev => ({
+                          ...prev,
+                          recipeName: sel,
+                          customPrice: basePrice,
+                          depositAmount: basePrice,
+                          variationName: defVar
+                        }));
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    >
+                      {recipes.map((r) => (
+                        <option key={r.id || r.name} value={r.name}>
+                          {r.name} {r.retailPrice ? `($${r.retailPrice})` : ''}
+                        </option>
+                      ))}
+                      <option value="Custom Bespoke Bag">Custom Bespoke Bag</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">
+                      Proportion / Variation <span className="text-stone-400 font-normal">({currentRecipeVariants.length} from Recipe)</span>
+                    </label>
+                    <select
+                      value={manualOrderForm.variationName}
+                      onChange={(e) => {
+                        const varName = e.target.value;
+                        const currentRec = recipes.find(r => (r.name || '').toLowerCase() === (manualOrderForm.recipeName || '').toLowerCase());
+                        const matchedVar = currentRec?.yarnVariants?.find((v: any) => (v.name || '').toLowerCase() === varName.toLowerCase());
+                        const price = matchedVar?.retailPrice || currentRec?.retailPrice || manualOrderForm.customPrice;
+                        setManualOrderForm(prev => ({
+                          ...prev,
+                          variationName: varName,
+                          customPrice: price,
+                          depositAmount: price
+                        }));
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    >
+                      {currentRecipeVariants.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                      <option value="Custom Proportion">Custom Proportion</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">
+                      Fiber Colorway / Yarn <span className="text-stone-400 font-normal">({yarnMaterials.length} in Studio Catalog)</span>
+                    </label>
+                    <select
+                      value={manualOrderForm.yarnMaterialId || (yarnMaterials.find(y => (y.name || '').toLowerCase() === (manualOrderForm.yarnColorName || '').toLowerCase())?.id ?? '')}
+                      onChange={(e) => {
+                        const selectedId = e.target.value;
+                        const matchedYarn = yarnMaterials.find(y => String(y.id) === String(selectedId));
+                        setManualOrderForm(prev => ({
+                          ...prev,
+                          yarnMaterialId: selectedId,
+                          yarnColorName: matchedYarn ? (matchedYarn.color || matchedYarn.name) : prev.yarnColorName
+                        }));
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    >
+                      {yarnMaterials.length === 0 ? (
+                        <option value="">No yarn available in materials catalog</option>
+                      ) : (
+                        yarnMaterials.map((y) => (
+                          <option key={y.id} value={y.id}>
+                            {y.name}{y.color && y.color !== y.name ? ` (${y.color})` : ''} {y.brand ? `• ${y.brand}` : ''} {y.stock !== undefined ? `• ${y.stock} ${y.unit || 'skeins'} in stock` : ''}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    {(() => {
+                      const selectedY = yarnMaterials.find(y => String(y.id) === String(manualOrderForm.yarnMaterialId)) ||
+                                        yarnMaterials.find(y => (y.name || '').toLowerCase() === (manualOrderForm.yarnColorName || '').toLowerCase());
+                      if (!selectedY) return null;
+                      return (
+                        <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-stone-500">
+                          <span>Material ID: #{String(selectedY.id).slice(-6)}</span>
+                          <span className={Number(selectedY.stock || 0) > 0 ? 'text-emerald-700 font-bold' : 'text-amber-700 font-medium'}>
+                            {Number(selectedY.stock || 0) > 0 ? `✅ In Stock: ${selectedY.stock} ${selectedY.unit || 'skeins'}` : '⚠️ Low / 0 Stock'}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">
+                      Artisan Hardware <span className="text-stone-400 font-normal">({hardwareMaterials.length} in Studio Catalog)</span>
+                    </label>
+                    <select
+                      value={manualOrderForm.hardwareMaterialId || (manualOrderForm.hardwareColor === 'None' ? 'none' : (hardwareMaterials.find(h => (h.name || '').toLowerCase() === (manualOrderForm.hardwareColor || '').toLowerCase())?.id ?? 'none'))}
+                      onChange={(e) => {
+                        const selectedId = e.target.value;
+                        if (selectedId === 'none') {
+                          setManualOrderForm(prev => ({
+                            ...prev,
+                            hardwareMaterialId: 'none',
+                            hardwareColor: 'None'
+                          }));
+                        } else {
+                          const matchedHw = hardwareMaterials.find(h => String(h.id) === String(selectedId));
+                          setManualOrderForm(prev => ({
+                            ...prev,
+                            hardwareMaterialId: selectedId,
+                            hardwareColor: matchedHw ? matchedHw.name : prev.hardwareColor
+                          }));
+                        }
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    >
+                      <option value="none">None (All-Fiber Construction)</option>
+                      {hardwareMaterials.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name} {h.stock !== undefined ? `• Stock: ${h.stock}` : ''} {h.cost || h.unitCost ? `($${Number(h.cost || h.unitCost).toFixed(2)})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {(() => {
+                      if (manualOrderForm.hardwareMaterialId === 'none' || manualOrderForm.hardwareColor === 'None') {
+                        return (
+                          <div className="mt-1 text-[11px] font-mono text-stone-500">
+                            <span>Pure crochet structure (no metal accents)</span>
+                          </div>
+                        );
+                      }
+                      const selectedH = hardwareMaterials.find(h => String(h.id) === String(manualOrderForm.hardwareMaterialId)) ||
+                                        hardwareMaterials.find(h => (h.name || '').toLowerCase() === (manualOrderForm.hardwareColor || '').toLowerCase());
+                      if (!selectedH) return null;
+                      return (
+                        <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-stone-500">
+                          <span>Material ID: #{String(selectedH.id).slice(-6)}</span>
+                          <span className={Number(selectedH.stock || 0) > 0 ? 'text-emerald-700 font-bold' : 'text-amber-700 font-medium'}>
+                            {Number(selectedH.stock || 0) > 0 ? `✅ In Stock: ${selectedH.stock}` : '⚠️ Low / 0 Stock'}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 4: Financials & Workflow Stage */}
+              <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
+                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
+                  <CreditCard size={13} className="text-[#008080]" />
+                  <span>4. Financials &amp; Stage</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Total Price ($)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={manualOrderForm.customPrice}
+                      onChange={(e) => setManualOrderForm({ ...manualOrderForm, customPrice: parseFloat(e.target.value) || 0 })}
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-bold focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Deposit Paid ($)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={manualOrderForm.depositAmount}
+                      onChange={(e) => setManualOrderForm({ ...manualOrderForm, depositAmount: parseFloat(e.target.value) || 0 })}
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Initial Stage</label>
+                    <select
+                      value={manualOrderForm.status}
+                      onChange={(e) => setManualOrderForm({ ...manualOrderForm, status: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    >
+                      <option value="Placed">Placed (New Order)</option>
+                      <option value="Crocheting">Crocheting (In Crafting)</option>
+                      <option value="Completed">Completed &amp; Paid</option>
+                      <option value="Pickup">Ready for Pickup</option>
+                      <option value="Shipped">Shipped</option>
+                      <option value="Delayed">Delayed / Hold</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-stone-800 font-semibold mb-1">
+                    Atelier Notes / Instructions
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={manualOrderForm.notes}
+                    onChange={(e) => setManualOrderForm({ ...manualOrderForm, notes: e.target.value })}
+                    placeholder="Custom strap measurements, gift tags, client notes..."
+                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsManualOrderModalOpen(false)}
+                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingManualOrder}
+                  className="px-5 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isCreatingManualOrder ? (
+                    <>
+                      <RefreshCw size={13} className="animate-spin" />
+                      <span>Saving to Queue...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={14} />
+                      <span>Log Order to Queue</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

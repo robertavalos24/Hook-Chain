@@ -1,0 +1,97 @@
+/**
+ * Hook & Chain Cloudinary CDN & Asset Delivery Helper
+ * Resolves Cloudinary cloud name securely via Vite environment variable VITE_CLOUDINARY_CLOUD_NAME.
+ */
+
+export const CLOUDINARY_CLOUD_NAME = 
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_CLOUDINARY_CLOUD_NAME) || 
+  (typeof process !== 'undefined' && process.env?.VITE_CLOUDINARY_CLOUD_NAME) || 
+  'k8ue88kp';
+
+/**
+ * Injects Cloudinary transformations (f_auto,q_auto, sizing) into any Cloudinary URL or public ID.
+ * Delivers optimized modern formats (WebP/AVIF) with zero visual quality loss.
+ */
+export function optimizeCloudinaryUrl(urlOrPublicId: string, transforms = 'f_auto,q_auto'): string {
+  if (!urlOrPublicId) return '';
+  const clean = urlOrPublicId.trim();
+
+  // If it's an existing full Cloudinary delivery URL
+  if (clean.includes('res.cloudinary.com') && clean.includes('/image/upload/')) {
+    // Avoid double-injecting if transforms are already present
+    if (clean.includes('/image/upload/f_auto') || clean.includes('/image/upload/' + transforms)) {
+      return clean;
+    }
+    const uploadIndex = clean.indexOf('/image/upload/');
+    const prefix = clean.substring(0, uploadIndex + '/image/upload/'.length);
+    const suffix = clean.substring(uploadIndex + '/image/upload/'.length);
+
+    return `${prefix}${transforms}/${suffix}`;
+  }
+
+  // If it's another external URL or local path, return safe
+  if (clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('/')) {
+    return clean;
+  }
+
+  // Raw public ID
+  const cloud = CLOUDINARY_CLOUD_NAME;
+  return `https://res.cloudinary.com/${cloud}/image/upload/${transforms}/${clean.replace(/^\//, '')}`;
+}
+
+/**
+ * Builds a standardized Cloudinary CDN delivery URL with optional transforms.
+ */
+export function getCloudinaryImageUrl(publicIdOrUrl: string, transforms = 'f_auto,q_auto'): string {
+  return optimizeCloudinaryUrl(publicIdOrUrl, transforms);
+}
+
+export function isValidImageUrl(url: string): boolean {
+  if (!url) return false;
+  const clean = url.trim();
+  if (clean.startsWith('data:image/') || clean.includes(';base64,')) {
+    return false;
+  }
+  return clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('/');
+}
+
+export interface ImageValidationResult {
+  isValid: boolean;
+  errorMessage?: string;
+  sanitizedUrl?: string;
+}
+
+/**
+ * Strict atelier guardrail: Prohibits base64 images to prevent 5MB storage limit crashes.
+ * Enforces valid http://, https://, or Cloudinary URLs.
+ */
+export function validateDirectImageUrl(input: string, allowEmpty = true): ImageValidationResult {
+  if (!input || !input.trim()) {
+    if (allowEmpty) return { isValid: true, sanitizedUrl: '' };
+    return { isValid: false, errorMessage: 'Image URL is required.' };
+  }
+  const clean = input.trim();
+  if (clean.startsWith('data:image/') || clean.includes(';base64,')) {
+    return {
+      isValid: false,
+      errorMessage: 'Base64 image data is prohibited. Please paste a direct http://, https://, or Cloudinary image link to prevent storage crashes.'
+    };
+  }
+  if (clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('/')) {
+    return {
+      isValid: true,
+      sanitizedUrl: optimizeCloudinaryUrl(clean)
+    };
+  }
+  // Cloudinary public ID shorthand without spaces
+  if (!clean.includes(' ') && clean.length < 200 && !clean.includes('data:')) {
+    return {
+      isValid: true,
+      sanitizedUrl: getCloudinaryImageUrl(clean)
+    };
+  }
+  return {
+    isValid: false,
+    errorMessage: 'Invalid image format. Must be an http://, https://, or Cloudinary URL.'
+  };
+}

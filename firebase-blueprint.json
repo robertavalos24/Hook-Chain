@@ -329,6 +329,119 @@
       "required": [
         "id"
       ]
+    },
+    "commissionSteps": {
+      "title": "CommissionStep",
+      "description": "Configurable bespoke commission ordering stages and option matrices",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "order": {
+          "type": "number"
+        },
+        "selectionType": {
+          "type": "string"
+        },
+        "isRequired": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "waitlists": {
+      "title": "Waitlist",
+      "description": "Patron waitlist lead entries for disabled bespoke variations and bag options",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "variationName": {
+          "type": "string"
+        },
+        "customerEmail": {
+          "type": "string"
+        },
+        "timestamp": {
+          "type": "string"
+        },
+        "stepId": {
+          "type": "string"
+        },
+        "optionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "variationName",
+        "customerEmail",
+        "timestamp"
+      ]
+    },
+    "bookkeeping": {
+      "title": "Bookkeeping",
+      "description": "Ledger of charitable donations, retail sales, material COGS, and slow-fashion financial transactions",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "totalBill": {
+          "type": "number"
+        },
+        "eventName": {
+          "type": "string"
+        },
+        "itemName": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "retailValue": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "receiptStatus": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "date",
+        "amount"
+      ]
     }
   },
   "firestore": {

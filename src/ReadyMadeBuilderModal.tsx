@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useState, useMemo, useEffect } from 'react';
-import { X, Plus, Image as ImageIcon, Upload, Layers, ChevronDown, CheckCircle2 } from 'lucide-react';
+import { X, Plus, Image as ImageIcon, Upload, Layers, ChevronDown, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl, validateDirectImageUrl } from './utils/cloudinary';
 
 interface Material {
   id: string;
@@ -86,8 +87,6 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
   // Auto-generate listing title
   useEffect(() => {
-    fetch("/api/config/square").then(res=>res.json()).then(data=>{if(data.success) setSquareConfig(data)}).catch(e=>console.error(e));
-
     if (baseModel) {
       let title = baseModel;
       if (yarnId) {
@@ -166,6 +165,79 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
       return;
     }
 
+    const y = yarns.find(y => y.id === yarnId);
+    const hy = yarns.find(y => y.id === handleYarnId);
+
+    let baseSkeinQty = 2;
+    if (baseModel === "Chelsea Mini") baseSkeinQty = 2;
+    else if (baseModel === "Chelsea Double") baseSkeinQty = 4;
+    else if (baseModel === "Sam Clutch") baseSkeinQty = 2;
+    else if (baseModel === "Chelsea" || (baseModel && baseModel.toLowerCase().includes("chelsea"))) baseSkeinQty = 3;
+
+    const numBags = Number(stockQty) || 1;
+    const usedMaterials: any[] = [];
+    if (y) {
+      usedMaterials.push({
+        id: `yarn-${y.id}`,
+        materialId: y.id,
+        name: y.name,
+        quantity: baseSkeinQty * numBags,
+        unitCost: Number(y.cost || y.unitCost || 0),
+        unit: y.unit || "skeins",
+        category: "Yarn",
+        isYarn: true,
+        isRecipeDefault: true
+      });
+    }
+
+    if ((handleType === "top" || handleType === "shoulder") && hy) {
+      usedMaterials.push({
+        id: `handle-yarn-${hy.id}`,
+        materialId: hy.id,
+        name: hy.name,
+        quantity: 1 * numBags,
+        unitCost: Number(hy.cost || hy.unitCost || 0),
+        unit: hy.unit || "skeins",
+        category: "Yarn",
+        isYarn: true,
+        isRecipeDefault: false
+      });
+    }
+
+    addonIds.forEach(id => {
+      const a = rawMaterials.find(m => m.id === id);
+      if (a) {
+        usedMaterials.push({
+          id: `addon-${a.id}`,
+          materialId: a.id,
+          name: a.name,
+          quantity: 1 * numBags,
+          unitCost: Number(a.cost || a.unitCost || 0),
+          unit: a.unit || "pieces",
+          category: a.category || "Hardware",
+          isRecipeDefault: false
+        });
+      }
+    });
+
+    if (photoUrl && photoUrl.trim()) {
+      const check = validateDirectImageUrl(photoUrl);
+      if (!check.isValid) {
+        alert(check.errorMessage || "Base64 images are strictly prohibited to prevent memory crashes. Use an http://, https://, or Cloudinary URL.");
+        return;
+      }
+    }
+
+    for (const gUrl of galleryUrls) {
+      if (gUrl && gUrl.trim()) {
+        const check = validateDirectImageUrl(gUrl);
+        if (!check.isValid) {
+          alert(check.errorMessage || "Base64 images are strictly prohibited. Use an http://, https://, or Cloudinary URL.");
+          return;
+        }
+      }
+    }
+
     const finalBag = {
       id: `ready_made_${Date.now()}`,
       name: listingTitle,
@@ -179,10 +251,17 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
       handleColor: handleYarnId,
       unitCost: cogs,
       retailPrice: currentSalePrice,
-      stock: stockQty,
+      retailSurcharge: totalSurcharges,
+      stock: numBags,
       notes,
-      imageUrl: photoUrl || (galleryUrls.length > 0 ? galleryUrls[0] : undefined),
-      galleryImages: galleryUrls.filter(u => u.trim() !== "")
+      imageUrl: (photoUrl && photoUrl.trim()) ? validateDirectImageUrl(photoUrl).sanitizedUrl : (galleryUrls.length > 0 && galleryUrls[0].trim() ? validateDirectImageUrl(galleryUrls[0]).sanitizedUrl : undefined),
+      galleryImages: galleryUrls.filter(u => u.trim() !== "").map(u => validateDirectImageUrl(u).sanitizedUrl || u),
+      description: [
+        baseModel ? `Base Item: ${baseModel}` : "",
+        y ? `Color/Yarn: ${y.name}` : "",
+        notes ? `Notes: ${notes}` : ""
+      ].filter(Boolean).join("\n"),
+      usedMaterials
     };
 
     onAddBag(finalBag);
@@ -431,7 +510,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                     <ImageIcon size={14} className="text-stone-400" />
                     Main Photo URL (Cloudinary)
                   </label>
-                  <input type="text" value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} placeholder="https://res.cloudinary.com/..." className="w-full bg-stone-50 text-sm rounded-xl p-3 border border-stone-200" />
+                  <input type="text" value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} placeholder={`https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/... or image path`} className="w-full bg-stone-50 text-sm rounded-xl p-3 border border-stone-200" />
                 </div>
                 
                 <div>
@@ -446,7 +525,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                             const newUrls = [...galleryUrls];
                             newUrls[i] = e.target.value;
                             setGalleryUrls(newUrls);
-                         }} placeholder="https://res.cloudinary.com/..." className="flex-1 bg-stone-50 text-xs rounded-xl p-2.5 border border-stone-200 pr-10" />
+                         }} placeholder={`https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/...`} className="flex-1 bg-stone-50 text-xs rounded-xl p-2.5 border border-stone-200 pr-10" />
                          <button type="button" onClick={() => setGalleryUrls(galleryUrls.filter((_, idx) => idx !== i))} className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-stone-400 hover:text-red-500 bg-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity">
                            <X size={14}/>
                          </button>
@@ -596,23 +675,49 @@ if (typeof window !== "undefined") {
         container.remove();
       };
 
-      const handleAddBag = (bag: any) => {
-        // Save to hc_materials global inventory
+      const handleAddBag = async (bag: any) => {
+        // Save to hc_materials global inventory with atomic material deductions
         try {
           const raw = localStorage.getItem("hc_materials");
           const mats = raw ? JSON.parse(raw) : [];
-          mats.push(bag);
+
+          // 1. Atomically deduct required raw materials from inventory and Firestore
+          if (Array.isArray(bag.usedMaterials) && bag.usedMaterials.length > 0) {
+            for (const item of bag.usedMaterials) {
+              const mIdx = mats.findIndex((m: any) => m.id === item.materialId);
+              if (mIdx !== -1) {
+                const currentStock = Number(mats[mIdx].stock) || 0;
+                const newStock = Math.max(0, currentStock - Number(item.quantity || 0));
+                mats[mIdx].stock = newStock;
+
+                // Sync atomic deduction to Firestore via backend database sync
+                fetch("/api/db/sync", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    collection: "materials",
+                    id: item.materialId,
+                    data: { stock: newStock }
+                  })
+                }).catch(err => console.error("Firestore deduction sync error for " + item.materialId, err));
+              }
+            }
+          }
+
+          // 2. Add the finished ready-made bag to inventory
+          mats.unshift(bag);
           localStorage.setItem("hc_materials", JSON.stringify(mats));
           
-          // Trigger global refresh so React app updates the shop UI
-          window.dispatchEvent(new CustomEvent("hc_materials_updated", { detail: mats })); window.dispatchEvent(new Event("storage"));
-          
-          // Sync with live server database so customers see it
+          // 3. Sync finished bag with live server database & Firestore so customers see it
           fetch("/api/db/sync", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ collection: "materials", id: bag.id, data: bag })
           }).catch(err => console.error("Failed to sync ready made item", err));
+
+          // 4. Trigger global refresh so React app updates the shop UI and materials view
+          window.dispatchEvent(new CustomEvent("hc_materials_updated", { detail: mats }));
+          window.dispatchEvent(new Event("storage"));
           
         } catch (e) {
           console.error("Failed to save ready made bag", e);

@@ -1,0 +1,1053 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import appletConfig from '../../firebase-applet-config.json';
+import { 
+  initializeFirestore, 
+  getFirestore, 
+  setLogLevel,
+  collection, 
+  onSnapshot, 
+  query, 
+  doc, 
+  updateDoc, 
+  setDoc, 
+  deleteDoc,
+  getDocs, 
+  getDoc,
+  addDoc,
+  Unsubscribe 
+} from 'firebase/firestore';
+
+export { deleteDoc, doc, updateDoc, setDoc, getDoc, getDocs, addDoc, collection, query, onSnapshot };
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: null,
+      email: null,
+      emailVerified: null,
+      isAnonymous: null,
+      tenantId: null,
+      providerInfo: []
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+// Suppress internal Firestore gRPC stream disconnect warnings from logger
+try {
+  setLogLevel('error');
+} catch (_) {}
+
+export const firebaseConfig = {
+  apiKey: appletConfig.apiKey || "AIzaSyCh738YLFvp8EW2Nd1JGwOZIXoPuVHW-7I",
+  authDomain: appletConfig.authDomain || "gen-lang-client-0912438138.firebaseapp.com",
+  projectId: appletConfig.projectId || "gen-lang-client-0912438138",
+  storageBucket: appletConfig.storageBucket || "gen-lang-client-0912438138.firebasestorage.app",
+  messagingSenderId: appletConfig.messagingSenderId || "1015432370815",
+  appId: appletConfig.appId || "1:1015432370815:web:f1e561169aabc3f26dbd4a",
+  firestoreDatabaseId: appletConfig.firestoreDatabaseId || "ai-studio-hookandchain-6365ff2c-ba3b-4dcb-9bea-7a2afcd350e4",
+  measurementId: appletConfig.measurementId || "G-JT6QQ35SNN"
+};
+
+const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+
+// Initialize Firestore with experimentalForceLongPolling to prevent GrpcConnection Listen RST_STREAM drops in iframe/proxies
+export const db = (() => {
+  try {
+    return initializeFirestore(app, {
+      experimentalForceLongPolling: true,
+      ignoreUndefinedProperties: true
+    }, firebaseConfig.firestoreDatabaseId);
+  } catch (_) {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
+
+export interface ReadyMadeBag {
+  id: string;
+  name: string;
+  description?: string;
+  price: number;
+  stock: number;
+  Current_Stock?: number;
+  imageUrl?: string;
+  category?: string;
+  retailType?: string;
+  productType?: string;
+  dimensions?: string;
+  specs?: string;
+  phasedOut?: boolean;
+  status?: string;
+  usedMaterials?: any[];
+  [key: string]: any;
+}
+
+/**
+ * Universal atelier check for ready-made bag items
+ */
+export function isReadyMadeBag(data: any): boolean {
+  if (!data) return false;
+  const category = String(data.category || '').toLowerCase();
+  const retailType = String(data.retailType || '').toLowerCase();
+  const productType = String(data.productType || '').toLowerCase();
+  const unit = String(data.unit || '').toLowerCase();
+  return (
+    retailType === 'ready-made' ||
+    retailType === 'bag' ||
+    category.includes('ready-made') ||
+    category.includes('ready made') ||
+    productType === 'ready-made item' ||
+    unit === 'bags'
+  );
+}
+
+export function subscribeToReadyMadeBags(
+  onUpdate: (bags: ReadyMadeBag[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  try {
+    const materialsCol = collection(db, 'materials');
+    const unsubscribe = onSnapshot(
+      materialsCol,
+      (snapshot) => {
+        const items: ReadyMadeBag[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (isReadyMadeBag(data)) {
+            const rawPrice =
+              typeof data.retailPrice === 'number' && data.retailPrice > 0
+                ? data.retailPrice
+                : typeof data.price === 'number' && data.price > 0
+                ? data.price
+                : typeof data.retailSurcharge === 'number' && data.retailSurcharge > 0
+                ? data.retailSurcharge
+                : typeof data.retail_price === 'number' && data.retail_price > 0
+                ? data.retail_price
+                : 100;
+
+            const rawStock =
+              typeof data.Current_Stock === 'number'
+                ? data.Current_Stock
+                : typeof data.current_stock === 'number'
+                ? data.current_stock
+                : typeof data.CurrentStock === 'number'
+                ? data.CurrentStock
+                : typeof data.stock === 'number'
+                ? data.stock
+                : 0;
+
+            const isPhasedOut = Boolean(
+              data.phasedOut === true ||
+              data.status === 'Phased Out' ||
+              data.status === 'Archived' ||
+              rawStock <= 0
+            );
+
+            items.push({
+              ...data,
+              id: docSnap.id,
+              name: data.name || data.Name || data.title || 'Artisan Handcrafted Bag',
+              description: data.description || '',
+              price: rawPrice,
+              stock: rawStock,
+              Current_Stock: rawStock,
+              phasedOut: isPhasedOut,
+              status: data.status || (isPhasedOut ? 'Phased Out' : 'Available'),
+              imageUrl:
+                data.imageUrl ||
+                data.image ||
+                data.img ||
+                data.photoUrl ||
+                data.photo ||
+                data.coverImageOverride ||
+                '/Sam Clutch_beige.jpg',
+              category: data.category || 'Ready-Made Items',
+              retailType: data.retailType || 'ready-made',
+              specs: data.specs || data.dimensions,
+              usedMaterials: data.usedMaterials,
+            });
+          }
+        });
+
+        onUpdate(items);
+      },
+      (err) => {
+        if (err.message && err.message.includes('RST_STREAM')) {
+          console.debug('[Firestore] Transient stream reconnect for ready-made items.');
+          return;
+        }
+        console.warn('[Firestore] Ready-Made listener notification:', err.message);
+        if (onError) onError(err);
+        // Resilient fallback to server API if needed
+        fetch('/api/bags')
+          .then((res) => res.json())
+          .then((resData) => {
+            if (resData.success && Array.isArray(resData.data)) {
+              onUpdate(resData.data);
+            }
+          })
+          .catch((fetchErr) => console.error('Fallback fetch error:', fetchErr));
+      }
+    );
+
+    return unsubscribe;
+  } catch (err: any) {
+    console.warn('[Firestore] Subscription setup error:', err);
+    if (onError) onError(err);
+    // Initial fetch fallback
+    fetch('/api/bags')
+      .then((res) => res.json())
+      .then((resData) => {
+        if (resData.success && Array.isArray(resData.data)) {
+          onUpdate(resData.data);
+        }
+      })
+      .catch((fetchErr) => console.error('Fallback fetch error:', fetchErr));
+
+    return () => {};
+  }
+}
+
+/**
+ * Permanently removes a ready-made piece or material document directly from Firestore
+ */
+export async function deleteFirestoreMaterial(id: string): Promise<boolean> {
+  const path = `materials/${id}`;
+  try {
+    const docRef = doc(db, 'materials', id);
+    await deleteDoc(docRef);
+    try {
+      await deleteDoc(doc(db, 'bags', id));
+    } catch (_) {}
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to delete material/bag document ${id}:`, err);
+    handleFirestoreError(err, OperationType.DELETE, path);
+    throw err;
+  }
+}
+
+export const deleteFirestoreReadyMadePiece = deleteFirestoreMaterial;
+
+/**
+ * Permanently removes an order document directly from Firestore orders collection
+ */
+export async function deleteFirestoreOrder(orderId: string): Promise<boolean> {
+  const path = `orders/${orderId}`;
+  try {
+    const docRef = doc(db, 'orders', orderId);
+    await deleteDoc(docRef);
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to delete order document ${orderId}:`, err);
+    handleFirestoreError(err, OperationType.DELETE, path);
+    throw err;
+  }
+}
+
+/**
+ * Updates an order document directly in Firestore orders collection
+ */
+export async function updateFirestoreOrder(orderId: string, updates: Partial<FirestoreOrderRecord>): Promise<boolean> {
+  const path = `orders/${orderId}`;
+  try {
+    const docRef = doc(db, 'orders', orderId);
+    await updateDoc(docRef, {
+      ...updates,
+      updatedAt: new Date().toISOString()
+    });
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to update order document ${orderId}:`, err);
+    handleFirestoreError(err, OperationType.UPDATE, path);
+    throw err;
+  }
+}
+
+export interface FirestoreOrderRecord {
+  id: string;
+  orderNumber?: string;
+  orderId?: string;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  customerContact?: string;
+  status: string;
+  deliveryMethod?: 'shipping' | 'pickup' | string;
+  shippingFee?: number;
+  shippingAddress?: string;
+  recipeId?: string;
+  recipeName?: string;
+  model?: string;
+  yarnColorName?: string;
+  color?: string;
+  selectedColor?: string;
+  customPrice?: number;
+  totalPrice?: number;
+  amountPaid?: number;
+  totalAmount?: number;
+  retailPrice?: number;
+  notes?: string;
+  isReservation?: boolean;
+  isCheckoutHold?: boolean;
+  tenderType?: string;
+  source?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  [key: string]: any;
+}
+
+export function subscribeToOrders(
+  onUpdate: (orders: FirestoreOrderRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  try {
+    const ordersCol = collection(db, 'orders');
+    const unsubscribe = onSnapshot(
+      ordersCol,
+      (snapshot) => {
+        const items: FirestoreOrderRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          items.push({
+            id: docSnap.id,
+            orderId: data.orderId || docSnap.id,
+            status: data.status || 'Placed',
+            ...data
+          });
+        });
+        onUpdate(items);
+      },
+      (err) => {
+        if (err.message && err.message.includes('RST_STREAM')) {
+          console.debug('[Firestore] Transient stream reconnect for orders.');
+          return;
+        }
+        console.warn('[Firestore] Orders real-time listener notice:', err.message);
+        if (onError) onError(err);
+      }
+    );
+    return unsubscribe;
+  } catch (err: any) {
+    console.warn('[Firestore] Orders subscription setup error:', err);
+    if (onError) onError(err);
+    return () => {};
+  }
+}
+
+export async function updateOrderFirestoreStatus(orderId: string, newStatus: string): Promise<boolean> {
+  try {
+    const orderDocRef = doc(db, 'orders', orderId);
+    await updateDoc(orderDocRef, {
+      status: newStatus,
+      updatedAt: new Date().toISOString()
+    });
+
+    // Check if newStatus is a Paid state and trigger automated patron receipt
+    const normStatus = newStatus.toLowerCase().trim();
+    const isPaid = normStatus === 'paid' || normStatus === 'paid & complete' || normStatus === 'completed' || normStatus === 'paid in full';
+    if (isPaid) {
+      try {
+        const snap = await getDoc(orderDocRef);
+        if (snap.exists()) {
+          const ord = snap.data();
+          if (!ord.receiptDispatched && (ord.customerEmail || ord.customerContact)) {
+            await fetch('/api/orders/send-receipt', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ order: { id: orderId, ...ord, status: newStatus } })
+            });
+          }
+        }
+      } catch (receiptErr) {
+        console.warn('[Firestore Receipt Trigger Notice]', receiptErr);
+      }
+    }
+
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to update order status for ${orderId}:`, err);
+    // Also trigger server sync fallback
+    try {
+      await fetch('/api/db/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ collection: 'orders', id: orderId, data: { status: newStatus, updatedAt: new Date().toISOString() } })
+      });
+    } catch (syncErr) {
+      console.warn('Server fallback sync error:', syncErr);
+    }
+    return false;
+  }
+}
+
+export async function persistOrderToFirestore(order: FirestoreOrderRecord): Promise<boolean> {
+  try {
+    if (!order || !order.id) return false;
+    const orderDocRef = doc(db, 'orders', String(order.id));
+    await setDoc(orderDocRef, {
+      ...order,
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+    return true;
+  } catch (err: any) {
+    console.warn(`[Firestore] Order backup sync notice for ${order?.id}:`, err?.message);
+    return false;
+  }
+}
+
+export interface WaitlistRecord {
+  id?: string;
+  variationName: string;
+  customerEmail: string;
+  timestamp: string;
+  stepId?: string;
+  optionId?: string;
+}
+
+export async function addWaitlistEntry(entry: {
+  variationName: string;
+  customerEmail: string;
+  stepId?: string;
+  optionId?: string;
+}): Promise<boolean> {
+  const timestamp = new Date().toISOString();
+  const payload: WaitlistRecord = {
+    variationName: entry.variationName.trim(),
+    customerEmail: entry.customerEmail.trim().toLowerCase(),
+    timestamp,
+    stepId: entry.stepId,
+    optionId: entry.optionId
+  };
+
+  try {
+    const colRef = collection(db, 'waitlists');
+    await addDoc(colRef, payload);
+  } catch (err: any) {
+    console.warn('[Firestore Waitlist Notice]:', err?.message);
+  }
+
+  // Also sync to server endpoint for storage redundancy
+  try {
+    await fetch('/api/waitlists', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  } catch (apiErr) {
+    console.warn('[Waitlist Server API Notice]:', apiErr);
+  }
+
+  return true;
+}
+
+export function subscribeToWaitlists(
+  onUpdate: (waitlists: WaitlistRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  try {
+    const colRef = collection(db, 'waitlists');
+    return onSnapshot(
+      colRef,
+      (snapshot) => {
+        const items: WaitlistRecord[] = [];
+        snapshot.forEach((d) => {
+          items.push({ id: d.id, ...(d.data() as any) });
+        });
+        onUpdate(items);
+      },
+      (err) => {
+        if (err.message && err.message.includes('RST_STREAM')) {
+          console.debug('[Firestore] Transient stream reconnect for waitlists.');
+          return;
+        }
+        console.warn('[Firestore Waitlist Listener Notice]:', err.message);
+        if (onError) onError(err);
+      }
+    );
+  } catch (err: any) {
+    console.warn('[Firestore Waitlist Subscribe Error]:', err);
+    if (onError) onError(err);
+    return () => {};
+  }
+}
+
+/**
+ * Subscribes in real-time to the materials collection in Firestore
+ */
+export function subscribeToMaterials(
+  onUpdate: (materials: any[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  try {
+    const materialsCol = collection(db, 'materials');
+    return onSnapshot(
+      materialsCol,
+      (snapshot) => {
+        const items: any[] = [];
+        snapshot.forEach((docSnap) => {
+          items.push({
+            id: docSnap.id,
+            ...docSnap.data()
+          });
+        });
+        onUpdate(items);
+      },
+      (err) => {
+        if (err.message && err.message.includes('RST_STREAM')) {
+          console.debug('[Firestore] Transient stream reconnect for materials.');
+          return;
+        }
+        console.warn('[Firestore Materials Listener Notice]:', err.message);
+        if (onError) onError(err);
+      }
+    );
+  } catch (err: any) {
+    console.warn('[Firestore Materials Subscribe Error]:', err);
+    if (onError) onError(err);
+    return () => {};
+  }
+}
+
+/**
+ * Updates an existing material document directly in Firestore
+ */
+export async function updateFirestoreMaterial(id: string, updates: Record<string, any>): Promise<boolean> {
+  const path = `materials/${id}`;
+  try {
+    const docRef = doc(db, 'materials', id);
+    await updateDoc(docRef, {
+      ...updates,
+      updatedAt: new Date().toISOString()
+    });
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to update material ${id}:`, err);
+    handleFirestoreError(err, OperationType.UPDATE, path);
+    throw err;
+  }
+}
+
+/**
+ * Updates stock quantity directly in Firestore for a material or ready-made piece
+ */
+export async function updateFirestoreMaterialStock(id: string, newStock: number): Promise<boolean> {
+  const path = `materials/${id}`;
+  try {
+    const docRef = doc(db, 'materials', id);
+    const safeStock = Math.max(0, Number(newStock) || 0);
+    await updateDoc(docRef, {
+      stock: safeStock,
+      Current_Stock: safeStock,
+      updatedAt: new Date().toISOString()
+    });
+    try {
+      await updateDoc(doc(db, 'bags', id), {
+        stock: safeStock,
+        Current_Stock: safeStock,
+        updatedAt: new Date().toISOString()
+      });
+    } catch (_) {}
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to update stock for material ${id}:`, err);
+    handleFirestoreError(err, OperationType.UPDATE, path);
+    throw err;
+  }
+}
+
+/**
+ * Sanitize an object to ensure no `undefined` values are passed to Firestore
+ */
+export function sanitizeFirestoreData(obj: Record<string, any>): Record<string, any> {
+  const clean: Record<string, any> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) {
+      if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
+        clean[key] = sanitizeFirestoreData(value);
+      } else {
+        clean[key] = value;
+      }
+    }
+  }
+  return clean;
+}
+
+/**
+ * Updates phased-out and lifecycle status directly in Firestore for a ready-made piece
+ */
+export async function updateFirestoreReadyMadeStatus(
+  id: string,
+  phasedOut: boolean,
+  status: string,
+  stock?: number
+): Promise<boolean> {
+  const path = `materials/${id}`;
+  try {
+    const docRef = doc(db, 'materials', id);
+    const updates: Record<string, any> = {
+      phasedOut,
+      status,
+      updatedAt: new Date().toISOString()
+    };
+    if (typeof stock === 'number') {
+      updates.stock = stock;
+      updates.Current_Stock = stock;
+    }
+    await updateDoc(docRef, updates);
+    try {
+      await updateDoc(doc(db, 'bags', id), updates);
+    } catch (_) {}
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to update phased-out status for piece ${id}:`, err);
+    handleFirestoreError(err, OperationType.UPDATE, path);
+    throw err;
+  }
+}
+
+/**
+ * Persists or updates a material or ready-made item document directly in Firestore
+ */
+export async function setFirestoreMaterial(id: string, data: Record<string, any>): Promise<boolean> {
+  const path = `materials/${id}`;
+  try {
+    const docRef = doc(db, 'materials', id);
+    const cleanData = sanitizeFirestoreData(data);
+    await setDoc(docRef, {
+      ...cleanData,
+      id,
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to write material ${id}:`, err);
+    handleFirestoreError(err, OperationType.WRITE, path);
+    throw err;
+  }
+}
+
+export interface BookkeepingRecord {
+  id: string;
+  date: string;
+  createdAt?: string;
+  description?: string;
+  amount: number;
+  totalBill?: number;
+  eventName?: string;
+  itemName?: string;
+  quantity?: number;
+  retailValue?: number;
+  category?: 'donation' | 'expense' | 'sale' | 'market' | string;
+  type?: string;
+  receiptStatus?: string;
+  notes?: string;
+  [key: string]: any;
+}
+
+/**
+ * Subscribes in real-time to both bookkeeping and expenses collections in Firestore (single source of truth)
+ */
+export function subscribeToBookkeeping(
+  onUpdate: (records: BookkeepingRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  try {
+    const bkCol = collection(db, 'bookkeeping');
+    const expCol = collection(db, 'expenses');
+
+    let bkItems: BookkeepingRecord[] = [];
+    let expItems: BookkeepingRecord[] = [];
+
+    const pushCombined = () => {
+      const map = new Map<string, BookkeepingRecord>();
+      // 1. Add all studio expenses
+      expItems.forEach((item) => map.set(item.id, item));
+      // 2. Add/override direct bookkeeping records
+      bkItems.forEach((item) => map.set(item.id, item));
+
+      const combined = Array.from(map.values());
+      // Sort descending by date or createdAt
+      combined.sort((a, b) => {
+        const tA = new Date(a.date || a.createdAt || 0).getTime() || 0;
+        const tB = new Date(b.date || b.createdAt || 0).getTime() || 0;
+        return tB - tA;
+      });
+      onUpdate(combined);
+    };
+
+    const unsubBk = onSnapshot(
+      bkCol,
+      (snapshot) => {
+        const items: BookkeepingRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          items.push({
+            date: d.date || (d.createdAt ? d.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]),
+            amount: Number(d.amount ?? d.retailValue ?? d.totalBill ?? 0),
+            retailValue: Number(d.retailValue ?? d.amount ?? d.totalBill ?? 0),
+            totalBill: Number(d.totalBill ?? d.amount ?? d.retailValue ?? 0),
+            ...d,
+            id: docSnap.id
+          } as BookkeepingRecord);
+        });
+        bkItems = items;
+        pushCombined();
+      },
+      (err) => {
+        if (!err.message?.includes('RST_STREAM')) {
+          console.warn('[Firestore Bookkeeping Listener Notice]:', err.message);
+        }
+        if (onError) onError(err);
+      }
+    );
+
+    const unsubExp = onSnapshot(
+      expCol,
+      (snapshot) => {
+        const items: BookkeepingRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          const expenseCat = String(d.category || 'expense').toLowerCase();
+          const isDonation = expenseCat.includes('donation');
+          const normalizedCategory = isDonation ? 'donation' : 'expense';
+          const amt = Number(d.amount ?? d.cost ?? d.totalBill ?? d.retailValue ?? 0);
+
+          items.push({
+            id: docSnap.id,
+            date: d.date || (d.createdAt ? d.createdAt.split('T')[0] : '2026-08-25'),
+            createdAt: d.createdAt || (d.date ? `${d.date}T00:00:00.000Z` : undefined),
+            amount: amt,
+            retailValue: amt,
+            totalBill: amt,
+            category: normalizedCategory,
+            type: d.type || (isDonation ? 'donation' : 'expense'),
+            eventName: d.vendor || d.eventName || 'Atelier Expense',
+            itemName: d.description || d.itemName || (d.category ? `Studio ${d.category}` : 'Operational Supply'),
+            description: d.description || d.notes || '',
+            quantity: Number(d.quantity) || 1,
+            receiptStatus: d.receiptPhoto || d.receiptImage || d.receiptStatus ? 'Verified Receipt' : 'Logged',
+            notes: d.notes || (d.vendor ? `Vendor: ${d.vendor}` : ''),
+            vendor: d.vendor || '',
+            sourceType: 'expense',
+            ...d
+          } as BookkeepingRecord);
+        });
+        expItems = items;
+        pushCombined();
+      },
+      (err) => {
+        if (!err.message?.includes('RST_STREAM')) {
+          console.warn('[Firestore Expenses Listener Notice]:', err.message);
+        }
+      }
+    );
+
+    return () => {
+      unsubBk();
+      unsubExp();
+    };
+  } catch (err: any) {
+    console.warn('[Firestore Bookkeeping Subscribe Error]:', err);
+    if (onError) onError(err);
+    return () => {};
+  }
+}
+
+/**
+ * Permanently removes a bookkeeping, donation, or expense record from Firestore across target collections
+ */
+export async function deleteFirestoreBookkeepingRecord(id: string): Promise<boolean> {
+  const collections = ['bookkeeping', 'Bookkeeping', 'donations', 'Donations', 'expenses', 'Expenses'];
+  try {
+    await Promise.allSettled(
+      collections.map(col => deleteDoc(doc(db, col, id)))
+    );
+    return true;
+  } catch (err: any) {
+    console.warn(`[Firestore] Notice deleting record ${id}:`, err?.message || err);
+    return true;
+  }
+}
+
+/**
+ * Updates a bookkeeping record in Firestore
+ */
+export async function updateFirestoreBookkeepingRecord(id: string, updates: Partial<BookkeepingRecord>): Promise<boolean> {
+  const cleanUpdates: any = { ...updates };
+  if (cleanUpdates.amount !== undefined) cleanUpdates.amount = Number(cleanUpdates.amount) || 0;
+  if (cleanUpdates.retailValue !== undefined) cleanUpdates.retailValue = Number(cleanUpdates.retailValue) || 0;
+  if (cleanUpdates.quantity !== undefined) cleanUpdates.quantity = Number(cleanUpdates.quantity) || 1;
+  cleanUpdates.updatedAt = new Date().toISOString();
+
+  try {
+    const docRef = doc(db, 'bookkeeping', id);
+    await updateDoc(docRef, cleanUpdates);
+    return true;
+  } catch (err: any) {
+    try {
+      const expDocRef = doc(db, 'expenses', id);
+      await updateDoc(expDocRef, cleanUpdates);
+      return true;
+    } catch (expErr: any) {
+      console.error(`[Firestore] Failed to update bookkeeping/expense record ${id}:`, expErr);
+      handleFirestoreError(expErr, OperationType.UPDATE, `expenses/${id}`);
+      throw expErr;
+    }
+  }
+}
+
+/**
+ * Adds or updates a bookkeeping record in Firestore
+ */
+export async function addFirestoreBookkeepingRecord(record: Partial<BookkeepingRecord>): Promise<string> {
+  const path = 'bookkeeping';
+  try {
+    const id = record.id || `bk_${Date.now()}`;
+    const timestamp = new Date().toISOString();
+    const docRef = doc(db, 'bookkeeping', id);
+    const payload = {
+      ...record,
+      id,
+      createdAt: record.createdAt || timestamp,
+      date: record.date || timestamp.split('T')[0],
+      amount: Number(record.amount ?? record.retailValue ?? 0),
+      quantity: Number(record.quantity ?? 1),
+      category: record.category || 'expense',
+      receiptStatus: record.receiptStatus || 'Completed'
+    };
+    await setDoc(docRef, payload, { merge: true });
+    return id;
+  } catch (err: any) {
+    console.error('[Firestore] Failed to add bookkeeping record:', err);
+    handleFirestoreError(err, OperationType.WRITE, path);
+    throw err;
+  }
+}
+
+/**
+ * Subscribes in real-time to the recipes collection in Firestore (single source of truth)
+ */
+export function subscribeToRecipes(
+  onUpdate: (recipes: any[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  try {
+    const recCol = collection(db, 'recipes');
+    return onSnapshot(
+      recCol,
+      (snapshot) => {
+        const items: any[] = [];
+        snapshot.forEach((doc) => {
+          items.push({
+            id: doc.id,
+            ...doc.data(),
+          });
+        });
+        onUpdate(items);
+      },
+      (err) => {
+        if (err.message && (err.message.includes('channel') || err.message.includes('backend'))) {
+          console.debug('[Firestore] Transient stream reconnect for recipes.');
+          return;
+        }
+        console.warn('[Firestore Recipes Listener Notice]:', err.message);
+        if (onError) onError(err);
+      }
+    );
+  } catch (err: any) {
+    console.warn('[Firestore Recipes Subscribe Error]:', err);
+    return () => {};
+  }
+}
+
+/**
+ * Adds or updates a recipe in Firestore
+ */
+export async function updateFirestoreRecipe(id: string, data: any): Promise<boolean> {
+  const path = `recipes/${id}`;
+  try {
+    const docRef = doc(db, 'recipes', id);
+    await setDoc(
+      docRef,
+      {
+        ...data,
+        id,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to update recipe ${id}:`, err);
+    handleFirestoreError(err, OperationType.WRITE, path);
+    throw err;
+  }
+}
+
+/**
+ * Permanently removes a recipe from Firestore
+ */
+export async function deleteFirestoreRecipe(id: string): Promise<boolean> {
+  const path = `recipes/${id}`;
+  try {
+    const docRef = doc(db, 'recipes', id);
+    await deleteDoc(docRef);
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to delete recipe ${id}:`, err);
+    handleFirestoreError(err, OperationType.DELETE, path);
+    throw err;
+  }
+}
+
+export interface StudioMarket {
+  id: string;
+  name: string;
+  status: 'upcoming' | 'active' | 'past';
+  startDate?: string;
+  endDate?: string;
+  datesDescription?: string;
+  venueAddress?: string;
+  boothFee?: number;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/**
+ * Subscribes in real-time to the markets collection in Firestore (single source of truth)
+ */
+export function subscribeToMarkets(
+  onUpdate: (markets: StudioMarket[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  try {
+    const mktCol = collection(db, 'markets');
+    return onSnapshot(
+      mktCol,
+      (snapshot) => {
+        const items: StudioMarket[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          items.push({
+            id: docSnap.id,
+            name: d.name || 'Artisan Market',
+            status: d.status || 'upcoming',
+            startDate: d.startDate || '',
+            endDate: d.endDate || '',
+            datesDescription: d.datesDescription || '',
+            venueAddress: d.venueAddress || '',
+            boothFee: Number(d.boothFee) || 0,
+            notes: d.notes || '',
+            createdAt: d.createdAt || '',
+            updatedAt: d.updatedAt || ''
+          });
+        });
+        onUpdate(items);
+      },
+      (err) => {
+        console.warn('[Firestore Markets Listener Notice]:', err.message);
+        if (onError) onError(err);
+      }
+    );
+  } catch (err: any) {
+    console.warn('[Firestore Markets Subscribe Error]:', err);
+    return () => {};
+  }
+}
+
+/**
+ * Adds or updates a market in Firestore
+ */
+export async function addFirestoreMarket(data: Partial<StudioMarket>): Promise<string> {
+  const path = 'markets';
+  try {
+    const id = data.id || `mkt_${Date.now()}`;
+    const docRef = doc(db, 'markets', id);
+    const timestamp = new Date().toISOString();
+    const cleanData = sanitizeFirestoreData({
+      ...data,
+      id,
+      name: (data.name || 'New Market').trim(),
+      status: data.status || 'upcoming',
+      boothFee: Number(data.boothFee) || 0,
+      createdAt: data.createdAt || timestamp,
+      updatedAt: timestamp
+    });
+    await setDoc(docRef, cleanData, { merge: true });
+    return id;
+  } catch (err: any) {
+    console.error('[Firestore] Failed to add market:', err);
+    handleFirestoreError(err, OperationType.WRITE, path);
+    throw err;
+  }
+}
+
+/**
+ * Updates a market in Firestore
+ */
+export async function updateFirestoreMarket(id: string, updates: Partial<StudioMarket>): Promise<boolean> {
+  const path = `markets/${id}`;
+  try {
+    const docRef = doc(db, 'markets', id);
+    const cleanUpdates = sanitizeFirestoreData({
+      ...updates,
+      updatedAt: new Date().toISOString()
+    });
+    await updateDoc(docRef, cleanUpdates);
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to update market ${id}:`, err);
+    handleFirestoreError(err, OperationType.UPDATE, path);
+    throw err;
+  }
+}
+
+/**
+ * Deletes a market from Firestore
+ */
+export async function deleteFirestoreMarket(id: string): Promise<boolean> {
+  const path = `markets/${id}`;
+  try {
+    const docRef = doc(db, 'markets', id);
+    await deleteDoc(docRef);
+    return true;
+  } catch (err: any) {
+    console.error(`[Firestore] Failed to delete market ${id}:`, err);
+    handleFirestoreError(err, OperationType.DELETE, path);
+    throw err;
+  }
+}
+
+

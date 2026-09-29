@@ -66,13 +66,13 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
     hideLockButtons();
     const interval = setInterval(hideLockButtons, 2000);
 
-    // B. Primary: 3-Click Logo Trigger
+    // B. Primary: 3-Click Logo Trigger (Strictly header logo element)
     let logoClicks = 0;
     let logoTimer: any = null;
     const handleDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (!target) return;
-      const logoEl = target.closest("header img, .hc-logo, [data-logo], a[href='#custom'], a[href='#'], h1");
+      const logoEl = target.closest('[data-studio-logo="true"], header a[href="/home"], header a[href="/"]');
       if (logoEl) {
         logoClicks++;
         clearTimeout(logoTimer);
@@ -89,27 +89,6 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
           }
         }
       }
-    };
-
-    // C. Secondary: Footer Long-Press (2 seconds)
-    let footerPressTimer: any = null;
-    const handleFooterDown = (e: Event) => {
-      const target = e.target as HTMLElement;
-      if (!target) return;
-      const isFooter = target.closest("footer");
-      const text = target.innerText || target.textContent || "";
-      if (isFooter && (text.includes("Hook & Chain") || text.includes("©"))) {
-        footerPressTimer = setTimeout(() => {
-          if ((window as any).__triggerAdminLogin) {
-            (window as any).__triggerAdminLogin();
-          } else {
-            window.location.hash = "#admin";
-          }
-        }, 2000);
-      }
-    };
-    const handleFooterUp = () => {
-      clearTimeout(footerPressTimer);
     };
 
     // D. Direct URL Hash & Search Query Listener (#admin, #studio, #pos, #register, ?mode=pos, ?mode=register)
@@ -132,10 +111,6 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
     };
 
     document.addEventListener("click", handleDocumentClick);
-    document.addEventListener("mousedown", handleFooterDown);
-    document.addEventListener("mouseup", handleFooterUp);
-    document.addEventListener("touchstart", handleFooterDown);
-    document.addEventListener("touchend", handleFooterUp);
     window.addEventListener("hashchange", handleHashCheck);
 
     handleHashCheck();
@@ -143,10 +118,6 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
     return () => {
       clearInterval(interval);
       document.removeEventListener("click", handleDocumentClick);
-      document.removeEventListener("mousedown", handleFooterDown);
-      document.removeEventListener("mouseup", handleFooterUp);
-      document.removeEventListener("touchstart", handleFooterDown);
-      document.removeEventListener("touchend", handleFooterUp);
       window.removeEventListener("hashchange", handleHashCheck);
     };
   }, []);
@@ -226,6 +197,12 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
       console.warn("Failed to schedule drop: " + err.message);
     }
   };
+
+  const isAdminAuthenticated = typeof window !== "undefined" && sessionStorage.getItem("hc_admin_auth") === "true";
+  const isProduction = isLiveDomain || (typeof window !== "undefined" && window.location.hostname.includes("hookandchain.co"));
+  if (isProduction || !isAdminAuthenticated) {
+    return null;
+  }
 
   return (
     <>

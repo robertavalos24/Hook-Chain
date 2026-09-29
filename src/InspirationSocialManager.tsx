@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useState, useEffect } from "react";
 import * as ReactDOM from "react-dom/client";
+import { validateDirectImageUrl } from "./utils/cloudinary";
 
 export interface InspirationPost {
   id: string;
@@ -108,10 +109,16 @@ export const InspirationSocialManager: React.FC = () => {
     e.preventDefault();
     if (!manualImageUrl.trim()) return;
 
+    const imgCheck = validateDirectImageUrl(manualImageUrl);
+    if (!imgCheck.isValid) {
+      showToast(imgCheck.errorMessage || "Base64 images are strictly prohibited. Use an http://, https://, or Cloudinary URL.");
+      return;
+    }
+
     const newPost: InspirationPost = {
       id: `insp_${Date.now()}`,
-      url: manualImageUrl.trim(),
-      imageUrl: manualImageUrl.trim(),
+      url: imgCheck.sanitizedUrl || manualImageUrl.trim(),
+      imageUrl: imgCheck.sanitizedUrl || manualImageUrl.trim(),
       caption: manualCaption.trim() || "Artisan Lookbook Inspiration",
       platform: "custom",
       createdAt: new Date().toISOString()

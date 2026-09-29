@@ -1,19 +1,6 @@
 import * as React from 'react';
 import { useState, useMemo } from "react";
 import * as ReactDOM from "react-dom/client";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  Cell,
-  PieChart,
-  Pie,
-  Legend
-} from "recharts";
 
 export interface OrderItem {
   id: string;
@@ -42,16 +29,12 @@ export interface OrderStatusDashboardProps {
 }
 
 export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }: OrderStatusDashboardProps) {
-  const [activeTab, setActiveTab] = useState<"bar" | "pie">("bar");
   const [selectedStage, setSelectedStage] = useState<string | null>(null);
-  const [demoOrders, setDemoOrders] = useState<OrderItem[] | null>(null);
 
-  // Effective orders: either props orders or demo orders if user opted in when empty
+  // Effective orders strictly from live atelier registry
   const currentOrders = useMemo(() => {
-    if (orders && orders.length > 0) return orders;
-    if (demoOrders && demoOrders.length > 0) return demoOrders;
     return orders || [];
-  }, [orders, demoOrders]);
+  }, [orders]);
 
   // Categorize order into one of the key studio stages
   const getOrderStage = (order: OrderItem): "Crocheting" | "Shipped" | "Pickup" | "Placed" | "Delayed" => {
@@ -184,110 +167,6 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
     return stageStats[selectedStage]?.orders || [];
   }, [currentOrders, selectedStage, stageStats]);
 
-  // Demo sample loader
-  const handleLoadDemo = () => {
-    const today = new Date().toISOString().split("T")[0];
-    const demos: OrderItem[] = [
-      {
-        id: "demo-ord-1",
-        customerName: "Elena Rostova",
-        customerContact: "elena@example.com",
-        status: "Crocheting",
-        deliveryMethod: "shipping",
-        yarnColorName: "Toffee Cream Tweed",
-        customPrice: 165,
-        date: today,
-        notes: "Chelsea Tote with brass rings"
-      },
-      {
-        id: "demo-ord-2",
-        customerName: "Marcus Vance",
-        customerContact: "(415) 555-0192",
-        status: "Crocheting",
-        deliveryMethod: "pickup",
-        yarnColorName: "Oatmeal Chenille",
-        customPrice: 140,
-        date: today,
-        notes: "Studio hand-off requested Friday"
-      },
-      {
-        id: "demo-ord-3",
-        customerName: "Sophia Lin",
-        customerContact: "sophia@designer.io",
-        status: "Paid & Complete",
-        deliveryMethod: "shipping",
-        yarnColorName: "Natural Ecru",
-        customPrice: 185,
-        date: today,
-        shippingFee: 10,
-        notes: "Shipped via Priority Mail with tracking"
-      },
-      {
-        id: "demo-ord-4",
-        customerName: "Camila Ortiz",
-        customerContact: "camila@artisan.co",
-        status: "Paid & Complete",
-        deliveryMethod: "shipping",
-        yarnColorName: "Charcoal Luxe",
-        customPrice: 155,
-        date: today,
-        shippingFee: 10,
-        notes: "Fulfilled and package in transit"
-      },
-      {
-        id: "demo-ord-5",
-        customerName: "Brianna Taylor",
-        customerContact: "brianna@gmail.com",
-        status: "Paid & Complete",
-        deliveryMethod: "pickup",
-        yarnColorName: "Blush Mauve",
-        customPrice: 120,
-        date: today,
-        notes: "Collected at Studio door"
-      },
-      {
-        id: "demo-ord-6",
-        customerName: "Hannah Kim",
-        customerContact: "hannah@kimstudio.org",
-        status: "Unpaid & Complete",
-        deliveryMethod: "pickup",
-        yarnColorName: "Sage Velvet",
-        customPrice: 135,
-        isReservation: true,
-        date: today,
-        notes: "Ready on pickup shelf"
-      },
-      {
-        id: "demo-ord-7",
-        customerName: "Jordan Bailey",
-        customerContact: "jordan@bailey.me",
-        status: "Placed",
-        deliveryMethod: "shipping",
-        yarnColorName: "Midnight Navy",
-        customPrice: 175,
-        date: today,
-        notes: "New commission request"
-      },
-      {
-        id: "demo-ord-8",
-        customerName: "Derek Chen",
-        customerContact: "derek@studio.com",
-        status: "Delayed",
-        deliveryMethod: "shipping",
-        yarnColorName: "Copper Chunky Cotton",
-        customPrice: 150,
-        date: today,
-        notes: "Awaiting yarn dye lot replenishment"
-      }
-    ];
-    setDemoOrders(demos);
-  };
-
-  const handleClearDemo = () => {
-    setDemoOrders(null);
-    setSelectedStage(null);
-  };
-
   return (
     <div id="order-status-dashboard" className="bg-white rounded-2xl border border-stone-200 shadow-2xs p-5 sm:p-6 mb-8 transition-all">
       {/* Header Bar */}
@@ -303,42 +182,14 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-900 border border-amber-200/80">
               {totalOrdersCount} Total {totalOrdersCount === 1 ? "Order" : "Orders"}
             </span>
-            {demoOrders && (
-              <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-purple-50 text-purple-700 border border-purple-200">
-                Preview Mode
-              </span>
-            )}
           </div>
           <p className="text-xs text-stone-500 mt-1">
             Visual breakdown of orders across production stages: Crocheting on hook, Shipped dispatch, and Local Studio Pickup.
           </p>
         </div>
 
-        {/* View Toggles & Actions */}
-        <div className="flex items-center gap-2 self-start md:self-auto shrink-0 flex-wrap">
-          <div className="inline-flex items-center p-1 bg-stone-100 rounded-xl border border-stone-200 text-xs font-semibold">
-            <button
-              onClick={() => setActiveTab("bar")}
-              className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                activeTab === "bar"
-                  ? "bg-white text-stone-900 shadow-2xs font-bold"
-                  : "text-stone-500 hover:text-stone-800"
-              }`}
-            >
-              📊 Bar Chart
-            </button>
-            <button
-              onClick={() => setActiveTab("pie")}
-              className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                activeTab === "pie"
-                  ? "bg-white text-stone-900 shadow-2xs font-bold"
-                  : "text-stone-500 hover:text-stone-800"
-              }`}
-            >
-              🍩 Distribution
-            </button>
-          </div>
-
+        {/* Navigation Action */}
+        <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
           {onNavigate && (
             <button
               onClick={() => onNavigate("orders")}
@@ -416,182 +267,34 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
         })}
       </div>
 
-      {/* Recharts Visual Section */}
-      <div className="bg-stone-50/70 border border-stone-200/60 rounded-xl p-4 mb-4">
-        {totalOrdersCount === 0 ? (
-          <div className="py-12 px-4 text-center">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center text-xl mb-3 border border-amber-200/60">
-              📊
-            </div>
-            <h4 className="text-sm font-bold text-stone-800">No Studio Orders Logged Yet</h4>
-            <p className="text-xs text-stone-500 max-w-md mx-auto mt-1 mb-4">
-              When client orders are created or purchased, this dashboard tracks stage volumes like Crocheting on hook, Shipped transit, and Local Pickup.
-            </p>
-            <div className="flex items-center justify-center gap-2 flex-wrap">
+      {/* Empty State Banner if no orders */}
+      {totalOrdersCount === 0 && (
+        <div className="py-10 px-4 text-center bg-stone-50/70 border border-stone-200/60 rounded-xl my-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-[#FAF8F5] text-stone-700 flex items-center justify-center text-xl mb-3 border border-stone-200">
+            🧶
+          </div>
+          <h4 className="text-sm font-serif font-bold text-[#1C1917]">No active commissions logged in the atelier registry.</h4>
+          <p className="text-xs text-stone-500 max-w-md mx-auto mt-1 mb-4 font-sans leading-relaxed">
+            Client orders, bespoke made-to-order commissions, and studio hand-offs will automatically populate in this fulfillment pipeline upon confirmation.
+          </p>
+          <div className="flex items-center justify-center gap-3 flex-wrap">
+            <a
+              href="/commission"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1C1917] hover:bg-stone-800 text-[#FAF8F5] text-xs font-medium tracking-wide transition-colors cursor-pointer shadow-2xs"
+            >
+              Commission a Bespoke Piece
+            </a>
+            {onNavigate && (
               <button
-                onClick={handleLoadDemo}
-                className="px-3.5 py-1.5 rounded-xl bg-amber-900 hover:bg-amber-950 text-white text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                onClick={() => onNavigate("orders")}
+                className="px-4 py-2 rounded-xl bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 text-xs font-medium transition-colors cursor-pointer"
               >
-                Load Sample Orders Preview
+                Manage Studio Log
               </button>
-              {onNavigate && (
-                <button
-                  onClick={() => onNavigate("orders")}
-                  className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-700 border border-stone-200 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  Create New Order
-                </button>
-              )}
-            </div>
+            )}
           </div>
-        ) : activeTab === "bar" ? (
-          <div className="h-64 sm:h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={chartData}
-                margin={{ top: 15, right: 15, left: -20, bottom: 25 }}
-                onClick={(data: any) => {
-                  if (data && data.activePayload && data.activePayload[0]) {
-                    const stage = data.activePayload[0].payload.stage;
-                    setSelectedStage(prev => prev === stage ? null : stage);
-                  }
-                }}
-              >
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E7E5E4" />
-                <XAxis
-                  dataKey="displayName"
-                  tickLine={false}
-                  axisLine={{ stroke: "#D6D3D1" }}
-                  tick={{ fill: "#44403C", fontSize: 12, fontWeight: 600 }}
-                  interval={0}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  tickLine={false}
-                  axisLine={{ stroke: "#D6D3D1" }}
-                  tick={{ fill: "#78716C", fontSize: 11 }}
-                />
-                <Tooltip
-                  cursor={{ fill: "rgba(231, 229, 228, 0.45)" }}
-                  content={({ active, payload }) => {
-                    if (!active || !payload || !payload.length) return null;
-                    const item = payload[0].payload;
-                    return (
-                      <div className="bg-stone-900 text-white p-3 rounded-xl shadow-xl border border-stone-800 text-xs min-w-[170px]">
-                        <div className="flex items-center justify-between gap-2 font-bold mb-1 border-b border-stone-800 pb-1.5">
-                          <span className="flex items-center gap-1.5">
-                            <span>{item.icon}</span>
-                            <span className="text-amber-200 font-serif text-sm">{item.displayName}</span>
-                          </span>
-                          <span className="px-1.5 py-0.2 rounded text-[10px] bg-stone-800 text-stone-300 font-mono">
-                            {item.count} {item.count === 1 ? "order" : "orders"}
-                          </span>
-                        </div>
-                        <div className="text-stone-300 text-[11px] mt-1 flex justify-between">
-                          <span>Stage Value:</span>
-                          <span className="font-mono font-bold text-white">${item.totalValue.toFixed(2)}</span>
-                        </div>
-                        <div className="text-stone-400 text-[10px] mt-1 italic">
-                          {item.desc}
-                        </div>
-                        <div className="mt-2 text-[9px] text-amber-300/80 uppercase font-semibold tracking-wider">
-                          Click to filter orders below
-                        </div>
-                      </div>
-                    );
-                  }}
-                />
-                <Bar dataKey="count" radius={[8, 8, 0, 0]} maxBarSize={60}>
-                  {chartData.map((entry, idx) => (
-                    <Cell
-                      key={`bar-${idx}`}
-                      fill={entry.color}
-                      opacity={selectedStage && selectedStage !== entry.stage ? 0.3 : 1}
-                      className="cursor-pointer transition-opacity"
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <div className="h-64 sm:h-72 w-full flex flex-col sm:flex-row items-center justify-center gap-6">
-            <div className="w-full sm:w-1/2 h-full flex items-center justify-center">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={chartData.filter(d => d.count > 0)}
-                    dataKey="count"
-                    nameKey="displayName"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={85}
-                    paddingAngle={3}
-                    onClick={(entry: any) => {
-                      if (entry && entry.stage) {
-                        setSelectedStage(prev => prev === entry.stage ? null : entry.stage);
-                      }
-                    }}
-                  >
-                    {chartData.filter(d => d.count > 0).map((entry, index) => (
-                      <Cell
-                        key={`pie-${index}`}
-                        fill={entry.color}
-                        opacity={selectedStage && selectedStage !== entry.stage ? 0.3 : 1}
-                        className="cursor-pointer transition-opacity"
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    content={({ active, payload }) => {
-                      if (!active || !payload || !payload.length) return null;
-                      const item = payload[0].payload;
-                      return (
-                        <div className="bg-stone-900 text-white p-2.5 rounded-xl shadow-xl border border-stone-800 text-xs">
-                          <div className="flex items-center gap-1.5 font-bold">
-                            <span>{item.icon}</span>
-                            <span>{item.displayName}</span>
-                          </div>
-                          <div className="text-stone-300 mt-1">
-                            Orders: <strong className="text-white font-mono">{item.count}</strong> ({totalOrdersCount > 0 ? Math.round((item.count / totalOrdersCount) * 100) : 0}%)
-                          </div>
-                        </div>
-                      );
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-
-            <div className="w-full sm:w-1/2 flex flex-col justify-center space-y-2 pr-4">
-              <h5 className="text-xs font-bold uppercase tracking-wider text-stone-500 mb-1">
-                Fulfillment Share
-              </h5>
-              {chartData.map((item) => (
-                <div
-                  key={item.stage}
-                  onClick={() => setSelectedStage(prev => prev === item.stage ? null : item.stage)}
-                  className={`flex items-center justify-between p-2 rounded-lg text-xs cursor-pointer transition-colors ${
-                    selectedStage === item.stage ? "bg-stone-200/70 font-bold" : "hover:bg-stone-100"
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                    <span className="text-stone-700">{item.icon} {item.displayName}</span>
-                  </div>
-                  <div className="flex items-center gap-2 font-mono text-stone-900 font-semibold">
-                    <span>{item.count}</span>
-                    <span className="text-[10px] text-stone-400 font-normal">
-                      ({totalOrdersCount > 0 ? Math.round((item.count / totalOrdersCount) * 100) : 0}%)
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Selected Stage / Breakdown Orders List */}
       {totalOrdersCount > 0 && (
@@ -637,7 +340,7 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-semibold text-stone-900 text-xs truncate">
+                        <span className="font-semibold text-stone-900 text-xs truncate max-w-[160px]" title={order.customerName || "Customer Order"}>
                           {order.customerName || "Customer Order"}
                         </span>
                         {order.deliveryMethod === "pickup" ? (
@@ -652,6 +355,7 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
                       </div>
                       <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5 truncate">
                         {order.yarnColorName && <span>🧶 {order.yarnColorName}</span>}
+                        {order.hardwareColor && order.hardwareColor !== 'None' && <span>• ⚙️ {order.hardwareColor}</span>}
                         {order.date && <span>• {order.date}</span>}
                       </div>
                     </div>
@@ -667,18 +371,6 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
                   </div>
                 );
               })}
-            </div>
-          )}
-
-          {demoOrders && (
-            <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between text-xs">
-              <span className="text-stone-500 italic">Showing interactive demo preview orders</span>
-              <button
-                onClick={handleClearDemo}
-                className="text-stone-600 hover:text-stone-900 font-semibold cursor-pointer underline"
-              >
-                Clear Preview Orders
-              </button>
             </div>
           )}
         </div>

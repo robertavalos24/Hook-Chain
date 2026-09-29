@@ -1,7 +1,4 @@
-/** @jsx window.HookAndChainReact.createElement */
-/** @jsxFrag window.HookAndChainReact.Fragment */
-// No imports to prevent bundling React!
-const { useState, useMemo, useEffect, useRef } = (window as any).HookAndChainReact || (window as any).React;
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 
 // Specific obsolete test/duplicate IDs identified from database analysis
 const OBSOLETE_RECIPE_IDS = new Set([
@@ -26,7 +23,6 @@ const OBSOLETE_RECIPE_IDS = new Set([
 ]);
 
 export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
-  const React = (window as any).HookAndChainReact || (window as any).React;
   const cleanedCacheRef = useRef(false);
 
   // Clean local storage cache and purge obsolete recipes from Firestore when admin is authenticated
@@ -140,18 +136,22 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
   const availableBases = useMemo(() => {
     const bases = new Set<string>();
     canonicalRecipes.forEach((r: any) => {
-      const name = String(r.name || "").toLowerCase();
-      if (name.includes("chelsea mini")) bases.add("Chelsea Mini");
-      else if (name.includes("chelsea double")) bases.add("Chelsea Double");
-      else if (name.includes("chelsea") || name.includes("purse")) bases.add("The Chelsea");
-      else if (name.includes("sam clutch") || name.includes("clutch")) bases.add("Sam Clutch");
-      else if (name.includes("ella b")) bases.add("Ella B");
-      else if (name.includes("handle") || name.includes("strap") || name.includes("chain")) bases.add("Straps & Accessories");
-      else bases.add("Other Bags");
+      const name = String(r.name || "").trim();
+      const nameLower = name.toLowerCase();
+      const hasMiniVar = Array.isArray(r.yarnVariants) && r.yarnVariants.some((v: any) => String(v.name).toLowerCase().includes("mini"));
+      const hasDoubleVar = Array.isArray(r.yarnVariants) && r.yarnVariants.some((v: any) => String(v.name).toLowerCase().includes("double"));
+
+      if (nameLower.includes("chelsea mini") || (nameLower.includes("chelsea") && hasMiniVar)) bases.add("Chelsea Mini");
+      if (nameLower.includes("chelsea double") || (nameLower.includes("chelsea") && hasDoubleVar)) bases.add("Chelsea Double");
+      if (nameLower.includes("chelsea") || nameLower.includes("purse")) bases.add("The Chelsea");
+      else if (nameLower.includes("sam clutch") || nameLower.includes("clutch")) bases.add("Sam Clutch");
+      else if (nameLower.includes("handle") || nameLower.includes("strap") || nameLower.includes("chain") || r.category === "Handle" || r.category === "Strap") bases.add("Straps & Accessories");
+      else if (name) bases.add(name);
     });
 
-    const ordered = ["Sam Clutch", "The Chelsea", "Chelsea Mini", "Chelsea Double", "Ella B", "Straps & Accessories", "Other Bags"];
-    return ordered.filter(b => bases.has(b));
+    const ordered = ["Sam Clutch", "The Chelsea", "Chelsea Mini", "Chelsea Double", "Straps & Accessories"];
+    const otherBases = Array.from(bases).filter(b => !ordered.includes(b));
+    return [...ordered.filter(b => bases.has(b)), ...otherBases];
   }, [canonicalRecipes]);
 
   const [selectedBase, setSelectedBase] = useState("");
@@ -166,24 +166,27 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
       } else if (selectedBase === "The Chelsea") {
         filtered = filtered.filter((r: any) => {
           const n = String(r.name).toLowerCase();
-          return (n.includes("chelsea") || n.includes("purse")) && !n.includes("mini") && !n.includes("double");
+          return n.includes("chelsea") || n.includes("purse");
         });
       } else if (selectedBase === "Chelsea Mini") {
-        filtered = filtered.filter((r: any) => String(r.name).toLowerCase().includes("chelsea mini"));
+        filtered = filtered.filter((r: any) => {
+          const n = String(r.name).toLowerCase();
+          const hasMiniVar = Array.isArray(r.yarnVariants) && r.yarnVariants.some((v: any) => String(v.name).toLowerCase().includes("mini"));
+          return n.includes("chelsea mini") || (n.includes("chelsea") && hasMiniVar);
+        });
       } else if (selectedBase === "Chelsea Double") {
-        filtered = filtered.filter((r: any) => String(r.name).toLowerCase().includes("chelsea double"));
-      } else if (selectedBase === "Ella B") {
-        filtered = filtered.filter((r: any) => String(r.name).toLowerCase().includes("ella b"));
+        filtered = filtered.filter((r: any) => {
+          const n = String(r.name).toLowerCase();
+          const hasDoubleVar = Array.isArray(r.yarnVariants) && r.yarnVariants.some((v: any) => String(v.name).toLowerCase().includes("double"));
+          return n.includes("chelsea double") || (n.includes("chelsea") && hasDoubleVar);
+        });
       } else if (selectedBase === "Straps & Accessories") {
         filtered = filtered.filter((r: any) => {
           const n = String(r.name).toLowerCase();
-          return n.includes("handle") || n.includes("strap") || n.includes("chain");
+          return n.includes("handle") || n.includes("strap") || n.includes("chain") || r.category === "Handle" || r.category === "Strap";
         });
-      } else if (selectedBase === "Other Bags") {
-        filtered = filtered.filter((r: any) => {
-          const n = String(r.name).toLowerCase();
-          return !n.includes("clutch") && !n.includes("chelsea") && !n.includes("ella b") && !n.includes("handle");
-        });
+      } else {
+        filtered = filtered.filter((r: any) => String(r.name).toLowerCase() === selectedBase.toLowerCase());
       }
     }
 
