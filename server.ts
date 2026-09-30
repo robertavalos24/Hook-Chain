@@ -28,8 +28,15 @@ try {
 
 const app = express();
 
-// High performance Gzip & Deflate compression
-app.use(compression());
+// High performance Gzip & Deflate compression (excluding .well-known verification files)
+app.use(compression({
+  filter: (req, res) => {
+    if (req.path && req.path.startsWith('/.well-known')) {
+      return false;
+    }
+    return compression.filter(req, res);
+  }
+}));
 
 // Force HTTPS in production behind reverse proxies
 app.use((req, res, next) => {
@@ -127,7 +134,8 @@ app.get("/api/health", (req, res) => {
 });
 
 // Apple Pay Domain Association verification endpoint (Square & Apple Pay)
-app.get("/.well-known/apple-developer-merchantid-domain-association", (req, res) => {
+// Configured to download on visit with exact byte-length and zero compression (Square verification specification)
+app.all("/.well-known/apple-developer-merchantid-domain-association", (req, res) => {
   const possiblePaths = [
     path.join(process.cwd(), "public", ".well-known", "apple-developer-merchantid-domain-association"),
     path.join(process.cwd(), "dist", ".well-known", "apple-developer-merchantid-domain-association"),
@@ -135,10 +143,19 @@ app.get("/.well-known/apple-developer-merchantid-domain-association", (req, res)
   ];
   for (const p of possiblePaths) {
     if (fs.existsSync(p)) {
-      const content = fs.readFileSync(p, "utf8");
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      const buffer = fs.readFileSync(p);
+      res.removeHeader("Transfer-Encoding");
+      res.removeHeader("Content-Encoding");
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-      return res.status(200).send(content);
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
+      res.setHeader("Content-Disposition", 'attachment; filename="apple-developer-merchantid-domain-association"');
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Length", buffer.length.toString());
+      if (req.method === "HEAD") {
+        return res.status(200).end();
+      }
+      return res.status(200).end(buffer);
     }
   }
   res.status(404).send("Apple Pay domain verification document not found");
