@@ -149,8 +149,7 @@ app.all("/.well-known/apple-developer-merchantid-domain-association", (req, res)
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Expires", "0");
-      res.setHeader("Content-Disposition", 'attachment; filename="apple-developer-merchantid-domain-association"');
-      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.setHeader("Content-Length", buffer.length.toString());
       if (req.method === "HEAD") {
         return res.status(200).end();
@@ -321,6 +320,35 @@ app.get("/api/config/square", async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to load Square config" });
+  }
+});
+
+// Admin endpoint to trigger or verify Apple Pay domain registration with Square API
+app.all("/api/admin/square/register-apple-pay-domain", async (req, res) => {
+  try {
+    const config = await getSquareConfig();
+    if (!config.accessToken) {
+      return res.status(400).json({ success: false, error: "Square access token not configured" });
+    }
+    const domain = req.query?.domain || req.body?.domain || "hookandchain.co";
+    const sqResponse = await fetch(`${config.baseUrl}/v2/apple-pay/domains`, {
+      method: "POST",
+      headers: {
+        "Square-Version": "2024-05-15",
+        "Authorization": `Bearer ${config.accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ domain_name: domain })
+    });
+    const data = await sqResponse.json();
+    return res.status(sqResponse.status).json({
+      success: sqResponse.ok,
+      domain,
+      environment: config.env,
+      squareResponse: data
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -4788,6 +4816,18 @@ app.post("/api/pos/checkout", async (req, res) => {
         snapResults.push({ snap, item: entry.item, quantity: entry.quantity });
       }
 
+      const resolvedOrigin = origin || (marketId && marketId !== 'studio-in-person' ? "Market_POS" : "Studio_In_Person");
+      const resolvedMarketName = marketName || (resolvedOrigin === "Studio_In_Person" ? "Dallas Atelier Studio (In-Person)" : null);
+      const resolvedMarketId = (marketId && marketId !== 'studio-in-person') ? String(marketId) : null;
+
+      // 3b. Read active market document before any writes (Firestore requires all reads before writes)
+      let marketRef: any = null;
+      let marketSnap: any = null;
+      if (resolvedMarketId) {
+        marketRef = doc(db, "markets", resolvedMarketId);
+        marketSnap = await transaction.get(marketRef);
+      }
+
       // Verify stock level before any mutations
       for (const entry of snapResults) {
         if (entry.snap.exists()) {
@@ -4799,7 +4839,7 @@ app.post("/api/pos/checkout", async (req, res) => {
         }
       }
 
-      // 3b. Decrement stock for verified items
+      // 3c. Decrement stock for verified items (Writes begin)
       for (let i = 0; i < snapResults.length; i++) {
         const entry = snapResults[i];
         if (entry.snap.exists()) {
@@ -4814,12 +4854,8 @@ app.post("/api/pos/checkout", async (req, res) => {
         }
       }
 
-      const resolvedOrigin = origin || (marketId && marketId !== 'studio-in-person' ? "Market_POS" : "Studio_In_Person");
-      const resolvedMarketName = marketName || (resolvedOrigin === "Studio_In_Person" ? "Dallas Atelier Studio (In-Person)" : null);
-      const resolvedMarketId = (marketId && marketId !== 'studio-in-person') ? String(marketId) : null;
-
-      // 3c. Atomic Order Receipt Write
-      const orderRef = doc(collection(db, "orders"));
+      // 3d. Atomic Order Receipt Write
+      const orderRef = doc(db, "orders", orderId);
       transaction.set(orderRef, {
         id: orderId,
         orderId,
@@ -4843,22 +4879,18 @@ app.post("/api/pos/checkout", async (req, res) => {
         updatedAt: timestamp
       });
 
-      // 3d. Atomically increment Market Bags Sold & Gross Revenue in Firestore
-      if (resolvedMarketId) {
+      // 3e. Atomically increment Market Bags Sold & Gross Revenue in Firestore
+      if (marketRef && marketSnap && marketSnap.exists()) {
         try {
-          const marketRef = doc(db, "markets", resolvedMarketId);
-          const mSnap = await transaction.get(marketRef);
-          if (mSnap.exists()) {
-            const mData = mSnap.data();
-            const currentBags = Number(mData.bagsSold || 0);
-            const currentRev = Number(mData.grossRevenue || 0);
-            const totalItemsCount = cart.reduce((sum, c) => sum + (Number(c.quantity) || 1), 0);
-            transaction.update(marketRef, {
-              bagsSold: currentBags + totalItemsCount,
-              grossRevenue: currentRev + Number(amount),
-              updatedAt: timestamp
-            });
-          }
+          const mData = marketSnap.data();
+          const currentBags = Number(mData.bagsSold || 0);
+          const currentRev = Number(mData.grossRevenue || 0);
+          const totalItemsCount = cart.reduce((sum, c) => sum + (Number(c.quantity) || 1), 0);
+          transaction.update(marketRef, {
+            bagsSold: currentBags + totalItemsCount,
+            grossRevenue: currentRev + Number(amount),
+            updatedAt: timestamp
+          });
         } catch (mErr) {
           console.warn("Market stats increment notice:", mErr);
         }

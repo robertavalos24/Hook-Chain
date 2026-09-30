@@ -3313,60 +3313,68 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       </div>
 
                       {/* Express Digital Wallets: Apple Pay & Google Pay */}
-                      <div className="pt-2 flex flex-col space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1917]/80">
-                            Express Digital Wallet
-                          </label>
-                          <span className="text-xs uppercase tracking-[0.15em] text-[#008080] font-bold">
-                            Instant 50% Deposit
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {/* Apple Pay Container */}
-                          <div id="apple-pay-button" className="min-h-[48px] flex items-center justify-center">
-                            <button
-                              type="button"
-                              onClick={handleApplePayClick}
-                              disabled={isProcessingPayment}
-                              className="w-full h-12 rounded-xl bg-black text-white flex items-center justify-center gap-2 hover:bg-black/90 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer shadow-xs"
-                              title="Authorize 50% Deposit with Apple Pay"
-                            >
-                              <span className="text-xs font-light">Pay with</span>
-                              <svg className="h-4 w-4 fill-current mb-0.5" viewBox="0 0 170 170" aria-label="Apple">
-                                <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.04-7.58-7.7-11.64-13.99-5.99-9.35-10.74-20.17-14.25-32.48-3.51-12.31-5.27-23.75-5.27-34.33 0-14.46 3.65-26.47 10.96-36.03 7.31-9.57 16.59-14.42 27.84-14.56 5.86 0 12.01 1.63 18.45 4.89 6.44 3.26 10.74 4.96 12.91 5.12 1.63-.16 6.16-1.93 13.59-5.31 7.43-3.38 13.78-4.89 19.06-4.53 14.56 1.09 25.86 6.78 33.91 17.07-12.18 7.39-18.17 17.39-17.96 30 0 9.78 3.73 17.93 11.19 24.45 7.46 6.52 16.3 10.32 26.52 11.41-2.17 6.74-4.78 13.48-7.83 20.21zm-28.81-118.82c0 7.83-2.93 15.32-8.8 22.49-6.95 8.37-15.32 13.15-25.1 14.34-.33-1.09-.49-2.18-.49-3.26 0-7.39 3.04-14.99 9.13-22.82 3.26-4.13 7.28-7.49 12.06-10.1 4.78-2.61 9.13-4.02 13.04-4.24.11 1.2.16 2.4.16 3.59z"/>
-                              </svg>
-                              <span className="font-semibold text-xs">Pay</span>
-                            </button>
+                      {(isApplePayAvailable || isGooglePayAvailable) && (
+                        <div className="pt-2 flex flex-col space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1917]/80">
+                              Express Digital Wallet
+                            </label>
+                            <span className="text-xs uppercase tracking-[0.15em] text-[#008080] font-bold">
+                              Instant 50% Deposit
+                            </span>
                           </div>
 
-                          {/* Google Pay Container */}
-                          <div id="google-pay-button" className="min-h-[48px] flex items-center justify-center w-full">
-                            <button
-                              type="button"
-                              onClick={handleGooglePayClick}
-                              disabled={isProcessingPayment}
-                              className="w-full h-12 rounded-xl bg-white border border-[#1C1917]/20 text-[#1C1917] flex items-center justify-center gap-2 hover:bg-stone-50 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer shadow-xs"
-                              title="Authorize 50% Deposit with Google Pay"
-                            >
-                              <span className="text-xs font-light">Pay with</span>
-                              <svg className="h-4 w-4" viewBox="0 0 24 24" aria-label="Google">
-                                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
-                                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.34 24 12 24z"/>
-                                <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/>
-                                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-                              </svg>
-                              <span className="font-semibold text-xs">Pay</span>
-                            </button>
+                          <div className={`grid ${isApplePayAvailable && isGooglePayAvailable ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} gap-3`}>
+                            {/* Apple Pay Container */}
+                            {isApplePayAvailable && (
+                              <div id="apple-pay-button" className="min-h-[48px] flex items-center justify-center">
+                                <button
+                                  type="button"
+                                  onClick={handleApplePayClick}
+                                  disabled={isProcessingPayment}
+                                  className="w-full h-12 rounded-xl bg-black text-white flex items-center justify-center gap-2 hover:bg-black/90 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer shadow-xs"
+                                  title="Authorize 50% Deposit with Apple Pay"
+                                >
+                                  <span className="text-xs font-light">Pay with</span>
+                                  <svg className="h-4 w-4 fill-current mb-0.5" viewBox="0 0 170 170" aria-label="Apple">
+                                    <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.04-7.58-7.7-11.64-13.99-5.99-9.35-10.74-20.17-14.25-32.48-3.51-12.31-5.27-23.75-5.27-34.33 0-14.46 3.65-26.47 10.96-36.03 7.31-9.57 16.59-14.42 27.84-14.56 5.86 0 12.01 1.63 18.45 4.89 6.44 3.26 10.74 4.96 12.91 5.12 1.63-.16 6.16-1.93 13.59-5.31 7.43-3.38 13.78-4.89 19.06-4.53 14.56 1.09 25.86 6.78 33.91 17.07-12.18 7.39-18.17 17.39-17.96 30 0 9.78 3.73 17.93 11.19 24.45 7.46 6.52 16.3 10.32 26.52 11.41-2.17 6.74-4.78 13.48-7.83 20.21zm-28.81-118.82c0 7.83-2.93 15.32-8.8 22.49-6.95 8.37-15.32 13.15-25.1 14.34-.33-1.09-.49-2.18-.49-3.26 0-7.39 3.04-14.99 9.13-22.82 3.26-4.13 7.28-7.49 12.06-10.1 4.78-2.61 9.13-4.02 13.04-4.24.11 1.2.16 2.4.16 3.59z"/>
+                                  </svg>
+                                  <span className="font-semibold text-xs">Pay</span>
+                                </button>
+                              </div>
+                            )}
+
+                            {/* Google Pay Container */}
+                            {isGooglePayAvailable && (
+                              <div id="google-pay-button" className="min-h-[48px] flex items-center justify-center w-full">
+                                <button
+                                  type="button"
+                                  onClick={handleGooglePayClick}
+                                  disabled={isProcessingPayment}
+                                  className="w-full h-12 rounded-xl bg-white border border-[#1C1917]/20 text-[#1C1917] flex items-center justify-center gap-2 hover:bg-stone-50 active:scale-[0.99] transition-all disabled:opacity-50 cursor-pointer shadow-xs"
+                                  title="Authorize 50% Deposit with Google Pay"
+                                >
+                                  <span className="text-xs font-light">Pay with</span>
+                                  <svg className="h-4 w-4" viewBox="0 0 24 24" aria-label="Google">
+                                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.34 24 12 24z"/>
+                                    <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"/>
+                                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
+                                  </svg>
+                                  <span className="font-semibold text-xs">Pay</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
-                      </div>
+                      )}
 
                       {/* Clean Minimal OR Divider */}
-                      <div className="text-xs uppercase tracking-widest text-[#1C1917]/70 font-semibold text-center my-4 border-b border-[#1C1917]/15 leading-[0.1em]">
-                        <span className="bg-white px-3">Or Pay With Card</span>
-                      </div>
+                      {(isApplePayAvailable || isGooglePayAvailable) && (
+                        <div className="text-xs uppercase tracking-widest text-[#1C1917]/70 font-semibold text-center my-4 border-b border-[#1C1917]/15 leading-[0.1em]">
+                          <span className="bg-white px-3">Or Pay With Card</span>
+                        </div>
+                      )}
 
                       {/* Square Card Container */}
                       <div className="pt-2 flex flex-col space-y-2">

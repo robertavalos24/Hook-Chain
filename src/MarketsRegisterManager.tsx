@@ -48,6 +48,26 @@ import {
   StudioMarket
 } from "./lib/firebase";
 
+// Custom Handcrafted Artisan Slow-Fashion Bag SVG Icon
+export const ArtisanBagIcon = ({ className = "w-5 h-5", size = 20 }: { className?: string; size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M6 9V5a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v4" />
+    <path d="M3 9h18l-1.5 12a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2L3 9z" />
+    <path d="M10 13a2 2 0 0 0 4 0" />
+  </svg>
+);
+
 export interface BagItem {
   id: string;
   name: string;
@@ -2114,7 +2134,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
                         : "border-[#1C1917]/10 bg-white text-[#1C1917]/70 hover:bg-[#FAF8F5]"
                     }`}
                   >
-                    <Smartphone size={20} className={tenderMethod === "app_switch" ? "text-[#008080]" : "text-stone-600"} />
+                    <ArtisanBagIcon size={20} className={tenderMethod === "app_switch" ? "text-[#008080]" : "text-stone-600"} />
                     <span className="leading-tight text-center font-mono text-[11px] font-bold">Tap to Pay</span>
                     <span className="text-[9px] text-[#1C1917]/50 font-sans font-normal">Square POS App</span>
                   </button>
@@ -2159,7 +2179,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
               {tenderMethod === "app_switch" && (
                 <div className="p-3.5 bg-teal-50/70 border border-[#008080]/20 rounded-2xl space-y-1">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#008080]">
-                    <Smartphone size={15} className="text-[#008080]" />
+                    <ArtisanBagIcon size={15} className="text-[#008080]" />
                     <span>Square POS App Switch (Phone Tap to Pay)</span>
                   </div>
                   <p className="text-[11px] font-mono text-[#1C1917]/70 leading-relaxed">
@@ -2583,7 +2603,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
                     disabled={isProcessing || cart.length === 0}
                     className="w-full py-4 rounded-2xl bg-[#008080] hover:bg-[#1C1917] active:scale-[0.99] text-white font-bold text-sm cursor-pointer shadow-md transition-all disabled:opacity-50 min-h-[48px] uppercase tracking-wider font-sans flex items-center justify-center gap-2"
                   >
-                    <Smartphone size={18} />
+                    <ArtisanBagIcon size={18} />
                     <span>
                       {isProcessing
                         ? "Opening Square App..."

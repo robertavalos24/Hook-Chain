@@ -396,17 +396,27 @@ export default function Boutique() {
           try {
             const applePay = await resolvedPayments.applePay(paymentRequest);
             if (isMounted) {
-              await applePay.attach('#apple-pay-button');
               localApplePay = applePay;
               setApplePayInstance(applePay);
 
+              applePayContainer.innerHTML = `
+                <button type="button" id="btn-apple-pay-boutique" style="width: 100%; height: 48px; border-radius: 12px; background-color: #000; color: #fff; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: none; font-size: 14px; font-weight: 500; transition: opacity 0.2s;" title="Pay with Apple Pay">
+                  <span style="font-size: 12px; font-weight: 300;">Pay with</span>
+                  <svg style="height: 16px; width: 16px; fill: currentColor; margin-bottom: 2px;" viewBox="0 0 170 170" aria-label="Apple">
+                    <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.04-7.58-7.7-11.64-13.99-5.99-9.35-10.74-20.17-14.25-32.48-3.51-12.31-5.27-23.75-5.27-34.33 0-14.46 3.65-26.47 10.96-36.03 7.31-9.57 16.59-14.42 27.84-14.56 5.86 0 12.01 1.63 18.45 4.89 6.44 3.26 10.74 4.96 12.91 5.12 1.63-.16 6.16-1.93 13.59-5.31 7.43-3.38 13.78-4.89 19.06-4.53 14.56 1.09 25.86 6.78 33.91 17.07-12.18 7.39-18.17 17.39-17.96 30 0 9.78 3.73 17.93 11.19 24.45 7.46 6.52 16.3 10.32 26.52 11.41-2.17 6.74-4.78 13.48-7.83 20.21zm-28.81-118.82c0 7.83-2.93 15.32-8.8 22.49-6.95 8.37-15.32 13.15-25.1 14.34-.33-1.09-.49-2.18-.49-3.26 0-7.39 3.04-14.99 9.13-22.82 3.26-4.13 7.28-7.49 12.06-10.1 4.78-2.61 9.13-4.02 13.04-4.24.11 1.2.16 2.4.16 3.59z"/>
+                  </svg>
+                  <span style="font-size: 14px; font-weight: 600;">Pay</span>
+                </button>
+              `;
+
+              const btn = document.getElementById('btn-apple-pay-boutique');
               const handleApplePayClick = async (e: Event) => {
                 e.preventDefault();
                 await handleWalletPayment(applePay, 'Apple Pay', paymentRequest);
               };
-              applePayContainer.addEventListener('click', handleApplePayClick);
+              btn?.addEventListener('click', handleApplePayClick);
               applePayCleanup = () => {
-                applePayContainer.removeEventListener('click', handleApplePayClick);
+                btn?.removeEventListener('click', handleApplePayClick);
               };
             }
           } catch (appleErr) {
@@ -613,17 +623,23 @@ export default function Boutique() {
       if (cardInstance && typeof cardInstance.tokenize === 'function') {
         const tokenResult = await cardInstance.tokenize();
         if (tokenResult.status !== 'OK' || !tokenResult.token) {
+          let formatted = 'Please enter your card number, expiration date, and CVV to complete your order.';
           if (tokenResult.errors && Array.isArray(tokenResult.errors) && tokenResult.errors.length > 0) {
             const fieldIssues = tokenResult.errors.map((err: any) => {
               const msg = (err.message || '').replace(/\.$/, '');
               return msg;
             }).filter(Boolean);
-            const formatted = fieldIssues.length > 1
-              ? `Please check your card details: ${fieldIssues.join(', ')}.`
-              : (fieldIssues[0] || 'Card validation failed.');
-            throw new Error(formatted);
+            if (fieldIssues.length > 0) {
+              formatted = `Please check your card details: ${fieldIssues.join(', ')}.`;
+            }
           }
-          throw new Error(`Card validation failed (${tokenResult.status}). Please verify your card details.`);
+          setCheckoutError(formatted);
+          setIsProcessingCheckout(false);
+          const cardEl = document.getElementById('card-container');
+          if (cardEl) {
+            cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          return;
         }
 
         const sourceId = tokenResult.token;
@@ -693,7 +709,7 @@ export default function Boutique() {
       // Redirect directly to Square hosted payment rail
       window.location.href = data.url;
     } catch (err: any) {
-      console.error('Square Checkout Error:', err);
+      console.warn('Square Checkout Notice:', err.message || err);
       setCheckoutError(
         err.message || 'Unable to connect to Square payment gateway. Please verify your card details.'
       );
@@ -1510,7 +1526,7 @@ export default function Boutique() {
                       </>
                     ) : (
                       <>
-                        <Lock size={14} className="shrink-0" />
+                        <ShieldCheck size={15} className="shrink-0 text-emerald-400" />
                         <span>
                           Authorize Payment ($
                           {(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? 10 : 0)).toFixed(2)}

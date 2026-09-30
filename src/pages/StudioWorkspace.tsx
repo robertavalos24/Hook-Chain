@@ -178,6 +178,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [isDeletingOrder, setIsDeletingOrder] = useState(false);
   const [restoreInventoryOnDelete, setRestoreInventoryOnDelete] = useState(true);
 
+  // In-DOM Deletion Modal States (Replaces iframe-blocked window.confirm)
+  const [pieceToDelete, setPieceToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [isDeletingPiece, setIsDeletingPiece] = useState(false);
+  const [materialToDelete, setMaterialToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [isDeletingMaterial, setIsDeletingMaterial] = useState(false);
+
   // Orders Management Edit Modal State
   const [editingOrder, setEditingOrder] = useState<any | null>(null);
   const [isEditOrderModalOpen, setIsEditOrderModalOpen] = useState(false);
@@ -837,11 +843,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   };
 
-  const handleDeleteMaterial = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to permanently delete material "${name}" from Firestore and inventory? This action cannot be undone.`)) {
-      return;
-    }
+  const handleDeleteMaterial = (id: string, name: string) => {
+    setMaterialToDelete({ id, name });
+  };
 
+  const handleConfirmDeleteMaterial = async () => {
+    if (!materialToDelete) return;
+    const { id, name } = materialToDelete;
+    setIsDeletingMaterial(true);
     try {
       // 1. Direct Firestore deleteDoc single source of truth
       await deleteFirestoreMaterial(id);
@@ -859,6 +868,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       await syncServerEntity('materials', id, null, 'delete');
       setMaterials(prev => prev.filter(m => m.id !== id));
       showToast(`Material "${name}" deleted via server sync.`);
+    } finally {
+      setIsDeletingMaterial(false);
+      setMaterialToDelete(null);
     }
   };
 
@@ -912,10 +924,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setIsDonateModalOpen(true);
   };
 
-  const handleDeleteReadyMadePiece = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to permanently delete ready-made piece "${name}" from inventory and Firestore? This action cannot be undone.`)) {
-      return;
-    }
+  const handleDeleteReadyMadePiece = (id: string, name: string) => {
+    setPieceToDelete({ id, name });
+  };
+
+  const handleConfirmDeleteReadyMadePiece = async () => {
+    if (!pieceToDelete) return;
+    const { id, name } = pieceToDelete;
+    setIsDeletingPiece(true);
 
     try {
       // 1. Permanently remove document directly from Firestore
@@ -939,6 +955,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       } catch (fallbackErr) {
         showToast(`Could not delete "${name}": ${err?.message || 'Error'}`);
       }
+    } finally {
+      setIsDeletingPiece(false);
+      setPieceToDelete(null);
     }
   };
 
@@ -3516,6 +3535,132 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                     <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    <span>Permanently Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Ready-Made Piece Deletion Confirmation Modal */}
+      {pieceToDelete && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-2 text-red-700">
+                <AlertCircle size={20} />
+                <h3 className="font-serif font-bold text-lg text-stone-900">Delete Ready-Made Piece</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPieceToDelete(null)}
+                className="text-stone-400 hover:text-stone-600 p-1 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 text-xs text-stone-600">
+              <p>
+                Are you sure you want to permanently delete ready-made piece{' '}
+                <span className="font-bold text-stone-900 font-serif">
+                  "{pieceToDelete.name}"
+                </span>{' '}
+                from atelier inventory and Firestore?
+              </p>
+              <p className="text-stone-500">
+                This will remove the 1-of-1 piece from the online boutique and cloud database. This action cannot be undone.
+              </p>
+            </div>
+
+            <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPieceToDelete(null)}
+                disabled={isDeletingPiece}
+                className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteReadyMadePiece}
+                disabled={isDeletingPiece}
+                className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2 text-xs"
+              >
+                {isDeletingPiece ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Removing...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    <span>Permanently Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Raw Material Deletion Confirmation Modal */}
+      {materialToDelete && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-2 text-red-700">
+                <AlertCircle size={20} />
+                <h3 className="font-serif font-bold text-lg text-stone-900">Delete Material</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMaterialToDelete(null)}
+                className="text-stone-400 hover:text-stone-600 p-1 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 text-xs text-stone-600">
+              <p>
+                Are you sure you want to permanently delete material{' '}
+                <span className="font-bold text-stone-900">
+                  "{materialToDelete.name}"
+                </span>{' '}
+                from Firestore inventory?
+              </p>
+              <p className="text-stone-500">
+                This will delete the item from the studio materials registry. This action cannot be undone.
+              </p>
+            </div>
+
+            <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMaterialToDelete(null)}
+                disabled={isDeletingMaterial}
+                className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteMaterial}
+                disabled={isDeletingMaterial}
+                className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2 text-xs"
+              >
+                {isDeletingMaterial ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Removing...</span>
                   </>
                 ) : (
                   <>

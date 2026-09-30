@@ -51,16 +51,17 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // A. Hide any customer-facing lock button in public nav
+    // A. Hide any legacy customer-facing admin lock buttons strictly in public header/nav
     const hideLockButtons = () => {
       const lockBtns = document.querySelectorAll(
-        "button[title*='Admin'], button[aria-label*='Admin'], .admin-lock-btn, button:has(svg.lucide-lock)"
+        "header button[title*='Admin'], header button[aria-label*='Admin'], header .admin-lock-btn, nav .admin-lock-btn"
       );
       lockBtns.forEach(el => {
-        // If it is in the public header or drawer, hide it
-        if (!el.closest("#hc-admin-workspace") && !el.closest(".admin-portal")) {
-          (el as HTMLElement).style.display = "none";
+        // Never hide buttons inside modals, dialogs, checkouts, or admin workspaces
+        if (el.closest("[role='dialog']") || el.closest("form") || el.closest("#hc-admin-workspace") || el.closest(".admin-portal")) {
+          return;
         }
+        (el as HTMLElement).style.display = "none";
       });
     };
     hideLockButtons();
