@@ -32,7 +32,8 @@ import {
   SlidersHorizontal,
   AlertTriangle,
   Activity,
-  Compass
+  Compass,
+  Settings
 } from "lucide-react";
 import {
   runDeepLinkDiagnostics,
