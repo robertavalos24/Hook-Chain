@@ -1133,19 +1133,42 @@ app.get("/api/bookkeeping", async (req, res) => {
         const records: any[] = [];
         snap.forEach((d) => {
           const data = d.data();
+          const bkCat = String(data.category || '').toLowerCase();
+          const eventStr = String(data.eventName || data.vendor || '').toLowerCase();
+          const descStr = String(data.description || data.itemName || data.notes || '').toLowerCase();
+          const isDonation =
+            bkCat.includes('donation') ||
+            String(data.type || '').toLowerCase().includes('donation') ||
+            eventStr.includes('donation') ||
+            eventStr.includes('resource center') ||
+            eventStr.includes('bingo') ||
+            descStr.includes('donation') ||
+            descStr.includes('two sam clutches');
+          const normalizedCategory = isDonation ? 'donation' : (data.category || 'expense');
+
           records.push({
             id: d.id,
             date: data.date || (data.createdAt ? data.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]),
             amount: Number(data.amount ?? data.retailValue ?? data.totalBill ?? 0),
-            ...data
+            ...data,
+            category: normalizedCategory,
+            type: isDonation ? 'donation' : (data.type || normalizedCategory)
           });
         });
         try {
           const expSnap = await getDocs(collection(db, "expenses"));
           expSnap.forEach((d) => {
             const data = d.data();
-            const expenseCat = String(data.category || 'expense').toLowerCase();
-            const isDonation = expenseCat.includes('donation');
+            const expenseCat = String(data.category || '').toLowerCase();
+            const eventStr = String(data.eventName || data.vendor || '').toLowerCase();
+            const descStr = String(data.description || data.itemName || data.notes || '').toLowerCase();
+            const isDonation =
+              expenseCat.includes('donation') ||
+              String(data.type || '').toLowerCase().includes('donation') ||
+              eventStr.includes('donation') ||
+              eventStr.includes('resource center') ||
+              eventStr.includes('bingo') ||
+              descStr.includes('donation');
             const amt = Number(data.amount ?? data.cost ?? data.totalBill ?? data.retailValue ?? 0);
             records.push({
               id: d.id,
@@ -1153,23 +1176,59 @@ app.get("/api/bookkeeping", async (req, res) => {
               amount: amt,
               retailValue: amt,
               totalBill: amt,
-              category: isDonation ? 'donation' : 'expense',
-              type: data.type || (isDonation ? 'donation' : 'expense'),
-              eventName: data.vendor || data.eventName || 'Atelier Expense',
-              itemName: data.description || data.itemName || (data.category ? `Studio ${data.category}` : 'Operational Supply'),
+              eventName: data.vendor || data.eventName || (isDonation ? 'Resource Center Dallas' : 'Atelier Expense'),
+              itemName: data.description || data.itemName || (isDonation ? 'Sam Clutch' : data.category ? `Studio ${data.category}` : 'Operational Supply'),
               description: data.description || data.notes || '',
               quantity: Number(data.quantity) || 1,
               receiptStatus: data.receiptPhoto || data.receiptImage || data.receiptStatus ? 'Verified Receipt' : 'Logged',
               notes: data.notes || (data.vendor ? `Vendor: ${data.vendor}` : ''),
               vendor: data.vendor || '',
-              sourceType: 'expense',
+              sourceType: isDonation ? 'donation' : 'expense',
+              ...data,
+              category: isDonation ? 'donation' : (data.category || 'expense'),
+              type: isDonation ? 'donation' : (data.type || 'expense')
+            });
+          });
+        } catch (_) {}
+
+        try {
+          const donSnap = await getDocs(collection(db, "donations"));
+          donSnap.forEach((d) => {
+            const data = d.data();
+            const amt = Number(data.amount ?? data.retailValue ?? data.totalBill ?? 0);
+            records.push({
+              id: d.id,
+              date: data.date || (data.createdAt ? data.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]),
+              amount: amt,
+              retailValue: amt,
+              totalBill: amt,
+              category: 'donation',
+              type: data.type || 'donation',
+              eventName: data.eventName || data.customerName || 'Community Donation',
+              itemName: data.itemName || data.description || 'Artisan Goods',
+              description: data.description || `Donation: ${Number(data.quantity) || 1}x ${data.itemName || 'Bag'}`,
+              quantity: Number(data.quantity) || 1,
+              receiptStatus: data.receiptStatus || 'Completed',
+              notes: data.notes || '',
+              sourceType: 'donation',
               ...data
             });
           });
         } catch (_) {}
 
-        records.sort((a, b) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime());
-        return res.json({ success: true, data: records });
+        // Defensive fingerprint deduplication safeguard
+        const seenFPs = new Set<string>();
+        const deduplicatedRecords: any[] = [];
+        for (const r of records) {
+          const fp = `${(r.date || '').trim()}|${Number(r.amount || 0).toFixed(2)}|${(r.vendor || r.customerName || r.eventName || '').trim().toLowerCase()}|${(r.description || r.itemName || '').trim().toLowerCase()}`;
+          if (!seenFPs.has(fp)) {
+            seenFPs.add(fp);
+            deduplicatedRecords.push(r);
+          }
+        }
+
+        deduplicatedRecords.sort((a, b) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime());
+        return res.json({ success: true, data: deduplicatedRecords });
       } catch (fsErr) {
         console.warn("Firestore bookkeeping read fallback:", fsErr);
       }
@@ -1180,6 +1239,106 @@ app.get("/api/bookkeeping", async (req, res) => {
   } catch (err: any) {
     console.error("Error fetching bookkeeping records:", err);
     res.status(500).json({ error: "Failed to fetch bookkeeping records" });
+  }
+});
+
+// Dedicated Donations Endpoints
+app.get("/api/donations", async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    const records: any[] = [];
+    if (db) {
+      try {
+        const snap = await getDocs(collection(db, "donations"));
+        snap.forEach((d) => records.push({ id: d.id, ...d.data() }));
+      } catch (_) {}
+      try {
+        const bkSnap = await getDocs(collection(db, "bookkeeping"));
+        bkSnap.forEach((d) => {
+          const data = d.data();
+          if (String(data.category || data.type || '').toLowerCase().includes('donation')) {
+            records.push({ id: d.id, ...data });
+          }
+        });
+      } catch (_) {}
+    }
+
+    const current = await getStoredDatabase();
+    if (Array.isArray(current.donations)) {
+      current.donations.forEach((d: any) => records.push(d));
+    }
+
+    // Deduplicate by ID
+    const map = new Map<string, any>();
+    for (const r of records) {
+      if (r?.id && !map.has(r.id)) {
+        map.set(r.id, r);
+      }
+    }
+    const result = Array.from(map.values()).sort(
+      (a: any, b: any) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime()
+    );
+    res.json({ success: true, data: result });
+  } catch (err: any) {
+    console.error("Error fetching donations:", err);
+    res.status(500).json({ error: err.message || "Failed to fetch donations" });
+  }
+});
+
+app.post("/api/donations", async (req, res) => {
+  try {
+    const record = req.body;
+    if (!record) return res.status(400).json({ error: "Missing donation payload" });
+
+    const id = record.id || `don_${Date.now()}`;
+    const timestamp = new Date().toISOString();
+    const cleanRecord = {
+      ...record,
+      id,
+      createdAt: record.createdAt || timestamp,
+      date: record.date || timestamp.split('T')[0],
+      amount: Number(record.retailValue ?? record.amount ?? 0),
+      retailValue: Number(record.retailValue ?? record.amount ?? 0),
+      totalBill: Number(record.retailValue ?? record.amount ?? 0),
+      quantity: Number(record.quantity ?? 1),
+      category: "donation",
+      type: "donation",
+      receiptStatus: record.receiptStatus || "Completed",
+      eventName: record.eventName || "Community Donation",
+      itemName: record.itemName || "Handcrafted Bag",
+      description:
+        record.description ||
+        `Donation: ${Number(record.quantity || 1)}x ${record.itemName || 'Handcrafted Bag'} to ${record.eventName || 'Community Donation'}`
+    };
+
+    const db = getFirestoreInstance();
+    if (db) {
+      try { await setDoc(doc(db, "donations", id), cleanRecord, { merge: true }); } catch (_) {}
+      try { await setDoc(doc(db, "bookkeeping", id), cleanRecord, { merge: true }); } catch (_) {}
+    }
+
+    const current = await getStoredDatabase();
+    if (!Array.isArray(current.donations)) current.donations = [];
+    const donIdx = current.donations.findIndex((d: any) => String(d.id) === String(id));
+    if (donIdx >= 0) {
+      current.donations[donIdx] = { ...current.donations[donIdx], ...cleanRecord };
+    } else {
+      current.donations.unshift(cleanRecord);
+    }
+
+    if (!Array.isArray(current.bookkeeping)) current.bookkeeping = [];
+    const bkIdx = current.bookkeeping.findIndex((b: any) => String(b.id) === String(id));
+    if (bkIdx >= 0) {
+      current.bookkeeping[bkIdx] = { ...current.bookkeeping[bkIdx], ...cleanRecord };
+    } else {
+      current.bookkeeping.unshift(cleanRecord);
+    }
+    await saveStoredDatabase(current);
+
+    res.json({ success: true, data: cleanRecord });
+  } catch (err: any) {
+    console.error("Error saving donation record:", err);
+    res.status(500).json({ error: err.message || "Failed to save donation record" });
   }
 });
 
@@ -1201,9 +1360,13 @@ app.post("/api/bookkeeping", async (req, res) => {
       receiptStatus: record.receiptStatus || "Completed"
     };
 
+    const isDonation = String(cleanRecord.category || cleanRecord.type || '').toLowerCase().includes('donation');
     const db = getFirestoreInstance();
     if (db) {
       try { await setDoc(doc(db, "bookkeeping", id), cleanRecord, { merge: true }); } catch (_) {}
+      if (isDonation) {
+        try { await setDoc(doc(db, "donations", id), cleanRecord, { merge: true }); } catch (_) {}
+      }
     }
 
     const current = await getStoredDatabase();
@@ -1214,12 +1377,80 @@ app.post("/api/bookkeeping", async (req, res) => {
     } else {
       current.bookkeeping.unshift(cleanRecord);
     }
+    if (isDonation) {
+      if (!Array.isArray(current.donations)) current.donations = [];
+      const dIdx = current.donations.findIndex((b: any) => String(b.id) === String(id));
+      if (dIdx >= 0) {
+        current.donations[dIdx] = { ...current.donations[dIdx], ...cleanRecord };
+      } else {
+        current.donations.unshift(cleanRecord);
+      }
+    }
     await saveStoredDatabase(current);
 
     res.json({ success: true, data: cleanRecord });
   } catch (err: any) {
     console.error("Error saving bookkeeping record:", err);
     res.status(500).json({ error: err.message || "Failed to save bookkeeping record" });
+  }
+});
+
+// Dedicated Clear All Expenses Endpoint (Purges past duplicate receipts for a fresh start)
+app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    let deletedCount = 0;
+    if (db) {
+      // 1. Delete all documents in expenses collection
+      try {
+        const expSnap = await getDocs(collection(db, "expenses"));
+        for (const d of expSnap.docs) {
+          try {
+            await deleteDoc(d.ref);
+            deletedCount++;
+          } catch (_) {}
+        }
+      } catch (err) {
+        console.warn("Firestore expenses clear error:", err);
+      }
+
+      // 2. Also delete from bookkeeping collection where category is 'expense' (preserving donations, sales, cogs)
+      try {
+        const bkSnap = await getDocs(collection(db, "bookkeeping"));
+        for (const d of bkSnap.docs) {
+          const data = d.data();
+          const cat = String(data.category || data.type || '').toLowerCase();
+          if (cat === 'expense' || cat === 'operating expense' || cat === 'overhead' || data.sourceType === 'expense') {
+            try {
+              await deleteDoc(d.ref);
+              deletedCount++;
+            } catch (_) {}
+          }
+        }
+      } catch (err) {
+        console.warn("Firestore bookkeeping expense filter clear error:", err);
+      }
+    }
+
+    // 3. Clear expenses array in data/database.json
+    const current = await getStoredDatabase();
+    current.expenses = [];
+    if (Array.isArray(current.bookkeeping)) {
+      current.bookkeeping = current.bookkeeping.filter((b: any) => {
+        const cat = String(b.category || b.type || '').toLowerCase();
+        return cat !== 'expense' && cat !== 'operating expense' && cat !== 'overhead' && b.sourceType !== 'expense';
+      });
+    }
+    await saveStoredDatabase(current);
+
+    res.json({
+      success: true,
+      message: `Operating expenses cleared. Purged ${deletedCount} records. Operating overhead reset to $0.00.`,
+      deletedCount
+    });
+  } catch (err: any) {
+    console.error("Error clearing all expenses:", err);
+    res.status(500).json({ error: err.message || "Failed to clear all expenses" });
   }
 });
 
@@ -1257,7 +1488,7 @@ app.delete(["/api/bookkeeping/:id", "/api/donations/:id"], async (req, res) => {
   }
 });
 
-app.put("/api/bookkeeping/:id", async (req, res) => {
+app.put(["/api/bookkeeping/:id", "/api/donations/:id"], async (req, res) => {
   try {
     const targetId = req.params.id;
     const updates = req.body;
@@ -1272,26 +1503,33 @@ app.put("/api/bookkeeping/:id", async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    // 1. Direct Firestore write if available
+    // 1. Direct Firestore upsert via setDoc with merge: true to avoid "No document to update" error
     const db = getFirestoreInstance();
     if (db) {
-      try {
-        await updateDoc(doc(db, "bookkeeping", targetId), cleanUpdates);
-      } catch (fErr) {
-        try {
-          await updateDoc(doc(db, "expenses", targetId), cleanUpdates);
-        } catch (_) {
-          console.warn("Firestore bookkeeping/expense update notice:", fErr);
-        }
-      }
+      try { await setDoc(doc(db, "bookkeeping", targetId), cleanUpdates, { merge: true }); } catch (_) {}
+      try { await setDoc(doc(db, "expenses", targetId), cleanUpdates, { merge: true }); } catch (_) {}
+      try { await setDoc(doc(db, "donations", targetId), cleanUpdates, { merge: true }); } catch (_) {}
     }
 
     // 2. Persist to in-memory database and disk
     const current = await getStoredDatabase();
-    if (!Array.isArray(current.bookkeeping)) current.bookkeeping = [];
-    const idx = current.bookkeeping.findIndex((b: any) => String(b.id) === String(targetId));
-    if (idx >= 0) {
-      current.bookkeeping[idx] = { ...current.bookkeeping[idx], ...cleanUpdates };
+    if (Array.isArray(current.bookkeeping)) {
+      const idx = current.bookkeeping.findIndex((b: any) => String(b.id) === String(targetId));
+      if (idx >= 0) {
+        current.bookkeeping[idx] = { ...current.bookkeeping[idx], ...cleanUpdates };
+      }
+    }
+    if (Array.isArray(current.expenses)) {
+      const eIdx = current.expenses.findIndex((b: any) => String(b.id) === String(targetId));
+      if (eIdx >= 0) {
+        current.expenses[eIdx] = { ...current.expenses[eIdx], ...cleanUpdates };
+      }
+    }
+    if (Array.isArray(current.donations)) {
+      const dIdx = current.donations.findIndex((b: any) => String(b.id) === String(targetId));
+      if (dIdx >= 0) {
+        current.donations[dIdx] = { ...current.donations[dIdx], ...cleanUpdates };
+      }
     }
     await saveStoredDatabase(current);
 
@@ -4875,6 +5113,7 @@ app.post("/api/donate-ready-made", async (req, res) => {
       // Create Bookkeeping Document
       transaction.set(bkRef, {
         id: bkRef.id,
+        orderId: orderRef.id,
         createdAt: timestamp,
         date: timestamp.split('T')[0], // YYYY-MM-DD
         description: `Donation: ${quantity}x ${itemName} to ${eventName || "General Donation"}`,
@@ -4892,6 +5131,7 @@ app.post("/api/donate-ready-made", async (req, res) => {
       // Create Orders Document (Zero-revenue donation log)
       transaction.set(orderRef, {
         id: orderRef.id,
+        bookkeepingId: bkRef.id,
         status: "Donated", // Replaces Unpaid and Complete
         orderType: "DONATION",
         items: [{ id: itemId, name: itemName, quantity: Number(quantity) }],

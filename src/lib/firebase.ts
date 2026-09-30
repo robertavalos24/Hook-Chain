@@ -566,17 +566,17 @@ export async function updateFirestoreMaterialStock(id: string, newStock: number)
   try {
     const docRef = doc(db, 'materials', id);
     const safeStock = Math.max(0, Number(newStock) || 0);
-    await updateDoc(docRef, {
+    await setDoc(docRef, {
       stock: safeStock,
       Current_Stock: safeStock,
       updatedAt: new Date().toISOString()
-    });
+    }, { merge: true });
     try {
-      await updateDoc(doc(db, 'bags', id), {
+      await setDoc(doc(db, 'bags', id), {
         stock: safeStock,
         Current_Stock: safeStock,
         updatedAt: new Date().toISOString()
-      });
+      }, { merge: true });
     } catch (_) {}
     return true;
   } catch (err: any) {
@@ -685,18 +685,33 @@ export function subscribeToBookkeeping(
   try {
     const bkCol = collection(db, 'bookkeeping');
     const expCol = collection(db, 'expenses');
+    const donCol = collection(db, 'donations');
 
     let bkItems: BookkeepingRecord[] = [];
     let expItems: BookkeepingRecord[] = [];
+    let donItems: BookkeepingRecord[] = [];
 
     const pushCombined = () => {
       const map = new Map<string, BookkeepingRecord>();
       // 1. Add all studio expenses
       expItems.forEach((item) => map.set(item.id, item));
-      // 2. Add/override direct bookkeeping records
+      // 2. Add direct donation records
+      donItems.forEach((item) => map.set(item.id, item));
+      // 3. Add/override direct bookkeeping records
       bkItems.forEach((item) => map.set(item.id, item));
 
-      const combined = Array.from(map.values());
+      const rawCombined = Array.from(map.values());
+      // Defensive deduplication safeguard: preserve one record per unique receipt fingerprint
+      const seenFingerprints = new Set<string>();
+      const combined: BookkeepingRecord[] = [];
+      for (const item of rawCombined) {
+        const fp = `${(item.date || '').trim()}|${Number(item.amount || item.retailValue || 0).toFixed(2)}|${(item.vendor || item.customerName || item.eventName || '').trim().toLowerCase()}|${(item.description || item.itemName || '').trim().toLowerCase()}`;
+        if (!seenFingerprints.has(fp)) {
+          seenFingerprints.add(fp);
+          combined.push(item);
+        }
+      }
+
       // Sort descending by date or createdAt
       combined.sort((a, b) => {
         const tA = new Date(a.date || a.createdAt || 0).getTime() || 0;
@@ -712,12 +727,27 @@ export function subscribeToBookkeeping(
         const items: BookkeepingRecord[] = [];
         snapshot.forEach((docSnap) => {
           const d = docSnap.data();
+          const bkCat = String(d.category || '').toLowerCase();
+          const eventStr = String(d.eventName || d.vendor || '').toLowerCase();
+          const descStr = String(d.description || d.itemName || d.notes || '').toLowerCase();
+          const isDonation =
+            bkCat.includes('donation') ||
+            String(d.type || '').toLowerCase().includes('donation') ||
+            eventStr.includes('donation') ||
+            eventStr.includes('resource center') ||
+            eventStr.includes('bingo') ||
+            descStr.includes('donation') ||
+            descStr.includes('two sam clutches');
+          const normalizedCategory = isDonation ? 'donation' : (d.category || 'expense');
+
           items.push({
             date: d.date || (d.createdAt ? d.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]),
             amount: Number(d.amount ?? d.retailValue ?? d.totalBill ?? 0),
             retailValue: Number(d.retailValue ?? d.amount ?? d.totalBill ?? 0),
             totalBill: Number(d.totalBill ?? d.amount ?? d.retailValue ?? 0),
             ...d,
+            category: normalizedCategory,
+            type: isDonation ? 'donation' : (d.type || normalizedCategory),
             id: docSnap.id
           } as BookkeepingRecord);
         });
@@ -738,8 +768,16 @@ export function subscribeToBookkeeping(
         const items: BookkeepingRecord[] = [];
         snapshot.forEach((docSnap) => {
           const d = docSnap.data();
-          const expenseCat = String(d.category || 'expense').toLowerCase();
-          const isDonation = expenseCat.includes('donation');
+          const expenseCat = String(d.category || '').toLowerCase();
+          const eventStr = String(d.eventName || d.vendor || '').toLowerCase();
+          const descStr = String(d.description || d.itemName || d.notes || '').toLowerCase();
+          const isDonation =
+            expenseCat.includes('donation') ||
+            String(d.type || '').toLowerCase().includes('donation') ||
+            eventStr.includes('donation') ||
+            eventStr.includes('resource center') ||
+            eventStr.includes('bingo') ||
+            descStr.includes('donation');
           const normalizedCategory = isDonation ? 'donation' : 'expense';
           const amt = Number(d.amount ?? d.cost ?? d.totalBill ?? d.retailValue ?? 0);
 
@@ -750,17 +788,17 @@ export function subscribeToBookkeeping(
             amount: amt,
             retailValue: amt,
             totalBill: amt,
-            category: normalizedCategory,
-            type: d.type || (isDonation ? 'donation' : 'expense'),
-            eventName: d.vendor || d.eventName || 'Atelier Expense',
-            itemName: d.description || d.itemName || (d.category ? `Studio ${d.category}` : 'Operational Supply'),
+            eventName: d.vendor || d.eventName || (isDonation ? 'Resource Center Dallas' : 'Atelier Expense'),
+            itemName: d.description || d.itemName || (isDonation ? 'Sam Clutch' : d.category ? `Studio ${d.category}` : 'Operational Supply'),
             description: d.description || d.notes || '',
             quantity: Number(d.quantity) || 1,
             receiptStatus: d.receiptPhoto || d.receiptImage || d.receiptStatus ? 'Verified Receipt' : 'Logged',
             notes: d.notes || (d.vendor ? `Vendor: ${d.vendor}` : ''),
             vendor: d.vendor || '',
-            sourceType: 'expense',
-            ...d
+            sourceType: isDonation ? 'donation' : 'expense',
+            ...d,
+            category: normalizedCategory,
+            type: isDonation ? 'donation' : (d.type || 'expense')
           } as BookkeepingRecord);
         });
         expItems = items;
@@ -773,9 +811,47 @@ export function subscribeToBookkeeping(
       }
     );
 
+    const unsubDon = onSnapshot(
+      donCol,
+      (snapshot) => {
+        const items: BookkeepingRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          const amt = Number(d.retailValue ?? d.amount ?? d.totalBill ?? 0);
+
+          items.push({
+            id: docSnap.id,
+            date: d.date || (d.createdAt ? d.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]),
+            createdAt: d.createdAt || (d.date ? `${d.date}T00:00:00.000Z` : undefined),
+            amount: amt,
+            retailValue: amt,
+            totalBill: amt,
+            category: 'donation',
+            type: d.type || 'donation',
+            eventName: d.eventName || d.customerName || 'Community Donation',
+            itemName: d.itemName || d.description || 'Artisan Goods',
+            description: d.description || `Donation: ${Number(d.quantity) || 1}x ${d.itemName || 'Bag'}`,
+            quantity: Number(d.quantity) || 1,
+            receiptStatus: d.receiptStatus || 'Completed',
+            notes: d.notes || '',
+            sourceType: 'donation',
+            ...d
+          } as BookkeepingRecord);
+        });
+        donItems = items;
+        pushCombined();
+      },
+      (err) => {
+        if (!err.message?.includes('RST_STREAM')) {
+          console.warn('[Firestore Donations Listener Notice]:', err.message);
+        }
+      }
+    );
+
     return () => {
       unsubBk();
       unsubExp();
+      unsubDon();
     };
   } catch (err: any) {
     console.warn('[Firestore Bookkeeping Subscribe Error]:', err);
@@ -801,6 +877,40 @@ export async function deleteFirestoreBookkeepingRecord(id: string): Promise<bool
 }
 
 /**
+ * Permanently purges all operating expenses from Firestore and server to start completely anew
+ */
+export async function clearAllFirestoreExpenses(): Promise<number> {
+  let count = 0;
+  try {
+    // 1. Delete all in expenses collection
+    const expSnap = await getDocs(collection(db, 'expenses'));
+    for (const docSnap of expSnap.docs) {
+      await deleteDoc(doc(db, 'expenses', docSnap.id)).catch(() => {});
+      count++;
+    }
+    // 2. Delete expense-classified entries in bookkeeping collection
+    const bkSnap = await getDocs(collection(db, 'bookkeeping'));
+    for (const docSnap of bkSnap.docs) {
+      const data = docSnap.data();
+      const cat = String(data.category || data.type || '').toLowerCase();
+      if (cat === 'expense' || cat === 'operating expense' || cat === 'overhead' || data.sourceType === 'expense') {
+        await deleteDoc(doc(db, 'bookkeeping', docSnap.id)).catch(() => {});
+        count++;
+      }
+    }
+  } catch (err: any) {
+    console.warn('[Firestore clearAllFirestoreExpenses warning]:', err);
+  }
+
+  // 3. Call server endpoint to clear database.json
+  try {
+    await fetch('/api/expenses/clear-all', { method: 'POST' });
+  } catch (_) {}
+
+  return count;
+}
+
+/**
  * Updates a bookkeeping record in Firestore
  */
 export async function updateFirestoreBookkeepingRecord(id: string, updates: Partial<BookkeepingRecord>): Promise<boolean> {
@@ -811,18 +921,34 @@ export async function updateFirestoreBookkeepingRecord(id: string, updates: Part
   cleanUpdates.updatedAt = new Date().toISOString();
 
   try {
-    const docRef = doc(db, 'bookkeeping', id);
-    await updateDoc(docRef, cleanUpdates);
+    // If the ID explicitly has the expense_ prefix, update in expenses collection
+    if (id.startsWith('expense_')) {
+      const expDocRef = doc(db, 'expenses', id);
+      await setDoc(expDocRef, cleanUpdates, { merge: true });
+      return true;
+    }
+
+    // Upsert into bookkeeping with merge: true to avoid "No document to update" error
+    const bkDocRef = doc(db, 'bookkeeping', id);
+    await setDoc(bkDocRef, { id, ...cleanUpdates }, { merge: true });
+
+    // Also sync to donations if it's a donation record
+    const isDonation = String(cleanUpdates.category || cleanUpdates.type || '').toLowerCase().includes('donation');
+    if (isDonation || id.startsWith('don_')) {
+      const donDocRef = doc(db, 'donations', id);
+      await setDoc(donDocRef, { id, ...cleanUpdates }, { merge: true }).catch(() => {});
+    }
+
     return true;
   } catch (err: any) {
+    console.error(`[Firestore] Failed to update bookkeeping/expense record ${id}:`, err);
     try {
-      const expDocRef = doc(db, 'expenses', id);
-      await updateDoc(expDocRef, cleanUpdates);
+      const bkDocRef = doc(db, 'bookkeeping', id);
+      await setDoc(bkDocRef, { id, ...cleanUpdates }, { merge: true });
       return true;
-    } catch (expErr: any) {
-      console.error(`[Firestore] Failed to update bookkeeping/expense record ${id}:`, expErr);
-      handleFirestoreError(expErr, OperationType.UPDATE, `expenses/${id}`);
-      throw expErr;
+    } catch (fallbackErr: any) {
+      handleFirestoreError(fallbackErr, OperationType.WRITE, `bookkeeping/${id}`);
+      throw fallbackErr;
     }
   }
 }
@@ -842,11 +968,22 @@ export async function addFirestoreBookkeepingRecord(record: Partial<BookkeepingR
       createdAt: record.createdAt || timestamp,
       date: record.date || timestamp.split('T')[0],
       amount: Number(record.amount ?? record.retailValue ?? 0),
+      retailValue: Number(record.retailValue ?? record.amount ?? 0),
+      totalBill: Number(record.retailValue ?? record.amount ?? 0),
       quantity: Number(record.quantity ?? 1),
       category: record.category || 'expense',
       receiptStatus: record.receiptStatus || 'Completed'
     };
     await setDoc(docRef, payload, { merge: true });
+
+    // If it's a donation, also persist into donations collection
+    if (payload.category === 'donation' || payload.type === 'donation') {
+      try {
+        const donDocRef = doc(db, 'donations', id);
+        await setDoc(donDocRef, payload, { merge: true });
+      } catch (_) {}
+    }
+
     return id;
   } catch (err: any) {
     console.error('[Firestore] Failed to add bookkeeping record:', err);

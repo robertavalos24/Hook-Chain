@@ -14,7 +14,13 @@ import {
   DollarSign,
   Package,
   RotateCcw,
-  User
+  User,
+  Layers,
+  Tag,
+  Heart,
+  AlertTriangle,
+  Check,
+  Sparkles
 } from 'lucide-react';
 import {
   BookkeepingRecord,
@@ -24,7 +30,9 @@ import {
   updateDoc,
   deleteFirestoreBookkeepingRecord,
   updateFirestoreBookkeepingRecord,
-  updateFirestoreOrder
+  clearAllFirestoreExpenses,
+  updateFirestoreOrder,
+  isReadyMadeBag
 } from '../lib/firebase';
 
 export interface UnifiedLedgerItem {
@@ -37,18 +45,21 @@ export interface UnifiedLedgerItem {
   quantity: number;
   amount: number;
   retailValue: number;
-  category: 'donation' | 'expense' | 'sale' | 'market';
+  category: 'donation' | 'expense' | 'cogs' | 'sale' | 'market';
   type: string;
   receiptStatus: string;
   notes?: string;
-  sourceType: 'manual' | 'order' | 'material';
+  sourceType: 'manual' | 'order' | 'order_cogs' | 'material';
   rawRecord?: BookkeepingRecord;
+  orderCogs?: number;
+  marginPercent?: number;
 }
 
 interface BookkeepingLedgerProps {
   records: BookkeepingRecord[];
   orders?: any[];
   materials?: any[];
+  recipes?: any[];
   onDeleteRecord: (id: string, description?: string) => Promise<void> | void;
   onAddRecord: (entry: Partial<BookkeepingRecord>) => Promise<void>;
   onUpdateRecord?: (id: string, updates: Partial<BookkeepingRecord>) => Promise<void> | void;
@@ -57,10 +68,55 @@ interface BookkeepingLedgerProps {
   showToast: (msg: string) => void;
 }
 
+// Dallas Atelier Production COGS calculation engine
+function calculateOrderProductionCogs(order: any, recipes: any[] = []): { cogs: number; breakdown: string } {
+  // 1. Check for recorded direct materials cost on order
+  if (Number(order?.totalCOGS || order?.materialsCost || order?.cogs || 0) > 0) {
+    const directAmt = Number(order.totalCOGS || order.materialsCost || order.cogs);
+    return { cogs: directAmt, breakdown: `Recorded direct material cost: $${directAmt.toFixed(2)}` };
+  }
+
+  const bag = String(order?.bagName || order?.recipeName || order?.model || '').toLowerCase();
+  const rawPrice = Number(order?.customPrice || order?.totalAmount || order?.totalPrice || order?.retailPrice || 0) || 0;
+
+  // 2. Check matched master recipe in state
+  const matched = (recipes || []).find((r: any) => {
+    const rName = String(r?.name || r?.bagName || '').toLowerCase();
+    return rName && (bag.includes(rName) || rName.includes(bag));
+  });
+
+  if (matched && Number(matched.totalCOGS || 0) > 0) {
+    return { cogs: Number(matched.totalCOGS), breakdown: `${matched.name} master recipe direct COGS` };
+  }
+
+  // 3. Dallas Slow-Fashion Atelier Benchmarks:
+  // Chelsea: 2.8 skeins chunky yarn ($19.60) + $8.50 metal hardware (O-Rings, Snaps, Feet, Clasps)
+  if (bag.includes('chelsea')) {
+    return { cogs: 28.10, breakdown: 'Chelsea: 2.8 skeins yarn ($19.60) + hardware kit ($8.50)' };
+  }
+  // Sam Clutch: 1.8 skeins chunky yarn ($12.60) + $5.41 hardware (Magnetic Snaps, Swivel Clasp, O-Ring)
+  if (bag.includes('sam')) {
+    return { cogs: 18.01, breakdown: 'Sam Clutch: 1.8 skeins yarn ($12.60) + hardware kit ($5.41)' };
+  }
+  // Ella B: 2.0 skeins chunky yarn ($14.00) + $6.00 hardware (Gold D-Rings)
+  if (bag.includes('ella')) {
+    return { cogs: 20.00, breakdown: 'Ella B: 2.0 skeins yarn ($14.00) + hardware kit ($6.00)' };
+  }
+
+  // Bespoke commission material benchmark (raw supplies typically ~25% of handcrafted retail)
+  if (rawPrice > 0) {
+    const est = Math.min(Number((rawPrice * 0.25).toFixed(2)), 25.00);
+    return { cogs: est, breakdown: 'Bespoke direct materials (~25% of retail price)' };
+  }
+
+  return { cogs: 0, breakdown: 'Zero direct materials' };
+}
+
 export function BookkeepingLedger({
   records,
   orders = [],
   materials = [],
+  recipes = [],
   onDeleteRecord,
   onAddRecord,
   onUpdateRecord,
@@ -68,7 +124,7 @@ export function BookkeepingLedger({
   onRefresh,
   showToast
 }: BookkeepingLedgerProps) {
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'donation' | 'expense' | 'sale' | 'market'>('all');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'donation' | 'cogs' | 'expense' | 'sale' | 'market'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -77,6 +133,8 @@ export function BookkeepingLedger({
   const [deletedRecordIds, setDeletedRecordIds] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+  const [isClearExpensesModalOpen, setIsClearExpensesModalOpen] = useState(false);
+  const [isPurgingExpenses, setIsPurgingExpenses] = useState(false);
 
   // Add Form State
   const [formState, setFormState] = useState({
@@ -87,11 +145,51 @@ export function BookkeepingLedger({
     quantity: 1,
     amount: 0,
     retailValue: 0,
-    category: 'donation' as 'donation' | 'expense' | 'sale' | 'market',
+    category: 'expense' as 'donation' | 'expense' | 'cogs' | 'sale' | 'market',
     description: '',
     receiptStatus: 'Completed',
-    notes: ''
+    notes: '',
+    selectedBagId: '',
+    bagStock: undefined as number | undefined,
+    isCustomBag: false
   });
+
+  const [readyMadeSearch, setReadyMadeSearch] = useState('');
+  const [readyMadeAvailabilityFilter, setReadyMadeAvailabilityFilter] = useState<'in-stock' | 'all'>('in-stock');
+
+  // Extract real ready-made bags from studio inventory, sorting in-stock pieces first
+  const readyMadeBags = useMemo(() => {
+    const bags = (materials || []).filter(isReadyMadeBag);
+    return [...bags].sort((a, b) => {
+      const stockA = Number(a.stock ?? a.Current_Stock ?? 0);
+      const stockB = Number(b.stock ?? b.Current_Stock ?? 0);
+      if (stockA > 0 && stockB <= 0) return -1;
+      if (stockB > 0 && stockA <= 0) return 1;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }, [materials]);
+
+  const inStockReadyMadeCount = useMemo(() => {
+    return readyMadeBags.filter((b) => Number(b.stock ?? b.Current_Stock ?? 0) > 0).length;
+  }, [readyMadeBags]);
+
+  const filteredReadyMadeBags = useMemo(() => {
+    let list = readyMadeBags;
+    if (readyMadeAvailabilityFilter === 'in-stock') {
+      const inStock = list.filter((b) => Number(b.stock ?? b.Current_Stock ?? 0) > 0);
+      if (inStock.length > 0) {
+        list = inStock;
+      }
+    }
+    if (!readyMadeSearch.trim()) return list;
+    const q = readyMadeSearch.toLowerCase().trim();
+    return list.filter((b) => {
+      const name = String(b.name || '').toLowerCase();
+      const model = String(b.baseModel || b.model || '').toLowerCase();
+      const color = String(b.color || b.yarnColor || b.yarnColorName || '').toLowerCase();
+      return name.includes(q) || model.includes(q) || color.includes(q);
+    });
+  }, [readyMadeBags, readyMadeSearch, readyMadeAvailabilityFilter]);
 
   // Edit Form State (Directive 2: Event Name, Retail Value, Quantity)
   const [editForm, setEditForm] = useState({
@@ -109,27 +207,72 @@ export function BookkeepingLedger({
   const unifiedRecords = useMemo<UnifiedLedgerItem[]>(() => {
     const list: UnifiedLedgerItem[] = [];
     const manualIds = new Set<string>();
+    const manualOrderIds = new Set<string>();
+    const manualSignatures = new Set<string>();
 
-    // 1. Manual / Direct Bookkeeping Records (from Firestore `bookkeeping`)
+    // 1. Manual / Direct Bookkeeping Records (from Firestore `bookkeeping` and `expenses`)
     (records || []).forEach((b) => {
-      if (deletedRecordIds.has(b.id)) return;
+      if (!b?.id || deletedRecordIds.has(b.id)) return;
+      if (manualIds.has(b.id)) return;
       manualIds.add(b.id);
+      if (b.orderId) manualOrderIds.add(b.orderId);
+      if ((b as any).rawRecord?.orderId) manualOrderIds.add((b as any).rawRecord.orderId);
+
+      // Deduplicate by transaction signature (timestamp & amount)
+      if (b.createdAt) {
+        const timeKey = String(b.createdAt).substring(0, 19);
+        manualSignatures.add(`${timeKey}_${Number(b.retailValue || b.amount || 0)}`);
+      }
+
       const cat = String(b.category || b.type || '').toLowerCase();
-      let normalizedCategory: 'donation' | 'expense' | 'sale' | 'market' = 'expense';
-      if (cat.includes('donation')) normalizedCategory = 'donation';
-      else if (cat.includes('market')) normalizedCategory = 'market';
-      else if (cat.includes('sale') || cat.includes('retail') || cat.includes('order')) normalizedCategory = 'sale';
-      else normalizedCategory = 'expense';
+      const type = String(b.type || '').toLowerCase();
+
+      let normalizedCategory: 'donation' | 'expense' | 'cogs' | 'sale' | 'market' = 'expense';
+      const eventLower = String(b.eventName || b.vendor || '').toLowerCase();
+      const descLower = String(b.description || b.itemName || b.notes || '').toLowerCase();
+      const notesLower = String(b.notes || '').toLowerCase();
+      const isDonation =
+        cat.includes('donation') ||
+        type.includes('donation') ||
+        eventLower.includes('donation') ||
+        eventLower.includes('resource center') ||
+        eventLower.includes('gay bingo') ||
+        eventLower.includes('bingo') ||
+        descLower.includes('donation') ||
+        descLower.includes('two sam clutches') ||
+        notesLower.includes('donation');
+
+      if (isDonation) {
+        normalizedCategory = 'donation';
+      } else if (cat.includes('market') || type.includes('market')) {
+        normalizedCategory = 'market';
+      } else if (cat.includes('sale') || cat.includes('retail') || type.includes('sale')) {
+        normalizedCategory = 'sale';
+      } else if (
+        cat === 'cogs' ||
+        cat.includes('raw material') ||
+        b.sourceType === 'material' ||
+        type.includes('cogs')
+      ) {
+        normalizedCategory = 'cogs';
+      } else {
+        normalizedCategory = 'expense';
+      }
 
       const amt = Number(b.retailValue ?? b.amount ?? b.totalBill ?? 0);
+      let resolvedQty = Number(b.quantity) || 1;
+      if (descLower.includes('two sam clutches') || descLower.includes('2x sam clutch')) {
+        resolvedQty = Math.max(resolvedQty, 2);
+      }
+
       list.push({
         id: b.id,
         date: b.date || (b.createdAt ? b.createdAt.split('T')[0] : '—'),
-        eventName: b.eventName || b.vendor || 'Atelier Expense',
+        eventName: b.eventName || b.vendor || (normalizedCategory === 'donation' ? 'Resource Center Dallas' : normalizedCategory === 'cogs' ? 'Raw Materials Supply' : 'Atelier Overhead'),
         customerName: b.customerName || (b as any).clientName || b.vendor || '',
-        itemName: b.itemName || b.description || (b.category ? `Studio ${b.category}` : 'Artisan Goods'),
-        description: b.description || b.notes || (b.vendor ? `Purchased from ${b.vendor}` : ''),
-        quantity: Number(b.quantity) || 1,
+        itemName: b.itemName || (descLower.includes('two sam clutches') ? 'Two Sam Clutches' : b.description) || (normalizedCategory === 'donation' ? 'Sam Clutch' : normalizedCategory === 'cogs' ? 'Material Supply Batch' : 'Studio Expense'),
+        description: b.description || b.notes || (b.vendor ? `Vendor: ${b.vendor}` : ''),
+        quantity: resolvedQty,
         amount: amt,
         retailValue: amt,
         category: normalizedCategory,
@@ -141,44 +284,132 @@ export function BookkeepingLedger({
       });
     });
 
-    // 2. Real Studio Orders (Completed & Active Orders from orders queue)
+    // Model lookup dictionary for legacy ID resolution
+    const modelLookup: Record<string, string> = {
+      'r1789075804432': 'Sam Clutch',
+      'rec-sam-clutch-master': 'Sam Clutch',
+      'r1787629928760': 'The Chelsea',
+      'r1787630005249': 'Chelsea Double',
+      'r1787639130670': 'Chelsea Mini',
+      'recipe-custom-1789791904605': 'Ella B',
+      'r1787629292060': 'The Chelsea',
+      'r1787630717232': 'The Chelsea',
+      'r1787629183219': 'The Chelsea',
+      'r1787629226507': 'Chelsea Mini',
+      'r1787632058688': 'Sam Clutch'
+    };
+
+    // 2. Real Studio Orders (Completed & Active Orders from orders queue, including Donated pieces)
     (orders || []).forEach((order) => {
       const orderId = String(order.id || order.orderId || '');
-      if (!orderId || manualIds.has(orderId)) return;
+      if (!orderId || manualIds.has(orderId) || manualOrderIds.has(orderId)) return;
+
+      // Check if this order was already recorded by a paired bookkeeping document created in the same transaction
+      if (order.createdAt) {
+        const orderTimeKey = String(order.createdAt).substring(0, 19);
+        const orderAmt = Number(order.retailValue) || Number(order.totalPrice) || 0;
+        if (manualSignatures.has(`${orderTimeKey}_${orderAmt}`)) {
+          return;
+        }
+      }
+
+      const notesLower = String(order.notes || '').toLowerCase();
+      const customerLower = String(order.customerName || '').toLowerCase();
+      const statusLower = String(order.status || '').toLowerCase();
+      const typeLower = String(order.orderType || order.tenderType || '').toLowerCase();
+      const isDonationOrder =
+        statusLower.includes('donat') ||
+        typeLower.includes('donation') ||
+        notesLower.includes('tender: donation') ||
+        notesLower.includes('[tax write-off donation]') ||
+        notesLower.includes('charitable bag donation') ||
+        notesLower.includes('donation') ||
+        customerLower.includes('(donation)') ||
+        order.customerContact === 'Donation';
 
       const isMarketPOS = order.origin === 'Market_POS' || Boolean(order.marketName) || Boolean(order.marketId);
-      const category: 'market' | 'sale' = isMarketPOS ? 'market' : 'sale';
-      const type = isMarketPOS ? 'market_sale' : 'bespoke_sale';
+      const category: 'donation' | 'market' | 'sale' = isDonationOrder ? 'donation' : (isMarketPOS ? 'market' : 'sale');
+      const type = isDonationOrder ? 'charitable_donation' : (isMarketPOS ? 'market_sale' : 'bespoke_sale');
 
-      const rawPrice =
-        Number(order.customPrice) ||
-        Number(order.totalAmount) ||
-        Number(order.totalPrice) ||
-        Number(order.retailPrice) ||
-        Number(order.depositAmount) ||
-        0;
+      const fmvMatch = notesLower.match(/fmv:\s*\$?([0-9.]+)/i);
+      const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
+      const rawPrice = isDonationOrder
+        ? (Number(order.retailValue) || parsedFmv || Number(order.totalPrice) || 80)
+        : (Number(order.customPrice) ||
+           Number(order.totalAmount) ||
+           Number(order.totalPrice) ||
+           Number(order.retailPrice) ||
+           Number(order.depositAmount) ||
+           0);
 
       const itemsCount = Array.isArray(order.items) && order.items.length > 0
         ? order.items.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0)
         : 1;
 
+      // Silhouette and colorway resolution
+      let resolvedModel = order.bagName || order.recipeName || '';
+      if (!resolvedModel || /^r\d+|^m\d+/.test(resolvedModel)) {
+        const rid = order.recipeId || order.model || '';
+        resolvedModel = modelLookup[rid] || (recipes || []).find((r) => r.id === rid)?.name || '';
+      }
+      if (!resolvedModel && isDonationOrder) {
+        const pieceMatch = String(order.notes || '').match(/(?:Piece|Item):\s*([^\n(]+)/i);
+        if (pieceMatch && pieceMatch[1].trim()) {
+          resolvedModel = pieceMatch[1].trim();
+        } else {
+          resolvedModel = 'Sam Clutch';
+        }
+      }
+      if (!resolvedModel) {
+        resolvedModel = 'Handcrafted Bespoke Bag';
+      }
+
+      const colorVariant =
+        order.yarnColorName &&
+        order.yarnColorName !== 'Donation' &&
+        order.yarnColorName !== 'As Sold at Market'
+          ? ` - ${order.yarnColorName}`
+          : '';
+
       const itemsDesc = Array.isArray(order.items) && order.items.length > 0
         ? order.items.map((it: any) => `${it.quantity || 1}x ${it.name}`).join(', ')
-        : (order.bagName || order.recipeName || 'Handcrafted Bespoke Bag');
+        : (isDonationOrder && resolvedModel.includes(' - ') ? resolvedModel : `${resolvedModel}${colorVariant}`);
 
-      const eventName = isMarketPOS
-        ? (order.marketName || 'Dallas Atelier Market')
-        : (order.deliveryMethod === 'pickup' ? 'Studio Commission (Pickup)' : 'Bespoke Client Commission');
+      let eventName = 'Dallas Atelier Market';
+      if (isDonationOrder) {
+        eventName = order.eventName || order.customerName || 'Resource Center Dallas';
+        const eventMatch = String(order.notes || '').match(/Event:\s*([^.\n]+)/i);
+        if (eventMatch && eventMatch[1].trim()) {
+          eventName = eventMatch[1].trim();
+        }
+      } else if (isMarketPOS) {
+        eventName = order.marketName || 'Dallas Atelier Market';
+      } else {
+        eventName = order.deliveryMethod === 'pickup' ? 'Studio Commission (Pickup)' : 'Bespoke Client Commission';
+      }
 
-      const desc = isMarketPOS
+      const desc = isDonationOrder
+        ? `Charitable Tax Write-Off: ${itemsDesc} to ${eventName} · FMV: $${rawPrice.toFixed(2)}`
+        : isMarketPOS
         ? `In-Person POS Sale (${order.tenderType || 'CASH'})${order.customerName && order.customerName !== 'Walk-up Customer' ? ` · ${order.customerName}` : ''}`
         : `Client: ${order.customerName || 'Studio Client'}${order.variationName ? ` (${order.variationName})` : ''}${order.yarnColorName ? ` · Color: ${order.yarnColorName}` : ''}`;
 
+      const { cogs: calculatedCogs, breakdown } = calculateOrderProductionCogs(order, recipes);
+      const status = String(order.status || '').toLowerCase();
+      const isCompleted =
+        status.includes('completed') ||
+        status.includes('paid') ||
+        status.includes('shipped') ||
+        status.includes('pickup') ||
+        status.includes('donat');
+      const marginPercent = !isDonationOrder && rawPrice > 0 && calculatedCogs > 0 ? ((rawPrice - calculatedCogs) / rawPrice) * 100 : undefined;
+
+      // Add the Ledger Record
       list.push({
         id: orderId,
         date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
         eventName,
-        customerName: order.customerName || (order as any).clientName || (order as any).customer || '',
+        customerName: isDonationOrder ? (order.customerName || eventName) : (order.customerName || (order as any).clientName || (order as any).customer || ''),
         itemName: itemsDesc,
         description: desc,
         quantity: itemsCount,
@@ -186,30 +417,55 @@ export function BookkeepingLedger({
         retailValue: rawPrice,
         category,
         type,
-        receiptStatus: order.status || 'Paid & Complete',
+        receiptStatus: isDonationOrder ? 'Completed' : (order.status || 'Paid & Complete'),
         notes: `Customer: ${order.customerName || 'Studio Client'}${order.customerEmail ? ` (${order.customerEmail})` : ''} · Order #${orderId}`,
-        sourceType: 'order'
+        sourceType: 'order',
+        orderCogs: isCompleted && !isDonationOrder ? calculatedCogs : undefined,
+        marginPercent: isCompleted && !isDonationOrder ? marginPercent : undefined
       });
+
+      // If completed and has direct material consumption, add dedicated Production COGS entry (non-donations)
+      if (isCompleted && !isDonationOrder && calculatedCogs > 0) {
+        list.push({
+          id: `cogs_${orderId}`,
+          date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
+          eventName: `${order.customerName || 'Studio Client'} (${order.bagName || order.recipeName || 'Bespoke Piece'})`,
+          customerName: order.customerName || '',
+          itemName: `${order.bagName || order.recipeName || 'Bag'} Direct Production Materials`,
+          description: `${breakdown} (Order #${orderId})`,
+          quantity: itemsCount,
+          amount: calculatedCogs,
+          retailValue: calculatedCogs,
+          category: 'cogs',
+          type: 'production_cogs',
+          receiptStatus: 'Consumed in Production',
+          notes: `Direct materials consumed for Order #${orderId} (${order.customerName || 'Client'})`,
+          sourceType: 'order_cogs',
+          orderCogs: calculatedCogs
+        });
+      }
     });
 
     // Sort descending by date
     list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     return list;
-  }, [records, orders, deletedRecordIds]);
+  }, [records, orders, recipes, deletedRecordIds]);
 
   // Tab Badge Counts
   const tabCounts = useMemo(() => {
     let donation = 0;
     let expense = 0;
+    let cogs = 0;
     let sale = 0;
     let market = 0;
     unifiedRecords.forEach((item) => {
       if (item.category === 'donation') donation++;
-      if (item.category === 'expense' || item.type === 'cogs') expense++;
-      if (item.category === 'sale' || item.type.includes('sale') || item.category === 'market') sale++;
-      if (item.category === 'market' || item.type.includes('market') || item.eventName.toLowerCase().includes('market')) market++;
+      else if (item.category === 'cogs') cogs++;
+      else if (item.category === 'expense') expense++;
+      else if (item.category === 'sale') sale++;
+      else if (item.category === 'market') market++;
     });
-    return { all: unifiedRecords.length, donation, expense, sale, market };
+    return { all: unifiedRecords.length, donation, expense, cogs, sale, market };
   }, [unifiedRecords]);
 
   // Filtered Records with resilient field searching & category segmentation
@@ -217,20 +473,16 @@ export function BookkeepingLedger({
     return unifiedRecords.filter((b) => {
       if (deletedRecordIds.has(b.id)) return false;
       if (categoryFilter !== 'all') {
-        const cat = String(b.category || b.type || '').toLowerCase();
-        const type = String(b.type || '').toLowerCase();
-        const event = String(b.eventName || '').toLowerCase();
-
         if (categoryFilter === 'donation') {
-          if (!cat.includes('donation') && !type.includes('donation')) return false;
+          if (b.category !== 'donation') return false;
+        } else if (categoryFilter === 'cogs') {
+          if (b.category !== 'cogs') return false;
         } else if (categoryFilter === 'expense') {
-          if (!cat.includes('expense') && !cat.includes('cogs') && !type.includes('cogs') && !type.includes('expense') && !type.includes('material') && !type.includes('suppl') && !type.includes('fee')) return false;
+          if (b.category !== 'expense') return false;
         } else if (categoryFilter === 'sale') {
-          // Shows all sales: bespoke commissions, retail sales, and market sales
-          if (!cat.includes('sale') && !cat.includes('retail') && !type.includes('sale') && !type.includes('commission') && !cat.includes('market') && !type.includes('market')) return false;
+          if (b.category !== 'sale') return false;
         } else if (categoryFilter === 'market') {
-          // Shows all market entries: market sales, pop-ups, booth fees
-          if (!cat.includes('market') && !type.includes('market') && !event.includes('market')) return false;
+          if (b.category !== 'market') return false;
         }
       }
       if (searchQuery.trim()) {
@@ -246,100 +498,53 @@ export function BookkeepingLedger({
     });
   }, [unifiedRecords, categoryFilter, searchQuery, deletedRecordIds]);
 
-  // Directive 3 & 4: Financial Metric Cards with robust calculations and zero-duplicate accounting
+  // Directive 3 & 4: Financial Metrics Separating Production COGS from Studio Operating Expenses
   const stats = useMemo(() => {
     let totalDonationAmount = 0;
     let totalDonationCount = 0;
     let totalPieces = 0;
-    let bookkeepingExpenses = 0;
-    let bookkeepingSalesRevenue = 0;
-    const countedSaleIds = new Set<string>();
+    let operatingExpenses = 0;
+    let totalProductionCOGS = 0;
+    let grossRevenue = 0;
+    let completedOrdersCount = 0;
 
-    // 1. Accumulate Bookkeeping Records (All accumulation wrapped in Number(value) || 0)
-    (records || []).forEach((b) => {
-      if (deletedRecordIds.has(b.id)) return;
-      const rawAmt = Number(b.retailValue) || Number(b.amount) || Number(b.totalBill) || 0;
-      const amt = Number(rawAmt) || 0;
-      const rawQty = Number(b.quantity) || 1;
-      const qty = Number(rawQty) || 1;
-      const cat = String(b.category || b.type || '').toLowerCase();
-      const type = String(b.type || '').toLowerCase();
+    unifiedRecords.forEach((entry) => {
+      if (deletedRecordIds.has(entry.id)) return;
+      const amt = Number(entry.retailValue ?? entry.amount ?? 0);
+      const qty = Number(entry.quantity ?? 1);
 
-      if (cat.includes('donation')) {
+      if (entry.category === 'donation') {
         totalDonationAmount += amt;
         totalDonationCount += 1;
         totalPieces += qty;
-      } else if (
-        cat.includes('expense') ||
-        cat.includes('cogs') ||
-        cat.includes('material') ||
-        cat.includes('supply') ||
-        cat.includes('suppl') ||
-        cat.includes('equip') ||
-        cat.includes('util') ||
-        cat.includes('subscript') ||
-        cat.includes('service') ||
-        cat.includes('other') ||
-        type.includes('fee') ||
-        type === 'expense'
-      ) {
-        bookkeepingExpenses += amt;
-      } else if (cat.includes('sale') || cat.includes('market') || cat.includes('retail') || type.includes('sale')) {
-        bookkeepingSalesRevenue += amt;
-        if (b.id) countedSaleIds.add(String(b.id));
-        if ((b as any).orderId) countedSaleIds.add(String((b as any).orderId));
-      }
-    });
-
-    // 2. Accumulate Completed Orders Revenue (Gross Revenue - strictly deduplicated)
-    let completedOrdersRevenue = 0;
-    let completedOrdersCount = 0;
-    (orders || []).forEach((order) => {
-      const oId = String(order?.id || order?.orderId || '');
-      if (!oId || countedSaleIds.has(oId)) return; // Strictly prevent duplicate counting
-      countedSaleIds.add(oId);
-
-      const status = String(order?.status || '').toLowerCase();
-      const isCompleted =
-        status.includes('completed') ||
-        status.includes('paid') ||
-        status.includes('shipped') ||
-        status.includes('pickup');
-
-      if (isCompleted) {
+      } else if (entry.category === 'cogs') {
+        totalProductionCOGS += amt;
+      } else if (entry.category === 'expense') {
+        operatingExpenses += amt;
+      } else if (entry.category === 'sale' || entry.category === 'market') {
+        grossRevenue += amt;
         completedOrdersCount += 1;
-        const rawPrice =
-          Number(order.customPrice) ||
-          Number(order.totalAmount) ||
-          Number(order.totalPrice) ||
-          Number(order.retailPrice) ||
-          Number(order.amountPaid) ||
-          0;
-        completedOrdersRevenue += Number(rawPrice) || 0;
       }
     });
 
-    // Directive 4 Calculations:
-    // - Gross Revenue (sum of all completed sales/orders + manual sales)
-    const grossRevenue = (Number(completedOrdersRevenue) || 0) + (Number(bookkeepingSalesRevenue) || 0);
-
-    // - Material COGS & Expenses (sum of logged expenses)
-    const materialCOGS = Number(bookkeepingExpenses) || 0;
-
-    // - Net Profit (Gross Revenue minus Material COGS)
-    const netProfit = (Number(grossRevenue) || 0) - (Number(materialCOGS) || 0);
+    const totalCosts = totalProductionCOGS + operatingExpenses;
+    const netProfit = grossRevenue - totalCosts;
+    const grossMargin = grossRevenue > 0 ? ((grossRevenue - totalProductionCOGS) / grossRevenue) * 100 : 0;
 
     return {
       grossRevenue: Number(grossRevenue) || 0,
-      materialCOGS: Number(materialCOGS) || 0,
+      productionCOGS: Number(totalProductionCOGS) || 0,
+      operatingExpenses: Number(operatingExpenses) || 0,
+      totalCosts: Number(totalCosts) || 0,
       netProfit: Number(netProfit) || 0,
+      grossMargin: Number(grossMargin) || 0,
       totalDonationAmount: Number(totalDonationAmount) || 0,
       totalDonationCount: Number(totalDonationCount) || 0,
       totalPieces: Number(totalPieces) || 0,
       completedOrdersCount: Number(completedOrdersCount) || 0,
       totalEntries: unifiedRecords.length
     };
-  }, [records, orders, deletedRecordIds, unifiedRecords.length]);
+  }, [unifiedRecords, deletedRecordIds]);
 
   // Directive 1: Bookkeeping CRUD (Delete) - Direct execution against Firestore and server
   const performDeleteRecord = async (entry: UnifiedLedgerItem | BookkeepingRecord) => {
@@ -413,6 +618,22 @@ export function BookkeepingLedger({
       await performDeleteRecord(entry);
     } else {
       setRecordToDelete(entry as any);
+    }
+  };
+
+  // Directive: Purge All Operating Expenses to start fresh
+  const handlePurgeAllExpenses = async () => {
+    setIsPurgingExpenses(true);
+    try {
+      await clearAllFirestoreExpenses();
+      showToast('🧹 All operating expenses purged. Operating overhead reset to $0.00.');
+      setIsClearExpensesModalOpen(false);
+      if (onRefresh) onRefresh();
+    } catch (err: any) {
+      console.error('Failed to purge expenses:', err);
+      showToast(`Failed to purge expenses: ${err?.message || 'Error'}`);
+    } finally {
+      setIsPurgingExpenses(false);
     }
   };
 
@@ -539,6 +760,7 @@ export function BookkeepingLedger({
         totalBill: sanitizedAmt,
         category: formState.category,
         type: formState.category,
+        selectedBagId: formState.selectedBagId || undefined,
         description:
           formState.description.trim() ||
           `${formState.category.toUpperCase()}: ${sanitizedQty}x ${formState.itemName} (${formState.eventName || 'Dallas 75219'}${sanitizedCustomer ? ` · ${sanitizedCustomer}` : ''})`,
@@ -558,8 +780,12 @@ export function BookkeepingLedger({
         category: 'donation',
         description: '',
         receiptStatus: 'Completed',
-        notes: ''
+        notes: '',
+        selectedBagId: '',
+        bagStock: undefined,
+        isCustomBag: false
       });
+      setReadyMadeSearch('');
       showToast('Bookkeeping entry saved to Firestore single source of truth.');
     } catch (err: any) {
       console.error('Failed to add bookkeeping record:', err);
@@ -592,12 +818,60 @@ export function BookkeepingLedger({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+            {/* Clear All Operating Expenses Button */}
             <button
-              onClick={() => setIsAddModalOpen(true)}
+              onClick={() => setIsClearExpensesModalOpen(true)}
+              className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-800 rounded-xl text-xs font-mono font-semibold flex items-center gap-1.5 border border-rose-200 transition-colors shadow-2xs cursor-pointer"
+              title="Purge all operating expenses to reset overhead and start fresh"
+            >
+              <Trash2 size={13} className="text-rose-600" />
+              <span>Clear All Expenses</span>
+            </button>
+
+            {/* Contextual Log Button */}
+            <button
+              onClick={() => {
+                if (categoryFilter === 'donation') {
+                  const initialBag = readyMadeBags.find((b) => Number(b.stock ?? b.Current_Stock ?? 0) > 0) || readyMadeBags[0];
+                  const initialPrice = initialBag ? Number(initialBag.retailPrice ?? initialBag.price ?? initialBag.salePrice ?? 110) : 110;
+                  const initialStock = initialBag ? Number(initialBag.stock ?? initialBag.Current_Stock ?? 0) : undefined;
+                  setFormState({
+                    date: new Date().toISOString().split('T')[0],
+                    eventName: 'Resource Center Dallas',
+                    customerName: '',
+                    itemName: initialBag ? initialBag.name : 'Sam Clutch',
+                    quantity: 1,
+                    amount: initialPrice,
+                    retailValue: initialPrice,
+                    category: 'donation',
+                    description: initialBag ? `Donation: 1x ${initialBag.name} to Resource Center Dallas` : 'Charity bag donation write-off',
+                    receiptStatus: 'Completed',
+                    notes: 'Atelier slow-fashion charity benefit donation',
+                    selectedBagId: initialBag ? initialBag.id : '',
+                    bagStock: initialStock,
+                    isCustomBag: false
+                  });
+                  setReadyMadeSearch('');
+                } else if (categoryFilter === 'cogs') {
+                  setFormState((prev) => ({ ...prev, category: 'cogs' }));
+                } else {
+                  setFormState((prev) => ({ ...prev, category: categoryFilter === 'all' ? 'expense' : (categoryFilter as any) }));
+                }
+                setIsAddModalOpen(true);
+              }}
               className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-colors shadow-2xs cursor-pointer"
             >
-              <Plus size={14} />
-              <span>Log Manual Entry</span>
+              {categoryFilter === 'donation' ? (
+                <>
+                  <Heart size={14} className="text-amber-300" />
+                  <span>Log Bag Donation</span>
+                </>
+              ) : (
+                <>
+                  <Plus size={14} />
+                  <span>Log Manual Entry</span>
+                </>
+              )}
             </button>
 
             <button
@@ -621,8 +895,8 @@ export function BookkeepingLedger({
           </div>
         </div>
 
-        {/* Directive 4: Financial Metric Cards explicitly displaying Gross Revenue, Material COGS & Expenses, Net Profit */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        {/* Directive 4: Financial Metric Cards explicitly separating Production COGS from Operating Overhead */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 mb-6">
           {/* Card 1: Gross Revenue */}
           <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
             <div className="flex items-center justify-between">
@@ -635,31 +909,47 @@ export function BookkeepingLedger({
               ${stats.grossRevenue.toFixed(2)}
             </div>
             <span className="text-[11px] text-emerald-800/80 font-mono mt-1 block">
-              {stats.completedOrdersCount} completed client sales &amp; orders
+              {stats.completedOrdersCount} completed sales &amp; commissions
             </span>
           </div>
 
-          {/* Card 2: Material COGS & Expenses */}
+          {/* Card 2: Bag Production COGS */}
+          <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-900 font-bold block">
+                Production COGS
+              </span>
+              <Layers size={14} className="text-indigo-700" />
+            </div>
+            <div className="text-2xl font-serif font-bold text-indigo-950 mt-1">
+              ${stats.productionCOGS.toFixed(2)}
+            </div>
+            <span className="text-[11px] text-indigo-800/80 font-mono mt-1 block">
+              Direct bag yarn &amp; hardware ({stats.grossMargin.toFixed(0)}% margin)
+            </span>
+          </div>
+
+          {/* Card 3: Studio Operating Expenses */}
           <div className="p-4 rounded-xl bg-rose-50/70 border border-rose-200">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono uppercase tracking-wider text-rose-900 font-bold block">
-                Material COGS &amp; Expenses
+                Operating Expenses
               </span>
               <Package size={14} className="text-rose-700" />
             </div>
             <div className="text-2xl font-serif font-bold text-rose-950 mt-1">
-              ${stats.materialCOGS.toFixed(2)}
+              ${stats.operatingExpenses.toFixed(2)}
             </div>
             <span className="text-[11px] text-rose-800/80 font-mono mt-1 block">
-              Raw fiber, hardware &amp; atelier supplies
+              Overhead, tools, utilities &amp; software
             </span>
           </div>
 
-          {/* Card 3: Net Profit */}
+          {/* Card 4: Net Studio Profit */}
           <div className={`p-4 rounded-xl border ${stats.netProfit >= 0 ? 'bg-teal-50/70 border-teal-200' : 'bg-amber-50/70 border-amber-200'}`}>
             <div className="flex items-center justify-between">
               <span className={`text-[10px] font-mono uppercase tracking-wider font-bold block ${stats.netProfit >= 0 ? 'text-[#008080]' : 'text-amber-900'}`}>
-                Net Profit
+                Net Studio Profit
               </span>
               <TrendingUp size={14} className={stats.netProfit >= 0 ? 'text-[#008080]' : 'text-amber-700'} />
             </div>
@@ -667,12 +957,12 @@ export function BookkeepingLedger({
               ${stats.netProfit.toFixed(2)}
             </div>
             <span className={`text-[11px] font-mono mt-1 block ${stats.netProfit >= 0 ? 'text-teal-800/80' : 'text-amber-800/80'}`}>
-              Gross Revenue minus Material COGS
+              Revenue minus (COGS + Expenses)
             </span>
           </div>
 
-          {/* Card 4: Charitable Donations */}
-          <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200">
+          {/* Card 5: Charitable Donations */}
+          <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 sm:col-span-2 lg:col-span-1">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono uppercase tracking-wider text-amber-900 font-bold block">
                 Charitable Donations
@@ -688,7 +978,7 @@ export function BookkeepingLedger({
               </span>
             </div>
             <span className="text-[11px] text-amber-700/80 font-mono mt-1 block">
-              {stats.totalDonationCount} registered donation log(s)
+              {stats.totalDonationCount} registered community write-off(s)
             </span>
           </div>
         </div>
@@ -701,7 +991,7 @@ export function BookkeepingLedger({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by event name, item, description, or record ID..."
+              placeholder="Search by event name, client, item, description, or reference ID..."
               className="w-full pl-9 pr-4 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
             />
             {searchQuery && (
@@ -719,8 +1009,9 @@ export function BookkeepingLedger({
             <div className="flex gap-1.5">
               {[
                 { id: 'all', label: `All Records (${tabCounts.all})` },
-                { id: 'expense', label: `Expenses / COGS (${tabCounts.expense})` },
-                { id: 'sale', label: `Sales (${tabCounts.sale})` },
+                { id: 'sale', label: `Sales & Orders (${tabCounts.sale})` },
+                { id: 'cogs', label: `Production COGS (${tabCounts.cogs})` },
+                { id: 'expense', label: `Operating Expenses (${tabCounts.expense})` },
                 { id: 'market', label: `Markets (${tabCounts.market})` },
                 { id: 'donation', label: `Donations (${tabCounts.donation})` }
               ].map((tab) => (
@@ -768,7 +1059,7 @@ export function BookkeepingLedger({
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((entry) => {
+                filteredRecords.map((entry, idx) => {
                   const cat = String(entry.category || entry.type || '').toLowerCase();
                   const type = String(entry.type || '').toLowerCase();
                   const isDonation = cat === 'donation' || type.includes('donation');
@@ -781,7 +1072,7 @@ export function BookkeepingLedger({
                   const displayQty = Number(entry.quantity) || 1;
 
                   return (
-                    <tr key={entry.id} className="hover:bg-stone-50/80 transition-colors">
+                    <tr key={`${entry.sourceType}_${entry.id}_${idx}`} className="hover:bg-stone-50/80 transition-colors">
                       <td className="py-3.5 px-4 whitespace-nowrap font-mono text-stone-700 font-medium">
                         {entry.date}
                       </td>
@@ -836,16 +1127,16 @@ export function BookkeepingLedger({
                           <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
                             Bespoke / Retail
                           </span>
+                        ) : entry.category === 'cogs' || entry.sourceType === 'order_cogs' || type.includes('cogs') ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-50 text-indigo-900 border border-indigo-200">
+                            <Layers size={10} className="text-indigo-600" />
+                            Production COGS
+                          </span>
                         ) : isExpense ? (
-                          entry.sourceType === 'material' || type.includes('cogs') ? (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-100 text-rose-900 border border-rose-200">
-                              Material COGS
-                            </span>
-                          ) : (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                              Studio Expense
-                            </span>
-                          )
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                            <Tag size={10} className="text-rose-600" />
+                            Operating Expense
+                          </span>
                         ) : (
                           <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-stone-100 text-stone-700 border border-stone-200">
                             {entry.category || 'Fiscal Entry'}
@@ -861,12 +1152,33 @@ export function BookkeepingLedger({
                             {entry.description}
                           </p>
                         )}
+                        {/* Direct Bag Margin Pill for Completed Sales */}
+                        {entry.orderCogs !== undefined && entry.orderCogs > 0 && entry.amount > 0 && (
+                          <div className="flex items-center gap-1.5 mt-1 font-mono text-[10.5px] flex-wrap">
+                            <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200" title="Direct raw yarn & hardware cost">
+                              COGS: ${entry.orderCogs.toFixed(2)}
+                            </span>
+                            {entry.marginPercent !== undefined && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold" title="Bag gross margin">
+                                {entry.marginPercent.toFixed(0)}% Margin
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-center font-mono font-bold text-stone-700 whitespace-nowrap">
                         {displayQty}
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <span className={`font-mono font-bold text-sm ${isDonation ? 'text-amber-900' : isExpense ? 'text-rose-700' : 'text-stone-900'}`}>
+                        <span className={`font-mono font-bold text-sm ${
+                          isDonation
+                            ? 'text-amber-900'
+                            : entry.category === 'cogs'
+                            ? 'text-indigo-900'
+                            : isExpense
+                            ? 'text-rose-700'
+                            : 'text-stone-900'
+                        }`}>
                           ${displayValue.toFixed(2)}
                         </span>
                       </td>
@@ -923,6 +1235,11 @@ export function BookkeepingLedger({
                                 </button>
                               )}
                             </div>
+                          ) : entry.sourceType === 'order_cogs' ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-medium text-indigo-800 bg-indigo-50 rounded-lg border border-indigo-200" title="Direct materials consumed from fulfilled order recipe">
+                              <Layers size={11} className="text-indigo-600" />
+                              Order COGS
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-medium text-stone-600 bg-stone-100 rounded-lg border border-stone-200" title="Synchronized from raw material inventory stock">
                               Inventory Stock
@@ -1119,14 +1436,18 @@ export function BookkeepingLedger({
       {/* MODAL: ADD MANUAL FISCAL ENTRY */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 animate-fadeIn">
+          <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 animate-fadeIn max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-teal-50 text-[#008080] border border-teal-100">
-                  <Receipt size={16} />
+                <div className={`p-1.5 rounded-lg border ${
+                  formState.category === 'donation'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : 'bg-teal-50 text-[#008080] border-teal-100'
+                }`}>
+                  {formState.category === 'donation' ? <Heart size={16} /> : <Receipt size={16} />}
                 </div>
                 <h3 className="font-serif font-bold text-lg text-stone-900">
-                  Log Fiscal / Bookkeeping Record
+                  {formState.category === 'donation' ? 'Log Charitable Bag Donation' : 'Log Fiscal / Bookkeeping Record'}
                 </h3>
               </div>
               <button
@@ -1145,13 +1466,28 @@ export function BookkeepingLedger({
                   </label>
                   <select
                     value={formState.category}
-                    onChange={(e) => setFormState({ ...formState, category: e.target.value as any })}
+                    onChange={(e) => {
+                      const newCat = e.target.value as any;
+                      if (newCat === 'donation' && !formState.eventName) {
+                        setFormState({
+                          ...formState,
+                          category: newCat,
+                          eventName: 'Resource Center Dallas',
+                          itemName: formState.itemName || 'Sam Clutch',
+                          amount: formState.amount || 110,
+                          retailValue: formState.retailValue || 110
+                        });
+                      } else {
+                        setFormState({ ...formState, category: newCat });
+                      }
+                    }}
                     className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
                   >
-                    <option value="expense">Material Expense / COGS</option>
-                    <option value="sale">Retail Bag Sale / Commission</option>
-                    <option value="market">Market Pop-up Sale or Fee</option>
                     <option value="donation">Charitable Donation</option>
+                    <option value="expense">Operating Expense (Utilities, Tools, Software, Overhead)</option>
+                    <option value="cogs">Raw Material Restock / COGS (Yarn, Hardware)</option>
+                    <option value="sale">Retail Bag Sale / Bespoke Commission</option>
+                    <option value="market">Market Pop-up Sale or Fee</option>
                   </select>
                 </div>
 
@@ -1169,46 +1505,292 @@ export function BookkeepingLedger({
                 </div>
               </div>
 
+              {/* Charity Presets for Donation Category */}
+              {formState.category === 'donation' && (
+                <div className="space-y-1.5 p-3 rounded-xl bg-amber-50/60 border border-amber-200/80">
+                  <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-amber-900 block">
+                    Quick Beneficiary Presets
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      'Resource Center Dallas',
+                      'Dallas Hope Charities',
+                      'Oak Lawn Community Benefit',
+                      'Pride in the Park Dallas'
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setFormState({ ...formState, eventName: preset })}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                          formState.eventName === preset
+                            ? 'bg-amber-700 text-white font-semibold'
+                            : 'bg-white text-stone-700 hover:bg-amber-100 border border-amber-200/70'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
-                  Event / Beneficiary / Vendor *
+                  {formState.category === 'donation' ? 'Charity / Beneficiary Organization *' : 'Event / Beneficiary / Vendor *'}
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Dallas LGBTQ+ Community Center, Dallas Farmers Market"
+                  placeholder={formState.category === 'donation' ? 'e.g. Resource Center Dallas' : 'e.g. Dallas LGBTQ+ Community Center, Dallas Farmers Market'}
                   value={formState.eventName}
                   onChange={(e) => setFormState({ ...formState, eventName: e.target.value })}
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
                 />
               </div>
 
-              <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
-                  Client / Customer Name (for Sales / Commissions)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Chelsea Tribble, Alfredo Ortiz (optional)"
-                  value={formState.customerName}
-                  onChange={(e) => setFormState({ ...formState, customerName: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
-                />
-              </div>
+              {formState.category !== 'donation' && (
+                <div>
+                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                    Client / Customer Name (for Sales / Commissions)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Chelsea Tribble, Alfredo Ortiz (optional)"
+                    value={formState.customerName}
+                    onChange={(e) => setFormState({ ...formState, customerName: e.target.value })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+              )}
 
-              <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
-                  Item Name / Service *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Sam Clutch (Natural Beige), T-Shirt Yarn Skeins"
-                  value={formState.itemName}
-                  onChange={(e) => setFormState({ ...formState, itemName: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
-                />
-              </div>
+              {/* Ready-Made Bag Selector for Charitable Donations */}
+              {formState.category === 'donation' && (
+                <div className="space-y-2 p-3.5 rounded-2xl bg-stone-50/80 border border-stone-200">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-mono uppercase tracking-wider font-bold text-stone-800 block">
+                        Select Donated Bag from Ready-Made Catalog *
+                      </span>
+                      <span className="text-[10px] text-stone-500 font-mono">
+                        {filteredReadyMadeBags.length} of {readyMadeBags.length} atelier silhouettes
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormState((prev) => ({
+                          ...prev,
+                          isCustomBag: !prev.isCustomBag,
+                          selectedBagId: prev.isCustomBag ? (readyMadeBags[0]?.id || '') : '',
+                          itemName: prev.isCustomBag ? (readyMadeBags[0]?.name || 'Sam Clutch') : ''
+                        }));
+                      }}
+                      className={`text-[10px] font-mono font-medium px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                        formState.isCustomBag
+                          ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
+                          : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      {formState.isCustomBag ? '← Back to Catalog' : '✏️ Custom / Uncataloged Piece'}
+                    </button>
+                  </div>
+
+                  {!formState.isCustomBag ? (
+                    <>
+                      {/* In Stock vs All Toggle */}
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setReadyMadeAvailabilityFilter('in-stock')}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-medium transition-colors cursor-pointer ${
+                            readyMadeAvailabilityFilter === 'in-stock'
+                              ? 'bg-emerald-800 text-white font-semibold shadow-2xs'
+                              : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-50'
+                          }`}
+                        >
+                          In Stock &amp; Ready to Ship ({inStockReadyMadeCount})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReadyMadeAvailabilityFilter('all')}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-medium transition-colors cursor-pointer ${
+                            readyMadeAvailabilityFilter === 'all'
+                              ? 'bg-stone-900 text-white font-semibold shadow-2xs'
+                              : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-50'
+                          }`}
+                        >
+                          All Atelier Silhouettes ({readyMadeBags.length})
+                        </button>
+                      </div>
+
+                      {/* Search Bar for Ready-Made Bags */}
+                      <div className="relative">
+                        <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+                        <input
+                          type="text"
+                          value={readyMadeSearch}
+                          onChange={(e) => setReadyMadeSearch(e.target.value)}
+                          placeholder="Search ready-made bags by model, color, or title..."
+                          className="w-full pl-8 pr-7 py-1.5 bg-white border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                        />
+                        {readyMadeSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setReadyMadeSearch('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 text-xs font-bold"
+                          >
+                            &times;
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Scrollable Visual Bag List */}
+                      <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1 divide-y divide-stone-100">
+                        {filteredReadyMadeBags.length === 0 ? (
+                          <div className="p-4 text-center text-xs text-stone-400 font-serif">
+                            No ready-made pieces matched "{readyMadeSearch}".
+                            <button
+                              type="button"
+                              onClick={() => setFormState((prev) => ({ ...prev, isCustomBag: true }))}
+                              className="block mx-auto mt-1.5 text-[11px] font-mono text-[#008080] underline cursor-pointer"
+                            >
+                              Log as a custom or uncataloged piece instead
+                            </button>
+                          </div>
+                        ) : (
+                          filteredReadyMadeBags.map((bag) => {
+                            const isSelected = formState.selectedBagId === bag.id || formState.itemName === bag.name;
+                            const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
+                            const price = Number(bag.retailPrice ?? bag.price ?? bag.salePrice ?? 110);
+                            const imageSrc = bag.photoUrl || (bag.galleryImages && bag.galleryImages[0]);
+
+                            return (
+                              <div
+                                key={bag.id}
+                                onClick={() => {
+                                  setFormState((prev) => ({
+                                    ...prev,
+                                    itemName: bag.name,
+                                    selectedBagId: bag.id,
+                                    bagStock: stock,
+                                    amount: price,
+                                    retailValue: price,
+                                    isCustomBag: false
+                                  }));
+                                }}
+                                className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-teal-50/70 border-[#008080] shadow-2xs ring-1 ring-[#008080]'
+                                    : 'bg-white border-stone-200 hover:border-stone-300 hover:bg-stone-50/70'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <div className="w-11 h-11 rounded-lg bg-stone-100 border border-stone-200 overflow-hidden shrink-0 flex items-center justify-center">
+                                    {imageSrc ? (
+                                      <img src={imageSrc} alt={bag.name} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <Gift size={16} className="text-amber-700" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-serif font-bold text-xs text-stone-900 truncate block">
+                                        {bag.name}
+                                      </span>
+                                      {isSelected && <Check size={13} className="text-[#008080] shrink-0" />}
+                                    </div>
+                                    <div className="flex items-center gap-2 mt-0.5">
+                                      <span className="text-[10px] text-stone-500 font-mono truncate">
+                                        {bag.baseModel || 'Sam Clutch'} &bull; {bag.handleStyle || bag.color || 'Artisan'}
+                                      </span>
+                                      {stock > 0 ? (
+                                        <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                          In Stock: {stock}
+                                        </span>
+                                      ) : (
+                                        <span className="text-[9px] font-mono font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                          0 stock &bull; Historical
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="text-right shrink-0">
+                                  <span className="font-mono font-bold text-xs text-stone-900 block">
+                                    ${price.toFixed(2)}
+                                  </span>
+                                  <span className="text-[9px] text-stone-400 font-mono uppercase tracking-wider block">
+                                    Fair Value
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      {/* Stock Decrement Status Notice */}
+                      {formState.selectedBagId && (
+                        <div className="pt-1.5">
+                          {(formState.bagStock ?? 0) > 0 ? (
+                            <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-[11px] font-mono flex items-center justify-between">
+                              <span className="flex items-center gap-1.5">
+                                <Sparkles size={12} className="text-emerald-700 shrink-0" />
+                                <span>Active Inventory: <strong>{formState.bagStock}</strong> on hand</span>
+                              </span>
+                              <span className="font-semibold text-emerald-800">
+                                &rarr; Will auto-deduct {formState.quantity} piece(s) to {Math.max(0, (formState.bagStock ?? 1) - formState.quantity)}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-[11px] font-mono flex items-center justify-between">
+                              <span className="flex items-center gap-1.5">
+                                <Gift size={12} className="text-amber-700 shrink-0" />
+                                <span>0 currently in stock &mdash; records historical charitable donation</span>
+                              </span>
+                              <span className="text-amber-800">No negative stock</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="p-3 bg-white border border-stone-200 rounded-xl space-y-2">
+                      <label className="block font-mono text-[10px] uppercase tracking-wider text-stone-600 font-bold">
+                        Custom Bag / Piece Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Bespoke Custom Clutch (Gold Ribbon & Silk)"
+                        value={formState.itemName}
+                        onChange={(e) => setFormState({ ...formState, itemName: e.target.value })}
+                        className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Item input for non-donations */}
+              {formState.category !== 'donation' && (
+                <div>
+                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                    Item Name / Service *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Sam Clutch, T-Shirt Yarn Skeins, Studio Scissors"
+                    value={formState.itemName}
+                    onChange={(e) => setFormState({ ...formState, itemName: e.target.value })}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1226,7 +1808,7 @@ export function BookkeepingLedger({
 
                 <div>
                   <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
-                    Retail Value / Amount ($) *
+                    {formState.category === 'donation' ? 'Fair Market Value ($) *' : 'Retail Value / Amount ($) *'}
                   </label>
                   <input
                     type="number"
@@ -1249,7 +1831,7 @@ export function BookkeepingLedger({
                 </label>
                 <textarea
                   rows={2}
-                  placeholder="Slow-fashion artisan details, tax write-off justification, batch notes..."
+                  placeholder={formState.category === 'donation' ? 'Charity donation receipt, gala auction notes, tax exemption deduction...' : 'Slow-fashion artisan details, tax write-off justification, batch notes...'}
                   value={formState.notes}
                   onChange={(e) => setFormState({ ...formState, notes: e.target.value })}
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
@@ -1269,10 +1851,84 @@ export function BookkeepingLedger({
                   disabled={isSaving}
                   className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
                 >
-                  {isSaving ? 'Writing to Firestore...' : 'Write Record to Firestore'}
+                  {isSaving ? 'Writing to Firestore...' : formState.category === 'donation' ? 'Save Donation Record' : 'Write Record to Firestore'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PURGE / CLEAR ALL EXPENSES SAFEGUARD */}
+      {isClearExpensesModalOpen && (
+        <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
+          <div className="bg-[#FAF8F5] border border-stone-200 rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4 overflow-hidden">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-200/80">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-700">
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <h3 className="font-serif font-bold text-lg text-stone-900 leading-tight">
+                    Clear All Operating Expenses
+                  </h3>
+                  <p className="text-[10px] text-stone-500 font-mono mt-0.5">
+                    Purge Historical Receipts &amp; Reset Overhead
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsClearExpensesModalOpen(false)}
+                className="text-stone-400 hover:text-stone-800 text-sm font-bold cursor-pointer p-1 rounded-lg hover:bg-stone-100 transition-colors"
+                title="Cancel"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3.5 text-xs text-stone-700">
+              <p className="leading-relaxed">
+                Are you sure you want to permanently delete all logged operating expenses and start completely fresh?
+              </p>
+              <div className="p-3.5 bg-rose-50/80 border border-rose-200/80 rounded-2xl space-y-2 text-rose-900 text-xs">
+                <div className="font-bold flex items-center gap-1.5 text-rose-800">
+                  <Trash2 size={13} />
+                  <span>What will be cleared:</span>
+                </div>
+                <ul className="list-disc pl-4 space-y-1 text-[11px] text-rose-800/90 font-mono">
+                  <li>All past duplicate and imported receipts in the Firestore expenses collection</li>
+                  <li>Operating Expenses card will reset to $0.00</li>
+                </ul>
+              </div>
+
+              <div className="p-3.5 bg-emerald-50/80 border border-emerald-200/80 rounded-2xl space-y-1 text-emerald-900 text-xs">
+                <div className="font-bold text-emerald-800">What remains 100% safe:</div>
+                <p className="text-[11px] text-emerald-800/90 font-mono">
+                  All customer orders, bag sales revenue, and charity donations remain completely intact.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-stone-200/80">
+              <button
+                type="button"
+                onClick={() => setIsClearExpensesModalOpen(false)}
+                disabled={isPurgingExpenses}
+                className="px-4 py-2 border border-stone-300 hover:bg-stone-100 text-stone-700 rounded-xl font-mono text-xs font-medium cursor-pointer transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handlePurgeAllExpenses}
+                disabled={isPurgingExpenses}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-mono text-xs font-bold cursor-pointer transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Trash2 size={13} />
+                <span>{isPurgingExpenses ? 'Purging Receipts from Firestore...' : 'Yes, Purge All Expenses'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -697,9 +697,40 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
     return checkIsIOS() || checkIsAndroid();
   };
 
+  // Square Web Callback URL calculation & custom override support
+  const [customCallbackOverride, setCustomCallbackOverride] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return localStorage.getItem('hc_square_callback_override') || '';
+    }
+    return '';
+  });
+  const [showCallbackSettings, setShowCallbackSettings] = useState(false);
+
   // Deep Link Calculation for Square Point of Sale (iOS & Android)
   const squareClientId = squareConfig?.applicationId || (import.meta as any).env?.VITE_SQUARE_APPLICATION_ID || "sq0idp--I9qLq50ZolZ57tjVR_a6A";
-  const posCallbackUrl = typeof window !== "undefined" ? window.location.href.split('?')[0] : "";
+  
+  // Clean, deterministic callback URL matching Square Developer Portal requirements
+  const posCallbackUrl = useMemo(() => {
+    if (customCallbackOverride.trim()) {
+      return customCallbackOverride.trim();
+    }
+    if (typeof window === "undefined") return "";
+    // Default to clean origin without trailing slash (e.g. https://ais-dev-...run.app)
+    return window.location.origin;
+  }, [customCallbackOverride]);
+
+  const handleUpdateCallbackOverride = (url: string) => {
+    const trimmed = url.trim();
+    setCustomCallbackOverride(trimmed);
+    if (typeof window !== "undefined") {
+      if (trimmed) {
+        localStorage.setItem('hc_square_callback_override', trimmed);
+      } else {
+        localStorage.removeItem('hc_square_callback_override');
+      }
+    }
+  };
+
   const posOrderNotes = useMemo(() => {
     return "Hook & Chain Pop-up: " + cart.map(c => `${c.quantity}x ${c.item.name}`).join(", ");
   }, [cart]);
@@ -2224,6 +2255,126 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
                   </div>
                 )}
 
+                {/* Square Web Callback URL Alignment & Validator */}
+                <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                      <span className="text-[11px] font-mono font-bold text-stone-800">
+                        Square Callback URL:
+                      </span>
+                      {customCallbackOverride && (
+                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                          Custom Override
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(posCallbackUrl);
+                          showToast("📋 Copied Square Callback URL to clipboard!");
+                        }}
+                        className="px-2 py-1 text-[10px] font-mono font-bold bg-white hover:bg-stone-100 border border-stone-200 rounded-lg text-stone-700 flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                        title="Copy exact callback URL"
+                      >
+                        <Copy size={11} />
+                        <span>Copy</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowCallbackSettings(prev => !prev)}
+                        className={`px-2 py-1 text-[10px] font-mono font-bold border rounded-lg flex items-center gap-1 cursor-pointer transition-colors ${
+                          showCallbackSettings
+                            ? 'bg-[#008080] text-white border-[#008080]'
+                            : 'bg-white hover:bg-stone-100 text-stone-700 border-stone-200'
+                        }`}
+                      >
+                        <Settings size={11} />
+                        <span>{showCallbackSettings ? 'Close' : 'Adjust'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-1.5 bg-white rounded-lg border border-stone-200 text-[10px] font-mono text-stone-700 break-all select-all">
+                    {posCallbackUrl}
+                  </div>
+
+                  {showCallbackSettings && (
+                    <div className="pt-2 border-t border-stone-200/80 space-y-2 animate-fadeIn">
+                      <span className="text-[10px] font-mono text-stone-600 block">
+                        Select callback format to match what you saved in Square Dashboard:
+                      </span>
+                      
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateCallbackOverride(typeof window !== 'undefined' ? window.location.origin : '')}
+                          className="px-2 py-1 rounded text-[10px] font-mono bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
+                        >
+                          Origin (No Slash)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateCallbackOverride((typeof window !== 'undefined' ? window.location.origin : '') + '/')}
+                          className="px-2 py-1 rounded text-[10px] font-mono bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
+                        >
+                          Origin With Slash (/)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateCallbackOverride('https://hookandchain.co')}
+                          className="px-2 py-1 rounded text-[10px] font-mono bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
+                        >
+                          hookandchain.co
+                        </button>
+                        {customCallbackOverride && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCallbackOverride('')}
+                            className="px-2 py-1 rounded text-[10px] font-mono bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 cursor-pointer"
+                          >
+                            Reset to Default
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <input
+                          type="text"
+                          defaultValue={customCallbackOverride}
+                          placeholder="Or paste exact Square Callback URL..."
+                          className="flex-1 px-2.5 py-1 text-[10px] font-mono bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080]"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              handleUpdateCallbackOverride(e.currentTarget.value);
+                              showToast("Updated Square Callback URL");
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            const input = e.currentTarget.previousElementSibling as HTMLInputElement;
+                            if (input) {
+                              handleUpdateCallbackOverride(input.value);
+                              showToast("Updated Square Callback URL");
+                            }
+                          }}
+                          className="px-2.5 py-1 text-[10px] font-mono font-bold bg-[#008080] hover:bg-[#1C1917] text-white rounded-lg cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+
+                      <p className="text-[9.5px] font-mono text-stone-500 leading-tight">
+                        💡 Square requires this URL to <strong>strictly match</strong> an entry in <em>Square Developer Dashboard → Point of Sale API → Web Callback URLs</em>.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
                 <div className="space-y-1.5">
                   <div className="text-[10px] font-mono text-stone-500 uppercase tracking-wider">
                     Manual 1-Tap Device Fallbacks:
@@ -2713,6 +2864,60 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
                 <Compass size={14} />
                 <span>Open Safari</span>
               </a>
+            </div>
+
+            {/* Web Callback URL Verification & Quick Copy */}
+            <div className="p-3.5 bg-white rounded-2xl border border-stone-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-xs text-[#1C1917] font-mono flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  Active Square Web Callback URL:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(posCallbackUrl);
+                    showToast("📋 Copied Square Callback URL to clipboard!");
+                  }}
+                  className="px-2.5 py-1 text-[10px] font-mono font-bold bg-stone-100 hover:bg-stone-200 rounded-lg text-stone-800 flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Copy size={11} />
+                  <span>Copy URL</span>
+                </button>
+              </div>
+
+              <div className="p-2 bg-stone-50 rounded-xl border border-stone-200 text-[10px] font-mono text-stone-700 break-all select-all font-semibold">
+                {posCallbackUrl}
+              </div>
+
+              <div className="text-[10px] font-mono text-stone-500 space-y-1">
+                <p>
+                  <strong>Must match Square Developer Portal:</strong> Applications &rarr; Point of Sale API &rarr; Web Callback URLs.
+                </p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateCallbackOverride(typeof window !== 'undefined' ? window.location.origin : '')}
+                    className="px-2 py-0.5 rounded text-[9.5px] font-mono bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
+                  >
+                    Set Origin (No Slash)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateCallbackOverride((typeof window !== 'undefined' ? window.location.origin : '') + '/')}
+                    className="px-2 py-0.5 rounded text-[9.5px] font-mono bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
+                  >
+                    Set Origin (With Slash /)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateCallbackOverride('https://hookandchain.co')}
+                    className="px-2 py-0.5 rounded text-[9.5px] font-mono bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
+                  >
+                    Set hookandchain.co
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Raw Diagnostic Metadata Collapsible */}

@@ -172,7 +172,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, []);
 
   // 4. Orders Filter State
-  const [ordersFilter, setOrdersFilter] = useState<'all' | 'active' | 'completed' | 'delayed'>('all');
+  const [ordersFilter, setOrdersFilter] = useState<'all' | 'active' | 'completed' | 'delayed' | 'donations'>('all');
   const [ordersSearch, setOrdersSearch] = useState('');
   const [orderToDelete, setOrderToDelete] = useState<any | null>(null);
   const [isDeletingOrder, setIsDeletingOrder] = useState(false);
@@ -222,7 +222,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [isReadyMadeModalOpen, setIsReadyMadeModalOpen] = useState(false);
   const [isDonateModalOpen, setIsDonateModalOpen] = useState(false);
   const [donateBag, setDonateBag] = useState<any | null>(null);
-  const [readyMadeFilter, setReadyMadeFilter] = useState<'all' | 'active' | 'phased-out'>('all');
+  const [readyMadeFilter, setReadyMadeFilter] = useState<'all' | 'active' | 'donated' | 'phased-out'>('all');
 
   // Materials Filter & Search
   const [materialCategoryFilter, setMaterialCategoryFilter] = useState('All');
@@ -1061,6 +1061,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   const handleAddBookkeepingRecord = async (entry: Partial<BookkeepingRecord>) => {
     const id = entry.id || `bk_${Date.now()}`;
+    const isDonation = String(entry.category || entry.type || '').toLowerCase().includes('donation');
+    const selectedBagId = entry.selectedBagId;
+
     const payload: BookkeepingRecord = {
       id,
       date: entry.date || new Date().toISOString().split('T')[0],
@@ -1075,7 +1078,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       type: entry.category || 'donation',
       description: entry.description || 'Fiscal Ledger Entry',
       receiptStatus: entry.receiptStatus || 'Completed',
-      notes: entry.notes || ''
+      notes: entry.notes || '',
+      selectedBagId: selectedBagId || undefined
     };
 
     // 1. Direct Firestore write
@@ -1089,8 +1093,76 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       body: JSON.stringify(payload)
     }).catch(() => {});
 
-    // 3. Update state
-    setBookkeepingRecords(prev => [payload, ...prev]);
+    if (isDonation) {
+      await syncServerEntity('donations', id, payload).catch(() => {});
+      await fetch('/api/donations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+
+      // Atomically decrement ready-made bag inventory if a catalog piece was selected
+      if (selectedBagId) {
+        const qtyToDeduct = Number(payload.quantity) || 1;
+        const targetBag = materials.find(m => m.id === selectedBagId);
+        const currentStock = targetBag ? Number(targetBag.stock ?? targetBag.Current_Stock ?? 0) : 0;
+        const newStock = Math.max(0, currentStock - qtyToDeduct);
+
+        // Update local React inventory state immediately
+        setMaterials(prev => prev.map(m => {
+          if (m.id === selectedBagId) {
+            return { ...m, stock: newStock, Current_Stock: newStock, updatedAt: new Date().toISOString() };
+          }
+          return m;
+        }));
+
+        // Persist stock reduction to Firestore & backend
+        await updateFirestoreMaterialStock(selectedBagId, newStock).catch(err => {
+          console.warn('Failed to update Firestore bag stock for donation:', err);
+        });
+        if (targetBag) {
+          const updatedBag = { ...targetBag, stock: newStock, Current_Stock: newStock, updatedAt: new Date().toISOString() };
+          await syncServerEntity('materials', selectedBagId, updatedBag).catch(() => {});
+        }
+
+        // Record a zero-revenue order with status 'Donated' in Orders ledger for audit trail
+        const donationOrder = {
+          id: `ord_don_${Date.now()}`,
+          status: 'Donated',
+          orderType: 'DONATION',
+          items: [{ id: selectedBagId, name: payload.itemName, quantity: qtyToDeduct }],
+          recipeId: payload.itemName,
+          yarnColorName: 'Donation',
+          totalPrice: 0,
+          customPrice: 0,
+          retailValue: payload.retailValue,
+          createdAt: new Date().toISOString(),
+          date: payload.date,
+          customerName: payload.eventName || 'Charitable Donation',
+          customerContact: 'Donation',
+          deliveryMethod: 'pickup',
+          eventName: payload.eventName || 'Charitable Donation',
+          notes: `Charitable Bag Donation:\nPiece: ${payload.itemName} (x${qtyToDeduct})\nBeneficiary: ${payload.eventName}\nFair Market Value: $${(Number(payload.retailValue) || 0).toFixed(2)}`
+        };
+        await persistOrderToFirestore(donationOrder as any).catch(() => {});
+        await syncServerEntity('orders', donationOrder.id, donationOrder).catch(() => {});
+        setOrders(prev => [donationOrder as any, ...prev]);
+      }
+    }
+
+    // 3. Update bookkeeping state
+    setBookkeepingRecords(prev => {
+      if (prev.some(b => b.id === id)) {
+        return prev.map(b => (b.id === id ? payload : b));
+      }
+      return [payload, ...prev];
+    });
+
+    showToast(
+      isDonation
+        ? `🎁 Charitable donation for "${payload.itemName}" saved to ledger & inventory updated.`
+        : `Bookkeeping record "${payload.eventName}" saved to Firestore.`
+    );
   };
 
   const handleUpdateBookkeepingRecord = async (id: string, updates: Partial<BookkeepingRecord>) => {
@@ -1115,42 +1187,153 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   };
 
-  // Phased-out detection helper
+  // Donation lookup map cross-referencing orders and bookkeeping records
+  const donationInfoByBag = useMemo(() => {
+    const map = new Map<string, { eventName: string; date: string; amount: number; quantity: number; orderId?: string }>();
+
+    // 1. Scan orders for donations
+    (orders || []).forEach((o) => {
+      const s = String(o.status || '').toLowerCase();
+      const type = String(o.orderType || o.tenderType || '').toUpperCase();
+      const notes = String(o.notes || '').toLowerCase();
+      const cust = String(o.customerName || '').toLowerCase();
+      const isDonation =
+        s.includes('donat') ||
+        type === 'DONATION' ||
+        notes.includes('tender: donation') ||
+        notes.includes('[tax write-off donation]') ||
+        notes.includes('charitable bag donation') ||
+        notes.includes('donation') ||
+        cust.includes('(donation)') ||
+        o.customerContact === 'Donation';
+
+      if (!isDonation) return;
+
+      let eventName = o.eventName || o.customerName || 'Community Charity';
+      const eventMatch = String(o.notes || '').match(/Event:\s*([^.\n]+)/i);
+      if (eventMatch && eventMatch[1].trim()) eventName = eventMatch[1].trim();
+
+      const date = o.date || (o.createdAt ? o.createdAt.split('T')[0] : '');
+      const fmvMatch = notes.match(/fmv:\s*\$?([0-9.]+)/i);
+      const amount = Number(o.retailValue) || (fmvMatch ? parseFloat(fmvMatch[1]) : 80);
+
+      // Match items array
+      if (Array.isArray(o.items)) {
+        o.items.forEach((it: any) => {
+          if (it.id) map.set(it.id, { eventName, date, amount, quantity: Number(it.quantity) || 1, orderId: o.id });
+          if (it.name) map.set(it.name.toLowerCase().trim(), { eventName, date, amount, quantity: Number(it.quantity) || 1, orderId: o.id });
+        });
+      }
+
+      // Match recipe or bagName
+      if (o.recipeId) map.set(o.recipeId, { eventName, date, amount, quantity: 1, orderId: o.id });
+      if (o.bagName) map.set(o.bagName.toLowerCase().trim(), { eventName, date, amount, quantity: 1, orderId: o.id });
+
+      // Match piece from notes
+      const pieceMatch = String(o.notes || '').match(/(?:Piece|Item):\s*([^\n(]+)/i);
+      if (pieceMatch && pieceMatch[1].trim()) {
+        map.set(pieceMatch[1].trim().toLowerCase(), { eventName, date, amount, quantity: 1, orderId: o.id });
+      }
+
+      // Match colorway
+      if (o.yarnColorName && o.yarnColorName !== 'Donation' && o.yarnColorName !== 'As Sold at Market') {
+        map.set(`sam clutch - ${o.yarnColorName.toLowerCase().trim()}`, { eventName, date, amount, quantity: 1, orderId: o.id });
+      }
+    });
+
+    // 2. Scan bookkeeping records for donations
+    (bookkeepingRecords || []).forEach((b) => {
+      const cat = String(b.category || b.type || '').toLowerCase();
+      if (!cat.includes('donation')) return;
+
+      const eventName = b.eventName || b.customerName || 'Community Charity';
+      const date = b.date || (b.createdAt ? b.createdAt.split('T')[0] : '');
+      const amount = Number(b.retailValue || b.amount || 80);
+      const qty = Number(b.quantity) || 1;
+
+      if (b.selectedBagId) map.set(b.selectedBagId, { eventName, date, amount, quantity: qty });
+      if (b.itemName) map.set(b.itemName.toLowerCase().trim(), { eventName, date, amount, quantity: qty });
+    });
+
+    return map;
+  }, [orders, bookkeepingRecords]);
+
+  // Check if a bag has been donated to charity
+  const isBagDonated = useCallback((bag: any): boolean => {
+    if (!bag) return false;
+    if (bag.isDonated === true || bag.status === 'Donated') return true;
+    if (donationInfoByBag.has(bag.id)) return true;
+    if (donationInfoByBag.has(String(bag.name || '').toLowerCase().trim())) return true;
+    return false;
+  }, [donationInfoByBag]);
+
+  // Phased-out detection helper (Donated pieces are categorized as Donated, not Phased Out)
   const isBagPhasedOut = useCallback((bag: any): boolean => {
+    if (isBagDonated(bag)) return false;
     return Boolean(
       bag.phasedOut === true ||
       bag.status === 'Phased Out' ||
       bag.status === 'Archived' ||
       (Number(bag.stock ?? bag.Current_Stock ?? 0) <= 0)
     );
-  }, []);
+  }, [isBagDonated]);
 
   // Ready-Made Bags Extraction (Universal atelier check across all category & tag variants)
   const readyMadeBags = useMemo(() => {
     return materials.filter(isReadyMadeBag);
   }, [materials]);
 
+  const donatedReadyMadeBags = useMemo(() => {
+    return readyMadeBags.filter(b => isBagDonated(b));
+  }, [readyMadeBags, isBagDonated]);
+
   const activeReadyMadeBags = useMemo(() => {
-    return readyMadeBags.filter(b => !isBagPhasedOut(b));
-  }, [readyMadeBags, isBagPhasedOut]);
+    return readyMadeBags.filter(b => !isBagPhasedOut(b) && !isBagDonated(b));
+  }, [readyMadeBags, isBagPhasedOut, isBagDonated]);
 
   const phasedOutReadyMadeBags = useMemo(() => {
-    return readyMadeBags.filter(b => isBagPhasedOut(b));
-  }, [readyMadeBags, isBagPhasedOut]);
+    return readyMadeBags.filter(b => isBagPhasedOut(b) && !isBagDonated(b));
+  }, [readyMadeBags, isBagPhasedOut, isBagDonated]);
 
   const filteredReadyMadeBags = useMemo(() => {
     if (readyMadeFilter === 'active') return activeReadyMadeBags;
+    if (readyMadeFilter === 'donated') return donatedReadyMadeBags;
     if (readyMadeFilter === 'phased-out') return phasedOutReadyMadeBags;
     return readyMadeBags;
-  }, [readyMadeBags, readyMadeFilter, activeReadyMadeBags, phasedOutReadyMadeBags]);
+  }, [readyMadeBags, readyMadeFilter, activeReadyMadeBags, donatedReadyMadeBags, phasedOutReadyMadeBags]);
 
-  // Active Orders (Not yet completed/fulfilled)
+  // Dedicated helper to identify donation orders
+  const isOrderDonation = useCallback((o: any): boolean => {
+    if (!o) return false;
+    const s = String(o.status || '').toLowerCase();
+    const type = String(o.orderType || o.tenderType || '').toUpperCase();
+    const notes = String(o.notes || '').toLowerCase();
+    const cust = String(o.customerName || '').toLowerCase();
+    return (
+      s.includes('donat') ||
+      type === 'DONATION' ||
+      notes.includes('tender: donation') ||
+      notes.includes('[tax write-off donation]') ||
+      notes.includes('charitable bag donation') ||
+      notes.includes('donation') ||
+      cust.includes('(donation)') ||
+      o.customerContact === 'Donation'
+    );
+  }, []);
+
+  // Donation Orders
+  const donationOrders = useMemo(() => {
+    return orders.filter(isOrderDonation);
+  }, [orders, isOrderDonation]);
+
+  // Active Orders (Not yet completed/fulfilled and not donated)
   const activeOrders = useMemo(() => {
     return orders.filter(o => {
+      if (isOrderDonation(o)) return false;
       const s = (o.status || '').toLowerCase();
-      return s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled';
+      return s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled' && s !== 'unpaid & complete';
     });
-  }, [orders]);
+  }, [orders, isOrderDonation]);
 
   // Aggregate Material Requirements across all Active Orders
   // An item ONLY enters Low Stock / Re-Order alerts if active order demand exceeds current stock
@@ -1276,11 +1459,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return orders.filter(o => {
       const s = (o.status || '').toLowerCase();
       if (ordersFilter === 'active') {
+        if (isOrderDonation(o)) return false;
         if (s === 'paid & complete' || s === 'completed' || s === 'fulfilled') return false;
       } else if (ordersFilter === 'completed') {
         if (s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled' && s !== 'unpaid & complete') return false;
       } else if (ordersFilter === 'delayed') {
         if (!s.includes('delay') && !s.includes('hold')) return false;
+      } else if (ordersFilter === 'donations') {
+        if (!isOrderDonation(o)) return false;
       }
 
       if (ordersSearch.trim()) {
@@ -2005,6 +2191,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   >
                     Delayed / Hold ({orders.filter(o => (o.status || '').toLowerCase().includes('delay')).length})
                   </button>
+                  <button
+                    onClick={() => setOrdersFilter('donations')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      ordersFilter === 'donations'
+                        ? 'bg-amber-900 text-white shadow-xs font-semibold'
+                        : 'bg-amber-50/90 text-amber-900 hover:bg-amber-100 border border-amber-300'
+                    }`}
+                  >
+                    <Gift size={13} className={ordersFilter === 'donations' ? 'text-amber-200' : 'text-amber-700'} />
+                    <span>Donations ({donationOrders.length})</span>
+                  </button>
                 </div>
 
                 <div className="relative w-full md:w-64">
@@ -2078,8 +2275,32 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
                               </div>
                             </td>
+                            {/* Order Total / Donation FMV */}
                             <td className="py-3.5 px-4 font-mono font-bold text-stone-900 whitespace-nowrap">
-                              ${Number(o.customPrice || o.totalAmount || o.retailPrice || 0).toFixed(2)}
+                              {(() => {
+                                const isOrderDonation =
+                                  String(o.status || '').toLowerCase().includes('donat') ||
+                                  String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
+                                  String(o.notes || '').toLowerCase().includes('donation') ||
+                                  String(o.notes || '').toLowerCase().includes('tax write-off') ||
+                                  String(o.customerName || '').toLowerCase().includes('(donation)');
+
+                                const fmvMatch = String(o.notes || '').match(/fmv:\s*\$?([0-9.]+)/i);
+                                const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
+                                const donationFmv = Number(o.retailValue) || parsedFmv || 80;
+
+                                if (isOrderDonation) {
+                                  return (
+                                    <div>
+                                      <span className="text-stone-400 text-xs">$0.00</span>
+                                      <span className="block text-[10px] font-mono font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5" title="Charitable Tax Deduction Fair Market Value">
+                                        ${donationFmv.toFixed(2)} FMV
+                                      </span>
+                                    </div>
+                                  );
+                                }
+                                return `$${Number(o.customPrice || o.totalAmount || o.retailPrice || 0).toFixed(2)}`;
+                              })()}
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <span className="inline-flex items-center gap-1 font-mono text-[11px] capitalize text-stone-600">
@@ -2088,22 +2309,43 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </span>
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
-                              <select
-                                value={o.status || 'Placed'}
-                                onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                className={`px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080] cursor-pointer ${
-                                  o.status === 'Completed' || o.status === 'Paid & Complete'
-                                    ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
-                                    : 'bg-stone-100 text-stone-800 border-stone-200'
-                                }`}
-                              >
-                                <option value="Placed">Placed</option>
-                                <option value="Crocheting">Crocheting</option>
-                                <option value="Delayed">Delayed / Hold</option>
-                                <option value="Shipped">Shipped</option>
-                                <option value="Pickup">Ready for Pickup</option>
-                                <option value="Completed">Completed &amp; Paid</option>
-                              </select>
+                              {(() => {
+                                const isOrderDonation =
+                                  String(o.status || '').toLowerCase().includes('donat') ||
+                                  String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
+                                  String(o.notes || '').toLowerCase().includes('donation') ||
+                                  String(o.notes || '').toLowerCase().includes('tax write-off') ||
+                                  String(o.customerName || '').toLowerCase().includes('(donation)');
+
+                                if (isOrderDonation) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
+                                      <Gift size={11} className="text-amber-700" />
+                                      <span>Donated (Charity)</span>
+                                    </span>
+                                  );
+                                }
+
+                                return (
+                                  <select
+                                    value={o.status || 'Placed'}
+                                    onChange={(e) => updateOrderStatus(o.id, e.target.value)}
+                                    className={`px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080] cursor-pointer ${
+                                      o.status === 'Completed' || o.status === 'Paid & Complete'
+                                        ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
+                                        : 'bg-stone-100 text-stone-800 border-stone-200'
+                                    }`}
+                                  >
+                                    <option value="Placed">Placed</option>
+                                    <option value="Crocheting">Crocheting</option>
+                                    <option value="Delayed">Delayed / Hold</option>
+                                    <option value="Shipped">Shipped</option>
+                                    <option value="Pickup">Ready for Pickup</option>
+                                    <option value="Completed">Completed &amp; Paid</option>
+                                    <option value="Donated">Donated (Charity)</option>
+                                  </select>
+                                );
+                              })()}
                             </td>
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
                               <div className="inline-flex items-center gap-1.5 justify-end flex-nowrap">
@@ -2523,16 +2765,32 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                 <button
                   type="button"
+                  onClick={() => setReadyMadeFilter('donated')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
+                    readyMadeFilter === 'donated'
+                      ? 'bg-amber-900 text-white shadow-2xs'
+                      : 'text-amber-900 hover:text-amber-950 hover:bg-amber-50'
+                  }`}
+                >
+                  <Gift size={13} className={readyMadeFilter === 'donated' ? 'text-amber-200' : 'text-amber-700'} />
+                  <span>Donated Pieces</span>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'donated' ? 'bg-amber-950 text-amber-200' : 'bg-amber-100 text-amber-900'}`}>
+                    {donatedReadyMadeBags.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setReadyMadeFilter('phased-out')}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
                     readyMadeFilter === 'phased-out'
-                      ? 'bg-amber-800 text-white shadow-2xs'
-                      : 'text-stone-600 hover:text-amber-900 hover:bg-amber-50'
+                      ? 'bg-stone-800 text-white shadow-2xs'
+                      : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
                   }`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
                   <span>Phased Out / Vault Archive</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'phased-out' ? 'bg-amber-950 text-amber-200' : 'bg-amber-100 text-amber-900'}`}>
+                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'phased-out' ? 'bg-stone-900 text-stone-200' : 'bg-stone-100 text-stone-700'}`}>
                     {phasedOutReadyMadeBags.length}
                   </span>
                 </button>
@@ -2608,28 +2866,63 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                             {/* Status Badge Tag */}
                             <div className="absolute top-2.5 left-2.5 z-10">
-                              {isPhased ? (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-stone-900/90 text-amber-200 border border-white/20 backdrop-blur-xs shadow-2xs">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-                                  <span>Phased Out &bull; Vault</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-emerald-900/90 text-emerald-100 border border-white/20 backdrop-blur-xs shadow-2xs">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                  <span>Active &bull; {stock} in Atelier</span>
-                                </span>
-                              )}
+                              {(() => {
+                                const donInfo = donationInfoByBag.get(bag.id) || donationInfoByBag.get(String(bag.name || '').toLowerCase().trim());
+                                const isDonated = Boolean(donInfo || bag.isDonated === true || bag.status === 'Donated');
+
+                                if (isDonated) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-amber-950/95 text-amber-200 border border-amber-300/50 backdrop-blur-xs shadow-2xs">
+                                      <Gift size={11} className="text-amber-300" />
+                                      <span>Donated Piece • Tax Write-Off</span>
+                                    </span>
+                                  );
+                                }
+
+                                if (isPhased) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-stone-900/90 text-amber-200 border border-white/20 backdrop-blur-xs shadow-2xs">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+                                      <span>Phased Out &bull; Vault</span>
+                                    </span>
+                                  );
+                                }
+
+                                return (
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-emerald-900/90 text-emerald-100 border border-white/20 backdrop-blur-xs shadow-2xs">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                    <span>Active &bull; {stock} in Atelier</span>
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
 
                           <div className="flex items-start justify-between gap-2">
-                            <div>
+                            <div className="w-full">
                               <h4 className="font-serif font-bold text-base text-stone-900 leading-snug">
                                 {bag.name}
                               </h4>
                               <p className="text-xs text-stone-500 font-mono mt-0.5">
                                 Base: {bag.baseModel || 'Sam Clutch'} &bull; Handle: {bag.handleStyle || 'Standard'}
                               </p>
+
+                              {(() => {
+                                const donInfo = donationInfoByBag.get(bag.id) || donationInfoByBag.get(String(bag.name || '').toLowerCase().trim());
+                                if (!donInfo) return null;
+                                return (
+                                  <div className="mt-2 p-2 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[11px] text-amber-950 font-mono">
+                                    <div className="font-semibold flex items-center gap-1.5 text-amber-900">
+                                      <Gift size={12} className="text-amber-700 shrink-0" />
+                                      <span className="truncate">Donated to: {donInfo.eventName}</span>
+                                    </div>
+                                    <div className="text-stone-500 text-[10px] mt-0.5 flex items-center justify-between">
+                                      <span>{donInfo.date || 'Recorded'}</span>
+                                      <span className="font-semibold text-amber-900">${donInfo.amount.toFixed(2)} FMV</span>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -2638,10 +2931,25 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           {/* Price & Stock Adjustment Controls */}
                           <div className="flex items-center justify-between gap-2">
                             <div>
-                              <span className="text-[10px] text-stone-400 font-mono uppercase">Retail: </span>
-                              <span className="font-serif font-bold text-lg text-stone-900">
-                                ${Number(bag.retailPrice || bag.price || 110).toFixed(2)}
-                              </span>
+                              {(() => {
+                                const donInfo = donationInfoByBag.get(bag.id) || donationInfoByBag.get(String(bag.name || '').toLowerCase().trim());
+                                const isDonated = Boolean(donInfo || bag.isDonated === true || bag.status === 'Donated');
+                                return (
+                                  <div>
+                                    <span className="text-[10px] text-stone-400 font-mono uppercase">
+                                      {isDonated ? 'FMV / Retail: ' : 'Retail: '}
+                                    </span>
+                                    <span className="font-serif font-bold text-lg text-stone-900">
+                                      ${Number(bag.retailPrice || bag.price || donInfo?.amount || 110).toFixed(2)}
+                                    </span>
+                                    {isDonated && (
+                                      <span className="block text-[10px] font-mono text-amber-800 font-semibold">
+                                        Tax Write-Off
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
 
                             {/* Quick Stock Stepper */}
@@ -2713,12 +3021,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               <button
                                 type="button"
                                 onClick={() => handleOpenDonateModal(bag)}
-                                disabled={stock <= 0}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-amber-900 bg-amber-50/80 border border-amber-200 hover:bg-amber-100 hover:border-amber-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
-                                title="Donate Piece to Charity (Atomic Transaction)"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-amber-900 bg-amber-50/80 border border-amber-200 hover:bg-amber-100 hover:border-amber-300 transition-colors shadow-2xs cursor-pointer"
+                                title={stock <= 0 ? "Log Historical Donation of Piece to Charity" : "Donate Piece to Charity (Atomic Transaction)"}
                               >
                                 <Gift size={12} className="text-amber-700" />
-                                <span>Donate</span>
+                                <span>{stock <= 0 ? "Log Donation" : "Donate"}</span>
                               </button>
 
                               {/* Delete Button */}
@@ -2842,6 +3149,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               records={bookkeepingRecords}
               orders={orders}
               materials={materials}
+              recipes={recipes}
               onDeleteRecord={handleDeleteBookkeepingRecord}
               onAddRecord={handleAddBookkeepingRecord}
               onUpdateRecord={handleUpdateBookkeepingRecord}

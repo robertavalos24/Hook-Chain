@@ -44,7 +44,9 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const availableStock = Math.max(1, Number(bag?.stock ?? bag?.Current_Stock ?? 1));
+  const onHandStock = Number(bag?.stock ?? bag?.Current_Stock ?? 0);
+  const isOutOfStock = onHandStock <= 0;
+  const maxAvailable = isOutOfStock ? 99 : Math.max(1, onHandStock);
   const retailUnitPrice = Number(bag?.retailPrice ?? bag?.price ?? bag?.salePrice ?? 110);
   const totalDonationValue = retailUnitPrice * quantity;
 
@@ -69,8 +71,13 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
     e.preventDefault();
     setErrorMessage(null);
 
-    if (quantity < 1 || quantity > availableStock) {
-      setErrorMessage(`Please select a valid quantity between 1 and ${availableStock}.`);
+    if (quantity < 1) {
+      setErrorMessage('Please select a valid quantity of at least 1.');
+      return;
+    }
+
+    if (!isOutOfStock && quantity > maxAvailable) {
+      setErrorMessage(`Please select a valid quantity between 1 and ${maxAvailable}.`);
       return;
     }
 
@@ -173,9 +180,15 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                 {bag.baseModel || 'Sam Clutch'} &bull; {bag.handleStyle || 'Standard Handle'}
               </p>
               <div className="flex items-center gap-2 mt-1">
-                <span className="text-xs font-mono font-medium text-stone-600 bg-stone-100 px-2 py-0.5 rounded">
-                  In Stock: {availableStock}
-                </span>
+                {isOutOfStock ? (
+                  <span className="text-xs font-mono font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                    0 in stock (Historical Log)
+                  </span>
+                ) : (
+                  <span className="text-xs font-mono font-medium text-stone-600 bg-stone-100 px-2 py-0.5 rounded">
+                    In Stock: {onHandStock}
+                  </span>
+                )}
                 <span className="text-xs font-mono text-stone-500">
                   Fair Market Value: <strong className="text-stone-900">${retailUnitPrice.toFixed(2)}</strong>
                 </span>
@@ -241,7 +254,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                 Quantity to Donate
               </label>
               <span className="text-xs text-stone-500 font-mono">
-                Available: {availableStock} piece{availableStock !== 1 ? 's' : ''}
+                {isOutOfStock ? 'Historical Donation' : `Available: ${onHandStock} piece${onHandStock !== 1 ? 's' : ''}`}
               </span>
             </div>
 
@@ -260,18 +273,24 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setQuantity(Math.min(availableStock, quantity + 1))}
-                  disabled={quantity >= availableStock}
+                  onClick={() => setQuantity(Math.min(maxAvailable, quantity + 1))}
+                  disabled={!isOutOfStock && quantity >= maxAvailable}
                   className="w-10 h-10 flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed font-mono text-base transition-colors"
                 >
                   +
                 </button>
               </div>
 
-              {availableStock === 1 && (
+              {onHandStock === 1 && (
                 <div className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200/80 px-3 py-2 rounded-xl flex items-center gap-2">
                   <Sparkles size={14} className="text-amber-600 shrink-0" />
                   <span>1-of-1 Piece &mdash; will be permanently marked as Donated.</span>
+                </div>
+              )}
+              {isOutOfStock && (
+                <div className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200/80 px-3 py-2 rounded-xl flex items-center gap-2">
+                  <Sparkles size={14} className="text-amber-600 shrink-0" />
+                  <span>Records charity donation &amp; tax deduction without reducing stock below 0.</span>
                 </div>
               )}
             </div>
