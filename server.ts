@@ -137,9 +137,9 @@ app.get("/api/health", (req, res) => {
 // Configured to download on visit with exact byte-length and zero compression (Square verification specification)
 app.all("/.well-known/apple-developer-merchantid-domain-association", (req, res) => {
   const possiblePaths = [
+    path.join(process.cwd(), ".well-known", "apple-developer-merchantid-domain-association"),
     path.join(process.cwd(), "public", ".well-known", "apple-developer-merchantid-domain-association"),
-    path.join(process.cwd(), "dist", ".well-known", "apple-developer-merchantid-domain-association"),
-    path.join(process.cwd(), ".well-known", "apple-developer-merchantid-domain-association")
+    path.join(process.cwd(), "dist", ".well-known", "apple-developer-merchantid-domain-association")
   ];
   for (const p of possiblePaths) {
     if (fs.existsSync(p)) {
@@ -150,6 +150,7 @@ app.all("/.well-known/apple-developer-merchantid-domain-association", (req, res)
       res.setHeader("Pragma", "no-cache");
       res.setHeader("Expires", "0");
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Content-Disposition", 'attachment; filename="apple-developer-merchantid-domain-association"');
       res.setHeader("Content-Length", buffer.length.toString());
       if (req.method === "HEAD") {
         return res.status(200).end();
