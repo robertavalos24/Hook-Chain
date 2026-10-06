@@ -310,6 +310,338 @@ app.get("/api/config/version.js", async (req, res) => {
 });
 
 
+// =========================================================================
+// STUDIO ADMIN SESSION & AUTHENTICATION INFRASTRUCTURE (ZERO-LEAK SECURITY)
+// =========================================================================
+
+interface AdminSession {
+  expiresAt: number;
+  createdAt: number;
+}
+
+interface FailedLoginRecord {
+  count: number;
+  lockedUntil: number;
+}
+
+const adminSessions = new Map<string, AdminSession>();
+const failedLoginAttempts = new Map<string, FailedLoginRecord>();
+
+// Clean up expired sessions and reset expired lockouts periodically
+setInterval(() => {
+  const now = Date.now();
+  for (const [token, session] of adminSessions.entries()) {
+    if (session.expiresAt < now) {
+      adminSessions.delete(token);
+    }
+  }
+  for (const [ip, rec] of failedLoginAttempts.entries()) {
+    if (rec.lockedUntil > 0 && rec.lockedUntil < now) {
+      failedLoginAttempts.delete(ip);
+    }
+  }
+}, 10 * 60 * 1000);
+
+function parseCookies(req: any): Record<string, string> {
+  const list: Record<string, string> = {};
+  const rc = req.headers?.cookie;
+  if (!rc || typeof rc !== "string") return list;
+  rc.split(";").forEach((cookie: string) => {
+    const parts = cookie.split("=");
+    if (parts.length >= 2) {
+      list[parts[0].trim()] = decodeURIComponent(parts.slice(1).join("=").trim());
+    }
+  });
+  return list;
+}
+
+function getClientIp(req: any): string {
+  const forwarded = req.headers?.["x-forwarded-for"];
+  if (typeof forwarded === "string") {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.socket?.remoteAddress || "127.0.0.1";
+}
+
+function extractAdminToken(req: any): string | null {
+  const auth = req.headers?.authorization;
+  if (auth && typeof auth === "string" && auth.startsWith("Bearer ")) {
+    return auth.substring(7).trim();
+  }
+  const xToken = req.headers?.["x-admin-token"];
+  if (xToken && typeof xToken === "string") {
+    return xToken.trim();
+  }
+  const cookies = parseCookies(req);
+  if (cookies.hc_admin_token) {
+    return cookies.hc_admin_token.trim();
+  }
+  return null;
+}
+
+function requireAdminAuth(req: any, res: any, next: any) {
+  const token = extractAdminToken(req);
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      error: "Unauthorized: Studio administrator authentication required.",
+      code: "AUTH_REQUIRED"
+    });
+  }
+
+  const session = adminSessions.get(token);
+  if (!session || session.expiresAt < Date.now()) {
+    if (session) adminSessions.delete(token);
+    return res.status(401).json({
+      success: false,
+      error: "Unauthorized: Admin session expired or invalid. Please re-enter Studio PIN.",
+      code: "SESSION_EXPIRED"
+    });
+  }
+
+  next();
+}
+
+// 1. POST /api/admin/login (Server-checked PIN with 5-attempt brute-force lockout & 12h session)
+app.post("/api/admin/login", (req, res) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const attemptRecord = failedLoginAttempts.get(ip);
+
+  if (attemptRecord && attemptRecord.lockedUntil > now) {
+    const remainingSeconds = Math.ceil((attemptRecord.lockedUntil - now) / 1000);
+    const remainingMinutes = Math.ceil(remainingSeconds / 60);
+    return res.status(429).json({
+      success: false,
+      error: `Too many failed attempts. Security lockout active for ${remainingMinutes} more minute(s).`,
+      lockedUntil: attemptRecord.lockedUntil,
+      remainingSeconds
+    });
+  }
+
+  const { pin } = req.body || {};
+  const serverPin = (process.env.ADMIN_PIN || "8958").trim();
+
+  // Validate submitted PIN
+  const isMatch = typeof pin === "string" && pin.trim().length > 0 && pin.trim() === serverPin;
+
+  if (!isMatch) {
+    const isLockoutExpired = attemptRecord && attemptRecord.lockedUntil > 0 && attemptRecord.lockedUntil <= now;
+    const prevCount = isLockoutExpired ? 0 : (attemptRecord?.count || 0);
+    const newCount = prevCount + 1;
+    const isLocked = newCount >= 5;
+    const lockedUntil = isLocked ? now + 15 * 60 * 1000 : 0; // 15 minutes lockout
+
+    failedLoginAttempts.set(ip, {
+      count: newCount,
+      lockedUntil
+    });
+
+    if (isLocked) {
+      return res.status(429).json({
+        success: false,
+        error: "Too many failed attempts. You have been locked out for 15 minutes.",
+        lockedUntil,
+        remainingSeconds: 15 * 60
+      });
+    }
+
+    const remaining = 5 - newCount;
+    return res.status(401).json({
+      success: false,
+      error: `Incorrect Studio PIN. ${remaining} attempt(s) remaining before a 15-minute lockout.`,
+      remainingAttempts: remaining
+    });
+  }
+
+  // PIN is correct - clear failed attempts
+  failedLoginAttempts.delete(ip);
+
+  // Generate cryptographic 32-byte hex token (256-bit entropy)
+  const token = crypto.randomBytes(32).toString("hex");
+  const expiresAt = now + 12 * 60 * 60 * 1000; // 12 Hours TTL
+  adminSessions.set(token, { expiresAt, createdAt: now });
+
+  // Set HttpOnly cookie
+  res.setHeader(
+    "Set-Cookie",
+    `hc_admin_token=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${12 * 3600}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`
+  );
+
+  return res.json({
+    success: true,
+    token,
+    expiresAt,
+    message: "Studio authentication successful."
+  });
+});
+
+// 2. POST /api/admin/logout (Ends session and invalidates token on server)
+app.post("/api/admin/logout", (req, res) => {
+  const token = extractAdminToken(req);
+  if (token) {
+    adminSessions.delete(token);
+  }
+  res.setHeader(
+    "Set-Cookie",
+    "hc_admin_token=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+  );
+  res.json({ success: true, message: "Studio locked. Session terminated." });
+});
+
+// 3. GET /api/admin/verify-session (Fast session status check for client)
+app.get("/api/admin/verify-session", requireAdminAuth, (req, res) => {
+  res.json({ success: true, valid: true });
+});
+
+// 4. GET /api/public/catalog (Strictly Sanitized Public Storefront Data - Zero Customer/Financial Leakage)
+app.get("/api/public/catalog", async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    const stored = await getStoredDatabase();
+
+    // 1. Ready-Made Boutique Bags (Public Fields Only)
+    let rawBags: any[] = [];
+    if (db) {
+      try {
+        const bagSnap = await getDocs(collection(db, "ready_made_bags"));
+        bagSnap.forEach(d => rawBags.push({ id: d.id, ...d.data() }));
+      } catch (_) {}
+    }
+    if (rawBags.length === 0 && Array.isArray(stored.readyMadeBags)) {
+      rawBags = stored.readyMadeBags;
+    }
+    if (rawBags.length === 0 && Array.isArray(stored.materials)) {
+      rawBags = stored.materials.filter(isReadyMadeItemRecord);
+    }
+
+    const readyMadeBags = rawBags.map(b => ({
+      id: String(b.id || ""),
+      name: String(b.name || "Handcrafted Crochet Bag"),
+      price: Number(b.retailPrice || b.price) || 0,
+      retailPrice: Number(b.retailPrice || b.price) || 0,
+      description: String(b.description || ""),
+      dimensions: String(b.dimensions || ""),
+      color: String(b.color || ""),
+      status: String(b.status || (b.inStock === false ? "sold" : "available")),
+      inStock: b.inStock !== false && b.status !== "sold",
+      photos: Array.isArray(b.photos) ? b.photos : (b.imageUrl ? [b.imageUrl] : []),
+      imageUrl: b.imageUrl || (Array.isArray(b.photos) && b.photos[0] ? b.photos[0] : ""),
+      yarnType: "Premium T-Shirt Yarn"
+    }));
+
+    // 2. Namesake Silhouettes (Public Models Only)
+    let rawRecipes: any[] = [];
+    if (db) {
+      try {
+        const recSnap = await getDocs(collection(db, "recipes"));
+        recSnap.forEach(d => rawRecipes.push({ id: d.id, ...d.data() }));
+      } catch (_) {}
+    }
+    if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
+      rawRecipes = stored.recipes;
+    }
+
+    const silhouettes = rawRecipes
+      .filter(r => {
+        if (!r || r.isProductionReady === false || r.status === "draft" || r.isDraft) return false;
+        const name = String(r.name || "").toLowerCase().trim();
+        // Exclude strap-only or test items
+        if (name === "top handle" || name === "braided handle" || name.includes("strap only") || name.includes("handle only") || name.includes("i cord handle")) {
+          return false;
+        }
+        return true;
+      })
+      .map(r => {
+        const name = String(r.name || "").trim();
+        const firstVarPhoto = (r.variationPhotos && typeof r.variationPhotos === "object")
+          ? (Object.values(r.variationPhotos).find((p: any) => typeof p === "string" && p.startsWith("http") && !p.includes("logo.svg")) as string || "")
+          : "";
+        const photoUrl = (r.imageUrl && typeof r.imageUrl === "string" && !r.imageUrl.includes("logo.svg"))
+          ? r.imageUrl
+          : (r.coverImageOverride || firstVarPhoto || r.photo || (name.toLowerCase().includes("chelsea") ? "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg" : "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg"));
+
+        return {
+          id: String(r.id || ""),
+          name,
+          modelName: name,
+          modelType: String(r.modelType || "Artisan Studio Silhouette"),
+          collection: String(r.collection || (name.toLowerCase().includes("clutch") ? "Foundational Heirloom" : (name.toLowerCase().includes("chelsea") ? "Patron Favorite" : "Master Silhouette"))),
+          retailPrice: Number(r.retailPrice) || 80,
+          startingPrice: Number(r.startingPrice || r.retailPrice) || 80,
+          dimensions: String(r.dimensions || ""),
+          specs: String(r.dimensions || "Handcrafted • Tension-calibrated cord weave"),
+          description: String(r.description || "Sculpted by hand from premium T-shirt yarn in our Dallas atelier."),
+          photo: String(photoUrl),
+          image: String(photoUrl),
+          imageUrl: String(photoUrl),
+          fallbackImage: name.toLowerCase().includes("chelsea") ? "/chelsea_leopard_bag.jpg" : "/Sam Clutch_beige.jpg",
+          galleryPhotos: Array.isArray(r.galleryPhotos) ? r.galleryPhotos : [],
+          variants: Array.isArray(r.variants) ? r.variants : [],
+          variationPhotos: r.variationPhotos || {}
+        };
+      });
+
+    // 3. Yarn Palette (Public Swatches Only - Zero Wholesale Cost, Zero Supplier Info)
+    let rawMaterials: any[] = [];
+    if (db) {
+      try {
+        const matSnap = await getDocs(collection(db, "materials"));
+        matSnap.forEach(d => rawMaterials.push({ id: d.id, ...d.data() }));
+      } catch (_) {}
+    }
+    if (rawMaterials.length === 0 && Array.isArray(stored.materials)) {
+      rawMaterials = stored.materials;
+    }
+
+    const palette = rawMaterials
+      .filter(m => {
+        if (!m) return false;
+        const cat = String(m.category || "").toLowerCase();
+        const yType = String(m.yarnType || "").toLowerCase();
+        const isYarn = cat === "yarn" || yType.includes("yarn");
+        if (!isYarn) return false;
+        const name = String(m.name || "").trim().toLowerCase();
+        // Exclude ready-made bag entries mistakenly placed in materials (e.g. "Chelsea - Leopard")
+        if (name.startsWith("chelsea -") || name.startsWith("sam -") || name.includes("ready-made")) {
+          return false;
+        }
+        return true;
+      })
+      .map(m => {
+        let name = String(m.name || "").trim();
+        if (name.toLowerCase() === "golden yellow") {
+          name = "Golden Yellow";
+        }
+        const surchargeVal = Number(m.surcharge || m.retailSurcharge || m.premiumSurcharge) || 0;
+        return {
+          id: String(m.id || ""),
+          name,
+          hex: String(m.hex || "#008080"),
+          isPremium: Boolean(m.isPremium || surchargeVal > 0),
+          surcharge: surchargeVal,
+          isAnimalPrint: Boolean(m.isAnimalPrint || name.toLowerCase().includes("leopard")),
+          imageUrl: String(m.imageUrl || ""),
+          inStock: (Number(m.stock) || 0) > 0,
+          yarnType: "Premium T-Shirt Yarn"
+        };
+      });
+
+    res.setHeader("Cache-Control", "public, max-age=60, s-maxage=120");
+    return res.json({
+      success: true,
+      data: {
+        readyMadeBags,
+        silhouettes,
+        palette
+      }
+    });
+  } catch (err: any) {
+    console.error("Public catalog fetch error:", err);
+    res.status(500).json({ success: false, error: "Failed to load public catalog" });
+  }
+});
+
 app.get("/api/config/square", async (req, res) => {
   try {
     const config = await getSquareConfig();
@@ -325,7 +657,7 @@ app.get("/api/config/square", async (req, res) => {
 });
 
 // Admin endpoint to trigger or verify Apple Pay domain registration with Square API
-app.all("/api/admin/square/register-apple-pay-domain", async (req, res) => {
+app.all("/api/admin/square/register-apple-pay-domain", requireAdminAuth, async (req, res) => {
   try {
     const config = await getSquareConfig();
     if (!config.accessToken) {
@@ -620,7 +952,7 @@ app.get("/api/markets", async (req, res) => {
   }
 });
 
-app.post("/api/markets", async (req, res) => {
+app.post("/api/markets", requireAdminAuth, async (req, res) => {
   try {
     const market = req.body;
     if (!market || !market.name) {
@@ -664,7 +996,7 @@ app.post("/api/markets", async (req, res) => {
   }
 });
 
-app.put("/api/markets/:id", async (req, res) => {
+app.put("/api/markets/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const updates = req.body;
@@ -684,7 +1016,7 @@ app.put("/api/markets/:id", async (req, res) => {
     }
 
     const localDb = await getStoredDatabase();
-    if (Array.isArray(localDb.markets)) {
+    if (!Array.isArray(localDb.markets)) {
       const idx = localDb.markets.findIndex((m: any) => String(m.id) === String(id));
       if (idx !== -1) {
         localDb.markets[idx] = { ...localDb.markets[idx], ...cleanUpdates };
@@ -699,7 +1031,7 @@ app.put("/api/markets/:id", async (req, res) => {
   }
 });
 
-app.delete("/api/markets/:id", async (req, res) => {
+app.delete("/api/markets/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const db = getFirestoreInstance();
@@ -724,7 +1056,7 @@ app.delete("/api/markets/:id", async (req, res) => {
   }
 });
 
-app.get("/api/db/state", async (req, res) => {
+app.get("/api/db/state", requireAdminAuth, async (req, res) => {
   const data = await getStoredDatabase();
   try {
     const db = getFirestoreInstance();
@@ -774,7 +1106,7 @@ app.get("/api/db/state", async (req, res) => {
 });
 
 // Environment Configuration (Dedicated Live vs. Testing Google Sheets and Database)
-app.get("/api/db/environment", async (req, res) => {
+app.get("/api/db/environment", requireAdminAuth, async (req, res) => {
   const data = await getStoredDatabase();
   const settings = data.appSettings || {};
   res.json({
@@ -788,7 +1120,7 @@ app.get("/api/db/environment", async (req, res) => {
   });
 });
 
-app.post("/api/db/backup", async (req, res) => {
+app.post("/api/db/backup", requireAdminAuth, async (req, res) => {
   try {
     const data = await getStoredDatabase();
     const filename = createAutomaticBackup(data);
@@ -827,7 +1159,7 @@ app.post("/api/db/backup", async (req, res) => {
   }
 });
 
-app.post("/api/db/environment", async (req, res) => {
+app.post("/api/db/environment", requireAdminAuth, async (req, res) => {
   try {
     const { activeEnvironment, googleSpreadsheetIdLive, googleSpreadsheetIdTest, googleSpreadsheetIdMaster } = req.body;
     const current = await getStoredDatabase();
@@ -899,7 +1231,7 @@ app.get("/api/environment/status", async (req, res) => {
 });
 
 // Clear Sandbox: Purge simulated test orders & POS tickets (Module 1 Staging Enhancement #1)
-app.post("/api/db/clear-sandbox", async (req, res) => {
+app.post("/api/db/clear-sandbox", requireAdminAuth, async (req, res) => {
   try {
     const current = await getStoredDatabase();
     const beforeCount = Array.isArray(current.test_orders) ? current.test_orders.length : 0;
@@ -919,7 +1251,7 @@ app.post("/api/db/clear-sandbox", async (req, res) => {
 });
 
 // Purge Test Records: Clean legacy dummy entries (Module 2 Database Test Purge)
-app.post("/api/db/purge-test-records", async (req, res) => {
+app.post("/api/db/purge-test-records", requireAdminAuth, async (req, res) => {
   try {
     const current = await getStoredDatabase();
     const isTestStr = (s: any) => {
@@ -1046,7 +1378,7 @@ app.post("/api/pos/offline-sync", async (req, res) => {
 });
 
 // View and Restore Automated Backups
-app.get("/api/db/backups", (req, res) => {
+app.get("/api/db/backups", requireAdminAuth, (req, res) => {
   try {
     if (!fs.existsSync(BACKUP_DIR)) {
       return res.json({ success: true, backups: [] });
@@ -1068,7 +1400,7 @@ app.get("/api/db/backups", (req, res) => {
   }
 });
 
-app.post("/api/db/restore-backup", async (req, res) => {
+app.post("/api/db/restore-backup", requireAdminAuth, async (req, res) => {
   try {
     const { filename } = req.body;
     if (!filename || typeof filename !== "string") {
@@ -1087,7 +1419,7 @@ app.post("/api/db/restore-backup", async (req, res) => {
   }
 });
 
-app.post("/api/db/restore-raw", async (req, res) => {
+app.post("/api/db/restore-raw", requireAdminAuth, async (req, res) => {
   try {
     const backupContent = req.body;
     if (!backupContent || typeof backupContent !== "object") {
@@ -1100,7 +1432,7 @@ app.post("/api/db/restore-raw", async (req, res) => {
   }
 });
 
-app.post("/api/db/sync", async (req, res) => {
+app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
   try {
     const { collection: colName, id, data, action } = req.body;
     if (!colName) {
@@ -1170,7 +1502,7 @@ app.post("/api/db/sync", async (req, res) => {
 });
 
 // Dedicated Bookkeeping Endpoints
-app.get("/api/bookkeeping", async (req, res) => {
+app.get("/api/bookkeeping", requireAdminAuth, async (req, res) => {
   try {
     const db = getFirestoreInstance();
     if (db) {
@@ -1289,7 +1621,7 @@ app.get("/api/bookkeeping", async (req, res) => {
 });
 
 // Dedicated Donations Endpoints
-app.get("/api/donations", async (req, res) => {
+app.get("/api/donations", requireAdminAuth, async (req, res) => {
   try {
     const db = getFirestoreInstance();
     const records: any[] = [];
@@ -1331,7 +1663,7 @@ app.get("/api/donations", async (req, res) => {
   }
 });
 
-app.post("/api/donations", async (req, res) => {
+app.post("/api/donations", requireAdminAuth, async (req, res) => {
   try {
     const record = req.body;
     if (!record) return res.status(400).json({ error: "Missing donation payload" });
@@ -1388,7 +1720,7 @@ app.post("/api/donations", async (req, res) => {
   }
 });
 
-app.post("/api/bookkeeping", async (req, res) => {
+app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
   try {
     const record = req.body;
     if (!record) return res.status(400).json({ error: "Missing record payload" });
@@ -1442,7 +1774,7 @@ app.post("/api/bookkeeping", async (req, res) => {
 });
 
 // Dedicated Clear All Expenses Endpoint (Purges past duplicate receipts for a fresh start)
-app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], async (req, res) => {
+app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], requireAdminAuth, async (req, res) => {
   try {
     const db = getFirestoreInstance();
     let deletedCount = 0;
@@ -1500,7 +1832,7 @@ app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], async (req, res
   }
 });
 
-app.delete(["/api/bookkeeping/:id", "/api/donations/:id"], async (req, res) => {
+app.delete(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
     if (!targetId) return res.status(400).json({ error: "Missing record ID" });
@@ -1534,7 +1866,7 @@ app.delete(["/api/bookkeeping/:id", "/api/donations/:id"], async (req, res) => {
   }
 });
 
-app.put(["/api/bookkeeping/:id", "/api/donations/:id"], async (req, res) => {
+app.put(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
     const updates = req.body;
@@ -1722,7 +2054,7 @@ app.put(["/api/materials/:id", "/api/bags/:id", "/api/ready-made/:id"], async (r
 });
 
 // Dedicated Manual Order Creation Endpoint (Saves to Firestore and local database)
-app.post("/api/orders", async (req, res) => {
+app.post("/api/orders", requireAdminAuth, async (req, res) => {
   try {
     const orderData = req.body;
     if (!orderData || !orderData.customerName) {
@@ -1793,7 +2125,7 @@ app.post("/api/orders", async (req, res) => {
 });
 
 // Dedicated Order Deletion Endpoint (Purges from Firestore and local database, with optional inventory restoration)
-app.delete("/api/orders/:id", async (req, res) => {
+app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
     const restoreInventory = req.query.restoreInventory === "true" || req.body?.restoreInventory === true;
@@ -1911,7 +2243,7 @@ app.delete("/api/orders/:id", async (req, res) => {
   }
 });
 
-app.post("/api/db/save-all", async (req, res) => {
+app.post("/api/db/save-all", requireAdminAuth, async (req, res) => {
   try {
     const snapshot = req.body;
     if (!snapshot || typeof snapshot !== "object") {

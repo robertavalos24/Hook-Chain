@@ -88,21 +88,25 @@ function isLiveBagRecipe(r: any): boolean {
 }
 
 function convertRecipeToArchival(r: any): NamesakeSilhouette {
-  const rName = String(r.name).trim();
-  const photo = (r.imageUrl && !r.imageUrl.includes('logo.svg'))
-    ? r.imageUrl
-    : (r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos)[0] : '') || '/Sam Clutch_beige.jpg');
+  const rName = String(r.name || r.modelName || '').trim();
+  const rawPhoto = (r.image && typeof r.image === 'string' && !r.image.includes('logo.svg') && r.image.trim().length > 0)
+    ? r.image
+    : ((r.imageUrl && typeof r.imageUrl === 'string' && !r.imageUrl.includes('logo.svg') && r.imageUrl.trim().length > 0)
+      ? r.imageUrl
+      : (r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos).find((p: any) => typeof p === 'string' && p.startsWith('http') && !p.includes('logo.svg')) : '') || (rName.toLowerCase().includes('chelsea') ? 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg' : 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg')));
+
+  const fallback = rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : '/Sam Clutch_beige.jpg';
 
   return {
-    id: r.id,
-    modelName: rName, // Exact name from recipe list
-    category: r.modelType || 'Artisan Studio Silhouette',
-    badge: r.collection || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
-    startingPrice: Number(r.retailPrice) || 80,
-    specs: r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
-    description: r.description || 'Sculpted by hand from sustainable fiber cords in our Dallas atelier.',
-    image: String(photo),
-    fallbackImage: rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : '/Sam Clutch_beige.jpg'
+    id: r.id || `silhouette-${rName.toLowerCase().replace(/\s+/g, '-')}`,
+    modelName: rName,
+    category: r.modelType || r.category || 'Artisan Studio Silhouette',
+    badge: r.collection || r.badge || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
+    startingPrice: Number(r.startingPrice || r.retailPrice) || 80,
+    specs: r.specs || r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
+    description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
+    image: String(rawPhoto),
+    fallbackImage: fallback
   };
 }
 
@@ -138,9 +142,18 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       }
     };
 
-    fetch(`/api/recipes?_t=${Date.now()}`)
+    fetch(`/api/public/catalog?_t=${Date.now()}`)
       .then(res => res.json())
       .then(json => {
+        const catalogSilhouettes = json?.data?.silhouettes;
+        if (Array.isArray(catalogSilhouettes) && catalogSilhouettes.length > 0) {
+          const normalized = catalogSilhouettes.map(convertRecipeToArchival);
+          setArchivalSilhouettes(normalized);
+          try {
+            localStorage.setItem("hc_recipes", JSON.stringify(catalogSilhouettes));
+          } catch (_) {}
+          return;
+        }
         const raw = Array.isArray(json) ? json : (json?.data || []);
         if (Array.isArray(raw) && raw.length > 0) {
           handleRecipeList(raw);
@@ -390,7 +403,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                   <span className="italic font-normal">Sculpted</span> By Hand.
                 </h1>
                 <p className="text-sm sm:text-base 2xl:text-lg text-[#1C1917]/90 max-w-lg 2xl:max-w-xl leading-relaxed font-normal">
-                  A Dallas artisan studio devoted to deliberate architectural fiberwork. Each bespoke piece is hand-crocheted from premium T-shirt yarn (polyester blend), shaped over 5–7 business days of calibrated tension and timeless care.
+                  A Dallas artisan studio devoted to deliberate architectural fiberwork. Each bespoke piece is hand-crocheted from premium T-shirt yarn, with a production turnaround of 5–7 business days, depending on when our T-shirt yarn is delivered.
                 </p>
               </div>
 
@@ -420,7 +433,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                 <div className="w-[1px] h-6 bg-[#1C1917]/20" />
                 <div>
                   <span className="text-[#1C1917] font-bold block text-sm 2xl:text-base">T-Shirt Yarn</span>
-                  <span>Polyester Blend</span>
+                  <span>Premium Quality</span>
                 </div>
                 <div className="w-[1px] h-6 bg-[#1C1917]/20" />
                 <div>
@@ -520,7 +533,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                 </div>
                 <h3 className="font-serif text-xl 2xl:text-2xl font-light text-[#1C1917]">Heirloom Integrity</h3>
                 <p className="text-xs 2xl:text-sm text-[#1C1917]/90 font-normal leading-relaxed">
-                  Our premium T-shirt yarn (polyester blend) provides rigid tactile structure, soft elasticity, and clean architectural lines designed to hold shape across decades of carriage.
+                  Our premium T-shirt yarn provides rigid tactile structure, soft elasticity, and clean architectural lines designed to hold shape across decades of carriage.
                 </p>
               </div>
             </div>

@@ -85,15 +85,43 @@ interface StudioWorkspaceProps {
 export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {}) {
   const navigate = useNavigate();
 
-  // 1. Studio Authentication State
+  // 1. Studio Authentication State (Backed by Server-Side Verified Token)
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      return sessionStorage.getItem('hc_admin_auth') === 'true';
+      return sessionStorage.getItem('hc_admin_auth') === 'true' && Boolean(sessionStorage.getItem('hc_admin_token'));
     }
     return false;
   });
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+
+  // Silently verify stored session token with the server on mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const token = sessionStorage.getItem('hc_admin_token');
+    if (!token) {
+      setIsAuthenticated(false);
+      sessionStorage.removeItem('hc_admin_auth');
+      return;
+    }
+
+    fetch('/api/admin/verify-session', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => {
+        if (!res.ok) {
+          setIsAuthenticated(false);
+          sessionStorage.removeItem('hc_admin_auth');
+          sessionStorage.removeItem('hc_admin_token');
+        } else {
+          setIsAuthenticated(true);
+        }
+      })
+      .catch(() => {
+        // If offline or network issue, maintain local state for graceful resiliency
+      });
+  }, []);
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
   const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings'>(() => {
@@ -272,7 +300,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     while (attempts < maxAttempts) {
       attempts++;
       try {
-        const res = await fetch('/api/db/state');
+        const token = sessionStorage.getItem('hc_admin_token');
+        const res = await fetch('/api/db/state', {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        if (res.status === 401) {
+          setIsAuthenticated(false);
+          sessionStorage.removeItem('hc_admin_auth');
+          sessionStorage.removeItem('hc_admin_token');
+          setPinError('Admin session expired. Please enter your Studio PIN.');
+          setIsLoading(false);
+          return;
+        }
         if (res.ok) {
           const json = await res.json();
           if (json.success && json.data) {
@@ -388,32 +427,73 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   }, [isAuthenticated, fetchStudioState]);
 
-  // Handle PIN Submission
-  const handlePinSubmit = (e?: React.FormEvent) => {
+  // Handle PIN Submission with Server Authentication & Brute-Force Shield
+  const handlePinSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const storedPin = localStorage.getItem('hc_admin_pin') || '8958';
-    if (pinInput.trim() === storedPin || pinInput.trim() === '8958') {
-      setIsAuthenticated(true);
+    if (!pinInput.trim() || isAuthenticating) return;
+
+    setIsAuthenticating(true);
+    setPinError(null);
+
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: pinInput.trim() })
+      });
+
+      const data = await res.json();
+
+      if (res.status === 429) {
+        setPinError(data.error || 'Too many attempts. Studio locked for 15 minutes.');
+        return;
+      }
+
+      if (!res.ok || !data.success) {
+        setPinError(data.error || 'Incorrect Studio PIN. Please try again.');
+        return;
+      }
+
+      // Success: Save authenticated token
       sessionStorage.setItem('hc_admin_auth', 'true');
+      if (data.token) {
+        sessionStorage.setItem('hc_admin_token', data.token);
+      }
+      setIsAuthenticated(true);
       setPinError(null);
       setPinInput('');
-    } else {
-      setPinError('Incorrect Studio PIN. Please try again.');
+    } catch (err: any) {
+      console.error('Login error:', err);
+      setPinError('Connection error. Please try again.');
+    } finally {
+      setIsAuthenticating(false);
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      const token = sessionStorage.getItem('hc_admin_token');
+      await fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+    } catch (_) {}
     setIsAuthenticated(false);
     sessionStorage.removeItem('hc_admin_auth');
+    sessionStorage.removeItem('hc_admin_token');
     navigate('/home');
   };
 
-  // Synchronize a specific collection update to the server
+  // Synchronize a specific collection update to the server (with admin auth token)
   const syncServerEntity = async (collection: string, id: string, data: any, action?: 'delete') => {
     try {
+      const token = sessionStorage.getItem('hc_admin_token');
       const res = await fetch('/api/db/sync', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({ collection, id, data, action })
       });
       if (!res.ok) throw new Error('Sync failed');
@@ -756,9 +836,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       }
 
       // 2. Server API write
+      const token = sessionStorage.getItem('hc_admin_token');
       const res = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(newOrderPayload)
       });
 
@@ -1106,9 +1190,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
     // 2. Server sync
     await syncServerEntity('bookkeeping', id, payload);
+    const token = sessionStorage.getItem('hc_admin_token');
     await fetch('/api/bookkeeping', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {})
+      },
       body: JSON.stringify(payload)
     }).catch(() => {});
 
@@ -1116,7 +1204,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       await syncServerEntity('donations', id, payload).catch(() => {});
       await fetch('/api/donations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(payload)
       }).catch(() => {});
 
@@ -1694,9 +1785,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             <button
               type="submit"
-              className="w-full py-3.5 bg-[#1C1917] text-white text-xs font-mono uppercase tracking-[0.2em] rounded-xl hover:bg-[#008080] transition-colors duration-300"
+              disabled={isAuthenticating}
+              className="w-full py-3.5 bg-[#1C1917] text-white text-xs font-mono uppercase tracking-[0.2em] rounded-xl hover:bg-[#008080] transition-colors duration-300 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
             >
-              Unlock Atelier &rarr;
+              {isAuthenticating ? (
+                <>
+                  <div className="w-3.5 h-3.5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                  <span>Verifying PIN...</span>
+                </>
+              ) : (
+                <span>Unlock Atelier &rarr;</span>
+              )}
             </button>
           </form>
 

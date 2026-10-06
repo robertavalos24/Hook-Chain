@@ -83,8 +83,8 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
               <i className="text-[#1C1917]/70 font-normal">Studio</i> History.
             </h1>
             <p className="text-sm sm:text-base text-[#1C1917]/90 max-w-lg leading-relaxed font-normal">
-              An exercise in quiet architectural structure. Every piece is sculpted by hand from sustainable fiber cords,
-              requiring an unhurried 5&ndash;7 business days of deliberate, tension-calibrated craftsmanship.
+              An exercise in quiet architectural structure. Every piece is sculpted by hand from premium T-shirt yarn,
+              requiring 5–7 business days, depending on when our T-shirt yarn is delivered.
             </p>
             <div className="pt-2 flex flex-wrap gap-3.5">
               <button
@@ -221,12 +221,12 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
         className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8 text-center"
       >
         <div className="border border-[#1C1917]/10 p-8 bg-white rounded-2xl shadow-xs">
-          <span className="font-serif text-3xl font-light block mb-3 text-[#1C1917]">5&ndash;7 Days</span>
+          <span className="font-serif text-3xl font-light block mb-3 text-[#1C1917]">5–7 Days</span>
           <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]/80 block mb-2">
             Turnaround
           </span>
           <p className="text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed">
-            Every bespoke commission is crafted row-by-row in our Dallas studio to maintain pristine fiber tension.
+            5–7 business days, depending on when our T-shirt yarn is delivered.
           </p>
         </div>
         <div className="border border-[#1C1917]/10 p-8 bg-white rounded-2xl shadow-xs">
@@ -235,7 +235,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
             Bespoke Hold
           </span>
           <p className="text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed">
-            Reserves artisan bench time and dedicated sustainable yarn lots. Balance fulfilled prior to dispatch.
+            Reserves artisan bench time and dedicated premium yarn lots. Balance fulfilled prior to dispatch.
           </p>
         </div>
         <div className="border border-[#1C1917]/10 p-8 bg-white rounded-2xl shadow-xs">

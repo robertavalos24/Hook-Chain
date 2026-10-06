@@ -34,7 +34,7 @@ export default function Policies() {
       element.setAttribute('content', content);
     };
 
-    setMetaTag('name', 'description', 'Hook & Chain atelier policies: 5–7 business days made-to-order production turnaround, bespoke commission terms, recycled fiber care guidelines, and transgender-safe space pledge in Dallas, TX 75219.');
+    setMetaTag('name', 'description', 'Hook & Chain atelier policies: 5–7 business days made-to-order production turnaround (depending on when our T-shirt yarn is delivered), bespoke commission terms, fiber care guidelines, and transgender-safe space pledge in Dallas, TX 75219.');
     setMetaTag('property', 'og:type', 'website');
     setMetaTag('property', 'og:title', 'Studio Policies, Turnaround & Fiber Care | Hook & Chain');
     setMetaTag('property', 'og:description', 'Explore Hook & Chain atelier policies: production timeline, made-to-order bespoke bag care, return guidelines, and studio commitments.');
@@ -126,11 +126,11 @@ export default function Policies() {
         {/* Navigation Breadcrumb */}
         <div className="mb-8">
           <Link
-            to="/home"
+            to="/boutique"
             className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-[#1C1917]/80 hover:text-[#008080] font-semibold transition-colors"
           >
             <ArrowLeft size={14} />
-            <span>Return to Atelier</span>
+            <span>Back to Shop</span>
           </Link>
         </div>
 
@@ -269,14 +269,17 @@ export default function Policies() {
               2. Production Queues &amp; Atelier Timelines
             </h3>
             <p>
-              Production lead times begin once your non-refundable deposit or full checkout has cleared. Bespoke made-to-order commissions typically require <strong>~5&ndash;7 business days</strong> of active workshop time, depending on cord availability and queue volume. Ready-made boutique pieces dispatch within <strong>1&ndash;2 business days</strong>.
+              Production lead times begin once your non-refundable deposit or full checkout has cleared. Bespoke made-to-order commissions require <strong>5–7 business days, depending on when our T-shirt yarn is delivered</strong>. Ready-made boutique pieces dispatch within <strong>1&ndash;2 business days</strong>.
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
-              3. Natural Handmade Variations
+              3. Materials &amp; Fiber Care Guidelines
             </h3>
             <p>
-              Each Hook &amp; Chain silhouette is individually hand-crocheted stitch by stitch. Slight variations in stitch gauge, cord tension, and dye lot depth are inherent characteristics of genuine slow-crafted textile art, reflecting the authentic human craftsmanship behind your heirloom.
+              Each Hook &amp; Chain silhouette is individually hand-crocheted stitch by stitch. Made with premium T-shirt yarn (polyester blend). Slight variations in stitch gauge, cord tension, and dye lot depth are inherent characteristics of genuine slow-crafted textile art, reflecting the authentic human craftsmanship behind your heirloom.
+            </p>
+            <p>
+              <strong>Care Instructions:</strong> To preserve tension and silhouette structure, spot-clean with lukewarm water and mild detergent. Do not machine wash or tumble dry; lay flat to air-dry away from direct heat.
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
@@ -393,10 +396,10 @@ export default function Policies() {
               <span>Email hookanchain@gmail.com</span>
             </a>
             <Link
-              to="/home"
+              to="/boutique"
               className="inline-flex items-center gap-2 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:border-[#FAF8F5] transition-colors"
             >
-              <span>Return to Atelier</span>
+              <span>Return to Studio Shop</span>
             </Link>
           </div>
         </section>

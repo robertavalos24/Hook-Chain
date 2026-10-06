@@ -85,12 +85,55 @@ export default function Boutique() {
     return () => window.removeEventListener("hc_socials_updated", handleSocialsUpdated);
   }, []);
 
-  // Mount real-time Firestore listener
+  // Listen for Escape key to close checkout modal
+  useEffect(() => {
+    if (!selectedBag) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedBag(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedBag]);
+
+  // Handle #archive direct URL hash
+  useEffect(() => {
+    const handleHash = () => {
+      if (window.location.hash === '#archive' || window.location.hash.toLowerCase().includes('archive')) {
+        setIsHidingSoldOut(false);
+        setTimeout(() => {
+          const el = document.getElementById('collection') || document.getElementById('toggle-archive-button');
+          el?.scrollIntoView({ behavior: 'smooth' });
+        }, 150);
+      }
+    };
+    handleHash();
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+  }, []);
+
+  // Mount real-time Firestore listener with public catalog hydration
   useEffect(() => {
     setIsLoading(true);
+
+    // Initial hydration from clean public catalog API
+    fetch(`/api/public/catalog?_t=${Date.now()}`)
+      .then(res => res.json())
+      .then(json => {
+        const publicBags = json?.data?.readyMadeBags;
+        if (Array.isArray(publicBags) && publicBags.length > 0) {
+          setBags(prev => (prev.length === 0 ? publicBags : prev));
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {});
+
     const unsubscribe = subscribeToReadyMadeBags(
       (items) => {
-        setBags(items);
+        if (Array.isArray(items) && items.length > 0) {
+          setBags(items);
+        }
         setIsLoading(false);
       },
       (error) => {
@@ -578,6 +621,7 @@ export default function Boutique() {
   // Launch live Square Online Checkout Link (Zero Mock / Real Gateway)
   const handleInitiateSquareCheckout = async (bag: ReadyMadeBag) => {
     setSelectedBag(bag);
+    setDeliveryMethod('shipping');
     setCheckoutError(null);
     setOrderCompletedReceipt(null);
   };
@@ -773,11 +817,11 @@ export default function Boutique() {
           '@type': 'Product',
           '@id': `https://hookandchain.co/boutique#${bag.id || index + 1}`,
           name: bag.name || 'Handcrafted Crochet Bag',
-          description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219). Hand-stitched with recycled t-shirt yarn.`,
+          description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219). Hand-stitched with premium T-shirt yarn.`,
           image: bagImage,
           sku: `HC-${bag.id || index + 1}`,
           category: 'Handbags & Clutches',
-          material: 'Premium T-Shirt Yarn (Polyester Blend)',
+          material: 'Premium T-Shirt Yarn',
           brand: {
             '@type': 'Brand',
             name: 'Hook & Chain'
@@ -1160,7 +1204,7 @@ export default function Boutique() {
               Seeking a Custom Palette or Specific Silhouette?
             </h2>
             <p className="mt-3 text-xs sm:text-sm text-[#1C1917]/90 font-normal leading-relaxed">
-              If your desired hue is currently archived or you wish to choose specific hardware finishes, our Dallas studio accepts bespoke commissions with a ~5&ndash;7 business day production turnaround.
+              If your desired hue is currently archived or you wish to choose specific hardware finishes, our Dallas studio accepts bespoke commissions with a turnaround of 5–7 business days, depending on when our T-shirt yarn is delivered.
             </p>
             <div className="mt-6 flex flex-wrap gap-4">
               <Link
@@ -1169,12 +1213,18 @@ export default function Boutique() {
               >
                 Open Commission Builder &rarr;
               </Link>
-              <Link
-                to="/home"
-                className="border border-[#1C1917]/20 hover:border-[#1C1917] px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all"
+              <button
+                type="button"
+                onClick={() => {
+                  setIsHidingSoldOut(false);
+                  window.location.hash = 'archive';
+                  const el = document.getElementById('collection') || document.getElementById('toggle-archive-button');
+                  el?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="border border-[#1C1917]/20 hover:border-[#1C1917] px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all cursor-pointer"
               >
                 Explore Namesake Archive
-              </Link>
+              </button>
             </div>
           </div>
         </section>

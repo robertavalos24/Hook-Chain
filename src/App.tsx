@@ -6,6 +6,7 @@ import StudioWorkspace from './pages/StudioWorkspace';
 import Boutique from './pages/Boutique';
 import Policies from './pages/Policies';
 import PosRegisterPage from './pages/PosRegisterPage';
+import NotFound from './pages/NotFound';
 
 function GlobalNavigationHandler() {
   const navigate = useNavigate();
@@ -101,7 +102,7 @@ export default function App() {
           <Route path="/ready-made" element={<StudioWorkspace initialTab="ready-made" />} />
           <Route path="/settings" element={<StudioWorkspace initialTab="settings" />} />
 
-          <Route path="*" element={<Navigate to="/home" replace />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </div>
     </BrowserRouter>

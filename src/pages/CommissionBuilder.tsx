@@ -237,7 +237,8 @@ export const YARN_COLOR_MAP: Record<string, { hex: string; isAnimalPrint?: boole
 };
 
 export const STUDIO_YARN_CATALOG: YarnMaterial[] = [
-  // Standard Included ($0.00)
+  // Standard Included ($0.00 Surcharge)
+  { id: 'm1787630454183', name: 'Beige', brand: 'Mooaske', surcharge: 0, isPremium: false, stock: 2, hex: '#D8C7B5', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 7.00 },
   { id: 'm1787630827712', name: 'Red', brand: 'YARFOFUN', surcharge: 0, isPremium: false, stock: 0, hex: '#B91C1C', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 10.82 },
   { id: 'm1788460325041', name: 'Navy Blue', brand: 'Batelo', surcharge: 0, isPremium: false, stock: 1, hex: '#1E293B', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 6.22 },
   { id: 'm1789897882943', name: 'Golden Yellow', brand: 'YARFOFUN', surcharge: 0, isPremium: false, stock: 2, hex: '#D97706', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 10.82 },
@@ -258,7 +259,6 @@ export const STUDIO_YARN_CATALOG: YarnMaterial[] = [
   { id: 'm1788772465104', name: 'Light Pink', brand: 'Mooaske', surcharge: 20, isPremium: true, stock: 2, hex: '#F3AEC6', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 7.00 },
   { id: 'm1788570847991', name: 'Purple', brand: 'Mooaske', surcharge: 20, isPremium: true, stock: 4, hex: '#582C6D', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 7.00 },
   { id: 'm1789897839732', name: 'Yellow', brand: 'Mooaske', surcharge: 20, isPremium: true, stock: 0.2, hex: '#FACC15', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 7.00 },
-  { id: 'm1787630454183', name: 'Beige', brand: 'Mooaske', surcharge: 20, isPremium: true, stock: 0, hex: '#D8C7B5', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 7.00 },
   { id: 'm1789898278823', name: 'Brown', brand: 'Mooaske', surcharge: 20, isPremium: true, stock: 2, hex: '#5C4033', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 7.00 },
   { id: 'm1789815502351', name: 'Gray', brand: 'Mooaske', surcharge: 20, isPremium: true, stock: 2, hex: '#6B7280', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 7.00 }
 ];
@@ -641,7 +641,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
     badge: r.collection || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
     price: parseFloat(String(r.retailPrice)) || 80,
     specs: r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
-    description: r.description || 'Sculpted by hand from sustainable fiber cords in our Dallas atelier.',
+    description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
     image: String(photo),
     fallbackImage: rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : '/Sam Clutch_beige.jpg',
     galleryImages: gallery,
@@ -711,10 +711,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       }
     };
 
-    fetch(`/api/recipes?_t=${Date.now()}`, { cache: "no-store" })
+    fetch(`/api/public/catalog?_t=${Date.now()}`, { cache: "no-store" })
       .then(res => res.json())
       .then(data => {
-        if (data.success && Array.isArray(data.data)) {
+        if (data.success && Array.isArray(data.data?.silhouettes) && data.data.silhouettes.length > 0) {
+          handleRecipeList(data.data.silhouettes);
+        } else if (data.success && Array.isArray(data.data)) {
           handleRecipeList(data.data);
         }
       })
@@ -969,36 +971,56 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   }, [selectedColor, selectedYarn?.hex, selectedModel, selectedVariant]);
 
   // Curated craftsmanship photos directly from live recipe data and active selections
-  const activeDisplayImage = useMemo(() => {
-    // 1. Specialty Pattern Image Overrides (e.g. Leopard)
-    if (activeColorFilterConfig.type === 'image' && activeColorFilterConfig.src) {
-      return activeColorFilterConfig.src;
-    }
-
-    const mName = selectedModel.name.toLowerCase();
-    const isSam = selectedModel.id === 'sam-clutch' || mName.includes('clutch') || mName.includes('sam');
-    const isChelsea = selectedModel.id === 'chelsea' || mName.includes('chelsea');
-
-    // 2. If user explicitly clicked an atelier gallery angle (>= 0)
+  // If a photo exists for selected style + color, show it; otherwise show neutral photo with hasMatchingColorPhoto = false
+  const { activeDisplayImage, hasMatchingColorPhoto } = useMemo(() => {
+    // 1. If user explicitly clicked an atelier gallery angle (>= 0)
     if (activeGalleryAngleIndex >= 0 && selectedModel.galleryImages && selectedModel.galleryImages[activeGalleryAngleIndex]) {
-      return selectedModel.galleryImages[activeGalleryAngleIndex];
+      return {
+        activeDisplayImage: selectedModel.galleryImages[activeGalleryAngleIndex],
+        hasMatchingColorPhoto: true
+      };
     }
 
-    // 3. True-to-tone Fiber Color Tinting: when user is actively customizing fiber colorway on the fiber step
-    if (activeColorFilterConfig.type === 'filter' && currentStepIndex === colorStepIndex) {
-      if (isSam) return SAM_BEIGE_MASTER;
-      if (isChelsea) return CHELSEA_BEIGE_MASTER;
-      return selectedModel.image || selectedModel.fallbackImage;
+    const cleanColor = (selectedColor || '').toLowerCase().trim();
+    const isBeigeSample = cleanColor.includes('beige') || cleanColor.includes('sand') || cleanColor.includes('natural') || cleanColor.includes('alabaster');
+
+    // 2. Specialty Pattern Image Overrides (e.g. Leopard)
+    if (cleanColor.includes('leopard')) {
+      const isChelsea = selectedModel.id === 'chelsea' || selectedModel.name.toLowerCase().includes('chelsea');
+      const isElla = selectedModel.id.includes('ella') || selectedModel.name.toLowerCase().includes('ella');
+      const vLower = (selectedVariant?.name || '').toLowerCase();
+      if (isChelsea) {
+        let leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg';
+        if (vLower.includes('double')) leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg';
+        else if (vLower.includes('mini')) leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg';
+        return { activeDisplayImage: leopardUrl, hasMatchingColorPhoto: true };
+      }
+      if (isElla) {
+        let leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg';
+        if (vLower.includes('fringe')) leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2428.jpg';
+        return { activeDisplayImage: leopardUrl, hasMatchingColorPhoto: true };
+      }
+      // For Sam Clutch, no dedicated leopard bag photo exists yet
+      const baseNeutral = variantImageOverride || selectedVariant?.imageUrl || SAM_BEIGE_MASTER;
+      return { activeDisplayImage: baseNeutral, hasMatchingColorPhoto: false };
+    }
+
+    // 3. Check if recipe has an explicit variation photo matching this color
+    if (selectedModel.variationPhotos) {
+      for (const [k, url] of Object.entries(selectedModel.variationPhotos)) {
+        if (!url || typeof url !== 'string' || url.includes('logo.svg')) continue;
+        if (k.toLowerCase() === cleanColor || k.toLowerCase().includes(cleanColor)) {
+          return { activeDisplayImage: url, hasMatchingColorPhoto: true };
+        }
+      }
     }
 
     // 4. Variation Photo (Front position: -1 or whenever variation is selected):
-    if (variantImageOverride) {
-      return variantImageOverride;
+    let neutralPhoto = variantImageOverride;
+    if (!neutralPhoto && selectedVariant?.imageUrl && !selectedVariant.imageUrl.includes('logo.svg')) {
+      neutralPhoto = selectedVariant.imageUrl;
     }
-    if (selectedVariant?.imageUrl && !selectedVariant.imageUrl.includes('logo.svg')) {
-      return selectedVariant.imageUrl;
-    }
-    if (selectedVariant && selectedModel.variationPhotos) {
+    if (!neutralPhoto && selectedVariant && selectedModel.variationPhotos) {
       const vName = selectedVariant.name.toLowerCase();
       for (const [vK, vUrl] of Object.entries(selectedModel.variationPhotos)) {
         if (!vUrl || typeof vUrl !== 'string' || vUrl.includes('logo.svg')) continue;
@@ -1009,13 +1031,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           (vName.includes('double') && kLower.includes('double')) ||
           ((vName.includes('regular') || vName === 'chelsea') && (kLower.includes('regular') || kLower === 'chelsea'))
         ) {
-          return vUrl;
+          neutralPhoto = vUrl;
+          break;
         }
       }
     }
 
     // 5. If an option choice matches recipe variationPhotos (e.g. for Sam Clutch: Top Handles)
-    if (selectedModel.variationPhotos) {
+    if (!neutralPhoto && selectedModel.variationPhotos) {
       for (const step of dynamicSteps) {
         const sel = stepSelections[step.id];
         if (!sel) continue;
@@ -1028,7 +1051,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             if (!vUrl || typeof vUrl !== 'string' || vUrl.includes('logo.svg')) continue;
             const vLower = vName.toLowerCase();
             if (vLower === optName || optName.includes(vLower) || vLower.includes(optName)) {
-              return vUrl;
+              neutralPhoto = vUrl;
+              break;
             }
           }
         }
@@ -1036,23 +1060,45 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     }
 
     // 6. Default to primary recipe image (or fallback)
-    if (isSam) return SAM_BEIGE_MASTER;
-    if (isChelsea) return CHELSEA_BEIGE_MASTER;
-    return selectedModel.image || selectedModel.fallbackImage;
-  }, [activeColorFilterConfig, selectedModel, activeGalleryAngleIndex, variantImageOverride, selectedVariant, currentStepIndex, colorStepIndex, selectedColor, dynamicSteps, stepSelections]);
+    const mName = selectedModel.name.toLowerCase();
+    const isSam = selectedModel.id === 'sam-clutch' || mName.includes('clutch') || mName.includes('sam');
+    const isChelsea = selectedModel.id === 'chelsea' || mName.includes('chelsea');
 
-  // Reset cutout error whenever active photo changes
-  useEffect(() => {
-    setCutoutLoadError(false);
-  }, [activeDisplayImage]);
+    if (!neutralPhoto) {
+      if (isSam) neutralPhoto = SAM_BEIGE_MASTER;
+      else if (isChelsea) neutralPhoto = CHELSEA_BEIGE_MASTER;
+      else neutralPhoto = selectedModel.image || selectedModel.fallbackImage;
+    }
 
-  // Server-rendered transparent tinted cutout from Cloudinary:
-  // Tints ONLY the bag cords on the server, leaving 100% transparent alpha around the bag.
-  // The wooden studio table, lighting, and background in Layer 1 remain 100% untinted and authentic.
-  const activeTintedCutoutUrl = useMemo(() => {
-    if (activeGalleryAngleIndex !== -1) return null;
-    return getBagTintedCutoutUrl(activeDisplayImage, activeColorSwatch.hex, selectedColor);
-  }, [activeGalleryAngleIndex, activeDisplayImage, activeColorSwatch.hex, selectedColor]);
+    return {
+      activeDisplayImage: neutralPhoto,
+      hasMatchingColorPhoto: isBeigeSample
+    };
+  }, [activeGalleryAngleIndex, selectedColor, selectedModel, selectedVariant, variantImageOverride, dynamicSteps, stepSelections]);
+
+  const activeTintedCutoutUrl = null;
+
+  // Unified, synchronized step metadata for progress indicator and adaptive labels
+  const stepList = useMemo(() => {
+    const list: { stepIndex: number; stepNumber: number; title: string; shortTitle: string }[] = [];
+    let num = 1;
+    list.push({ stepIndex: 0, stepNumber: num++, title: 'Architectural Foundation', shortTitle: '1. Foundation' });
+    if (hasVariationStep) {
+      list.push({ stepIndex: variationStepIndex, stepNumber: num++, title: 'Scale & Sizing', shortTitle: '2. Variation' });
+    }
+    activeSteps.forEach((st, idx) => {
+      const stepIdx = dynamicStepStartIndex + idx;
+      list.push({
+        stepIndex: stepIdx,
+        stepNumber: num++,
+        title: st.title,
+        shortTitle: `${num - 1}. ${st.title.replace(/^Atelier\s+/i, '').replace(/\s+Architecture$/i, '').trim()}`
+      });
+    });
+    list.push({ stepIndex: colorStepIndex, stepNumber: num++, title: 'T-Shirt Yarn Palette', shortTitle: `${num - 1}. Fiber` });
+    list.push({ stepIndex: checkoutStepIndex, stepNumber: num++, title: 'Commission Mandate', shortTitle: `${num - 1}. Mandate` });
+    return list;
+  }, [hasVariationStep, variationStepIndex, activeSteps, dynamicStepStartIndex, colorStepIndex, checkoutStepIndex]);
 
   const hasAutoAdvancedRef = useRef(false);
 
@@ -1261,11 +1307,45 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   useEffect(() => {
     async function loadYarnMaterials() {
       try {
-        const res = await fetch('/api/materials');
+        const res = await fetch('/api/public/catalog?_t=' + Date.now());
         if (res.ok) {
           const json = await res.json();
+          const publicPalette = json?.data?.palette;
+          if (Array.isArray(publicPalette) && publicPalette.length > 0) {
+            const filtered = publicPalette.filter((y: any) => {
+              const n = String(y.name || '').trim().toLowerCase();
+              return !n.startsWith('chelsea -') && !n.startsWith('sam -') && !n.includes('ready-made');
+            });
+            const mapped: YarnMaterial[] = filtered.map((y: any) => {
+              let name = String(y.name || '').trim();
+              if (name.toLowerCase() === 'golden yellow') name = 'Golden Yellow';
+              return {
+                id: y.id,
+                name,
+                brand: 'Atelier Yarn',
+                surcharge: Number(y.surcharge || 0),
+                isPremium: Boolean(y.isPremium || y.surcharge > 0),
+                stock: y.inStock ? 5 : 0,
+                hex: y.hex || '#008080',
+                isAnimalPrint: Boolean(y.isAnimalPrint || name.toLowerCase().includes('leopard')),
+                imageUrl: y.imageUrl || undefined,
+                unitCost: 7.00
+              };
+            });
+            setAvailableYarns(mapped);
+            return;
+          }
+        }
+
+        const fallbackRes = await fetch('/api/materials');
+        if (fallbackRes.ok) {
+          const json = await fallbackRes.json();
           const mats = Array.isArray(json.data) ? json.data : (Array.isArray(json) ? json : []);
-          const yarnsFromDb = mats.filter((m: any) => m && m.category === 'Yarn');
+          const yarnsFromDb = mats.filter((m: any) => {
+            if (!m || m.category !== 'Yarn') return false;
+            const n = String(m.name || '').trim().toLowerCase();
+            return !n.startsWith('chelsea -') && !n.startsWith('sam -') && !n.includes('ready-made');
+          });
           if (yarnsFromDb.length > 0) {
             const mapped: YarnMaterial[] = yarnsFromDb.map((y: any) => {
               const rawSurcharge = Number(y.premiumSurcharge ?? y.retailSurcharge ?? 0) || 0;
@@ -1646,7 +1726,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return list;
   }, [availableYarns, fiberCategoryFilter, selectedModel]);
 
-  // Memoized color swatches to optimize Sustainable Fiber Palette render with standard and premium yarns
+  // Memoized color swatches to optimize T-Shirt Yarn Palette render with standard and premium yarns
   const memoizedColorSwatches = useMemo(() => {
     return displayedYarns.map((yarn) => {
       const isSelected = selectedColor.toLowerCase() === yarn.name.toLowerCase();
@@ -2322,22 +2402,17 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 }}
               />
 
-              {/* LAYER 2: Isolated Bag Silhouette */}
-              {activeTintedCutoutUrl && (
-                <img
-                  key={activeTintedCutoutUrl}
-                  src={activeTintedCutoutUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-contain p-2.5 rounded-lg pointer-events-none transition-opacity duration-300"
-                />
-              )}
               <span className="absolute top-2.5 right-2.5 bg-white/95 backdrop-blur-md px-2.5 py-1 text-xs font-mono font-semibold text-[#1C1917] rounded-full border border-[#1C1917]/15 whitespace-nowrap shrink-0 shadow-xs">
                 ${effectiveBasePrice.toFixed(2)} Base
               </span>
               <span className="absolute bottom-2.5 left-2.5 bg-[#1C1917] text-white px-2.5 py-1 text-xs uppercase tracking-widest font-semibold rounded-full whitespace-nowrap shrink-0 shadow-xs">
                 {selectedModel.badge}
               </span>
+              {!hasMatchingColorPhoto && (
+                <span className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md text-[#1C1917]/80 border border-[#1C1917]/15 px-2.5 py-1 text-[10px] uppercase tracking-wider font-mono font-medium rounded-full whitespace-nowrap shrink-0 shadow-xs">
+                  Shown in sample color
+                </span>
+              )}
               <div className="absolute bottom-2.5 right-2.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full border border-[#1C1917]/15 flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs">
                 <span style={{ backgroundColor: activeColorSwatch.hex }} className="w-3 h-3 rounded-full border border-black/20 shrink-0" />
                 <span className="text-xs font-mono font-medium text-[#1C1917]">{selectedColor}</span>
@@ -2485,7 +2560,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 The Bespoke Commission
               </h1>
               <p className="text-xs sm:text-sm text-[#1C1917]/85 leading-relaxed font-normal" style={{ color: '#1C1917' }}>
-                An exercise in quiet architectural slow-fashion. Every piece is sculpted by hand from sustainable fiber cords, requiring an unhurried 5&ndash;7 business days of deliberate, tension-calibrated craftsmanship.
+                An exercise in quiet architectural slow-fashion. Every piece is sculpted by hand from premium T-shirt yarn, requiring 5–7 business days, depending on when our T-shirt yarn is delivered.
               </p>
             </div>
 
@@ -2508,22 +2583,17 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   }}
                 />
 
-                {/* LAYER 2: Isolated Bag Silhouette (Server-tinted transparent cutout: table & background remain untouched) */}
-                {activeTintedCutoutUrl && (
-                  <img
-                    key={activeTintedCutoutUrl}
-                    src={activeTintedCutoutUrl}
-                    alt=""
-                    aria-hidden="true"
-                    className="absolute inset-0 w-full h-full object-contain p-3 sm:p-4 rounded-lg pointer-events-none transition-opacity duration-300"
-                  />
-                )}
                 <span className="absolute top-3 right-3 bg-white/95 backdrop-blur-md px-2.5 py-1 text-[9px] font-mono font-medium text-[#1C1917] rounded-full border border-[#1C1917]/10 shadow-xs whitespace-nowrap shrink-0">
-                  ${selectedModel.price.toFixed(2)} Base
+                  ${effectiveBasePrice.toFixed(2)} Base
                 </span>
                 <span className="absolute bottom-3 left-3 bg-[#1C1917]/90 text-white backdrop-blur-md px-2.5 py-0.5 text-[8px] uppercase tracking-widest font-medium rounded-full whitespace-nowrap shrink-0">
                   {selectedModel.badge}
                 </span>
+                {!hasMatchingColorPhoto && (
+                  <span className="absolute top-3 left-3 bg-white/95 backdrop-blur-md text-[#1C1917]/80 border border-[#1C1917]/10 px-2.5 py-0.5 text-[8px] uppercase tracking-wider font-mono font-medium rounded-full whitespace-nowrap shrink-0 shadow-xs">
+                    Shown in sample color
+                  </span>
+                )}
                 {/* Active Color Swatch Pill on Bag Photo */}
                 <div className="absolute bottom-3 right-3 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full border border-[#1C1917]/10 flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0">
                   <span
@@ -2710,36 +2780,23 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               <div className="space-y-6">
                 
                 {/* Step Progress Tracker */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-[#1C1917]/15 text-xs uppercase tracking-[0.15em] text-[#1C1917]/70 whitespace-nowrap scrollbar-none font-medium">
-                  <span className={`shrink-0 ${currentStepIndex === 0 ? 'text-[#1C1917] font-bold' : ''}`}>1. Foundation</span>
-                  <span className="shrink-0">&bull;</span>
-                  {hasVariationStep && (
-                    <>
-                      <span className={`shrink-0 ${currentStepIndex === variationStepIndex ? 'text-[#1C1917] font-bold' : ''}`}>
-                        2. Variation
-                      </span>
-                      <span className="shrink-0">&bull;</span>
-                    </>
-                  )}
-                  {activeSteps.map((step, idx) => {
-                    const stepNum = (hasVariationStep ? 3 : 2) + idx;
-                    const stepIndex = dynamicStepStartIndex + idx;
-                    return (
-                      <React.Fragment key={step.id}>
-                        <span className={`shrink-0 ${currentStepIndex === stepIndex ? 'text-[#1C1917] font-semibold' : ''}`}>
-                          {stepNum}. {step.title.split(' ')[0]}
-                        </span>
-                        <span className="shrink-0">&bull;</span>
-                      </React.Fragment>
-                    );
-                  })}
-                  <span className={`shrink-0 ${currentStepIndex === colorStepIndex ? 'text-[#1C1917] font-semibold' : ''}`}>
-                    {colorStepIndex + 1}. Fiber
-                  </span>
-                  <span className="shrink-0">&bull;</span>
-                  <span className={`shrink-0 ${currentStepIndex === checkoutStepIndex ? 'text-[#1C1917] font-semibold' : ''}`}>
-                    {totalFlowSteps}. Mandate
-                  </span>
+                <div className="flex items-center gap-2.5 overflow-x-auto pb-2 border-b border-[#1C1917]/15 text-xs uppercase tracking-[0.15em] text-[#1C1917]/70 whitespace-nowrap scrollbar-none font-medium">
+                  {stepList.map((st, idx) => (
+                    <React.Fragment key={st.stepIndex}>
+                      {idx > 0 && <span className="shrink-0 text-[#1C1917]/30">&bull;</span>}
+                      <button
+                        type="button"
+                        onClick={() => setCurrentStepIndex(st.stepIndex)}
+                        className={`shrink-0 cursor-pointer transition-colors pb-0.5 ${
+                          currentStepIndex === st.stepIndex
+                            ? 'text-[#1C1917] font-bold border-b-2 border-[#1C1917]'
+                            : 'hover:text-[#1C1917]'
+                        }`}
+                      >
+                        {st.shortTitle}
+                      </button>
+                    </React.Fragment>
+                  ))}
                 </div>
 
                 {/* PHASE 0: Base Model Selection */}
@@ -3164,7 +3221,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   );
                 })}
 
-                {/* PHASE: Sustainable Fiber Colorway */}
+                {/* PHASE: T-Shirt Yarn Colorway */}
                 <div id={`step-${colorStepIndex}`} className={currentStepIndex === colorStepIndex ? 'block' : 'hidden'}>
                   <div className="flex flex-col space-y-6">
                     <div>
@@ -3172,10 +3229,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         Phase {colorStepIndex + 1} &bull; Fiber Materials
                       </span>
                       <h2 className="text-3xl md:text-4xl font-serif font-light text-[#1C1917] leading-tight">
-                        Sustainable Fiber Palette
+                        T-Shirt Yarn Palette
                       </h2>
                       <p className="text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed mt-2">
-                        Handcrafted with hand-tensioned T-shirt yarn (polyester blend) and specialty dye lots. Standard colors are included with your commission foundation. Artisan Premium fibers feature rare dye lots, novelty textures, or limited seasonal runs with an added price.
+                        Handcrafted with hand-tensioned premium T-shirt yarn and specialty dye lots. Standard colors are included with your commission foundation. Artisan Premium fibers feature rare dye lots, novelty textures, or limited seasonal runs with an added price.
                       </p>
                     </div>
 
@@ -3425,7 +3482,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           <p>&copy; {new Date().getFullYear()} Hook &amp; Chain Atelier &bull; Dallas, TX 75219</p>
           <div className="flex gap-6 items-center font-semibold">
             <span>50% Deposit Model</span>
-            <span>Zero Synthetic Acrylics</span>
+            <span>Premium T-Shirt Yarn</span>
             <Link to="/policies" className="hover:text-[#008080] transition-colors">
               Studio Policies &amp; Legal
             </Link>
