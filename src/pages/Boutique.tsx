@@ -229,7 +229,7 @@ export default function Boutique() {
   // Dynamic SEO Head Injection & Schema.org ItemList / Product JSON-LD
   useEffect(() => {
     const prevTitle = document.title;
-    document.title = 'Ready-to-Ship Handcrafted Crochet Purses | Hook and Chain';
+    document.title = 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX';
 
     // Track elements created by this effect for clean teardown
     const createdElements: HTMLElement[] = [];
@@ -248,37 +248,32 @@ export default function Boutique() {
       element.setAttribute('content', content);
     };
 
-    // Primary Meta Tags
-    setMetaTag(
-      'name',
-      'description',
-      'Browse ready-to-ship handcrafted 1-of-1 heirloom crochet bags, clutches, and purses from the Hook & Chain atelier in Dallas, TX (75219). Instant dispatch or studio pickup.'
-    );
+    // Primary Meta Tags with Local Dallas Targeting
+    const boutiqueDescription = 'Shop ready-to-ship handcrafted crochet bags, bespoke clutches, and purses in Dallas, TX 75219. Local Dallas studio pickup or insured delivery from Hook & Chain.';
+    setMetaTag('name', 'description', boutiqueDescription);
     setMetaTag(
       'name',
       'keywords',
-      'crochet bags, handcrafted purses, artisan clutches, Dallas slow fashion, 1-of-1 bags, Hook and Chain, ready to ship purses'
+      'ready to ship crochet bags Dallas, handcrafted clutches Dallas TX 75219, slow fashion boutique Dallas, handmade crochet purses, Hook and Chain Dallas, 1-of-1 artisan bags, Dallas studio pickup handbags'
     );
+
+    // Geo-Targeting Tags for Dallas, TX Local SEO
+    setMetaTag('name', 'geo.region', 'US-TX');
+    setMetaTag('name', 'geo.placename', 'Dallas');
+    setMetaTag('name', 'geo.position', '32.8125;-96.8087');
+    setMetaTag('name', 'ICBM', '32.8125, -96.8087');
 
     // OpenGraph Tags
     setMetaTag('property', 'og:type', 'website');
-    setMetaTag('property', 'og:title', 'Ready-to-Ship Handcrafted Crochet Purses | Hook and Chain');
-    setMetaTag(
-      'property',
-      'og:description',
-      'Explore ready-to-ship 1-of-1 heirloom crochet bags, clutches, and purses handcrafted in Dallas, TX. Made-to-order slow fashion.'
-    );
+    setMetaTag('property', 'og:title', 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX');
+    setMetaTag('property', 'og:description', boutiqueDescription);
     setMetaTag('property', 'og:url', 'https://hookandchain.co/boutique');
     setMetaTag('property', 'og:site_name', 'Hook & Chain');
 
     // Twitter Tags
     setMetaTag('name', 'twitter:card', 'summary_large_image');
-    setMetaTag('name', 'twitter:title', 'Ready-to-Ship Handcrafted Crochet Purses | Hook and Chain');
-    setMetaTag(
-      'name',
-      'twitter:description',
-      'Explore ready-to-ship 1-of-1 heirloom crochet bags, clutches, and purses handcrafted in Dallas, TX.'
-    );
+    setMetaTag('name', 'twitter:title', 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX');
+    setMetaTag('name', 'twitter:description', boutiqueDescription);
 
     // Canonical Link
     let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;

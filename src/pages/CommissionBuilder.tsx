@@ -1269,17 +1269,34 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       element.setAttribute('content', content);
     };
 
-    setMetaTag('name', 'description', 'Design your made-to-order handcrafted crochet bag, bespoke clutch, or oversized tote in Dallas, TX 75219. Choose silhouette, custom colorway, and artisan hardware.');
-    setMetaTag('name', 'keywords', 'custom crochet bag builder, bespoke clutch Dallas, custom slow fashion handbag, recycled t-shirt yarn bags, made to order crochet, Hook and Chain commission');
+    // Primary Meta Tags with Local Dallas Targeting
+    const commissionDesc = 'Design your made-to-order handcrafted crochet bag, bespoke clutch, or tote in Dallas, TX 75219. Handcrafted in 5–7 business days with local Dallas pickup or insured shipping.';
+    setMetaTag('name', 'description', commissionDesc);
+    setMetaTag(
+      'name',
+      'keywords',
+      'custom crochet bag builder Dallas, bespoke clutch Dallas 75219, custom slow fashion handbag Dallas TX, recycled t-shirt yarn bags, made to order crochet Dallas, Hook and Chain commission'
+    );
+
+    // Geo-Targeting Tags for Dallas, TX Local SEO
+    setMetaTag('name', 'geo.region', 'US-TX');
+    setMetaTag('name', 'geo.placename', 'Dallas');
+    setMetaTag('name', 'geo.position', '32.8125;-96.8087');
+    setMetaTag('name', 'ICBM', '32.8125, -96.8087');
+
+    const commissionImage = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg';
 
     setMetaTag('property', 'og:type', 'website');
     setMetaTag('property', 'og:title', 'Bespoke Custom Crochet Bag Builder | Hook & Chain • Dallas 75219');
-    setMetaTag('property', 'og:description', 'Handcraft your one-of-a-kind bespoke bag with our interactive commission builder. Sculpted from sustainable recycled t-shirt yarn in Dallas, TX.');
+    setMetaTag('property', 'og:description', commissionDesc);
     setMetaTag('property', 'og:url', 'https://hookandchain.co/commission');
+    setMetaTag('property', 'og:image', commissionImage);
+    setMetaTag('property', 'og:site_name', 'Hook & Chain');
 
     setMetaTag('name', 'twitter:card', 'summary_large_image');
-    setMetaTag('name', 'twitter:title', 'Bespoke Custom Crochet Bag Builder | Hook & Chain');
-    setMetaTag('name', 'twitter:description', 'Handcraft your one-of-a-kind bespoke bag with our interactive commission builder.');
+    setMetaTag('name', 'twitter:title', 'Bespoke Custom Crochet Bag Builder | Hook & Chain • Dallas 75219');
+    setMetaTag('name', 'twitter:description', commissionDesc);
+    setMetaTag('name', 'twitter:image', commissionImage);
 
     let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
     let prevCanonical: string | null = null;

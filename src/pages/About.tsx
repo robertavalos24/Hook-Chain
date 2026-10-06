@@ -52,10 +52,141 @@ export const About: React.FC = () => {
     }
   }, [location.hash]);
 
-  // Set document title and SEO meta
+  // Dynamic SEO Head Injection & Schema.org AboutPage JSON-LD for Local Dallas Visibility
   useEffect(() => {
-    document.title = 'Our Story & The Namesake Tradition | Hook & Chain Atelier';
-  }, []);
+    const prevTitle = document.title;
+    document.title = 'Our Story & The Namesake Tradition | Hook & Chain • Dallas, TX';
+
+    const createdElements: HTMLElement[] = [];
+    const originalMetaValues: Record<string, string | null> = {};
+
+    const setMetaTag = (attr: 'name' | 'property', key: string, content: string) => {
+      let element = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!element) {
+        element = document.createElement('meta');
+        element.setAttribute(attr, key);
+        document.head.appendChild(element);
+        createdElements.push(element);
+      } else if (originalMetaValues[`${attr}:${key}`] === undefined) {
+        originalMetaValues[`${attr}:${key}`] = element.getAttribute('content');
+      }
+      element.setAttribute('content', content);
+    };
+
+    // Primary Meta Tags for Dallas Search Visibility
+    const description = 'Discover Hook & Chain, a Dallas slow-fashion artisan studio (75219). Learn about The Namesake Tradition, custom crochet bags, and our LGBTQ+ & Latinx-owned story.';
+    setMetaTag('name', 'description', description);
+    setMetaTag(
+      'name',
+      'keywords',
+      'Hook & Chain story, The Namesake Tradition, crochet bag atelier Dallas, Dallas slow fashion 75219, bespoke crochet bags Dallas TX, handmade purse maker Dallas, LGBTQ Latinx owned Dallas artisan, Robert Avalos'
+    );
+
+    // Geo-Targeting Tags for Dallas, TX Local SEO
+    setMetaTag('name', 'geo.region', 'US-TX');
+    setMetaTag('name', 'geo.placename', 'Dallas');
+    setMetaTag('name', 'geo.position', '32.8125;-96.8087');
+    setMetaTag('name', 'ICBM', '32.8125, -96.8087');
+
+    // OpenGraph Social Cards
+    const shareImage = makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg';
+    setMetaTag('property', 'og:type', 'website');
+    setMetaTag('property', 'og:site_name', 'Hook & Chain');
+    setMetaTag('property', 'og:title', 'Our Story & The Namesake Tradition | Hook & Chain • Dallas, TX');
+    setMetaTag('property', 'og:description', description);
+    setMetaTag('property', 'og:url', 'https://hookandchain.co/about');
+    setMetaTag('property', 'og:image', shareImage);
+
+    // Twitter / X Social Cards
+    setMetaTag('name', 'twitter:card', 'summary_large_image');
+    setMetaTag('name', 'twitter:title', 'Our Story & The Namesake Tradition | Hook & Chain • Dallas, TX');
+    setMetaTag('name', 'twitter:description', description);
+    setMetaTag('name', 'twitter:image', shareImage);
+
+    // Canonical Link
+    let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    let prevCanonical: string | null = null;
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalEl);
+      createdElements.push(canonicalEl);
+    } else {
+      prevCanonical = canonicalEl.getAttribute('href');
+    }
+    canonicalEl.setAttribute('href', 'https://hookandchain.co/about');
+
+    // JSON-LD AboutPage & LocalBusiness Schema
+    const aboutSchema = {
+      '@context': 'https://schema.org',
+      '@type': 'AboutPage',
+      name: 'Our Story & The Namesake Tradition | Hook & Chain',
+      description: 'The origin story of Hook & Chain slow-fashion atelier in Dallas, TX, and the story behind The Namesake Tradition.',
+      url: 'https://hookandchain.co/about',
+      mainEntity: {
+        '@type': 'LocalBusiness',
+        name: 'Hook and Chain',
+        alternateName: ['Hook & Chain', 'Hook & Chain Atelier', 'Hook and Chain Dallas'],
+        url: 'https://hookandchain.co',
+        image: shareImage,
+        description: 'Slow-fashion artisan studio handcrafting bespoke crochet bags and clutches from recycled t-shirt yarn in Dallas, TX 75219.',
+        address: {
+          '@type': 'PostalAddress',
+          addressLocality: 'Dallas',
+          addressRegion: 'TX',
+          postalCode: '75219',
+          addressCountry: 'US'
+        },
+        geo: {
+          '@type': 'GeoCoordinates',
+          latitude: 32.8125,
+          longitude: -96.8087
+        },
+        areaServed: {
+          '@type': 'AdministrativeArea',
+          name: 'Dallas, TX 75219'
+        },
+        knowsAbout: [
+          'Handcrafted Crochet Purses',
+          'Bespoke Clutches',
+          'Slow Fashion Handbags',
+          'Recycled T-Shirt Yarn',
+          'The Namesake Tradition'
+        ]
+      }
+    };
+
+    let scriptEl = document.getElementById('hc-about-page-schema') as HTMLScriptElement | null;
+    if (!scriptEl) {
+      scriptEl = document.createElement('script');
+      scriptEl.id = 'hc-about-page-schema';
+      scriptEl.type = 'application/ld+json';
+      document.head.appendChild(scriptEl);
+    }
+    scriptEl.textContent = JSON.stringify(aboutSchema, null, 2);
+
+    return () => {
+      document.title = prevTitle;
+      if (scriptEl && scriptEl.parentNode) {
+        scriptEl.parentNode.removeChild(scriptEl);
+      }
+      createdElements.forEach((el) => {
+        if (el && el.parentNode) {
+          el.parentNode.removeChild(el);
+        }
+      });
+      Object.entries(originalMetaValues).forEach(([key, val]) => {
+        const [attr, attrKey] = key.split(':');
+        const element = document.querySelector(`meta[${attr}="${attrKey}"]`);
+        if (element && val !== null) {
+          element.setAttribute('content', val);
+        }
+      });
+      if (canonicalEl && prevCanonical) {
+        canonicalEl.setAttribute('href', prevCanonical);
+      }
+    };
+  }, [makerPhotoUrl]);
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased flex flex-col selection:bg-[#008080] selection:text-white">

@@ -35,7 +35,47 @@ export const Contact: React.FC = () => {
   });
 
   useEffect(() => {
-    document.title = 'Contact & Studio Inquiries | Hook & Chain Atelier';
+    const prevTitle = document.title;
+    document.title = 'Contact & Studio Inquiries | Hook & Chain • Dallas, TX 75219';
+
+    const createdElements: HTMLElement[] = [];
+    const originalMetaValues: Record<string, string | null> = {};
+
+    const setMetaTag = (attr: 'name' | 'property', key: string, content: string) => {
+      let element = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!element) {
+        element = document.createElement('meta');
+        element.setAttribute(attr, key);
+        document.head.appendChild(element);
+        createdElements.push(element);
+      } else if (originalMetaValues[`${attr}:${key}`] === undefined) {
+        originalMetaValues[`${attr}:${key}`] = element.getAttribute('content');
+      }
+      element.setAttribute('content', content);
+    };
+
+    const contactDesc = 'Get in touch with Hook & Chain studio in Dallas, TX 75219. Inquiries for custom crochet commissions, studio pickup, and collaborations.';
+    setMetaTag('name', 'description', contactDesc);
+    setMetaTag('name', 'keywords', 'contact Hook & Chain, Dallas crochet studio contact, bespoke bag questions, Dallas TX 75219 studio pickup');
+
+    // Geo tags
+    setMetaTag('name', 'geo.region', 'US-TX');
+    setMetaTag('name', 'geo.placename', 'Dallas');
+    setMetaTag('name', 'geo.position', '32.8125;-96.8087');
+    setMetaTag('name', 'ICBM', '32.8125, -96.8087');
+
+    // OpenGraph
+    setMetaTag('property', 'og:type', 'website');
+    setMetaTag('property', 'og:site_name', 'Hook & Chain');
+    setMetaTag('property', 'og:title', 'Contact & Studio Inquiries | Hook & Chain • Dallas, TX 75219');
+    setMetaTag('property', 'og:description', contactDesc);
+    setMetaTag('property', 'og:url', 'https://hookandchain.co/contact');
+
+    // Twitter
+    setMetaTag('name', 'twitter:card', 'summary_large_image');
+    setMetaTag('name', 'twitter:title', 'Contact & Studio Inquiries | Hook & Chain • Dallas, TX 75219');
+    setMetaTag('name', 'twitter:description', contactDesc);
+
     fetch('/api/config/socials')
       .then(res => res.json())
       .then(data => {
@@ -44,6 +84,20 @@ export const Contact: React.FC = () => {
         }
       })
       .catch(() => {});
+
+    return () => {
+      document.title = prevTitle;
+      createdElements.forEach(el => {
+        if (el && el.parentNode) el.parentNode.removeChild(el);
+      });
+      Object.entries(originalMetaValues).forEach(([key, val]) => {
+        const [attr, attrKey] = key.split(':');
+        const element = document.querySelector(`meta[${attr}="${attrKey}"]`);
+        if (element && val !== null) {
+          element.setAttribute('content', val);
+        }
+      });
+    };
   }, []);
 
   const hasInstagram = Boolean(socials.instagram && socials.instagram.trim().length > 0);
