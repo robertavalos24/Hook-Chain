@@ -2831,7 +2831,14 @@
       "facebook": "",
       "handle": "@hook_an_chain",
       "updatedAt": "2026-09-27T03:16:00.996Z"
-    }
+    },
+    "standardShippingFee": 10,
+    "shipping": {
+      "standardShippingFee": 10,
+      "freeShippingThreshold": 0
+    },
+    "makerPhotoUrl": "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
+    "testimonials": []
   },
   "commissionSteps": [
     {

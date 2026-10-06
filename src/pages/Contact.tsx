@@ -1,0 +1,191 @@
+import React, { useEffect, useState } from 'react';
+import { Mail, MapPin, Clock, ArrowRight } from 'lucide-react';
+import StudioHeader from '../components/StudioHeader';
+import StudioFooter from '../components/StudioFooter';
+
+const InstagramIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = "" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+  </svg>
+);
+
+const FacebookIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = "" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+  </svg>
+);
+
+interface SocialLinks {
+  instagram?: string;
+  tiktok?: string;
+  pinterest?: string;
+  facebook?: string;
+  handle?: string;
+}
+
+export const Contact: React.FC = () => {
+  const [socials, setSocials] = useState<SocialLinks>({
+    instagram: 'https://instagram.com/hook_an_chain',
+    tiktok: '',
+    pinterest: '',
+    facebook: '',
+    handle: '@hook_an_chain'
+  });
+
+  useEffect(() => {
+    document.title = 'Contact & Studio Inquiries | Hook & Chain Atelier';
+    fetch('/api/config/socials')
+      .then(res => res.json())
+      .then(data => {
+        if (data.success && data.data) {
+          setSocials(data.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const hasInstagram = Boolean(socials.instagram && socials.instagram.trim().length > 0);
+  const hasTiktok = Boolean(socials.tiktok && socials.tiktok.trim().length > 0);
+  const hasPinterest = Boolean(socials.pinterest && socials.pinterest.trim().length > 0);
+  const hasFacebook = Boolean(socials.facebook && socials.facebook.trim().length > 0);
+
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased flex flex-col selection:bg-[#008080] selection:text-white">
+      <StudioHeader />
+
+      <main className="flex-grow max-w-[1000px] mx-auto px-4 sm:px-8 py-12 sm:py-20 space-y-12 w-full">
+        <div className="text-center space-y-4 max-w-2xl mx-auto">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 shadow-2xs">
+            <span className="w-2 h-2 rounded-full bg-[#008080]" />
+            <span className="text-xs font-mono tracking-[0.2em] uppercase text-[#1C1917] font-semibold">
+              Dallas Studio &bull; 75219
+            </span>
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-serif font-light text-[#1C1917] tracking-tight">
+            Connect With the Studio
+          </h1>
+          <p className="text-sm sm:text-base text-[#1C1917]/85 font-normal leading-relaxed">
+            Have questions about a custom commission, shade matching, or studio pickup? We would love to hear from you.
+          </p>
+        </div>
+
+        {/* Contact Section Card */}
+        <section aria-labelledby="contact-details" className="bg-white border border-[#1C1917]/15 p-8 sm:p-12 rounded-3xl shadow-2xs space-y-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pb-8 border-b border-[#1C1917]/10">
+            
+            {/* Direct Email */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#008080] font-semibold">
+                <Mail size={16} />
+                <span>Direct Studio Email</span>
+              </div>
+              <a
+                href="mailto:hookanchain@gmail.com"
+                className="text-xl sm:text-2xl font-serif text-[#1C1917] hover:text-[#008080] transition-colors block break-all font-normal"
+              >
+                hookanchain@gmail.com
+              </a>
+              <p className="text-xs text-[#1C1917]/75 font-normal leading-relaxed">
+                We respond to bespoke inquiries and order questions promptly within 24 business hours.
+              </p>
+              <div className="pt-2">
+                <a
+                  href="mailto:hookanchain@gmail.com"
+                  className="inline-flex items-center gap-2 border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#008080] hover:border-[#008080] transition-all min-h-[44px]"
+                >
+                  <span>Compose Email</span>
+                  <ArrowRight size={14} />
+                </a>
+              </div>
+            </div>
+
+            {/* Studio Location & Pickup */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#008080] font-semibold">
+                <MapPin size={16} />
+                <span>Atelier Location</span>
+              </div>
+              <p className="text-xl sm:text-2xl font-serif text-[#1C1917] font-normal">
+                Dallas, Texas 75219
+              </p>
+              <p className="text-xs text-[#1C1917]/75 font-normal leading-relaxed">
+                Free Dallas studio pickup is available for all custom commissions and ready-made bags upon order completion.
+              </p>
+              <div className="flex items-center gap-2 text-xs font-mono text-[#1C1917]/80 pt-2">
+                <Clock size={14} className="text-[#008080]" />
+                <span>Turnaround: 5–7 business days</span>
+              </div>
+            </div>
+
+          </div>
+
+          {/* Social Links in Contact Section (Hiding Any with Blank URL) */}
+          <div className="space-y-4">
+            <h2 className="text-xs font-mono uppercase tracking-[0.2em] text-[#1C1917]/80 font-semibold">
+              Follow Our Craft On Social Media
+            </h2>
+            <div className="flex flex-wrap gap-4">
+              {hasInstagram && (
+                <a
+                  href={socials.instagram}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl border border-[#1C1917]/20 bg-[#FAF8F5] hover:bg-white hover:border-[#008080] text-xs font-medium text-[#1C1917] transition-all min-h-[44px]"
+                >
+                  <InstagramIcon size={16} className="text-[#008080]" />
+                  <span>Instagram ({socials.handle || '@hook_an_chain'})</span>
+                </a>
+              )}
+
+              {hasTiktok && (
+                <a
+                  href={socials.tiktok}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl border border-[#1C1917]/20 bg-[#FAF8F5] hover:bg-white hover:border-[#008080] text-xs font-medium text-[#1C1917] transition-all min-h-[44px]"
+                >
+                  <svg className="w-4 h-4 fill-current text-[#008080]" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.97v7.54c-.03 2.58-1.14 5.1-3.08 6.78-2.22 1.95-5.36 2.7-8.24 2.05-3.04-.67-5.63-2.84-6.68-5.75-1.17-3.23-.39-7.05 1.98-9.52 2.1-2.23 5.31-3.21 8.35-2.58.01 1.45.01 2.89.01 4.34-1.57-.45-3.32-.23-4.67.66-1.39.91-2.18 2.53-2.02 4.19.14 1.68 1.3 3.16 2.91 3.65 1.69.52 3.61.12 4.89-.99 1.05-.91 1.63-2.28 1.63-3.69V.02z" />
+                  </svg>
+                  <span>TikTok</span>
+                </a>
+              )}
+
+              {hasPinterest && (
+                <a
+                  href={socials.pinterest}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl border border-[#1C1917]/20 bg-[#FAF8F5] hover:bg-white hover:border-[#008080] text-xs font-medium text-[#1C1917] transition-all min-h-[44px]"
+                >
+                  <svg className="w-4 h-4 fill-current text-[#008080]" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 0a12 12 0 0 0-4.37 23.18c-.06-.99-.11-2.51.02-3.6.13-.98.88-6.09.88-6.09s-.22-.45-.22-1.12c0-1.05.61-1.83 1.37-1.83.65 0 .96.49.96 1.07 0 .65-.41 1.63-.63 2.53-.18.76.38 1.38 1.13 1.38 1.36 0 2.4-1.43 2.4-3.5 0-1.83-1.32-3.11-3.2-3.11-2.34 0-3.71 1.76-3.71 3.57 0 .71.27 1.47.61 1.88.07.08.08.15.06.24-.06.27-.21.88-.24 1-.04.17-.13.2-.3.12-1.14-.53-1.85-2.19-1.85-3.53 0-2.87 2.08-5.5 6.01-5.5 3.15 0 5.6 2.25 5.6 5.25 0 3.13-1.97 5.65-4.71 5.65-.92 0-1.78-.48-2.08-1.04l-.56 2.15c-.2 1.01-.75 2.28-1.12 3.11A12.003 12.003 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+                  </svg>
+                  <span>Pinterest</span>
+                </a>
+              )}
+
+              {hasFacebook && (
+                <a
+                  href={socials.facebook}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl border border-[#1C1917]/20 bg-[#FAF8F5] hover:bg-white hover:border-[#008080] text-xs font-medium text-[#1C1917] transition-all min-h-[44px]"
+                >
+                  <FacebookIcon size={16} className="text-[#008080]" />
+                  <span>Facebook</span>
+                </a>
+              )}
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <StudioFooter />
+    </div>
+  );
+};
+
+export default Contact;

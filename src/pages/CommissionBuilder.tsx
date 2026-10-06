@@ -5,6 +5,8 @@ import { ChevronLeft, ChevronRight, Sliders, Sparkles, ShieldCheck } from 'lucid
 import { initializeSquarePayments } from '../utils/squarePayment';
 import { addWaitlistEntry } from '../lib/firebase';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
+import StudioHeader from '../components/StudioHeader';
+import StudioFooter from '../components/StudioFooter';
 
 declare global {
   interface Window {
@@ -1180,7 +1182,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   const stepList = useMemo(() => {
     const list: { stepIndex: number; stepNumber: number; title: string; shortTitle: string }[] = [];
     let num = 1;
-    list.push({ stepIndex: 0, stepNumber: num++, title: 'Architectural Foundation', shortTitle: '1. Foundation' });
+    list.push({ stepIndex: 0, stepNumber: num++, title: 'Silhouette Style', shortTitle: '1. Style' });
     if (hasVariationStep) {
       list.push({ stepIndex: variationStepIndex, stepNumber: num++, title: 'Scale & Sizing', shortTitle: '2. Variation' });
     }
@@ -1190,11 +1192,11 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         stepIndex: stepIdx,
         stepNumber: num++,
         title: st.title,
-        shortTitle: `${num - 1}. ${st.title.replace(/^Atelier\s+/i, '').replace(/\s+Architecture$/i, '').trim()}`
+        shortTitle: `${num - 1}. ${st.title.replace(/^Atelier\s+/i, '').replace(/\s+Architecture$/i, '').replace(/\s+Style$/i, '').trim()}`
       });
     });
     list.push({ stepIndex: colorStepIndex, stepNumber: num++, title: 'T-Shirt Yarn Palette', shortTitle: `${num - 1}. Fiber` });
-    list.push({ stepIndex: checkoutStepIndex, stepNumber: num++, title: 'Commission Mandate', shortTitle: `${num - 1}. Mandate` });
+    list.push({ stepIndex: checkoutStepIndex, stepNumber: num++, title: 'Review & Details', shortTitle: `${num - 1}. Review & Details` });
     return list;
   }, [hasVariationStep, variationStepIndex, activeSteps, dynamicStepStartIndex, colorStepIndex, checkoutStepIndex]);
 
@@ -1443,60 +1445,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             return;
           }
         }
-
-        const fallbackRes = await fetch('/api/materials');
-        if (fallbackRes.ok) {
-          const json = await fallbackRes.json();
-          const mats = Array.isArray(json.data) ? json.data : (Array.isArray(json) ? json : []);
-          const yarnsFromDb = mats.filter((m: any) => {
-            if (!m || m.category !== 'Yarn') return false;
-            const n = String(m.name || '').trim().toLowerCase();
-            return !n.startsWith('chelsea -') && !n.startsWith('sam -') && !n.includes('ready-made');
-          });
-          if (yarnsFromDb.length > 0) {
-            const mapped: YarnMaterial[] = yarnsFromDb.map((y: any) => {
-              const rawSurcharge = Number(y.premiumSurcharge ?? y.retailSurcharge ?? 0) || 0;
-              const cleanName = String(y.name || '').trim();
-              const lowName = cleanName.toLowerCase();
-              const hexInfo = YARN_COLOR_MAP[lowName] || YARN_COLOR_MAP[lowName.replace(/\s*\(p\)/i, '')] || { hex: '#D8C7B5' };
-              const unitCost = Number(y.unitCost ?? y.cost ?? y.unitPrice ?? 7.00) || 7.00;
-
-              return {
-                id: y.id,
-                name: cleanName,
-                brand: y.brand || 'Mooaske',
-                surcharge: rawSurcharge,
-                isPremium: rawSurcharge > 0,
-                stock: Number(y.stock ?? y.Current_Stock ?? 0),
-                hex: y.hex || hexInfo.hex,
-                isAnimalPrint: Boolean(hexInfo.isAnimalPrint || (y.imageUrl && y.imageUrl.includes('leopard'))),
-                yarnType: y.yarnType || 'T-Shirt Cord',
-                imageUrl: y.imageUrl,
-                unitCost
-              };
-            });
-
-            // Deduplicate by clean name to avoid duplicate swatches from inventory batches
-            const uniqueMap = new Map<string, YarnMaterial>();
-            mapped.forEach(item => {
-              const key = item.name.toLowerCase();
-              if (!uniqueMap.has(key) || (item.imageUrl && !uniqueMap.get(key)!.imageUrl)) {
-                uniqueMap.set(key, item);
-              }
-            });
-            const deduplicated = Array.from(uniqueMap.values());
-
-            // Sort: Standard Included first ($0.00), then Premium, each alphabetical
-            const sorted = deduplicated.sort((a, b) => {
-              if (a.isPremium !== b.isPremium) return a.isPremium ? 1 : -1;
-              return a.name.localeCompare(b.name);
-            });
-
-            setAvailableYarns(sorted);
-          }
-        }
       } catch (err) {
-        console.warn('Error loading live yarn materials:', err);
+        console.warn('Error loading live yarn materials from public catalog:', err);
       }
     }
     loadYarnMaterials();
@@ -1560,7 +1510,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       return 'Interior Base Plate & Stud Rivets';
     }
     if (url.includes('2393')) {
-      return 'Top Handle Architecture';
+      return 'Top Handle Style';
     }
     if (url.includes('2331')) {
       return 'Standard Clutch Silhouette';
@@ -2403,52 +2353,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   return (
     <div className="bg-[#FAF8F5] text-[#1C1917] min-h-screen flex flex-col font-sans antialiased">
-      {/* Editorial Navigation Header */}
-      <header className="sticky top-0 z-50 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#1C1917]/10">
-        <nav className="max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 py-4 sm:py-5 flex items-center justify-between">
-          <a
-            href="/"
-            data-studio-logo="true"
-            title="Hook & Chain Studio"
-            onClick={(e) => {
-              e.preventDefault();
-              window.location.href = "/";
-            }}
-            className="flex items-center gap-3 group cursor-pointer"
-          >
-            <img
-              src="/icon.svg"
-              alt="Hook & Chain Monogram"
-              className="w-8 h-8 rounded-full border border-[#1C1917]/20 object-contain bg-white shadow-2xs transition-transform duration-300 group-hover:scale-105"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.dataset.fallback) {
-                  img.dataset.fallback = 'true';
-                  img.src = '/ICON.jpg';
-                }
-              }}
-            />
-            <span className="font-serif text-xl tracking-widest font-light text-[#1C1917]">
-              HOOK <span className="italic font-normal">&amp;</span> CHAIN
-            </span>
-          </a>
-          <div className="flex items-center gap-4">
-            <span className="hidden sm:inline-block text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]/75">
-              Private Consultation
-            </span>
-            <a
-              href="/"
-              onClick={(e) => {
-                e.preventDefault();
-                window.location.href = "/";
-              }}
-              className="border border-[#1C1917]/30 px-4 py-2 text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-colors duration-300 min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
-            >
-              &larr; Studio Atelier
-            </a>
-          </div>
-        </nav>
-      </header>
+      {/* Studio Global Navigation */}
+      <StudioHeader />
 
       {/* Sticky Mobile Atelier Preview Bar (Only on mobile/tablet < lg) */}
       <div className="sticky top-[60px] sm:top-[65px] z-40 lg:hidden bg-[#FAF8F5]/98 backdrop-blur-md border-b border-[#1C1917]/15 px-4 py-3 shadow-2xs">
@@ -2775,7 +2681,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 <div className="space-y-2 bg-[#FAF8F5] p-3.5 rounded-xl border border-[#1C1917]/15 text-xs">
                   {/* Silhouette */}
                   <div className="flex justify-between items-center text-xs gap-2">
-                    <span className="text-[#1C1917]/80 font-medium shrink-0">Architecture:</span>
+                    <span className="text-[#1C1917]/80 font-medium shrink-0">Style:</span>
                     <span className="font-semibold text-[#1C1917] truncate text-right">
                       {selectedModel.name} {selectedVariant ? `• ${selectedVariant.name}` : ''}
                     </span>
@@ -2826,16 +2732,16 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   onClick={() => setIsMobileInvoiceOpen(!isMobileInvoiceOpen)}
                   className="w-full flex items-center justify-between text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1917] py-1.5"
                 >
-                  <span className="truncate pr-2">{isMobileInvoiceOpen ? 'Hide Financial Ledger ▴' : 'View Financial Ledger & Deposit ▾'}</span>
+                  <span className="truncate pr-2">{isMobileInvoiceOpen ? 'Hide Price Summary ▴' : 'View Price Summary & Deposit ▾'}</span>
                   <span className="font-mono text-[#008080] font-bold whitespace-nowrap shrink-0">${depositAmount.toFixed(2)} Due Today</span>
                 </button>
               </div>
 
-              {/* Atelier Financial Ledger */}
+              {/* Price Summary */}
               <div className={`${isMobileInvoiceOpen ? 'block' : 'hidden'} lg:block pt-3 border-t border-[#1C1917]/15 space-y-3`}>
                 <div className="flex justify-between items-baseline gap-2">
                   <h3 className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]/80 whitespace-nowrap">
-                    Atelier Investment Ledger
+                    Price Summary
                   </h3>
                   <span className="text-[10px] font-mono text-[#008080] uppercase tracking-wider whitespace-nowrap shrink-0 font-medium">Live Breakdown</span>
                 </div>
@@ -2843,7 +2749,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 <div className="space-y-2 text-xs font-normal">
                   <div className="flex justify-between items-center text-xs gap-2">
                     <span className="text-[#1C1917] font-medium truncate">
-                      {selectedModel.name} {selectedVariant ? `(${selectedVariant.name})` : ''} Base Architecture
+                      {selectedModel.name} {selectedVariant ? `(${selectedVariant.name})` : ''} Base Style
                     </span>
                     <span className="font-mono text-[#1C1917] font-semibold shrink-0 whitespace-nowrap">${effectiveBasePrice.toFixed(2)}</span>
                   </div>
@@ -2877,9 +2783,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <span className="font-mono text-lg font-bold text-[#1C1917] shrink-0 whitespace-nowrap">${totalInvestment.toFixed(2)}</span>
                   </div>
 
-                  <div className="flex justify-between items-center text-xs text-[#008080] pt-1 font-semibold bg-[#F0FDF4] p-3 rounded-xl border border-[#008080]/30 gap-2">
-                    <span className="truncate">50% Atelier Deposit Due Today</span>
-                    <span className="font-mono text-sm font-bold shrink-0 whitespace-nowrap">${depositAmount.toFixed(2)}</span>
+                  <div className="pt-1 bg-[#F0FDF4] p-3 rounded-xl border border-[#008080]/30 space-y-1">
+                    <div className="flex justify-between items-center text-xs text-[#008080] font-semibold gap-2">
+                      <span className="truncate">50% Deposit Due Today</span>
+                      <span className="font-mono text-sm font-bold shrink-0 whitespace-nowrap">${depositAmount.toFixed(2)}</span>
+                    </div>
+                    <p className="text-[11px] text-[#1C1917]/75 font-normal leading-snug">
+                      Pay 50% now to start your bag; the rest is due when it's ready.
+                    </p>
                   </div>
                 </div>
               </div>
@@ -2981,7 +2892,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                               </p>
                             </div>
                             <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917] pt-3 border-t border-[#1C1917]/15 w-full block">
-                              {isSelected ? '✓ Selected Architecture' : 'Choose Silhouette'}
+                              {isSelected ? '✓ Selected Style' : 'Choose Silhouette'}
                             </span>
                           </button>
                         );
@@ -3006,7 +2917,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <div className="flex flex-col space-y-6">
                       <div>
                         <span className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/75 font-semibold block mb-2">
-                          Phase 2 &bull; Scale & Sizing Architecture
+                          Phase 2 &bull; Scale & Sizing Style
                         </span>
                         <h2 className="text-3xl md:text-4xl font-serif font-light text-[#1C1917] leading-tight">
                           Select {selectedModel.name} Variation
@@ -3062,13 +2973,13 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           </p>
                         </div>
 
-                        {/* Dedicated Visual Bottom Architecture Studio Area */}
+                        {/* Dedicated Visual Bottom Style Studio Area */}
                         {isBottomStep && (
                           <div className="p-5 sm:p-6 bg-[#FAF8F5] rounded-2xl border border-[#1C1917]/15 space-y-4">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                               <div>
                                 <span className="text-xs uppercase tracking-wider font-mono text-[#008080] font-bold block">
-                                  Atelier Baseplate Architecture
+                                  Atelier Baseplate Style
                                 </span>
                                 <h4 className="font-serif text-lg sm:text-xl font-light text-[#1C1917]">
                                   Structured Bottom &amp; Foundation Options
@@ -3432,19 +3343,18 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   </div>
                 </div>
 
-                {/* PHASE: Terminal Square Live Mandate */}
+                {/* PHASE: Terminal Square Live Review & Details */}
                 <div id={`step-${checkoutStepIndex}`} className={currentStepIndex === checkoutStepIndex ? 'block' : 'hidden'}>
                   <div className="flex flex-col space-y-6">
                     <div>
                       <span className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/80 font-semibold block mb-2">
-                        Phase {checkoutStepIndex + 1} &bull; Commission Mandate &amp; Deposit
+                        Phase {checkoutStepIndex + 1} &bull; Review &amp; Details
                       </span>
                       <h2 className="text-3xl md:text-4xl font-serif font-light text-[#1C1917] leading-tight">
-                        Secure Atelier Mandate
+                        Review &amp; Details
                       </h2>
                       <p className="text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed mt-2">
-                        An initial 50% deposit (${depositAmount.toFixed(2)}) is required to reserve studio workbench time
-                        and dedicated yarn lots.
+                        Pay 50% now to start your bag; the rest is due when it's ready. (Initial deposit: ${depositAmount.toFixed(2)})
                       </p>
                     </div>
 
@@ -3598,7 +3508,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           disabled={isProcessingPayment}
                           className="w-full sm:w-auto border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1917]/90 disabled:opacity-50 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                         >
-                          {isProcessingPayment ? 'Securing Mandate...' : `Authorize 50% Deposit ($${depositAmount.toFixed(2)})`}
+                          {isProcessingPayment ? 'Authorizing Deposit...' : `Authorize 50% Deposit ($${depositAmount.toFixed(2)})`}
                         </button>
                       </div>
                     </form>
@@ -3612,19 +3522,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         </div>
       </main>
 
-      {/* Editorial Minimal Footer */}
-      <footer className="bg-[#FAF8F5] border-t border-[#1C1917]/15 py-8 text-xs">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-8 md:px-8 flex flex-col sm:flex-row justify-between items-center text-xs tracking-[0.2em] uppercase text-[#1C1917]/80 font-medium gap-4">
-          <p>&copy; {new Date().getFullYear()} Hook &amp; Chain Atelier &bull; Dallas, TX 75219</p>
-          <div className="flex gap-6 items-center font-semibold">
-            <span>50% Deposit Model</span>
-            <span>Premium T-Shirt Yarn</span>
-            <Link to="/policies" className="hover:text-[#008080] transition-colors">
-              Studio Policies &amp; Legal
-            </Link>
-          </div>
-        </div>
-      </footer>
+      {/* Studio Global Footer */}
+      <StudioFooter />
     </div>
   );
 }

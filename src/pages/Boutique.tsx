@@ -18,6 +18,8 @@ import {
 import { subscribeToReadyMadeBags, ReadyMadeBag } from '../lib/firebase';
 import { initializeSquarePayments } from '../utils/squarePayment';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
+import StudioHeader from '../components/StudioHeader';
+import StudioFooter from '../components/StudioFooter';
 
 export default function Boutique() {
   const [searchParams] = useSearchParams();
@@ -53,6 +55,16 @@ export default function Boutique() {
       return stored ? Number(stored) || 5 : 5;
     } catch {
       return 5;
+    }
+  });
+
+  // Dynamic Shipping Fee (Synced with Admin Settings via Public Catalog)
+  const [shippingPrice, setShippingPrice] = useState<number>(() => {
+    try {
+      const stored = localStorage.getItem("hc_standard_shipping_fee");
+      return stored && !isNaN(Number(stored)) ? Number(stored) : 10;
+    } catch {
+      return 10;
     }
   });
 
@@ -125,6 +137,10 @@ export default function Boutique() {
         if (Array.isArray(publicBags) && publicBags.length > 0) {
           setBags(prev => (prev.length === 0 ? publicBags : prev));
           setIsLoading(false);
+        }
+        if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
+          const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
+          if (!isNaN(fee)) setShippingPrice(fee);
         }
       })
       .catch(() => {});
@@ -418,7 +434,7 @@ export default function Boutique() {
 
         // 1. Initialize Square PaymentRequest for 1-click digital wallets
         const price = getBagPrice(selectedBag);
-        const shippingFee = deliveryMethod === 'shipping' ? 10 : 0;
+        const shippingFee = deliveryMethod === 'shipping' ? shippingPrice : 0;
         const totalAmountStr = (price + shippingFee).toFixed(2);
 
         let paymentRequest: any = null;
@@ -560,7 +576,7 @@ export default function Boutique() {
     setCheckoutError(null);
 
     const price = getBagPrice(selectedBag);
-    const shippingFee = deliveryMethod === 'shipping' ? 10 : 0;
+    const shippingFee = deliveryMethod === 'shipping' ? shippingPrice : 0;
     const totalAmount = price + shippingFee;
 
     try {
@@ -656,7 +672,7 @@ export default function Boutique() {
     setIsProcessingCheckout(true);
 
     const price = getBagPrice(selectedBag);
-    const shippingFee = deliveryMethod === 'shipping' ? 10 : 0;
+    const shippingFee = deliveryMethod === 'shipping' ? shippingPrice : 0;
     const totalAmount = price + shippingFee;
 
     try {
@@ -862,52 +878,7 @@ export default function Boutique() {
         dangerouslySetInnerHTML={{ __html: productSchemaJson }}
       />
       {/* Studio Global Navigation */}
-      <header className="sticky top-0 z-40 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#1C1917]/10">
-        <nav className="max-w-[1400px] mx-auto px-4 sm:px-8 md:px-12 py-4 sm:py-5 flex items-center justify-between">
-          <Link
-            to="/home"
-            data-studio-logo="true"
-            title="Hook & Chain Studio"
-            className="flex items-center gap-3 group cursor-pointer"
-          >
-            <img
-              src="/icon.svg"
-              alt="Hook & Chain Monogram"
-              className="w-8 h-8 rounded-full border border-[#1C1917]/20 object-contain bg-white shadow-2xs transition-transform duration-300 group-hover:scale-105"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.dataset.fallback) {
-                  img.dataset.fallback = 'true';
-                  img.src = '/ICON.jpg';
-                }
-              }}
-            />
-            <span className="font-serif text-xl tracking-widest font-light text-[#1C1917]">
-              HOOK <span className="italic font-normal">&amp;</span> CHAIN
-            </span>
-          </Link>
-          <div className="flex items-center gap-3 sm:gap-6 text-xs uppercase tracking-[0.2em] font-semibold">
-            <Link
-              to="/home"
-              className="text-[#1C1917]/80 hover:text-[#1C1917] transition-colors py-2 hidden md:inline-block"
-            >
-              Atelier Home
-            </Link>
-            <Link
-              to="/commission?model=The%20Sam%20Clutch"
-              className="border border-[#1C1917]/30 px-3.5 py-2 hover:border-[#1C1917] transition-all duration-300"
-            >
-              Custom Commission
-            </Link>
-            <Link
-              to="/boutique"
-              className="border border-[#1C1917] bg-[#1C1917] text-white px-3.5 py-2 shadow-2xs font-semibold"
-            >
-              Ready-Made Boutique
-            </Link>
-          </div>
-        </nav>
-      </header>
+      <StudioHeader />
 
       {/* Main Container */}
       <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-8 md:px-12 py-8 sm:py-12">
@@ -953,8 +924,12 @@ export default function Boutique() {
                 Ready-Made Boutique
               </h1>
               <p className="mt-4 text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed">
-                Each piece below is an individually sculpted 1-of-1 original, hand-crocheted with structural tension and premium fiber chords in our Dallas workspace. Available for immediate studio pickup or prompt insured shipment.
+                Each piece below is an individually sculpted 1-of-1 original, hand-crocheted with structural tension and premium fiber cords in our Dallas workspace. Available for immediate studio pickup or prompt insured shipment.
               </p>
+              <div className="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 text-xs text-[#1C1917] font-mono font-medium shadow-2xs">
+                <Truck size={13} className="text-[#008080]" />
+                <span>Insured shipping ${shippingPrice.toFixed(0)} · Free Dallas studio pickup · Ships in 1–2 business days.</span>
+              </div>
             </div>
 
             {/* Atelier Transparency Badges */}
@@ -1186,6 +1161,11 @@ export default function Boutique() {
                           <ArrowRight size={14} />
                         </button>
                       )}
+                    </div>
+
+                    <div className="mt-3.5 pt-2.5 border-t border-[#1C1917]/10 flex items-center gap-1.5 text-[11px] font-mono text-[#1C1917]/70">
+                      <Truck size={12} className="text-[#008080] shrink-0" />
+                      <span>Insured shipping ${shippingPrice.toFixed(0)} · Free Dallas studio pickup · Ships in 1–2 business days.</span>
                     </div>
                   </div>
                 </article>
@@ -1537,13 +1517,13 @@ export default function Boutique() {
                     <div className="flex justify-between text-[#1C1917]/85 font-medium">
                       <span>Shipping</span>
                       <span className="font-mono">
-                        {deliveryMethod === 'shipping' ? '$10.00' : 'FREE'}
+                        {deliveryMethod === 'shipping' ? `$${shippingPrice.toFixed(2)}` : 'FREE'}
                       </span>
                     </div>
                     <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1917]">
                       <span>Estimated Total</span>
                       <span className="font-mono text-[#008080] text-base">
-                        ${(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? 10 : 0)).toFixed(2)}
+                        ${(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? shippingPrice : 0)).toFixed(2)}
                       </span>
                     </div>
                   </div>
@@ -1565,11 +1545,11 @@ export default function Boutique() {
                       <span className="font-bold text-[#1C1917]">Total Due</span>
                       <span className="text-xs text-[#1C1917]/50">•</span>
                       <span className="text-xs text-[#008080] font-bold">
-                        {deliveryMethod === 'shipping' ? '$10 Insured Shipping' : 'Free Studio Pickup'}
+                        {deliveryMethod === 'shipping' ? `$${shippingPrice.toFixed(0)} Insured Shipping` : 'Free Studio Pickup'}
                       </span>
                     </div>
                     <span className="font-mono font-bold text-base text-[#1C1917]">
-                      ${(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? 10 : 0)).toFixed(2)}
+                      ${(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? shippingPrice : 0)).toFixed(2)}
                     </span>
                   </div>
 
@@ -1595,7 +1575,7 @@ export default function Boutique() {
                         <ShieldCheck size={15} className="shrink-0 text-emerald-400" />
                         <span>
                           Authorize Payment ($
-                          {(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? 10 : 0)).toFixed(2)}
+                          {(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? shippingPrice : 0)).toFixed(2)}
                           )
                         </span>
                       </>
@@ -1624,39 +1604,8 @@ export default function Boutique() {
         </div>
       )}
 
-      {/* Atelier Footer */}
-      <footer className="mt-auto border-t border-[#1C1917]/15 bg-white">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-8 md:px-12 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#1C1917]/80 font-medium">
-          <div>
-            &copy; {new Date().getFullYear()} Hook &amp; Chain Studio. Handcrafted in Dallas, TX 75219.
-          </div>
-          <div className="flex items-center gap-6 font-semibold">
-            <Link to="/home" className="hover:text-[#1C1917] transition-colors">
-              Atelier
-            </Link>
-            <Link to="/commission?model=The%20Sam%20Clutch" className="hover:text-[#1C1917] transition-colors">
-              Commissions
-            </Link>
-            <Link to="/boutique" className="hover:text-[#1C1917] transition-colors text-[#1C1917]">
-              Boutique
-            </Link>
-            <Link to="/policies" className="hover:text-[#008080] transition-colors">
-              Studio Policies &amp; Legal
-            </Link>
-            {socials?.instagram && (
-              <a
-                href={socials.instagram.startsWith("http") ? socials.instagram : `https://instagram.com/${socials.instagram.replace(/^@/, "")}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-[#008080] transition-colors"
-                title={`Follow ${socials.handle || 'Hook & Chain'} on Instagram`}
-              >
-                Instagram
-              </a>
-            )}
-          </div>
-        </div>
-      </footer>
+      {/* Studio Global Footer */}
+      <StudioFooter />
     </div>
   );
 }

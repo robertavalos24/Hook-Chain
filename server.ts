@@ -667,13 +667,34 @@ app.get("/api/public/catalog", async (req, res) => {
         };
       });
 
+    const localDb = await getStoredDatabase();
+    const appSettings = localDb.appSettings || {};
+    const shippingFee = Number(appSettings.shipping?.standardShippingFee ?? appSettings.standardShippingFee ?? 10);
+    const freeShippingThreshold = Number(appSettings.shipping?.freeShippingThreshold ?? appSettings.freeShippingThreshold ?? 0);
+    const makerPhotoUrl = String(appSettings.makerPhotoUrl || appSettings.makerPhoto || "");
+    const testimonials = Array.isArray(appSettings.testimonials) ? appSettings.testimonials : [];
+    const socialProfiles = appSettings.socialProfiles || {
+      instagram: "https://instagram.com/hook_an_chain",
+      tiktok: "",
+      pinterest: "",
+      facebook: "",
+      handle: "@hook_an_chain"
+    };
+
     res.setHeader("Cache-Control", "public, max-age=60, s-maxage=120");
     return res.json({
       success: true,
       data: {
         readyMadeBags,
         silhouettes,
-        palette
+        palette,
+        shippingFee,
+        shippingPrice: shippingFee,
+        freeShippingThreshold,
+        shippingNotice: `Insured shipping $${shippingFee.toFixed(0)} · Free Dallas studio pickup · Ships in 1–2 business days.`,
+        makerPhotoUrl,
+        testimonials,
+        socialProfiles
       }
     });
   } catch (err: any) {
@@ -910,6 +931,113 @@ app.post("/api/config/hero", async (req, res) => {
     res.json({ success: true, data: heroPayload });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to save hero configuration" });
+  }
+});
+
+// Maker Story & Testimonials Configuration
+app.get("/api/config/story", async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const storyRef = doc(db, "settings", "story");
+        const snap = await getDoc(storyRef);
+        if (snap.exists()) {
+          return res.json({ success: true, data: snap.data() });
+        }
+      } catch (fErr: any) {
+        console.warn("Firestore story config read notice:", fErr.message);
+      }
+    }
+
+    const localDb = await getStoredDatabase();
+    res.json({
+      success: true,
+      data: {
+        makerPhotoUrl: localDb.appSettings?.makerPhotoUrl || "",
+        testimonials: Array.isArray(localDb.appSettings?.testimonials) ? localDb.appSettings.testimonials : []
+      }
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to load story configuration" });
+  }
+});
+
+app.post("/api/config/story", requireAdminAuth, async (req, res) => {
+  try {
+    const { makerPhotoUrl, testimonials } = req.body || {};
+    const payload = {
+      makerPhotoUrl: typeof makerPhotoUrl === "string" ? makerPhotoUrl.trim() : "",
+      testimonials: Array.isArray(testimonials) ? testimonials : [],
+      updatedAt: new Date().toISOString()
+    };
+
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const storyRef = doc(db, "settings", "story");
+        await setDoc(storyRef, payload, { merge: true });
+      } catch (fErr: any) {
+        console.warn("Firestore story config write notice:", fErr.message);
+      }
+    }
+
+    const localDb = await getStoredDatabase();
+    localDb.appSettings = localDb.appSettings || {};
+    localDb.appSettings.makerPhotoUrl = payload.makerPhotoUrl;
+    localDb.appSettings.testimonials = payload.testimonials;
+    await saveStoredDatabase(localDb);
+
+    res.json({ success: true, data: payload });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to save story configuration" });
+  }
+});
+
+// Shipping Parameters Configuration
+app.get("/api/config/shipping", async (req, res) => {
+  try {
+    const localDb = await getStoredDatabase();
+    const appSettings = localDb.appSettings || {};
+    const standardShippingFee = Number(appSettings.shipping?.standardShippingFee ?? appSettings.standardShippingFee ?? 10);
+    const freeShippingThreshold = Number(appSettings.shipping?.freeShippingThreshold ?? appSettings.freeShippingThreshold ?? 0);
+    res.json({
+      success: true,
+      data: { standardShippingFee, freeShippingThreshold }
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to load shipping config" });
+  }
+});
+
+app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
+  try {
+    const { standardShippingFee, freeShippingThreshold } = req.body || {};
+    const feeNum = typeof standardShippingFee === "number" ? Math.max(0, standardShippingFee) : 10;
+    const threshNum = typeof freeShippingThreshold === "number" ? Math.max(0, freeShippingThreshold) : 0;
+
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const shipRef = doc(db, "settings", "shipping");
+        await setDoc(shipRef, { standardShippingFee: feeNum, freeShippingThreshold: threshNum, updatedAt: new Date().toISOString() }, { merge: true });
+      } catch (fErr: any) {
+        console.warn("Firestore shipping config write notice:", fErr.message);
+      }
+    }
+
+    const localDb = await getStoredDatabase();
+    localDb.appSettings = localDb.appSettings || {};
+    localDb.appSettings.shipping = localDb.appSettings.shipping || {};
+    localDb.appSettings.shipping.standardShippingFee = feeNum;
+    localDb.appSettings.shipping.freeShippingThreshold = threshNum;
+    localDb.appSettings.standardShippingFee = feeNum;
+    localDb.appSettings.freeShippingThreshold = threshNum;
+    await saveStoredDatabase(localDb);
+
+    res.json({ success: true, data: { standardShippingFee: feeNum, freeShippingThreshold: threshNum } });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to save shipping config" });
   }
 });
 
@@ -4035,8 +4163,10 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
     const firstItem = items[0];
     const resolvedBagId = bagId || firstItem.bagId || firstItem.id || '';
     const resolvedBagName = bagName || firstItem.name || 'Hook & Chain Handcrafted Bag';
-    const resolvedUnitPrice = typeof unitPrice === 'number' ? unitPrice : (firstItem.price || 0);
-    const resolvedShippingFee = typeof shippingFee === 'number' ? shippingFee : (deliveryMethod === 'shipping' ? 10 : 0);
+    const resolvedUnitPrice = Number(unitPrice ?? firstItem.unitPrice ?? firstItem.price ?? 80);
+    const localDb = await getStoredDatabase();
+    const adminShippingFee = Number(localDb.appSettings?.shipping?.standardShippingFee ?? localDb.appSettings?.standardShippingFee ?? 10);
+    const resolvedShippingFee = typeof shippingFee === 'number' ? shippingFee : (deliveryMethod === 'shipping' ? adminShippingFee : 0);
     const resolvedAmountInCents = Math.round(resolvedUnitPrice * 100);
 
     const idempotencyKey = `hc_sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;

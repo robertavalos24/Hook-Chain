@@ -5,6 +5,8 @@ import CommissionBuilder from './pages/CommissionBuilder';
 import StudioWorkspace from './pages/StudioWorkspace';
 import Boutique from './pages/Boutique';
 import Policies from './pages/Policies';
+import About from './pages/About';
+import Contact from './pages/Contact';
 import PosRegisterPage from './pages/PosRegisterPage';
 import NotFound from './pages/NotFound';
 
@@ -77,6 +79,10 @@ export default function App() {
           <Route path="/commission" element={<CommissionBuilder />} />
           <Route path="/boutique" element={<Boutique />} />
           <Route path="/policies" element={<Policies />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/our-story" element={<About />} />
+          <Route path="/story" element={<About />} />
+          <Route path="/contact" element={<Contact />} />
           {/* Studio Atelier Workspace & Admin Routes */}
           <Route path="/admin" element={<StudioWorkspace />} />
           <Route path="/admin/dashboard" element={<StudioWorkspace initialTab="dashboard" />} />

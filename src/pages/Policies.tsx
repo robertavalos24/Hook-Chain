@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import StudioHeader from '../components/StudioHeader';
+import StudioFooter from '../components/StudioFooter';
 import { 
   ShieldCheck, 
   CreditCard, 
@@ -73,53 +75,7 @@ export default function Policies() {
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white flex flex-col">
       {/* Studio Header */}
-      <header className="sticky top-0 z-40 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#1C1917]/10">
-        <nav className="max-w-[1400px] mx-auto px-4 sm:px-8 md:px-12 py-4 sm:py-5 flex items-center justify-between">
-          <Link
-            to="/home"
-            data-studio-logo="true"
-            title="Hook & Chain Studio"
-            className="flex items-center gap-3 group cursor-pointer"
-          >
-            <img
-              src="/icon.svg"
-              alt="Hook & Chain Monogram"
-              className="w-8 h-8 rounded-full border border-[#1C1917]/20 object-contain bg-white shadow-2xs transition-transform duration-300 group-hover:scale-105"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.dataset.fallback) {
-                  img.dataset.fallback = 'true';
-                  img.src = '/ICON.jpg';
-                }
-              }}
-            />
-            <span className="font-serif text-xl tracking-widest font-light text-[#1C1917]">
-              HOOK <span className="italic font-normal">&amp;</span> CHAIN
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-3 sm:gap-6 text-xs uppercase tracking-[0.2em] font-semibold">
-            <Link
-              to="/home"
-              className="text-[#1C1917]/80 hover:text-[#1C1917] transition-colors py-2 hidden sm:inline-block"
-            >
-              Atelier Home
-            </Link>
-            <Link
-              to="/boutique"
-              className="text-[#1C1917]/80 hover:text-[#1C1917] transition-colors py-2 hidden sm:inline-block"
-            >
-              Ready-Made Boutique
-            </Link>
-            <Link
-              to="/commission"
-              className="border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-4 py-2 hover:bg-[#008080] transition-all duration-300 shadow-2xs font-semibold"
-            >
-              Custom Commission
-            </Link>
-          </div>
-        </nav>
-      </header>
+      <StudioHeader />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-8 py-10 sm:py-16">
@@ -269,7 +225,7 @@ export default function Policies() {
               2. Production Queues &amp; Atelier Timelines
             </h3>
             <p>
-              Production lead times begin once your non-refundable deposit or full checkout has cleared. Bespoke made-to-order commissions require <strong>5–7 business days, depending on when our T-shirt yarn is delivered</strong>. Ready-made boutique pieces dispatch within <strong>1&ndash;2 business days</strong>.
+              Production lead times begin once your non-refundable deposit or full checkout has cleared. Standard production takes <strong>5–7 business days, depending on when our T-shirt yarn is delivered</strong>. Ready-made boutique pieces dispatch within <strong>1&ndash;2 business days</strong>.
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
@@ -405,28 +361,8 @@ export default function Policies() {
         </section>
       </main>
 
-      {/* Global Minimal Studio Footer */}
-      <footer className="mt-auto border-t border-[#1C1917]/15 bg-white">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-8 md:px-12 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#1C1917]/80 font-medium">
-          <div>
-            &copy; {new Date().getFullYear()} Hook &amp; Chain Studio. Handcrafted in Dallas, TX 75219.
-          </div>
-          <div className="flex items-center gap-6 text-xs uppercase tracking-[0.2em] font-semibold">
-            <Link to="/home" className="hover:text-[#1C1917] transition-colors">
-              Atelier
-            </Link>
-            <Link to="/commission" className="hover:text-[#1C1917] transition-colors">
-              Commissions
-            </Link>
-            <Link to="/boutique" className="hover:text-[#1C1917] transition-colors">
-              Boutique
-            </Link>
-            <Link to="/policies" className="hover:text-[#1C1917] text-[#1C1917] transition-colors">
-              Studio Policies &amp; Legal
-            </Link>
-          </div>
-        </div>
-      </footer>
+      {/* Global Studio Footer */}
+      <StudioFooter />
     </div>
   );
 }

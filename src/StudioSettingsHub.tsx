@@ -5,7 +5,8 @@ import {
   Settings, ShoppingBag, CreditCard, HardDrive, X, RefreshCw, Package, Plus, Trash2, 
   Bell, Truck, CheckCircle2, Download, Upload, Star, ChevronDown, ChevronUp,
   FileText, Send, Info, ShieldCheck, Mail, ArrowRight, Sliders, ArrowUp, ArrowDown,
-  Layers, Check, Eye, GripVertical, Share2, Users, AlertTriangle, Camera, RotateCcw, Sparkles
+  Layers, Check, Eye, GripVertical, Share2, Users, AlertTriangle, Camera, RotateCcw, Sparkles,
+  Heart, Quote, User
 } from "lucide-react";
 import { subscribeToWaitlists, WaitlistRecord } from "./lib/firebase";
 import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl, validateDirectImageUrl } from "./utils/cloudinary";
@@ -203,6 +204,79 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Our Story & Reviews State
+  const [makerPhotoUrl, setMakerPhotoUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem("hc_maker_photo_url") || "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg";
+    } catch {
+      return "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg";
+    }
+  });
+
+  const [testimonials, setTestimonials] = useState<Array<{ id: string; name: string; quote: string; photoUrl?: string }>>(() => {
+    try {
+      const cached = localStorage.getItem("hc_testimonials");
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Fetch live story config from catalog on mount
+  useEffect(() => {
+    fetch(`/api/public/catalog?_t=${Date.now()}`)
+      .then(res => res.json())
+      .then(data => {
+        if (data.success && data.data) {
+          if (data.data.makerPhotoUrl) {
+            setMakerPhotoUrl(data.data.makerPhotoUrl);
+            try { localStorage.setItem("hc_maker_photo_url", data.data.makerPhotoUrl); } catch (_) {}
+          }
+          if (Array.isArray(data.data.testimonials)) {
+            setTestimonials(data.data.testimonials);
+            try { localStorage.setItem("hc_testimonials", JSON.stringify(data.data.testimonials)); } catch (_) {}
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSaveStory = async () => {
+    setIsSaving(true);
+    try {
+      try {
+        localStorage.setItem("hc_maker_photo_url", makerPhotoUrl);
+        localStorage.setItem("hc_testimonials", JSON.stringify(testimonials));
+      } catch (_) {}
+
+      const adminToken = sessionStorage.getItem('hc_admin_token') || '';
+      const authHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(adminToken ? { 'Authorization': `Bearer ${adminToken}`, 'x-admin-token': adminToken } : {})
+      };
+
+      const res = await fetch("/api/config/story", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          makerPhotoUrl: makerPhotoUrl.trim(),
+          testimonials: testimonials
+        })
+      });
+
+      if (res.ok) {
+        setToast("Our Story photo & reviews saved to server!");
+      } else {
+        setToast("Saved in studio local cache.");
+      }
+    } catch (err) {
+      setToast("Saved to local studio settings.");
+    } finally {
+      setIsSaving(false);
+      setTimeout(() => setToast(null), 3000);
+    }
+  };
 
   const [studioRecipes, setStudioRecipes] = useState<any[]>(() => {
     try {
@@ -983,6 +1057,31 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         body: JSON.stringify({ version: appVersion })
       }).catch(console.warn);
 
+      // Sync shipping parameters and story to server with admin auth headers
+      const adminToken = sessionStorage.getItem('hc_admin_token') || '';
+      const authHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(adminToken ? { 'Authorization': `Bearer ${adminToken}`, 'x-admin-token': adminToken } : {})
+      };
+
+      fetch("/api/config/shipping", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          standardShippingFee: Number(standardShippingFee),
+          freeShippingThreshold: Number(freeShippingThreshold)
+        })
+      }).catch(console.warn);
+
+      fetch("/api/config/story", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          makerPhotoUrl: makerPhotoUrl.trim(),
+          testimonials: testimonials
+        })
+      }).catch(console.warn);
+
       setIsSaving(false);
       setToast("All settings & fulfillment rules saved successfully!");
       setTimeout(() => setToast(null), 3000);
@@ -1080,6 +1179,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   const tabs = [
     { id: "general", label: "General", icon: <Settings size={16} /> },
     { id: "hero", label: "Storefront First Photo", icon: <Eye size={16} /> },
+    { id: "story", label: "Our Story & Reviews", icon: <Heart size={16} /> },
     { id: "commission_steps", label: "Commission Steps", icon: <Sliders size={16} /> },
     { id: "shipping", label: "Shipping & Fulfillment", icon: <Truck size={16} /> },
     { id: "alerts", label: "Alerts & Templates", icon: <Bell size={16} /> },
@@ -1703,6 +1803,222 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
                     </div>
 
+                  </div>
+                )}
+
+                {/* 1.3 OUR STORY & REVIEWS TAB */}
+                {activeTab === "story" && (
+                  <div className="space-y-8 animate-fadeIn">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-200">
+                      <div>
+                        <h3 className="text-lg font-black text-stone-900 flex items-center gap-2">
+                          <Heart size={20} className="text-[#008080]" />
+                          <span>Our Story Maker Photo &amp; Reviews</span>
+                        </h3>
+                        <p className="text-xs text-stone-500 mt-0.5">
+                          Set your artisan maker portrait placeholder and manage patron testimonials displayed on the /about story page.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSaveStory}
+                        disabled={isSaving}
+                        className="px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+                      >
+                        <Check size={14} />
+                        <span>Save Story &amp; Reviews</span>
+                      </button>
+                    </div>
+
+                    {/* Section 1: Maker Photo Placeholder */}
+                    <div className="p-5 bg-white rounded-2xl border border-stone-200 shadow-2xs space-y-4">
+                      <div className="flex items-center gap-2">
+                        <Camera size={16} className="text-[#008080]" />
+                        <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                          Maker Photo Placeholder
+                        </h4>
+                      </div>
+                      <p className="text-xs text-stone-600 leading-relaxed">
+                        Displayed in the editorial card alongside the &ldquo;Our Story&rdquo; narrative on /about. Enter any direct image URL (Cloudinary, AWS, etc.).
+                      </p>
+
+                      <div className="flex flex-col sm:flex-row gap-4 items-start">
+                        <div className="w-28 h-36 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 shrink-0 relative shadow-inner">
+                          <img
+                            src={makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg'}
+                            alt="Maker Preview"
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (!img.dataset.fallback) {
+                                img.dataset.fallback = 'true';
+                                img.src = '/Sam Clutch_beige.jpg';
+                              }
+                            }}
+                          />
+                        </div>
+
+                        <div className="flex-1 space-y-3 w-full">
+                          <div>
+                            <label className="block text-xs font-bold text-stone-700 mb-1">
+                              Maker Photo Image URL
+                            </label>
+                            <input
+                              type="url"
+                              value={makerPhotoUrl}
+                              onChange={(e) => setMakerPhotoUrl(e.target.value)}
+                              placeholder="https://res.cloudinary.com/... or /Sam Clutch_beige.jpg"
+                              className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white focus:outline-none focus:border-[#008080]"
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <span className="text-[11px] font-bold text-stone-500 self-center">Presets:</span>
+                            <button
+                              type="button"
+                              onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg')}
+                              className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
+                            >
+                              Dallas Studio Table
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg')}
+                              className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
+                            >
+                              Sam Clutch Natural
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg')}
+                              className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
+                            >
+                              Chelsea Artisan Tote
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 2: Patron Reviews & Testimonials Area */}
+                    <div className="p-5 bg-white rounded-2xl border border-stone-200 shadow-2xs space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Quote size={16} className="text-[#008080]" />
+                          <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                            Patron Reviews &amp; Testimonials Area
+                          </h4>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newTestimonial = {
+                              id: `t_${Date.now()}`,
+                              name: '',
+                              quote: '',
+                              photoUrl: ''
+                            };
+                            setTestimonials([...testimonials, newTestimonial]);
+                          }}
+                          className="px-3 py-1.5 bg-stone-900 hover:bg-stone-800 text-amber-400 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+                        >
+                          <Plus size={14} />
+                          <span>Add Review / Testimonial</span>
+                        </button>
+                      </div>
+
+                      <div className="p-3 bg-amber-50/70 border border-amber-200/60 rounded-xl text-xs text-amber-950 flex items-start gap-2">
+                        <Info size={15} className="text-amber-700 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Visibility rule:</strong> If empty, the reviews section is automatically hidden on the storefront /about page. When testimonials are added, they appear under &ldquo;Words From Our Collectors&rdquo;.
+                        </span>
+                      </div>
+
+                      {testimonials.length === 0 ? (
+                        <div className="py-8 text-center border-2 border-dashed border-stone-200 rounded-xl space-y-2">
+                          <p className="text-xs text-stone-500 font-medium">No customer testimonials currently published.</p>
+                          <p className="text-[11px] text-stone-400">Click &ldquo;Add Review / Testimonial&rdquo; above to publish your first collector quote.</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {testimonials.map((t, idx) => (
+                            <div
+                              key={t.id || idx}
+                              className="p-4 bg-stone-50 border border-stone-200 rounded-xl space-y-3 relative group"
+                            >
+                              <div className="flex items-center justify-between border-b border-stone-200/80 pb-2">
+                                <span className="text-xs font-mono font-bold text-stone-700">
+                                  Review #{idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTestimonials(testimonials.filter((_, i) => i !== idx));
+                                  }}
+                                  className="text-stone-400 hover:text-red-600 transition-colors p-1 rounded hover:bg-white cursor-pointer"
+                                  title="Remove testimonial"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                                    Patron Name / Initials *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={t.name}
+                                    onChange={(e) => {
+                                      const updated = [...testimonials];
+                                      updated[idx] = { ...updated[idx], name: e.target.value };
+                                      setTestimonials(updated);
+                                    }}
+                                    placeholder="e.g. Samantha M., Dallas TX"
+                                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#008080]"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                                    Optional Photo URL (Avatar or Bag)
+                                  </label>
+                                  <input
+                                    type="url"
+                                    value={t.photoUrl || ''}
+                                    onChange={(e) => {
+                                      const updated = [...testimonials];
+                                      updated[idx] = { ...updated[idx], photoUrl: e.target.value };
+                                      setTestimonials(updated);
+                                    }}
+                                    placeholder="https://... (Optional)"
+                                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#008080]"
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                                  Review / Quote Text *
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={t.quote}
+                                  onChange={(e) => {
+                                    const updated = [...testimonials];
+                                    updated[idx] = { ...updated[idx], quote: e.target.value };
+                                    setTestimonials(updated);
+                                  }}
+                                  placeholder="&quot;The craftsmanship is breathtaking. The tension of the T-shirt yarn holds its silhouette perfectly...&quot;"
+                                  className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#008080] resize-y"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 

@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ArrowRight, Sparkles, Compass, ShieldCheck, Heart, Camera, Settings as SettingsIcon } from 'lucide-react';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
+import StudioHeader from '../components/StudioHeader';
+import StudioFooter from '../components/StudioFooter';
 
 export interface SilhouetteVariationItem {
   name: string;
@@ -281,6 +283,14 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     };
   }, []);
 
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const isAuth = sessionStorage.getItem('hc_admin_auth') === 'true' || Boolean(sessionStorage.getItem('hc_admin_token'));
+      setIsAdmin(isAuth);
+    }
+  }, []);
+
   useEffect(() => {
     document.title = 'Hook & Chain | Custom Crochet Bags, Bespoke Clutches & Slow Fashion • Dallas 75219';
   }, []);
@@ -339,47 +349,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         dangerouslySetInnerHTML={{ __html: localBusinessSchema }}
       />
       {/* Studio Global Navigation */}
-      <header className="sticky top-0 z-50 bg-[#FAF8F5]/90 backdrop-blur-md border-b border-[#1C1917]/10">
-        <nav className="max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 py-4 sm:py-5 flex items-center justify-between">
-          <Link
-            to="/home"
-            data-studio-logo="true"
-            title="Hook & Chain Studio"
-            className="flex items-center gap-3.5 group cursor-pointer"
-          >
-            <img
-              src="/icon.svg"
-              alt="Hook & Chain Monogram"
-              className="w-8 h-8 rounded-full border border-[#1C1917]/15 object-contain bg-white shadow-2xs transition-transform duration-300 group-hover:scale-105"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.dataset.fallback) {
-                  img.dataset.fallback = 'true';
-                  img.src = '/ICON.jpg';
-                }
-              }}
-            />
-            <span className="font-serif text-xl tracking-[0.18em] font-light text-[#1C1917]">
-              HOOK <span className="italic font-normal">&amp;</span> CHAIN
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-3 sm:gap-6 text-xs uppercase tracking-[0.2em] font-semibold">
-            <Link
-              to="/boutique"
-              className="text-[#1C1917]/80 hover:text-[#1C1917] transition-colors py-2 px-1 hidden sm:inline-block"
-            >
-              The Ready-Made Vault
-            </Link>
-            <Link
-              to="/commission"
-              className="border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-4 sm:px-5 py-2.5 hover:bg-[#008080] hover:border-[#008080] transition-all duration-300 shadow-2xs font-semibold"
-            >
-              Commission Bespoke
-            </Link>
-          </div>
-        </nav>
-      </header>
+      <StudioHeader />
 
       {/* Main Atelier & Lookbook Content */}
       <main className="max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 py-12 sm:py-20 lg:py-24 2xl:py-28 space-y-24 sm:space-y-36 2xl:space-y-44 flex-grow">
@@ -421,7 +391,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                   to="/boutique"
                   className="inline-flex items-center justify-center border border-[#1C1917]/30 bg-white text-[#1C1917] font-semibold px-8 py-4 2xl:px-10 2xl:py-5 text-xs uppercase tracking-[0.25em] hover:border-[#1C1917] hover:bg-[#FAF8F5] transition-all duration-300 min-h-[48px] 2xl:min-h-[54px] text-center"
                 >
-                  Explore the Collection
+                  Shop Bags Ready to Ship &rarr;
                 </Link>
               </div>
 
@@ -463,17 +433,19 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#1C1917]/50 via-transparent to-transparent pointer-events-none" />
                   
-                  {/* Subtle Studio Atelier Shortcut Button (When authenticated) */}
-                  <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                    <Link
-                      to="/settings"
-                      title="Choose / Change Storefront Photo in Studio Settings"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 hover:bg-white text-[#1C1917] text-xs font-semibold backdrop-blur-md shadow-md border border-[#1C1917]/15 transition-all hover:scale-105 cursor-pointer"
-                    >
-                      <Camera size={13} className="text-[#008080]" />
-                      <span>Change Photo</span>
-                    </Link>
-                  </div>
+                  {/* Subtle Studio Atelier Shortcut Button (When authenticated admin) */}
+                  {isAdmin && (
+                    <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                      <Link
+                        to="/settings"
+                        title="Choose / Change Storefront Photo in Studio Settings"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 hover:bg-white text-[#1C1917] text-xs font-semibold backdrop-blur-md shadow-md border border-[#1C1917]/15 transition-all hover:scale-105 cursor-pointer"
+                      >
+                        <Camera size={13} className="text-[#008080]" />
+                        <span>Change Photo</span>
+                      </Link>
+                    </div>
+                  )}
 
                   <div className="absolute bottom-4 left-4 right-4 2xl:bottom-6 2xl:left-6 2xl:right-6 flex items-center justify-between text-white drop-shadow-md">
                     <span className="font-serif italic text-lg sm:text-xl 2xl:text-2xl font-light">
@@ -540,7 +512,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
 
             <div className="text-center pt-4">
               <Link
-                to="/commission"
+                to="/about#namesake"
                 className="inline-flex items-center gap-2 text-xs 2xl:text-sm font-mono uppercase tracking-[0.2em] font-medium text-[#1C1917] hover:text-[#008080] transition-colors group"
               >
                 <span>Read more about creating your namesake silhouette</span>
@@ -671,87 +643,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
 
       </main>
 
-      {/* 5. REFINED MINIMALIST STUDIO FOOTER (Socials and Studio Metadata moved here) */}
-      <footer className="bg-[#FAF8F5] border-t border-[#1C1917]/15 py-12 2xl:py-16 text-xs">
-        <div className="max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 space-y-8">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-6 pb-8 border-b border-[#1C1917]/15">
-            <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
-              <img
-                src="/logo.svg"
-                alt="Hook & Chain Atelier Dallas"
-                className="h-8 sm:h-9 w-auto object-contain"
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  if (!img.dataset.fallback) {
-                    img.dataset.fallback = 'true';
-                    img.src = '/LOGO.jpg';
-                  }
-                }}
-              />
-              <span className="text-xs tracking-[0.2em] uppercase text-[#1C1917]/80 font-mono font-medium">
-                Dallas, TX 75219 &bull; Handcrafted Slow-Fashion
-              </span>
-            </div>
-            
-            {/* Clean Studio Links & Social Links */}
-            <div className="flex flex-wrap items-center justify-center gap-6 text-xs tracking-[0.2em] uppercase font-semibold text-[#1C1917]/85">
-              <Link to="/commission" className="hover:text-[#008080] transition-colors">
-                Bespoke Commissions
-              </Link>
-              <Link to="/boutique" className="hover:text-[#008080] transition-colors">
-                Ready-Made Vault
-              </Link>
-              {socials?.instagram && (
-                <a
-                  href={socials.instagram.startsWith("http") ? socials.instagram : `https://instagram.com/${socials.instagram.replace(/^@/, "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#008080] transition-colors flex items-center gap-1.5"
-                  title={`Follow ${socials.handle || 'Hook & Chain'} on Instagram`}
-                >
-                  <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
-                  </svg>
-                  <span>Instagram</span>
-                </a>
-              )}
-              {socials?.tiktok && (
-                <a
-                  href={socials.tiktok.startsWith("http") ? socials.tiktok : `https://tiktok.com/@${socials.tiktok.replace(/^@/, "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#008080] transition-colors"
-                  title="Follow Hook & Chain on TikTok"
-                >
-                  TikTok
-                </a>
-              )}
-              {socials?.pinterest && (
-                <a
-                  href={socials.pinterest.startsWith("http") ? socials.pinterest : `https://pinterest.com/${socials.pinterest.replace(/^@/, "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-[#008080] transition-colors"
-                  title="Follow Hook & Chain on Pinterest"
-                >
-                  Pinterest
-                </a>
-              )}
-              <Link to="/policies" className="hover:text-[#008080] transition-colors">
-                Studio Policies &amp; Legal
-              </Link>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row justify-between items-center text-xs tracking-[0.2em] uppercase text-[#1C1917]/85 font-medium gap-4 text-center sm:text-left">
-            <p>&copy; {new Date().getFullYear()} Hook &amp; Chain Atelier &bull; All Rights Reserved</p>
-            <p className="normal-case tracking-normal text-xs text-[#1C1917]/85 font-medium flex items-center gap-1.5">
-              <Heart size={13} className="text-[#008080]" />
-              <span>Independent Slow-Fashion Studio &bull; LGBTQ+ &amp; Latinx Owned &bull; Transgender-Safe Space</span>
-            </p>
-          </div>
-        </div>
-      </footer>
+      {/* Global Studio Footer */}
+      <StudioFooter />
     </div>
   );
 }
