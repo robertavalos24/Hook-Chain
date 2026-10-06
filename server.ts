@@ -594,6 +594,39 @@ app.get("/api/public/catalog", async (req, res) => {
       rawMaterials = stored.materials;
     }
 
+    const ATELIER_YARN_COLOR_MAP: Record<string, { hex: string; isAnimalPrint?: boolean }> = {
+      'red': { hex: '#B91C1C' },
+      'navy blue': { hex: '#1E293B' },
+      'golden yellow': { hex: '#D97706' },
+      'leopard': { hex: '#C29B38', isAnimalPrint: true },
+      'chelsea - leopard': { hex: '#C29B38', isAnimalPrint: true },
+      'burgundy': { hex: '#7F1D1D' },
+      'coffee': { hex: '#4A2E18' },
+      'black': { hex: '#1C1917' },
+      'white': { hex: '#FAF9F6' },
+      'blue': { hex: '#2563EB' },
+      'denim blue': { hex: '#4B6B94' },
+      'greenish-blue': { hex: '#2A6B70' },
+      'sky blue': { hex: '#7BA7BC' },
+      'dark green': { hex: '#1D3D2B' },
+      'pore green': { hex: '#4D7C50' },
+      'rose red': { hex: '#C02663' },
+      'red (p)': { hex: '#DC2626' },
+      'light pink': { hex: '#F3AEC6' },
+      'purple': { hex: '#582C6D' },
+      'yellow': { hex: '#FACC15' },
+      'beige': { hex: '#D8C7B5' },
+      'brown': { hex: '#5C4033' },
+      'gray': { hex: '#6B7280' },
+      'alabaster sand': { hex: '#EAE6DF' },
+      'peacock teal': { hex: '#1B4B4B' },
+      'burnished amber': { hex: '#9B6A38' },
+      'studio charcoal': { hex: '#2A2826' },
+      'soft sage': { hex: '#D2DDD4' },
+      'bordeaux plum': { hex: '#582C35' },
+      'sequin red': { hex: '#B91C1C' }
+    };
+
     const palette = rawMaterials
       .filter(m => {
         if (!m) return false;
@@ -613,14 +646,21 @@ app.get("/api/public/catalog", async (req, res) => {
         if (name.toLowerCase() === "golden yellow") {
           name = "Golden Yellow";
         }
-        const surchargeVal = Number(m.surcharge || m.retailSurcharge || m.premiumSurcharge) || 0;
+        const lowName = name.toLowerCase();
+        const mappedColor = ATELIER_YARN_COLOR_MAP[lowName] || ATELIER_YARN_COLOR_MAP[lowName.replace(/\s*\(p\)/i, "")];
+        const isBeige = lowName.includes("beige");
+        const rawSurcharge = Number(m.surcharge || m.retailSurcharge || m.premiumSurcharge) || 0;
+        const surchargeVal = isBeige ? 0 : rawSurcharge;
+        const isPremiumVal = isBeige ? false : Boolean(m.isPremium || surchargeVal > 0);
+        const resolvedHex = (m.hex && m.hex !== "#008080") ? String(m.hex) : (mappedColor?.hex || "#D8C7B5");
+
         return {
           id: String(m.id || ""),
           name,
-          hex: String(m.hex || "#008080"),
-          isPremium: Boolean(m.isPremium || surchargeVal > 0),
+          hex: resolvedHex,
+          isPremium: isPremiumVal,
           surcharge: surchargeVal,
-          isAnimalPrint: Boolean(m.isAnimalPrint || name.toLowerCase().includes("leopard")),
+          isAnimalPrint: Boolean(m.isAnimalPrint || mappedColor?.isAnimalPrint || name.toLowerCase().includes("leopard")),
           imageUrl: String(m.imageUrl || ""),
           inStock: (Number(m.stock) || 0) > 0,
           yarnType: "Premium T-Shirt Yarn"

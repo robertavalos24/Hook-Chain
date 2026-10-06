@@ -864,15 +864,18 @@
       "category": "Yarn",
       "lowStockThreshold": 5,
       "yarnType": "T-Shirt Yarn",
-      "premiumSurcharge": 20,
+      "premiumSurcharge": 0,
       "brandPremium": 20,
-      "retailSurcharge": 20,
+      "retailSurcharge": 0,
       "link": "https://www.amazon.com/dp/B0CJBMS2RG?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1",
       "purchasePackageType": "pair",
       "packageQuantity": 2,
       "packagePrice": 15.14,
       "gramsPerUnit": 200,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#D8C7B5",
+      "surcharge": 0,
+      "isPremium": false
     },
     {
       "id": "m1787630518503",
@@ -909,7 +912,8 @@
       "packageQuantity": 2,
       "packagePrice": 21.64,
       "gramsPerUnit": 400,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#B91C1C"
     },
     {
       "id": "m1787630902481",
@@ -929,7 +933,8 @@
       "packageQuantity": 2,
       "packagePrice": 14.06,
       "gramsPerUnit": 200,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#2A6B70"
     },
     {
       "id": "m1787631350034",
@@ -949,7 +954,8 @@
       "packageQuantity": 2,
       "packagePrice": 20.56,
       "gramsPerUnit": 200,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#7BA7BC"
     },
     {
       "id": "m1787632426572_0m5m",
@@ -970,7 +976,9 @@
       "packageQuantity": 1,
       "packagePrice": 21.64,
       "gramsPerUnit": 800,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#C29B38",
+      "isAnimalPrint": true
     },
     {
       "id": "m1787632426572_e4ms",
@@ -990,7 +998,8 @@
       "packageQuantity": 4,
       "packagePrice": 24.89,
       "gramsPerUnit": 200,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#4B6B94"
     },
     {
       "id": "m1787632554502",
@@ -1010,7 +1019,8 @@
       "packageQuantity": 2,
       "packagePrice": 21.64,
       "gramsPerUnit": 400,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#7F1D1D"
     },
     {
       "id": "m1787650086137",
@@ -1043,7 +1053,8 @@
       "link": "https://www.amazon.com/dp/B0FD9R6V4Y?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1",
       "packagePrice": 15.14,
       "gramsPerUnit": 400,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#4A2E18"
     },
     {
       "id": "m1787799922205",
@@ -1206,7 +1217,9 @@
       "galleryImages": [],
       "phasedOut": false,
       "status": "Available",
-      "Current_Stock": 1
+      "Current_Stock": 1,
+      "hex": "#C29B38",
+      "isAnimalPrint": true
     },
     {
       "id": "m1787972994836",
@@ -1219,7 +1232,8 @@
       "yarnType": "Standard Cotton / Acrylic",
       "link": "https://www.amazon.com/SEMINI-1Pack-Green-Knitting-Crochet/dp/B0H6W32VQ5/ref=sr_1_1_sspa?dib=eyJ2IjoiMSJ9.JPn1go7LViuOH2Ey_4ZRwrwg9GXawaj94vQVTmjBxsNgDTZQ1sitrokC4Oiv5lKPvtCpF_Bzha3Y3WrVjXVCQCUbuXBOaRBcbNR6Kw_2qqxk379Vj9tg1Btjk0kEzRVTBHBs1Sn6V4TPJ1NjQ0qxydO228m7VXeGaWawbEX5G6j5l_ZxeO-uYbK7fWmOcNGnArCYiC2ZKkEWaGwE3S5f8QzDLNpHtGkYDBWORpvfR8SVUEvubHhd4cXXY_ai0-_Kc7v7zafZqcAlOUrT9LNzxFgOmhTaGYZAoBhwN6rqJu0.rsCsyk9cClcQlv3DYWZcoh_HvprJ1zz0x0K1NMPlV0E&dib_tag=se&keywords=dark%2Bgreen%2Bt%2Bshirt%2Byarn&qid=1788105159&sr=8-1-spons&sp_csd=d2lkZ2V0TmFtZT1zcF9hdGY&th=1",
       "gramsPerUnit": 400,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#1D3D2B"
     },
     {
       "id": "m1788104770887",
@@ -1239,7 +1253,8 @@
       "packageQuantity": 2,
       "packagePrice": 13,
       "gramsPerUnit": 200,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#1C1917"
     },
     {
       "id": "m1788105611917",
@@ -1286,7 +1301,8 @@
       "packageQuantity": 2,
       "packagePrice": 13,
       "gramsPerUnit": 200,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#FAF9F6"
     },
     {
       "id": "m1788376770018",
@@ -1399,7 +1415,8 @@
       "packagePrice": 15.14,
       "gramsPerUnit": 200,
       "lengthMeters": 70,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#1E293B"
     },
     {
       "id": "m1788549018518",
@@ -1417,7 +1434,8 @@
       "purchasePackageType": "pair",
       "packageQuantity": 2,
       "packagePrice": 20,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#DC2626"
     },
     {
       "id": "m1788570847991",
@@ -1437,7 +1455,8 @@
       "packagePrice": 14,
       "gramsPerUnit": 200,
       "lengthMeters": 70,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#582C6D"
     },
     {
       "id": "m1788571009865",
@@ -1457,7 +1476,8 @@
       "packagePrice": 14,
       "gramsPerUnit": 200,
       "lengthMeters": 70,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#2563EB"
     },
     {
       "id": "m1788625856170",
@@ -1521,7 +1541,8 @@
       "packagePrice": 15,
       "variationPhotos": {},
       "gramsPerUnit": 200,
-      "lengthMeters": 70
+      "lengthMeters": 70,
+      "hex": "#F3AEC6"
     },
     {
       "id": "m1788986109167",
@@ -2138,7 +2159,8 @@
       "retailSurcharge": 20,
       "gramsPerUnit": 200,
       "lengthMeters": 70,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#6B7280"
     },
     {
       "id": "m1789815841563",
@@ -2316,7 +2338,8 @@
       "gramsPerUnit": 200,
       "lengthMeters": 50,
       "description": "T-Shirt Crochet Yarn for DIY Knitting Crochet Cloth Blanket Bag Dolls, Chunky Thick Yarn with Polyester-Spandex Blend Elastic Fabric",
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#FACC15"
     },
     {
       "id": "m1789897882943",
@@ -2336,7 +2359,8 @@
       "packageQuantity": 2,
       "packagePrice": 21.64,
       "gramsPerUnit": 400,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#D97706"
     },
     {
       "id": "m1789897994557",
@@ -2377,7 +2401,8 @@
       "gramsPerUnit": 200,
       "lengthMeters": 50,
       "description": "Mooaske 2 Pack T-Shirt Crochet Yarn for DIY Knitting Crochet Cloth Blanket Bag Dolls - 400g Chunky Thick Yarn for Crocheting with Polyester-Spandex Blend Elastic Fabric (Rose Red)",
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#C02663"
     },
     {
       "id": "m1789898141051",
@@ -2399,7 +2424,8 @@
       "gramsPerUnit": 200,
       "lengthMeters": 50,
       "description": "2 Pack T-Shirt Crochet Yarn for DIY Knitting Crochet Cloth Blanket Bag Dolls - 400g Chunky Thick Yarn with Polyester-Spandex Blend Elastic Fabric",
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#1D3D2B"
     },
     {
       "id": "m1789898278823",
@@ -2420,7 +2446,8 @@
       "packagePrice": 13.25,
       "gramsPerUnit": 200,
       "lengthMeters": 70,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#5C4033"
     },
     {
       "id": "m1789898324898",
@@ -2439,7 +2466,8 @@
       "packagePrice": 10.81,
       "gramsPerUnit": 400,
       "lengthMeters": 120,
-      "variationPhotos": {}
+      "variationPhotos": {},
+      "hex": "#4D7C50"
     }
   ],
   "recipes": [

@@ -233,8 +233,69 @@ export const YARN_COLOR_MAP: Record<string, { hex: string; isAnimalPrint?: boole
   'burnished amber': { hex: '#9B6A38' },
   'studio charcoal': { hex: '#2A2826' },
   'soft sage': { hex: '#D2DDD4' },
-  'bordeaux plum': { hex: '#582C35' }
+  'bordeaux plum': { hex: '#582C35' },
+  'sequin red': { hex: '#B91C1C' }
 };
+
+export const ATELIER_STYLE_COLOR_PHOTOS: Array<{
+  modelMatch: (modelId: string, modelName: string, variantName?: string) => boolean;
+  colorMatch: (colorName: string) => boolean;
+  photoUrl: string;
+}> = [
+  // Sam Clutch
+  {
+    modelMatch: (id, name) => id === 'sam-clutch' || name.toLowerCase().includes('clutch') || name.toLowerCase().includes('sam'),
+    colorMatch: (c) => c.includes('burgundy'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1788376568/IMG_2315.jpg'
+  },
+  {
+    modelMatch: (id, name) => id === 'sam-clutch' || name.toLowerCase().includes('clutch') || name.toLowerCase().includes('sam'),
+    colorMatch: (c) => c.includes('dark green'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1788376574/IMG_2288_1.jpg'
+  },
+  {
+    modelMatch: (id, name) => id === 'sam-clutch' || name.toLowerCase().includes('clutch') || name.toLowerCase().includes('sam'),
+    colorMatch: (c) => c.includes('purple'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1788986011/IMG_2350.jpg'
+  },
+  {
+    modelMatch: (id, name) => id === 'sam-clutch' || name.toLowerCase().includes('clutch') || name.toLowerCase().includes('sam'),
+    colorMatch: (c) => c === 'red' || c.includes('red sparkle'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265013/IMG_2331.jpg'
+  },
+  {
+    modelMatch: (id, name) => id === 'sam-clutch' || name.toLowerCase().includes('clutch') || name.toLowerCase().includes('sam'),
+    colorMatch: (c) => c.includes('red (p)'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789679597/IMG_2390.jpg'
+  },
+  {
+    modelMatch: (id, name) => id === 'sam-clutch' || name.toLowerCase().includes('clutch') || name.toLowerCase().includes('sam'),
+    colorMatch: (c) => c.includes('black'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265010/IMG_2336.jpg'
+  },
+  {
+    modelMatch: (id, name) => id === 'sam-clutch' || name.toLowerCase().includes('clutch') || name.toLowerCase().includes('sam'),
+    colorMatch: (c) => c.includes('light pink'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789683571/IMG_2393.jpg'
+  },
+  {
+    modelMatch: (id, name) => id === 'sam-clutch' || name.toLowerCase().includes('clutch') || name.toLowerCase().includes('sam'),
+    colorMatch: (c) => c.includes('gray') || c.includes('grey'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815272/IMG_2421.jpg'
+  },
+  // Chelsea Double
+  {
+    modelMatch: (id, name, vName) => (id === 'chelsea' || name.toLowerCase().includes('chelsea')) && Boolean(vName && vName.toLowerCase().includes('double')),
+    colorMatch: (c) => c.includes('greenish-blue'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1788376568/IMG_2318.jpg'
+  },
+  // The Chelsea / Chelsea Purse
+  {
+    modelMatch: (id, name) => id === 'chelsea' || name.toLowerCase().includes('chelsea'),
+    colorMatch: (c) => c === 'blue' || c.includes('denim blue'),
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789264993/37F0E3E2-8858-4B8E-81E4-611BFCCE5FCA.jpg'
+  }
+];
 
 export const STUDIO_YARN_CATALOG: YarnMaterial[] = [
   // Standard Included ($0.00 Surcharge)
@@ -376,7 +437,7 @@ export function resolveBagColorConfig(
 
   // 2. Identify target hex
   const mapped = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')];
-  const targetHex = yarnHex || mapped?.hex || '#D8C7B5';
+  const targetHex = (yarnHex && yarnHex !== '#008080') ? yarnHex : (mapped?.hex || yarnHex || '#D8C7B5');
 
   // 3. Special cases:
   // Black: calibrated to preserve rich crochet stitch ridges, tension highlights, and tactile knit texture
@@ -481,9 +542,9 @@ export function getBagTintedCutoutUrl(baseImageUrl?: string, hexColor?: string, 
 
   // 3. Resolve target hex without leading '#'
   let hex = (hexColor || '').replace('#', '').trim();
-  if (!hex) {
-    const mapped = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')];
-    hex = (mapped?.hex || 'D8C7B5').replace('#', '');
+  const mapped = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')];
+  if (!hex || (hex.toUpperCase() === '008080' && !clean.includes('teal'))) {
+    hex = (mapped?.hex || hexColor || 'D8C7B5').replace('#', '');
   }
 
   // 4. Fiber-calibrated tint strength to keep natural crochet stitch ridges and cord texture
@@ -777,6 +838,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   const [stepSelections, setStepSelections] = useState<Record<string, string | string[]>>({});
   const [availableYarns, setAvailableYarns] = useState<YarnMaterial[]>(STUDIO_YARN_CATALOG);
+  const [readyMadeCatalogBags, setReadyMadeCatalogBags] = useState<any[]>([]);
   const [selectedColor, setSelectedColor] = useState<string>(() => {
     const beige = STUDIO_YARN_CATALOG.find(y => y.name.toLowerCase().includes('beige'));
     return beige ? beige.name : STUDIO_YARN_CATALOG[0].name;
@@ -952,12 +1014,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   }, [checkoutStepIndex, currentStepIndex]);
 
   const activeColorSwatch = useMemo(() => {
-    if (selectedYarn) {
-      return { name: selectedYarn.name, hex: selectedYarn.hex };
+    let hex = selectedYarn?.hex;
+    const clean = (selectedColor || '').toLowerCase().trim();
+    const mapped = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')];
+    if (!hex || (hex === '#008080' && !clean.includes('teal'))) {
+      hex = mapped?.hex || '#D8C7B5';
     }
-    const found = availableYarns.find((y) => y.name === selectedColor) || availableYarns[0];
-    return { name: found.name, hex: found.hex };
-  }, [selectedColor, selectedYarn, availableYarns]);
+    return { name: selectedColor, hex };
+  }, [selectedColor, selectedYarn]);
 
   // Dynamic visual feedback using the true-to-tone calibrated color engine
   const activeColorFilterConfig = useMemo<ColorFilterConfig>(() => {
@@ -970,7 +1034,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     });
   }, [selectedColor, selectedYarn?.hex, selectedModel, selectedVariant]);
 
-  // Curated craftsmanship photos directly from live recipe data and active selections
+  // Curated craftsmanship photos directly from live recipe data, atelier archives, and active selections
   // If a photo exists for selected style + color, show it; otherwise show neutral photo with hasMatchingColorPhoto = false
   const { activeDisplayImage, hasMatchingColorPhoto } = useMemo(() => {
     // 1. If user explicitly clicked an atelier gallery angle (>= 0)
@@ -984,15 +1048,45 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     const cleanColor = (selectedColor || '').toLowerCase().trim();
     const isBeigeSample = cleanColor.includes('beige') || cleanColor.includes('sand') || cleanColor.includes('natural') || cleanColor.includes('alabaster');
 
-    // 2. Specialty Pattern Image Overrides (e.g. Leopard)
+    // 2. Specialty Pattern Image Overrides: Leopard (dedicated uploaded bags)
     if (cleanColor.includes('leopard')) {
       const isChelsea = selectedModel.id === 'chelsea' || selectedModel.name.toLowerCase().includes('chelsea');
       const isElla = selectedModel.id.includes('ella') || selectedModel.name.toLowerCase().includes('ella');
       const vLower = (selectedVariant?.name || '').toLowerCase();
+
+      // Check recipe variationPhotos first for any uploaded leopard bag
+      if (selectedModel.variationPhotos) {
+        for (const [k, url] of Object.entries(selectedModel.variationPhotos)) {
+          if (!url || typeof url !== 'string' || url.includes('logo.svg')) continue;
+          const kLow = k.toLowerCase();
+          if (kLow.includes('leopard') || url.toLowerCase().includes('leopard')) {
+            return { activeDisplayImage: url, hasMatchingColorPhoto: true };
+          }
+        }
+      }
+
+      // Check ready-made catalog bags for uploaded leopard bags matching this model
+      if (Array.isArray(readyMadeCatalogBags) && readyMadeCatalogBags.length > 0) {
+        const isSamModel = selectedModel.id === 'sam-clutch' || selectedModel.name.toLowerCase().includes('clutch') || selectedModel.name.toLowerCase().includes('sam');
+        const match = readyMadeCatalogBags.find(b => {
+          const bName = String(b.name || '').toLowerCase();
+          const matchesModel = (isSamModel && (bName.includes('sam') || bName.includes('clutch'))) ||
+                               (isChelsea && bName.includes('chelsea'));
+          if (!matchesModel) return false;
+          return bName.includes('leopard');
+        });
+        if (match && (match.imageUrl || (Array.isArray(match.photos) && match.photos[0]))) {
+          const photo = match.imageUrl || match.photos[0];
+          if (typeof photo === 'string' && photo.startsWith('http') && !photo.includes('logo.svg')) {
+            return { activeDisplayImage: photo, hasMatchingColorPhoto: true };
+          }
+        }
+      }
+
       if (isChelsea) {
         let leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg';
         if (vLower.includes('double')) leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg';
-        else if (vLower.includes('mini')) leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg';
+        else if (vLower.includes('mini') || vLower.includes('purse')) leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg';
         return { activeDisplayImage: leopardUrl, hasMatchingColorPhoto: true };
       }
       if (isElla) {
@@ -1000,22 +1094,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         if (vLower.includes('fringe')) leopardUrl = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2428.jpg';
         return { activeDisplayImage: leopardUrl, hasMatchingColorPhoto: true };
       }
-      // For Sam Clutch, no dedicated leopard bag photo exists yet
+      // For models without a dedicated leopard bag photo uploaded yet (e.g. Sam Clutch)
       const baseNeutral = variantImageOverride || selectedVariant?.imageUrl || SAM_BEIGE_MASTER;
       return { activeDisplayImage: baseNeutral, hasMatchingColorPhoto: false };
     }
 
-    // 3. Check if recipe has an explicit variation photo matching this color
-    if (selectedModel.variationPhotos) {
-      for (const [k, url] of Object.entries(selectedModel.variationPhotos)) {
-        if (!url || typeof url !== 'string' || url.includes('logo.svg')) continue;
-        if (k.toLowerCase() === cleanColor || k.toLowerCase().includes(cleanColor)) {
-          return { activeDisplayImage: url, hasMatchingColorPhoto: true };
-        }
-      }
-    }
-
-    // 4. Variation Photo (Front position: -1 or whenever variation is selected):
+    // 3. Variation Photo (Front position: -1 or whenever variation is selected):
     let neutralPhoto = variantImageOverride;
     if (!neutralPhoto && selectedVariant?.imageUrl && !selectedVariant.imageUrl.includes('logo.svg')) {
       neutralPhoto = selectedVariant.imageUrl;
@@ -1037,7 +1121,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       }
     }
 
-    // 5. If an option choice matches recipe variationPhotos (e.g. for Sam Clutch: Top Handles)
+    // 4. If an option choice matches recipe variationPhotos (e.g. for Sam Clutch: Top Handles)
     if (!neutralPhoto && selectedModel.variationPhotos) {
       for (const step of dynamicSteps) {
         const sel = stepSelections[step.id];
@@ -1059,7 +1143,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       }
     }
 
-    // 6. Default to primary recipe image (or fallback)
+    // 5. Default to primary recipe image (or fallback)
     const mName = selectedModel.name.toLowerCase();
     const isSam = selectedModel.id === 'sam-clutch' || mName.includes('clutch') || mName.includes('sam');
     const isChelsea = selectedModel.id === 'chelsea' || mName.includes('chelsea');
@@ -1074,9 +1158,23 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       activeDisplayImage: neutralPhoto,
       hasMatchingColorPhoto: isBeigeSample
     };
-  }, [activeGalleryAngleIndex, selectedColor, selectedModel, selectedVariant, variantImageOverride, dynamicSteps, stepSelections]);
+  }, [activeGalleryAngleIndex, selectedColor, selectedModel, selectedVariant, variantImageOverride, dynamicSteps, stepSelections, readyMadeCatalogBags]);
 
-  const activeTintedCutoutUrl = null;
+  // Dynamic bag-only colorway tinting cutout from Cloudinary
+  // When active, Layer 2 renders the background-removed tinted bag directly over the authentic studio photo
+  const activeTintedCutoutUrl = useMemo(() => {
+    const clean = (selectedColor || '').toLowerCase().trim();
+    // For Beige or Leopard, no tint cutout overlay is applied
+    if (clean.includes('beige') || clean.includes('sand') || clean.includes('alabaster') || clean.includes('natural') || clean.includes('leopard')) {
+      return null;
+    }
+    return getBagTintedCutoutUrl(activeDisplayImage, activeColorSwatch.hex, selectedColor);
+  }, [activeDisplayImage, activeColorSwatch.hex, selectedColor]);
+
+  // Reset cutout error whenever model or color changes so newly selected colors load cleanly
+  useEffect(() => {
+    setCutoutLoadError(false);
+  }, [selectedColor, selectedModel.id, selectedVariant?.name]);
 
   // Unified, synchronized step metadata for progress indicator and adaptive labels
   const stepList = useMemo(() => {
@@ -1310,6 +1408,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         const res = await fetch('/api/public/catalog?_t=' + Date.now());
         if (res.ok) {
           const json = await res.json();
+          if (Array.isArray(json?.data?.readyMadeBags)) {
+            setReadyMadeCatalogBags(json.data.readyMadeBags);
+          }
           const publicPalette = json?.data?.palette;
           if (Array.isArray(publicPalette) && publicPalette.length > 0) {
             const filtered = publicPalette.filter((y: any) => {
@@ -1319,15 +1420,21 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             const mapped: YarnMaterial[] = filtered.map((y: any) => {
               let name = String(y.name || '').trim();
               if (name.toLowerCase() === 'golden yellow') name = 'Golden Yellow';
+              const clean = name.toLowerCase();
+              const hexInfo = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')] || { hex: '#D8C7B5' };
+              const resolvedHex = (y.hex && y.hex !== '#008080') ? y.hex : hexInfo.hex;
+              const isBeige = clean.includes('beige');
+              const surcharge = isBeige ? 0 : Number(y.surcharge || 0);
+              const isPremium = isBeige ? false : Boolean(y.isPremium || surcharge > 0);
               return {
                 id: y.id,
                 name,
                 brand: 'Atelier Yarn',
-                surcharge: Number(y.surcharge || 0),
-                isPremium: Boolean(y.isPremium || y.surcharge > 0),
+                surcharge,
+                isPremium,
                 stock: y.inStock ? 5 : 0,
-                hex: y.hex || '#008080',
-                isAnimalPrint: Boolean(y.isAnimalPrint || name.toLowerCase().includes('leopard')),
+                hex: resolvedHex,
+                isAnimalPrint: Boolean(y.isAnimalPrint || hexInfo.isAnimalPrint || name.toLowerCase().includes('leopard')),
                 imageUrl: y.imageUrl || undefined,
                 unitCost: 7.00
               };
@@ -1748,7 +1855,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         >
           <div className="relative">
             <span
-              style={{ backgroundColor: yarn.hex }}
+              style={{
+                backgroundColor: yarn.hex,
+                backgroundImage: (yarn.isAnimalPrint && yarn.imageUrl) ? `url(${yarn.imageUrl})` : undefined,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center'
+              }}
               className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-[#1C1917]/20 shadow-xs block transition-transform duration-300 ${
                 isSelected ? 'scale-110 ring-2 ring-offset-2 ring-[#1C1917]' : ''
               }`}
@@ -2402,13 +2514,25 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 }}
               />
 
+              {/* LAYER 2: Isolated Bag-Only Dye Cutout (Studio table, shadows, and environment remain untouched) */}
+              {activeTintedCutoutUrl && !cutoutLoadError && (
+                <img
+                  src={activeTintedCutoutUrl}
+                  alt={`${selectedModel.name} - ${selectedColor} dyed layer`}
+                  loading="lazy"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-contain pointer-events-none transition-opacity duration-300 p-2.5"
+                  onError={() => setCutoutLoadError(true)}
+                />
+              )}
+
               <span className="absolute top-2.5 right-2.5 bg-white/95 backdrop-blur-md px-2.5 py-1 text-xs font-mono font-semibold text-[#1C1917] rounded-full border border-[#1C1917]/15 whitespace-nowrap shrink-0 shadow-xs">
                 ${effectiveBasePrice.toFixed(2)} Base
               </span>
               <span className="absolute bottom-2.5 left-2.5 bg-[#1C1917] text-white px-2.5 py-1 text-xs uppercase tracking-widest font-semibold rounded-full whitespace-nowrap shrink-0 shadow-xs">
                 {selectedModel.badge}
               </span>
-              {!hasMatchingColorPhoto && (
+              {selectedColor.toLowerCase().includes('leopard') && !hasMatchingColorPhoto && (
                 <span className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md text-[#1C1917]/80 border border-[#1C1917]/15 px-2.5 py-1 text-[10px] uppercase tracking-wider font-mono font-medium rounded-full whitespace-nowrap shrink-0 shadow-xs">
                   Shown in sample color
                 </span>
@@ -2583,13 +2707,25 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   }}
                 />
 
+                {/* LAYER 2: Isolated Bag-Only Dye Cutout (Studio table, shadows, and environment remain untouched) */}
+                {activeTintedCutoutUrl && !cutoutLoadError && (
+                  <img
+                    src={activeTintedCutoutUrl}
+                    alt={`${selectedModel.name} - ${selectedColor} dyed layer`}
+                    loading="eager"
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-contain pointer-events-none transition-opacity duration-300 p-3 sm:p-4"
+                    onError={() => setCutoutLoadError(true)}
+                  />
+                )}
+
                 <span className="absolute top-3 right-3 bg-white/95 backdrop-blur-md px-2.5 py-1 text-[9px] font-mono font-medium text-[#1C1917] rounded-full border border-[#1C1917]/10 shadow-xs whitespace-nowrap shrink-0">
                   ${effectiveBasePrice.toFixed(2)} Base
                 </span>
                 <span className="absolute bottom-3 left-3 bg-[#1C1917]/90 text-white backdrop-blur-md px-2.5 py-0.5 text-[8px] uppercase tracking-widest font-medium rounded-full whitespace-nowrap shrink-0">
                   {selectedModel.badge}
                 </span>
-                {!hasMatchingColorPhoto && (
+                {selectedColor.toLowerCase().includes('leopard') && !hasMatchingColorPhoto && (
                   <span className="absolute top-3 left-3 bg-white/95 backdrop-blur-md text-[#1C1917]/80 border border-[#1C1917]/10 px-2.5 py-0.5 text-[8px] uppercase tracking-wider font-mono font-medium rounded-full whitespace-nowrap shrink-0 shadow-xs">
                     Shown in sample color
                   </span>
