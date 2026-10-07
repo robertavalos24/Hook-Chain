@@ -2284,39 +2284,23 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         timestamp: new Date().toISOString()
       };
 
-      // Push payload to /api/pos/invoice and fallback to /api/commission/checkout
+      // Dispatch payment to public customer commission checkout endpoint
       let finalOrderId = orderPayload.id;
-      const response = await fetch('/api/pos/invoice', {
+      const response = await fetch('/api/commission/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sourceId: paymentToken,
           amount: depositAmount,
-          orderDetails: orderPayload,
           commissionOrder: orderPayload
         })
       });
 
       const result = await response.json();
       if (!response.ok || !result.success) {
-        // Fallback to /api/commission/checkout
-        const fbResponse = await fetch('/api/commission/checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sourceId: paymentToken,
-            amount: depositAmount,
-            commissionOrder: orderPayload
-          })
-        });
-        const fbResult = await fbResponse.json();
-        if (!fbResponse.ok) {
-          throw new Error(fbResult.error || result.error || `${walletName} payment authorization failed.`);
-        }
-        finalOrderId = fbResult.orderId || orderPayload.id;
-      } else {
-        finalOrderId = result.orderId || orderPayload.id;
+        throw new Error(result.error || `${walletName} payment authorization failed.`);
       }
+      finalOrderId = result.orderId || orderPayload.id;
 
       setPaymentSuccessId(finalOrderId);
     } catch (err: any) {

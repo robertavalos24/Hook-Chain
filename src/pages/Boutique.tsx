@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { 
   ShoppingBag, 
@@ -15,7 +15,7 @@ import {
   Layers,
   Info
 } from 'lucide-react';
-import { subscribeToReadyMadeBags, ReadyMadeBag } from '../lib/firebase';
+import { ReadyMadeBag } from '../lib/firebase';
 import { initializeSquarePayments } from '../utils/squarePayment';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
@@ -29,6 +29,7 @@ export default function Boutique() {
   // State Management
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<boolean>(false);
   const [isHidingSoldOut, setIsHidingSoldOut] = useState<boolean>(true);
   
   // Checkout Modal State
@@ -125,43 +126,38 @@ export default function Boutique() {
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
 
-  // Mount real-time Firestore listener with public catalog hydration
-  useEffect(() => {
+  // Hydrate boutique catalog exclusively via secure public catalog API
+  const loadBoutiqueCatalog = useCallback(() => {
     setIsLoading(true);
+    setLoadError(false);
 
-    // Initial hydration from clean public catalog API
     fetch(`/api/public/catalog?_t=${Date.now()}`)
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then(json => {
         const publicBags = json?.data?.readyMadeBags;
-        if (Array.isArray(publicBags) && publicBags.length > 0) {
-          setBags(prev => (prev.length === 0 ? publicBags : prev));
-          setIsLoading(false);
+        if (Array.isArray(publicBags)) {
+          setBags(publicBags);
         }
         if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
           const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
           if (!isNaN(fee)) setShippingPrice(fee);
         }
       })
-      .catch(() => {});
-
-    const unsubscribe = subscribeToReadyMadeBags(
-      (items) => {
-        if (Array.isArray(items) && items.length > 0) {
-          setBags(items);
-        }
+      .catch((err) => {
+        console.error('Failed to load boutique catalog:', err);
+        setLoadError(true);
+      })
+      .finally(() => {
         setIsLoading(false);
-      },
-      (error) => {
-        console.warn('Real-time listener notice:', error);
-        setIsLoading(false);
-      }
-    );
-
-    return () => {
-      unsubscribe();
-    };
+      });
   }, []);
+
+  useEffect(() => {
+    loadBoutiqueCatalog();
+  }, [loadBoutiqueCatalog]);
 
   // Helper to extract numeric price
   const getBagPrice = (bag: ReadyMadeBag): number => {
@@ -178,12 +174,13 @@ export default function Boutique() {
     if (typeof bag.current_stock === 'number') return bag.current_stock;
     if (typeof bag.CurrentStock === 'number') return bag.CurrentStock;
     if (typeof bag.stock === 'number') return bag.stock;
+    if (bag.inStock === true) return 1;
     return 0;
   };
 
   // Helper to determine if a bag is available for purchase
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
-    if (bag.phasedOut || bag.status === 'Phased Out' || bag.status === 'Archived' || bag.status === 'Discontinued') {
+    if (bag.phasedOut || bag.status === 'Phased Out' || bag.status === 'Archived' || bag.status === 'Discontinued' || bag.status === 'sold') {
       return false;
     }
     return getBagStock(bag) > 0;
@@ -1009,8 +1006,21 @@ export default function Boutique() {
           </div>
         )}
 
+        {/* Error State */}
+        {!isLoading && loadError && (
+          <div className="py-16 text-center bg-white border border-[#1C1917]/15 rounded-2xl p-8 max-w-md mx-auto shadow-2xs space-y-3">
+            <p className="font-serif text-lg text-[#1C1917]">Couldn't load bags, tap to retry</p>
+            <button
+              onClick={loadBoutiqueCatalog}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold uppercase tracking-wider hover:bg-[#008080] hover:border-[#008080] transition-all cursor-pointer"
+            >
+              Retry Catalog
+            </button>
+          </div>
+        )}
+
         {/* Empty State */}
-        {!isLoading && visibleBags.length === 0 && (
+        {!isLoading && !loadError && visibleBags.length === 0 && (
           <div className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 max-w-lg mx-auto shadow-2xs">
             <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
             <h3 className="font-serif text-xl text-[#1C1917] mb-2 font-normal">

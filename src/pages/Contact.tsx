@@ -34,6 +34,42 @@ export const Contact: React.FC = () => {
     handle: '@hook_an_chain'
   });
 
+  const [formName, setFormName] = useState('');
+  const [formEmail, setFormEmail] = useState('');
+  const [formMessage, setFormMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const handleCustomRequestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError(null);
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/custom-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formName.trim(),
+          email: formEmail.trim(),
+          message: formMessage.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to submit inquiry. Please try again.');
+      }
+      setSubmitSuccess(true);
+      setFormName('');
+      setFormEmail('');
+      setFormMessage('');
+    } catch (err: any) {
+      setSubmitError(err.message || 'Could not send inquiry. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   useEffect(() => {
     const prevTitle = document.title;
     document.title = 'Contact & Studio Inquiries | Hook & Chain • Dallas, TX 75219';
@@ -173,6 +209,103 @@ export const Contact: React.FC = () => {
               </div>
             </div>
 
+          </div>
+
+          {/* Custom Commission & Atelier Inquiry Form */}
+          <div className="pt-6 pb-8 border-b border-[#1C1917]/10 space-y-6">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#008080] font-semibold mb-2">
+                <Mail size={16} />
+                <span>Custom Request & Commission Inquiry</span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-serif text-[#1C1917] font-normal">
+                Direct Atelier Inquiry Form
+              </h2>
+              <p className="text-xs sm:text-sm text-[#1C1917]/75 font-normal leading-relaxed mt-1">
+                Have a bespoke silhouette, specific colorway, or custom sizing in mind? Send us a message and we'll reply within 24 hours.
+              </p>
+            </div>
+
+            {submitSuccess ? (
+              <div className="p-5 rounded-2xl bg-[#008080]/10 border border-[#008080]/30 space-y-2">
+                <p className="text-sm font-semibold text-[#008080]">
+                  Thank you! Your custom request has been sent to our Dallas atelier.
+                </p>
+                <p className="text-xs text-[#1C1917]/80 leading-relaxed">
+                  We review custom inquiries daily and will contact you directly at your email address.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSubmitSuccess(false)}
+                  className="mt-2 text-xs font-mono uppercase tracking-wider text-[#008080] underline font-semibold cursor-pointer"
+                >
+                  Send another inquiry
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleCustomRequestSubmit} className="space-y-4 max-w-2xl">
+                {submitError && (
+                  <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                    {submitError}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-mono uppercase tracking-wider text-[#1C1917]/80 font-medium">
+                      Your Name <span className="text-[#008080]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={formName}
+                      onChange={(e) => setFormName(e.target.value)}
+                      placeholder="e.g. Alex Morgan"
+                      className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-mono uppercase tracking-wider text-[#1C1917]/80 font-medium">
+                      Email Address <span className="text-[#008080]">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={formEmail}
+                      onChange={(e) => setFormEmail(e.target.value)}
+                      placeholder="alex@domain.com"
+                      className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-mono uppercase tracking-wider text-[#1C1917]/80 font-medium">
+                    Message / Custom Request Details <span className="text-[#008080]">*</span>
+                  </label>
+                  <textarea
+                    required
+                    maxLength={2000}
+                    rows={4}
+                    value={formMessage}
+                    onChange={(e) => setFormMessage(e.target.value)}
+                    placeholder="Describe your bespoke bag ideas, desired colors, dimensions, or questions..."
+                    className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all resize-y"
+                  />
+                  <div className="flex justify-between text-[11px] text-[#1C1917]/50 font-mono">
+                    <span>Rate limited to 5 submissions per 10 minutes</span>
+                    <span>{formMessage.length}/2000</span>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="inline-flex items-center gap-2 border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#008080] hover:border-[#008080] disabled:opacity-50 transition-all min-h-[44px] cursor-pointer"
+                >
+                  <span>{isSubmitting ? 'Sending Request...' : 'Submit Custom Request'}</span>
+                  <ArrowRight size={14} />
+                </button>
+              </form>
+            )}
           </div>
 
           {/* Social Links in Contact Section (Hiding Any with Blank URL) */}

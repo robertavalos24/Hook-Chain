@@ -16,6 +16,51 @@ if (typeof window !== 'undefined') {
     }
     originalError(...args);
   };
+
+  // Automatic Bearer auth token attachment for admin and studio management endpoints
+  try {
+    const originalFetch = window.fetch ? window.fetch.bind(window) : null;
+    if (originalFetch) {
+      const interceptedFetch = async function (input: RequestInfo | URL, init?: RequestInit) {
+        let url = '';
+        if (typeof input === 'string') {
+          url = input;
+        } else if (input instanceof URL) {
+          url = input.toString();
+        } else if (input && typeof (input as Request).url === 'string') {
+          url = (input as Request).url;
+        }
+
+        try {
+          const token = sessionStorage.getItem('hc_admin_token');
+          if (token && url.startsWith('/api/') && !url.startsWith('/api/public/')) {
+            init = init ? { ...init } : {};
+            const headers = new Headers(init.headers || {});
+            if (!headers.has('Authorization')) {
+              headers.set('Authorization', `Bearer ${token}`);
+            }
+            init.headers = headers;
+          }
+        } catch (_) {}
+
+        return originalFetch(input, init);
+      };
+
+      try {
+        Object.defineProperty(window, 'fetch', {
+          value: interceptedFetch,
+          writable: true,
+          configurable: true
+        });
+      } catch (_) {
+        try {
+          (window as any).fetch = interceptedFetch;
+        } catch (_) {}
+      }
+    }
+  } catch (err) {
+    console.warn("Notice: Window fetch interceptor unavailable:", err);
+  }
 }
 
 function mountApplication() {

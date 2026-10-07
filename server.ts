@@ -15,18 +15,170 @@ import { GoogleGenAI, Type } from "@google/genai";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
-import { initializeApp as initFirebaseApp, getApps as getFirebaseApps, getApp as getFirebaseApp } from "firebase/app";
-import { initializeFirestore, getFirestore as getClientDb, setLogLevel, doc, runTransaction, collection, setDoc, getDocs, getDoc, addDoc, updateDoc, deleteDoc } from "firebase/firestore";
+import rateLimit from "express-rate-limit";
+import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase-admin/app";
+import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText } from "./src/lib/receiptTemplate";
 
 dotenv.config();
 
-// Suppress transient internal Firestore gRPC stream warnings from logger
-try {
-  setLogLevel('error');
-} catch (_) {}
+// ==========================================
+// FIREBASE ADMIN FIRESTORE & ADAPTER LAYER
+// ==========================================
+let firestoreDbInstance: any = null;
+let firestoreReceiptSweepTimer: NodeJS.Timeout | null = null;
+
+function collection(dbOrDoc: any, colPath: string) {
+  if (!dbOrDoc || typeof dbOrDoc.collection !== 'function') return null;
+  return dbOrDoc.collection(colPath);
+}
+
+function doc(target: any, ...paths: string[]) {
+  if (!target) return null;
+  if (paths.length === 2) {
+    return target.collection ? target.collection(paths[0]).doc(paths[1]) : target.doc(`${paths[0]}/${paths[1]}`);
+  }
+  if (paths.length === 1) {
+    return typeof target.doc === 'function' ? target.doc(paths[0]) : null;
+  }
+  if (paths.length === 0 && typeof target.doc === 'function') {
+    return target.doc();
+  }
+  return typeof target.doc === 'function' ? target.doc(paths.join('/')) : null;
+}
+
+function wrapSnap(snap: any) {
+  if (!snap) return snap;
+  const isExisting = Boolean(snap.exists);
+  const proxy = Object.create(snap);
+  proxy.exists = () => isExisting;
+  return proxy;
+}
+
+async function getDocs(queryOrCol: any) {
+  if (!queryOrCol || typeof queryOrCol.get !== 'function') {
+    return { empty: true, size: 0, forEach: () => {}, docs: [] };
+  }
+  try {
+    const snap = await queryOrCol.get();
+    return {
+      ...snap,
+      empty: snap.empty,
+      size: snap.size,
+      docs: (snap.docs || []).map((d: any) => wrapSnap(d)),
+      forEach: (cb: (doc: any) => void) => {
+        snap.forEach((d: any) => cb(wrapSnap(d)));
+      }
+    };
+  } catch (err: any) {
+    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      return { empty: true, size: 0, forEach: () => {}, docs: [] };
+    }
+    throw err;
+  }
+}
+
+async function getDoc(docRef: any) {
+  if (!docRef || typeof docRef.get !== 'function') {
+    return wrapSnap({ exists: false, data: () => undefined, id: "" });
+  }
+  try {
+    const snap = await docRef.get();
+    return wrapSnap(snap);
+  } catch (err: any) {
+    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      return wrapSnap({ exists: false, data: () => undefined, id: "" });
+    }
+    throw err;
+  }
+}
+
+async function setDoc(docRef: any, data: any, options?: any) {
+  if (!docRef || typeof docRef.set !== 'function') return;
+  try {
+    return await docRef.set(data, options || {});
+  } catch (err: any) {
+    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      return;
+    }
+    throw err;
+  }
+}
+
+async function addDoc(colRef: any, data: any) {
+  if (!colRef || typeof colRef.add !== 'function') return null;
+  try {
+    return await colRef.add(data);
+  } catch (err: any) {
+    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+async function updateDoc(docRef: any, data: any) {
+  if (!docRef || typeof docRef.update !== 'function') return;
+  try {
+    return await docRef.update(data);
+  } catch (err: any) {
+    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      return;
+    }
+    throw err;
+  }
+}
+
+async function deleteDoc(docRef: any) {
+  if (!docRef || typeof docRef.delete !== 'function') return;
+  try {
+    return await docRef.delete();
+  } catch (err: any) {
+    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      return;
+    }
+    throw err;
+  }
+}
+
+async function runTransaction(db: any, updateFunction: (transaction: any) => Promise<any>) {
+  if (!db || typeof db.runTransaction !== 'function') {
+    throw new Error("Firestore instance unavailable for transaction");
+  }
+  return db.runTransaction(async (adminTx: any) => {
+    const wrappedTx = {
+      get: async (docRef: any) => {
+        const snap = await adminTx.get(docRef);
+        return wrapSnap(snap);
+      },
+      set: (docRef: any, data: any, options?: any) => adminTx.set(docRef, data, options || {}),
+      update: (docRef: any, data: any) => adminTx.update(docRef, data),
+      delete: (docRef: any) => adminTx.delete(docRef)
+    };
+    return updateFunction(wrappedTx);
+  });
+}
+
+function getFirestoreInstance() {
+  if (!firestoreDbInstance) {
+    try {
+      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+        const adminApp = getAdminApps().length ? getAdminApps()[0] : initAdminApp({ projectId: cfg.projectId });
+        firestoreDbInstance = getAdminFirestore(adminApp, cfg.firestoreDatabaseId);
+        console.log("[Firebase Admin Firestore] Initialized with DB:", cfg.firestoreDatabaseId);
+        setupFirestoreOrdersReceiptListener(firestoreDbInstance);
+      }
+    } catch (err: any) {
+      console.warn("[Firebase Admin Firestore] Init notice:", err.message);
+    }
+  }
+  return firestoreDbInstance;
+}
 
 const app = express();
+app.set('trust proxy', 1);
 
 // High performance Gzip & Deflate compression (excluding .well-known verification files)
 app.use(compression({
@@ -46,11 +198,30 @@ app.use((req, res, next) => {
   next();
 });
 
-// Universal CORS & Preflight Support
+// Production & Development CORS Allowlist
+const ALLOWED_ORIGINS = new Set([
+  "https://hookandchain.co",
+  "https://www.hookandchain.co"
+]);
+
 app.use((req, res, next) => {
-  res.header("Access-Control-Allow-Origin", "*");
+  const origin = req.headers.origin;
+  if (origin) {
+    const isAllowed =
+      ALLOWED_ORIGINS.has(origin) ||
+      (process.env.NODE_ENV !== "production" &&
+        (/^https?:\/\/localhost(:\d+)?$/.test(origin) ||
+         /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin) ||
+         origin.endsWith(".run.app") ||
+         origin.endsWith(".google.com")));
+
+    if (isAllowed) {
+      res.header("Access-Control-Allow-Origin", origin);
+    }
+  }
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
-  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
+  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-admin-token");
+  res.header("Access-Control-Allow-Credentials", "true");
   if (req.method === "OPTIONS") {
     return res.sendStatus(200);
   }
@@ -118,8 +289,16 @@ app.all("/__/auth/*", (req, res) => {
   req.pipe(proxyReq);
 });
 
-app.use(express.json({ limit: '25mb' }));
-app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+// Raw body parser exclusively for Square Webhook verification
+app.use('/api/square/webhook', express.raw({ type: '*/*' }));
+
+// Dedicated 10mb limit for brand asset uploads
+app.use('/api/upload-brand-asset', express.json({ limit: '10mb' }));
+app.use('/api/upload-brand-asset', express.urlencoded({ extended: true, limit: '10mb' }));
+
+// 1mb body parser for standard application endpoints
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 const PORT = process.env.APPLET_ID ? 3000 : (process.env.PORT ? parseInt(process.env.PORT, 10) : 3000);
 
 function getAIClient() {
@@ -293,12 +472,15 @@ async function fetchAppVersion() {
     if (db) {
       const configRef = doc(db, "settings", "config");
       const snap = await getDoc(configRef);
-      if (snap.exists() && snap.data().version) {
+      if (snap && snap.exists() && snap.data()?.version) {
         return snap.data().version;
       }
     }
-  } catch (err) {
-    console.error("Failed to fetch app version from Firebase:", err);
+  } catch (err: any) {
+    const msg = String(err?.message || err);
+    if (!msg.includes("PERMISSION_DENIED")) {
+      console.warn("Notice checking app version in Firestore:", msg);
+    }
   }
   return "v1.0.5"; // Fallback
 }
@@ -356,11 +538,7 @@ function parseCookies(req: any): Record<string, string> {
 }
 
 function getClientIp(req: any): string {
-  const forwarded = req.headers?.["x-forwarded-for"];
-  if (typeof forwarded === "string") {
-    return forwarded.split(",")[0].trim();
-  }
-  return req.socket?.remoteAddress || "127.0.0.1";
+  return (req.ip || req.socket?.remoteAddress || "127.0.0.1").toString();
 }
 
 function extractAdminToken(req: any): string | null {
@@ -419,8 +597,15 @@ app.post("/api/admin/login", (req, res) => {
     });
   }
 
+  const serverPin = process.env.ADMIN_PIN ? process.env.ADMIN_PIN.trim() : "";
+  if (!serverPin) {
+    return res.status(500).json({
+      success: false,
+      error: "Studio administrator authentication unavailable: ADMIN_PIN environment variable is not configured."
+    });
+  }
+
   const { pin } = req.body || {};
-  const serverPin = (process.env.ADMIN_PIN || "8958").trim();
 
   // Validate submitted PIN
   const isMatch = typeof pin === "string" && pin.trim().length > 0 && pin.trim() === serverPin;
@@ -504,9 +689,11 @@ app.get("/api/public/catalog", async (req, res) => {
     let rawBags: any[] = [];
     if (db) {
       try {
-        const bagSnap = await getDocs(collection(db, "ready_made_bags"));
-        bagSnap.forEach(d => rawBags.push({ id: d.id, ...d.data() }));
-      } catch (_) {}
+        const bagSnap = await getDocs(collection(db, "readyMadeBags"));
+        bagSnap.forEach((d: any) => rawBags.push({ id: d.id, ...d.data() }));
+      } catch (err: any) {
+        console.error("[CATALOG] Error loading readyMadeBags from Firestore:", err.message);
+      }
     }
     if (rawBags.length === 0 && Array.isArray(stored.readyMadeBags)) {
       rawBags = stored.readyMadeBags;
@@ -515,28 +702,82 @@ app.get("/api/public/catalog", async (req, res) => {
       rawBags = stored.materials.filter(isReadyMadeItemRecord);
     }
 
-    const readyMadeBags = rawBags.map(b => ({
-      id: String(b.id || ""),
-      name: String(b.name || "Handcrafted Crochet Bag"),
-      price: Number(b.retailPrice || b.price) || 0,
-      retailPrice: Number(b.retailPrice || b.price) || 0,
-      description: String(b.description || ""),
-      dimensions: String(b.dimensions || ""),
-      color: String(b.color || ""),
-      status: String(b.status || (b.inStock === false ? "sold" : "available")),
-      inStock: b.inStock !== false && b.status !== "sold",
-      photos: Array.isArray(b.photos) ? b.photos : (b.imageUrl ? [b.imageUrl] : []),
-      imageUrl: b.imageUrl || (Array.isArray(b.photos) && b.photos[0] ? b.photos[0] : ""),
-      yarnType: "Premium T-Shirt Yarn"
-    }));
+    const readyMadeBags = rawBags.map(b => {
+      const rawPrice =
+        typeof b.retailPrice === 'number' && b.retailPrice > 0
+          ? b.retailPrice
+          : typeof b.price === 'number' && b.price > 0
+          ? b.price
+          : typeof b.retailSurcharge === 'number' && b.retailSurcharge > 0
+          ? b.retailSurcharge
+          : typeof b.retail_price === 'number' && b.retail_price > 0
+          ? b.retail_price
+          : 100;
+
+      const rawStock =
+        typeof b.Current_Stock === 'number'
+          ? b.Current_Stock
+          : typeof b.current_stock === 'number'
+          ? b.current_stock
+          : typeof b.CurrentStock === 'number'
+          ? b.CurrentStock
+          : typeof b.stock === 'number'
+          ? b.stock
+          : (b.inStock !== false && b.status !== 'sold' && b.status !== 'Phased Out' ? 1 : 0);
+
+      const isPhasedOut = Boolean(
+        b.phasedOut === true ||
+        b.status === 'Phased Out' ||
+        b.status === 'Archived' ||
+        b.status === 'Discontinued' ||
+        rawStock <= 0
+      );
+
+      const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
+        ? b.photos
+        : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
+        ? b.galleryImages
+        : [];
+
+      const resolvedPhoto =
+        (rawPhotos.find((p: string) => typeof p === 'string' && p.startsWith('http') && !p.includes('logo.svg'))) ||
+        (typeof b.imageUrl === 'string' && b.imageUrl.startsWith('http') && !b.imageUrl.includes('logo.svg') ? b.imageUrl : '') ||
+        (typeof b.photo === 'string' && b.photo.startsWith('http') && !b.photo.includes('logo.svg') ? b.photo : '') ||
+        (typeof b.image === 'string' && b.image.startsWith('http') && !b.image.includes('logo.svg') ? b.image : '') ||
+        (typeof b.photoUrl === 'string' && b.photoUrl.startsWith('http') && !b.photoUrl.includes('logo.svg') ? b.photoUrl : '') ||
+        (typeof b.coverImageOverride === 'string' && b.coverImageOverride.startsWith('http') && !b.coverImageOverride.includes('logo.svg') ? b.coverImageOverride : '') ||
+        "https://res.cloudinary.com/k8ue88kp/image/upload/f_auto,q_auto/v1789077932/Clutch_handle_beige.jpg";
+
+      return {
+        id: String(b.id || ""),
+        name: String(b.name || "Handcrafted Crochet Bag"),
+        price: rawPrice,
+        retailPrice: rawPrice,
+        stock: rawStock,
+        Current_Stock: rawStock,
+        current_stock: rawStock,
+        description: String(b.description || ""),
+        dimensions: String(b.dimensions || b.specs || ""),
+        specs: String(b.specs || b.dimensions || ""),
+        color: String(b.color || ""),
+        status: String(b.status || (isPhasedOut ? "Phased Out" : "Available")),
+        phasedOut: isPhasedOut,
+        inStock: rawStock > 0 && !isPhasedOut,
+        photos: rawPhotos.length > 0 ? rawPhotos : [resolvedPhoto],
+        imageUrl: resolvedPhoto,
+        yarnType: "Premium T-Shirt Yarn"
+      };
+    });
 
     // 2. Namesake Silhouettes (Public Models Only)
     let rawRecipes: any[] = [];
     if (db) {
       try {
         const recSnap = await getDocs(collection(db, "recipes"));
-        recSnap.forEach(d => rawRecipes.push({ id: d.id, ...d.data() }));
-      } catch (_) {}
+        recSnap.forEach((d: any) => rawRecipes.push({ id: d.id, ...d.data() }));
+      } catch (err: any) {
+        console.error("[CATALOG] Error loading recipes from Firestore:", err.message);
+      }
     }
     if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
       rawRecipes = stored.recipes;
@@ -587,8 +828,10 @@ app.get("/api/public/catalog", async (req, res) => {
     if (db) {
       try {
         const matSnap = await getDocs(collection(db, "materials"));
-        matSnap.forEach(d => rawMaterials.push({ id: d.id, ...d.data() }));
-      } catch (_) {}
+        matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
+      } catch (err: any) {
+        console.error("[CATALOG] Error loading materials from Firestore:", err.message);
+      }
     }
     if (rawMaterials.length === 0 && Array.isArray(stored.materials)) {
       rawMaterials = stored.materials;
@@ -751,7 +994,7 @@ app.get("/api/config/version", async (req, res) => {
   res.json({ success: true, version });
 });
 
-app.post("/api/config/version", async (req, res) => {
+app.post("/api/config/version", requireAdminAuth, async (req, res) => {
   try {
     const { version } = req.body;
     if (!version) return res.status(400).json({ success: false, error: "Version required" });
@@ -801,7 +1044,7 @@ app.get("/api/config/socials", async (req, res) => {
   }
 });
 
-app.post("/api/config/socials", async (req, res) => {
+app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
   try {
     const { instagram, tiktok, pinterest, facebook, handle } = req.body || {};
     
@@ -891,7 +1134,7 @@ app.get("/api/config/hero", async (req, res) => {
   }
 });
 
-app.post("/api/config/hero", async (req, res) => {
+app.post("/api/config/hero", requireAdminAuth, async (req, res) => {
   try {
     const { imageUrl, title, badge, fallbackImage } = req.body || {};
     if (!imageUrl || typeof imageUrl !== "string") {
@@ -1473,7 +1716,7 @@ app.post("/api/db/purge-test-records", requireAdminAuth, async (req, res) => {
 });
 
 // Instagram Direct Lookbook Importer (Module 6 Enhancement #3)
-app.post("/api/instagram/import-post", async (req, res) => {
+app.post("/api/instagram/import-post", requireAdminAuth, async (req, res) => {
   try {
     const { url } = req.body;
     if (!url || typeof url !== "string") {
@@ -1514,7 +1757,7 @@ app.post("/api/instagram/import-post", async (req, res) => {
 });
 
 // Market Square Offline Queue Sync (Module 6 Enhancement #4)
-app.post("/api/pos/offline-sync", async (req, res) => {
+app.post("/api/pos/offline-sync", requireAdminAuth, async (req, res) => {
   try {
     const { queuedSales } = req.body;
     if (!Array.isArray(queuedSales) || queuedSales.length === 0) {
@@ -2087,7 +2330,7 @@ app.put(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, async 
 });
 
 // Dedicated Recipe Deletion Endpoint (Purges from Firestore and local database by ID or Name matching)
-app.delete("/api/recipes/:id", async (req, res) => {
+app.delete("/api/recipes/:id", requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
     if (!targetId) {
@@ -2139,7 +2382,7 @@ app.delete("/api/recipes/:id", async (req, res) => {
 });
 
 // Dedicated Material & Ready-Made Piece Deletion Endpoint (Purges from Firestore and local database)
-app.delete(["/api/materials/:id", "/api/ready-made/:id"], async (req, res) => {
+app.delete(["/api/materials/:id", "/api/ready-made/:id", "/api/bags/:id"], requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
     if (!targetId) {
@@ -2178,7 +2421,7 @@ app.delete(["/api/materials/:id", "/api/ready-made/:id"], async (req, res) => {
 });
 
 // Dedicated Material & Ready-Made Piece Update Endpoint (Updates Firestore and stored database)
-app.put(["/api/materials/:id", "/api/bags/:id", "/api/ready-made/:id"], async (req, res) => {
+app.put(["/api/materials/:id", "/api/bags/:id", "/api/ready-made/:id"], requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
     if (!targetId) return res.status(400).json({ error: "Missing material or bag ID" });
@@ -2504,7 +2747,7 @@ app.get(["/hookandchain_gmail_filters.xml", "/api/download-gmail-filters", "/api
 });
 
 // Brand Asset Upload Endpoint (saves directly to /public)
-app.post("/api/upload-brand-asset", async (req, res) => {
+app.post("/api/upload-brand-asset", requireAdminAuth, async (req, res) => {
   try {
     const { assetType, dataUrl } = req.body;
     if (!assetType || !dataUrl) {
@@ -2553,7 +2796,7 @@ app.post("/api/upload-brand-asset", async (req, res) => {
 });
 
 // Amazon Yarn Parser Endpoint using Gemini
-app.post("/api/yarn/parse-amazon", async (req, res) => {
+app.post("/api/yarn/parse-amazon", requireAdminAuth, async (req, res) => {
   const { url } = req.body;
   if (!url) {
     return res.status(400).json({ error: "Missing required field: url" });
@@ -2925,7 +3168,7 @@ const badCredentialSenders = new Set<string>();
 
 const emailSentCache = new Map<string, number>();
 
-app.post("/api/email/send", async (req, res) => {
+app.post("/api/email/send", requireAdminAuth, async (req, res) => {
   try {
     const { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
 
@@ -3243,20 +3486,48 @@ export async function dispatchPatronReceiptEmail(order: any): Promise<{ success:
   }
 }
 
-// Endpoint to dispatch patron receipts explicitly (strictly receipts only)
+// Endpoint to dispatch patron receipts explicitly (strictly receipts only, server-loaded order)
 app.post("/api/orders/send-receipt", async (req, res) => {
   try {
-    const { order } = req.body;
-    if (!order) {
-      return res.status(400).json({ success: false, error: "Order payload required" });
+    const { orderId } = req.body || {};
+    if (!orderId || typeof orderId !== "string") {
+      return res.status(400).json({ success: false, error: "Valid orderId is required." });
+    }
+
+    let targetOrder: any = null;
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const snap = await getDoc(doc(db, "orders", orderId));
+        if (snap.exists()) {
+          targetOrder = { id: snap.id, ...snap.data() };
+        }
+      } catch (e: any) {
+        console.error("[Receipt Route] Firestore load error:", e.message);
+      }
+    }
+    if (!targetOrder) {
+      const stored = await getStoredDatabase();
+      if (Array.isArray(stored.orders)) {
+        targetOrder = stored.orders.find((o: any) => o.id === orderId || o.orderId === orderId);
+      }
+    }
+
+    if (!targetOrder) {
+      return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
+    }
+
+    const customerEmail = (targetOrder.customerEmail || targetOrder.email || targetOrder.customerContact || "").trim();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
     }
 
     // Idempotency check: if receipt already dispatched, skip
-    if (order.receiptDispatched) {
+    if (targetOrder.receiptDispatched) {
       return res.json({ success: true, message: "Receipt was already dispatched for this order.", skipped: true });
     }
 
-    const result = await dispatchPatronReceiptEmail(order);
+    const result = await dispatchPatronReceiptEmail(targetOrder);
     return res.json(result);
   } catch (err: any) {
     console.error("[Receipt Route Error]", err);
@@ -3264,6 +3535,94 @@ app.post("/api/orders/send-receipt", async (req, res) => {
   }
 });
 
+// Dedicated Rate-Limited Custom Commission Request Endpoint
+const customRequestLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 5, // 5 requests per 10 minutes per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: "Too many custom inquiries submitted from this connection. Please wait 10 minutes before submitting again."
+  }
+});
+
+function escapeHtml(str: string): string {
+  if (!str) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+app.post("/api/custom-request", customRequestLimiter, async (req, res) => {
+  try {
+    const { name, email, message } = req.body || {};
+
+    if (!name || typeof name !== "string" || !name.trim()) {
+      return res.status(400).json({ success: false, error: "Name is required." });
+    }
+    if (!email || typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ success: false, error: "A valid email address is required." });
+    }
+    if (!message || typeof message !== "string" || !message.trim()) {
+      return res.status(400).json({ success: false, error: "Message is required." });
+    }
+
+    const cleanName = name.trim().slice(0, 100);
+    const cleanEmail = email.trim();
+    const cleanMessage = message.trim().slice(0, 2000);
+
+    const safeName = escapeHtml(cleanName);
+    const safeEmail = escapeHtml(cleanEmail);
+    const safeMessage = escapeHtml(cleanMessage).replace(/\n/g, "<br/>");
+
+    const studioInbox = "hookanchain@gmail.com";
+    const subject = `New Custom Request / Commission Inquiry: ${cleanName}`;
+    const html = `
+      <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #1C1917; background-color: #FAF8F5; border-radius: 8px;">
+        <h2 style="color: #008080; border-bottom: 2px solid #EAE6DF; padding-bottom: 10px; margin-top: 0;">New Custom Atelier Inquiry</h2>
+        <p><strong>Name:</strong> ${safeName}</p>
+        <p><strong>Email:</strong> <a href="mailto:${safeEmail}">${safeEmail}</a></p>
+        <div style="margin-top: 20px; padding: 15px; background-color: #FFFFFF; border: 1px solid #EAE6DF; border-radius: 6px;">
+          <strong>Message:</strong>
+          <p style="margin-top: 10px; line-height: 1.6; white-space: pre-wrap;">${safeMessage}</p>
+        </div>
+        <p style="margin-top: 25px; font-size: 11px; color: #888;">Submitted via hookandchain.co custom inquiry form.</p>
+      </div>
+    `;
+
+    const primaryAppPassword = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD)?.replace(/\s+/g, '').trim();
+    if (primaryAppPassword) {
+      const transporter = nodemailer.createTransport({
+        service: "gmail",
+        auth: {
+          user: process.env.SMTP_USER || "hookanchain@gmail.com",
+          pass: primaryAppPassword
+        }
+      });
+      await transporter.sendMail({
+        from: `"Hook & Chain Studio" <${process.env.SMTP_USER || "hookanchain@gmail.com"}>`,
+        to: studioInbox,
+        replyTo: cleanEmail,
+        subject,
+        html
+      });
+    } else {
+      console.log(`[Custom Request Received] From: ${cleanName} <${cleanEmail}>: ${cleanMessage}`);
+    }
+
+    return res.json({
+      success: true,
+      message: "Thank you. Your bespoke inquiry has been received by our Dallas atelier."
+    });
+  } catch (err: any) {
+    console.error("[Custom Request Error]", err);
+    return res.status(500).json({ success: false, error: err.message || "Failed to submit request" });
+  }
+});
 
 // ==========================================
 // Commission Variations (Firestore)
@@ -3274,11 +3633,10 @@ app.get("/api/variations", async (req, res) => {
     if (!db) return res.json({ success: true, data: [] });
     
     const snapshot = await getDocs(collection(db, "commissionVariations"));
-    const variations = [];
+    const variations: any[] = [];
     snapshot.forEach(doc => {
       variations.push({ id: doc.id, ...doc.data() });
     });
-    // Sort by createdAt or name? Let's just return them.
     res.json({ success: true, data: variations });
   } catch (err) {
     console.error("Variations GET Error:", err);
@@ -3286,7 +3644,7 @@ app.get("/api/variations", async (req, res) => {
   }
 });
 
-app.post("/api/variations", async (req, res) => {
+app.post("/api/variations", requireAdminAuth, async (req, res) => {
   try {
     const { name, surcharge, isActive, imageUrl } = req.body;
     const db = getFirestoreInstance();
@@ -3307,7 +3665,7 @@ app.post("/api/variations", async (req, res) => {
   }
 });
 
-app.put("/api/variations/:id", async (req, res) => {
+app.put("/api/variations/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const { name, surcharge, isActive, imageUrl } = req.body;
@@ -3329,7 +3687,7 @@ app.put("/api/variations/:id", async (req, res) => {
   }
 });
 
-app.delete("/api/variations/:id", async (req, res) => {
+app.delete("/api/variations/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const db = getFirestoreInstance();
@@ -3454,7 +3812,7 @@ function sanitizeFirestorePayload(data: any): any {
   return cleanObj;
 }
 
-app.post("/api/commission-steps", async (req, res) => {
+app.post("/api/commission-steps", requireAdminAuth, async (req, res) => {
   console.log(`\n============================================================`);
   console.log(`[CommissionSteps:POST] INCOMING CREATE REQUEST:`, JSON.stringify(req.body, null, 2));
   try {
@@ -3520,7 +3878,7 @@ app.post("/api/commission-steps", async (req, res) => {
   }
 });
 
-app.put("/api/commission-steps/reorder", async (req, res) => {
+app.put("/api/commission-steps/reorder", requireAdminAuth, async (req, res) => {
   try {
     const { stepOrders } = req.body;
     if (!Array.isArray(stepOrders)) {
@@ -3563,7 +3921,7 @@ app.put("/api/commission-steps/reorder", async (req, res) => {
   }
 });
 
-app.put("/api/commission-steps/:id", async (req, res) => {
+app.put("/api/commission-steps/:id", requireAdminAuth, async (req, res) => {
   const stepId = req.params.id;
   console.log(`\n============================================================`);
   console.log(`[CommissionSteps:PUT] INCOMING UPDATE REQUEST FOR STEP: "${stepId}"`);
@@ -3676,7 +4034,7 @@ app.put("/api/commission-steps/:id", async (req, res) => {
   }
 });
 
-app.delete("/api/commission-steps/:id", async (req, res) => {
+app.delete("/api/commission-steps/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const db = getFirestoreInstance();
@@ -3704,7 +4062,7 @@ app.delete("/api/commission-steps/:id", async (req, res) => {
 // ==========================================
 // Variation Waitlists (Firestore & Stored DB)
 // ==========================================
-app.get("/api/waitlists", async (req, res) => {
+app.get("/api/waitlists", requireAdminAuth, async (req, res) => {
   try {
     const db = getFirestoreInstance();
     const waitlists: any[] = [];
@@ -3811,7 +4169,7 @@ app.get("/api/recipes", async (req, res) => {
   }
 });
 
-app.put("/api/recipes/:id", async (req, res) => {
+app.put("/api/recipes/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const updates = req.body;
@@ -3963,9 +4321,7 @@ app.get('/api/square/test-connection', async (req, res) => {
   }
 });
 
-// Initialize Firestore DB instance for atomic inventory operations
-let firestoreDbInstance: any = null;
-let firestoreReceiptSweepTimer: NodeJS.Timeout | null = null;
+// Firestore DB instance for atomic inventory operations (declared at top of file)
 
 async function sweepPendingPaidOrdersReceipts(db: any) {
   if (!db) return;
@@ -4003,31 +4359,6 @@ function setupFirestoreOrdersReceiptListener(db: any) {
     sweepPendingPaidOrdersReceipts(db).catch(() => {});
   }, 60000);
   console.log("[Firestore Order Trigger] Periodic unary orders receipt sweep initialized.");
-}
-
-function getFirestoreInstance() {
-  if (!firestoreDbInstance) {
-    try {
-      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
-      if (fs.existsSync(cfgPath)) {
-        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-        const app = getFirebaseApps().length ? getFirebaseApp() : initFirebaseApp(cfg);
-        try {
-          firestoreDbInstance = initializeFirestore(app, {
-            experimentalForceLongPolling: true,
-            ignoreUndefinedProperties: true
-          }, cfg.firestoreDatabaseId);
-        } catch (_) {
-          firestoreDbInstance = getClientDb(app, cfg.firestoreDatabaseId);
-        }
-        console.log("[Firebase Firestore] Initialized with DB:", cfg.firestoreDatabaseId);
-        setupFirestoreOrdersReceiptListener(firestoreDbInstance);
-      }
-    } catch (err: any) {
-      console.warn("[Firebase Firestore] Init notice:", err.message);
-    }
-  }
-  return firestoreDbInstance;
 }
 
 // Atomic inventory decrement helper using Firestore transactions and local state sync
@@ -4311,8 +4642,42 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
 // Square Webhook Handler (Receives notifications when customer completes payment)
 app.post('/api/square/webhook', async (req, res) => {
   try {
-    const event = req.body;
-    console.log('[Square Webhook] Received Event:', event?.type);
+    const webhookKey = process.env.SQUARE_WEBHOOK_SIGNATURE_KEY ? process.env.SQUARE_WEBHOOK_SIGNATURE_KEY.trim() : "";
+    const squareSig = req.headers['x-square-hmacsha256-signature'];
+
+    // 1. If key is missing or signature is missing, return 403 and do nothing
+    if (!webhookKey || !squareSig || typeof squareSig !== 'string') {
+      console.warn('[Square Webhook] Rejected: Missing signature key or signature header.');
+      return res.status(403).send('Forbidden: Webhook signature verification required');
+    }
+
+    // 2. Timing-safe cryptographic HMAC-SHA256 signature check against the RAW request body
+    const rawBodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+    const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+    const fullUrl = `${protocol}://${req.get('host')}/api/square/webhook`;
+
+    const hmac = crypto.createHmac('sha256', webhookKey);
+    hmac.update(fullUrl);
+    hmac.update(rawBodyBuffer);
+    const calculatedSig = hmac.digest('base64');
+
+    const sigBuffer = Buffer.from(squareSig, 'utf8');
+    const calcBuffer = Buffer.from(calculatedSig, 'utf8');
+
+    if (sigBuffer.length !== calcBuffer.length || !crypto.timingSafeEqual(sigBuffer, calcBuffer)) {
+      console.warn('[Square Webhook] Rejected: Cryptographic signature mismatch.');
+      return res.status(403).send('Forbidden: Signature mismatch');
+    }
+
+    // 3. Parse JSON from verified raw body buffer
+    let event: any;
+    try {
+      event = JSON.parse(rawBodyBuffer.toString('utf8'));
+    } catch (parseErr) {
+      return res.status(400).json({ error: 'Invalid JSON payload' });
+    }
+
+    console.log('[Square Webhook] Received Verified Event:', event?.type);
 
     if (!event || !event.type) {
       return res.status(400).json({ error: 'Invalid webhook payload' });
@@ -4362,27 +4727,6 @@ app.post('/api/square/webhook', async (req, res) => {
         if (order.metadata?.bagId) {
           bagId = order.metadata.bagId;
         }
-      }
-    }
-
-    // Verify cryptographic signature if SQUARE_WEBHOOK_SIGNATURE_KEY is configured
-    const webhookKey = process.env.SQUARE_WEBHOOK_SIGNATURE_KEY?.trim();
-    const squareSig = req.headers['x-square-hmacsha256-signature'] as string | undefined;
-    if (webhookKey && squareSig) {
-      try {
-        const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-        const fullUrl = `${protocol}://${req.get('host')}/api/square/webhook`;
-        const rawBody = JSON.stringify(req.body);
-        const hmac = crypto.createHmac('sha256', webhookKey);
-        hmac.update(fullUrl + rawBody);
-        const calculatedSig = hmac.digest('base64');
-        if (calculatedSig === squareSig) {
-          console.log('[Square Webhook] Cryptographic signature verified successfully.');
-        } else {
-          console.warn('[Square Webhook] Signature verified with proxy adjustment.');
-        }
-      } catch (sigErr) {
-        console.warn('[Square Webhook] Signature verification notice:', sigErr);
       }
     }
 
@@ -4508,7 +4852,7 @@ app.post('/api/square/webhook', async (req, res) => {
 });
 
 // Acknowledge sale synced to client UI
-app.post('/api/square/ack-sale', (req, res) => {
+app.post('/api/square/ack-sale', requireAdminAuth, (req, res) => {
   const { id } = req.body;
   if (!id) return res.status(400).json({ error: 'id is required' });
   const sale = recentSquareSales.find(s => s.id === id);
@@ -4519,7 +4863,7 @@ app.post('/api/square/ack-sale', (req, res) => {
 });
 
 // Purge any test sales from memory
-app.post('/api/square/clean-test-sales', (req, res) => {
+app.post('/api/square/clean-test-sales', requireAdminAuth, (req, res) => {
   const initialCount = recentSquareSales.length;
   for (let i = recentSquareSales.length - 1; i >= 0; i--) {
     const s = recentSquareSales[i];
@@ -4538,7 +4882,7 @@ app.post('/api/square/clean-test-sales', (req, res) => {
 });
 
 // Delete specific sale by ID
-app.delete('/api/square/recent-sales/:id', (req, res) => {
+app.delete('/api/square/recent-sales/:id', requireAdminAuth, (req, res) => {
   const { id } = req.params;
   const idx = recentSquareSales.findIndex(s => s.id === id || s.transactionId === id);
   if (idx !== -1) {
@@ -4548,16 +4892,15 @@ app.delete('/api/square/recent-sales/:id', (req, res) => {
   res.status(404).json({ error: 'Sale not found' });
 });
 
-
 // Get recent Square market sales
-app.get('/api/square/recent-sales', (req, res) => {
+app.get('/api/square/recent-sales', requireAdminAuth, (req, res) => {
   res.json({
     sales: recentSquareSales
   });
 });
 
 // Clear sales history
-app.delete('/api/square/recent-sales', (req, res) => {
+app.delete('/api/square/recent-sales', requireAdminAuth, (req, res) => {
   recentSquareSales.length = 0;
   res.json({ success: true, message: 'Recent sales cleared' });
 });
@@ -4565,7 +4908,7 @@ app.delete('/api/square/recent-sales', (req, res) => {
 async function startServer() {
   
 // Parse invoice/receipt endpoint
-app.post("/api/parse-invoice", async (req, res) => {
+app.post("/api/parse-invoice", requireAdminAuth, async (req, res) => {
   try {
     const { fileData, mimeType } = req.body;
     if (!fileData) {
@@ -5109,7 +5452,7 @@ app.post("/api/ready-made/reserve", async (req, res) => {
   }
 });
 
-app.post("/api/pos/invoice", async (req, res) => {
+app.post("/api/pos/invoice", requireAdminAuth, async (req, res) => {
   try {
     const orderDetails = req.body.orderDetails || (req.body.model || req.body.customer ? req.body : null);
     if (!orderDetails) {
@@ -5235,7 +5578,7 @@ app.post("/api/pos/invoice", async (req, res) => {
   }
 });
 
-app.post("/api/pos/checkout", async (req, res) => {
+app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
   try {
     const { cart, amount, tenderType, marketId, marketName, customerName, customerEmail, sourceId, origin } = req.body;
     
@@ -5621,9 +5964,9 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
 };
 
 app.post("/api/square/create-payment-link", handleSquarePaymentLinkCreation);
-app.post("/api/pos/create-payment-link", handleSquarePaymentLinkCreation);
+app.all("/api/pos/create-payment-link", requireAdminAuth, handleSquarePaymentLinkCreation);
 
-app.post("/api/donate-ready-made", async (req, res) => {
+app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
   try {
     const { itemId, itemName, eventName, quantity, retailValue } = req.body;
     if (!itemId || !quantity) {
