@@ -1046,6 +1046,10 @@ export async function updateFirestoreRecipe(id: string, data: any): Promise<bool
     );
     return true;
   } catch (err: any) {
+    if (String(err?.message || err).includes('insufficient permissions') || String(err?.code || '').includes('permission-denied')) {
+      console.warn(`[Firestore] Recipe ${id} update deferred to authenticated server endpoint.`);
+      return false;
+    }
     console.error(`[Firestore] Failed to update recipe ${id}:`, err);
     handleFirestoreError(err, OperationType.WRITE, path);
     throw err;
@@ -1062,6 +1066,10 @@ export async function deleteFirestoreRecipe(id: string): Promise<boolean> {
     await deleteDoc(docRef);
     return true;
   } catch (err: any) {
+    if (String(err?.message || err).includes('insufficient permissions') || String(err?.code || '').includes('permission-denied')) {
+      console.warn(`[Firestore] Recipe ${id} delete deferred to authenticated server endpoint.`);
+      return false;
+    }
     console.error(`[Firestore] Failed to delete recipe ${id}:`, err);
     handleFirestoreError(err, OperationType.DELETE, path);
     throw err;

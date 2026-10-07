@@ -341,19 +341,18 @@ export function RecipeBuilderMatrix({
       console.warn("Storage cleanup notice:", e);
     }
 
-    // Direct Firestore API hydration as 100% single source of truth
+    // Passive hydration from atelier recipes API (does not trigger mutation writes)
     fetch("/api/recipes")
       .then((res) => res.json())
       .then((data) => {
         if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-          data.data.forEach((r: any) => {
-            if (onUpdateRecipe && r.id) {
-              onUpdateRecipe(r.id, r);
-            }
-          });
+          try {
+            localStorage.setItem("hc_recipes", JSON.stringify(data.data));
+            window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: data.data }));
+          } catch (_) {}
         }
       })
-      .catch((err) => console.warn("Live Firestore recipes load notice:", err));
+      .catch((err) => console.warn("Live recipes load notice:", err));
   }, []);
 
   const [editTags, setEditTags] = useState<string[]>([]);
