@@ -1,5 +1,6 @@
 import React from "react";
 import * as ReactDOM from "react-dom/client";
+import { DEFAULT_SAM_CLUTCH_IMAGE } from "./lib/constants";
 
 export interface EditorialBrandStoryProps {
   onCommissionSilhouette?: (silhouetteName: string) => void;
@@ -26,7 +27,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
       description:
         "The cornerstone of our atelier. Sculpted with a crisp envelope fold, hidden magnetic closure, and dense ribbing designed for effortless formal carriage.",
       image: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg",
-      fallbackImage: "/Sam Clutch_beige.jpg",
+      fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE,
     },
     {
       id: "chelsea",
@@ -125,7 +126,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
                 const img = e.currentTarget;
                 if (!img.dataset.fallback) {
                   img.dataset.fallback = "true";
-                  img.src = "/Sam Clutch_beige.jpg";
+                  img.src = DEFAULT_SAM_CLUTCH_IMAGE;
                 }
               }}
             />
@@ -168,9 +169,15 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
                   <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1917]/80">
                     {item.badge}
                   </span>
-                  <span className="font-mono text-xs font-medium text-[#1C1917]/80">
-                    ${item.startingPrice.toFixed(2)}
-                  </span>
+                  {item.startingPrice > 0 ? (
+                    <span className="font-mono text-xs font-medium text-[#1C1917]/80">
+                      ${item.startingPrice.toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className="font-serif italic text-xs text-stone-500">
+                      Price coming soon
+                    </span>
+                  )}
                 </div>
                 <h3 className="font-serif text-2xl font-light text-[#1C1917] mb-2 group-hover:italic transition-all duration-500">
                   {item.title}

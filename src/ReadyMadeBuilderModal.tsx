@@ -51,8 +51,8 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
   const allBaseModels = useMemo(() => [
     { name: "Sam Clutch", label: "Sam Clutch", price: "$80", desc: "Handheld evening clutch" },
     { name: "Chelsea Regular", label: "The Chelsea", price: "$80", desc: "Flagship everyday tote" },
-    { name: "Chelsea Mini", label: "Chelsea Mini", price: "$50", desc: "Petite compact shoulder carry" },
-    { name: "Chelsea Double", label: "Chelsea Double", price: "$200", desc: "Oversized dual-yarn market carry" },
+    { name: "Chelsea Mini", label: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder carry" },
+    { name: "Chelsea Double", label: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market carry" },
     { name: "Custom Bag", label: "Custom Silhouette", price: "$85+", desc: "Bespoke one-off pattern" }
   ], []);
 
@@ -120,8 +120,8 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
     
     // Base cost heuristic matching Hook & Chain master catalog
     let base = 80;
-    if (baseModel === "Chelsea Mini") base = 50;
-    else if (baseModel === "Chelsea Double") base = 200;
+    if (baseModel === "Chelsea Mini") base = 60;
+    else if (baseModel === "Chelsea Double") base = 180;
     else if (baseModel === "Sam Clutch") base = 80;
     else if (baseModel === "Custom Bag") base = 85;
 
@@ -151,8 +151,8 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
     return { defaultSalePrice: calculatedSalePrice, cogs: cost || (base * 0.3), basePrice: base, totalSurcharges: surcharges };
   }, [baseModel, yarnId, addonIds, yarns, rawMaterials, handleType, handleYarnId]);
 
-  const currentSalePrice = Number(salePrice) || defaultSalePrice;
-  const profit = currentSalePrice - cogs;
+  const currentSalePrice = typeof salePrice === 'number' && salePrice > 0 ? salePrice : 0;
+  const profit = currentSalePrice > 0 ? currentSalePrice - cogs : 0;
   const margin = currentSalePrice > 0 ? (profit / currentSalePrice) * 100 : 0;
 
   const handleSave = () => {
@@ -162,6 +162,12 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
         const input = document.getElementById("listingTitleInput");
         if (input) input.focus();
       }, 100);
+      return;
+    }
+
+    if (salePrice === "" || Number(salePrice) <= 0) {
+      alert("Retail Price is required and must be greater than zero.");
+      setActiveStep(5);
       return;
     }
 
@@ -479,8 +485,17 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Retail Price ($)</label>
-                    <input type="number" step="any" value={salePrice} onChange={(e) => setSalePrice(e.target.value === "" ? "" : Number(e.target.value))} placeholder={defaultSalePrice.toString()} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
+                    <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Retail Price ($) *</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={1}
+                      required
+                      value={salePrice}
+                      onChange={(e) => setSalePrice(e.target.value === "" ? "" : Number(e.target.value))}
+                      placeholder="Enter Price (Required)"
+                      className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200"
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Stock Qty</label>

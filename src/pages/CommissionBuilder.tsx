@@ -7,6 +7,7 @@ import { addWaitlistEntry } from '../lib/firebase';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
+import { FALLBACK_BAG_IMAGE } from '../constants/images';
 
 declare global {
   interface Window {
@@ -77,7 +78,7 @@ const BASE_SILHOUETTES: BaseSilhouette[] = [
     specs: 'Approx. 9.5" × 5.5" • Inlaid Closure • Rigid Structural Weave',
     description: 'The cornerstone of our atelier. Sculpted with a crisp envelope fold, hidden magnetic closure, and dense ribbing designed for effortless formal carriage.',
     image: SAM_BEIGE_MASTER,
-    fallbackImage: '/Sam Clutch_beige.jpg',
+    fallbackImage: FALLBACK_BAG_IMAGE,
     variants: [
       {
         id: 'var_top_handles',
@@ -155,10 +156,63 @@ const BASE_SILHOUETTES: BaseSilhouette[] = [
       'Chelsea Mini': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
       'Chelsea Double': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg'
     },
+    galleryImages: [
+      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg'
+    ]
   },
   {
-    id: 'recipe-custom-1789791904605',
-    name: 'The Ella Bag',
+    id: 'chelsea-mini',
+    name: 'Chelsea Mini',
+    badge: 'Petite Shoulder Carry',
+    price: 60,
+    specs: 'Approx. 8" × 7" • Compact Shoulder Drape • Daily Essentials',
+    description: 'A compact, lightweight interpretation of our flagship Chelsea. Perfect for phone, keys, and lip balm with calibrated structure.',
+    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
+    fallbackImage: '/chelsea_leopard_bag.jpg',
+    variants: [
+      {
+        id: 'var_chelsea_mini',
+        name: 'Chelsea Mini',
+        retailPrice: 60,
+        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
+        isDefault: true
+      }
+    ],
+    variationPhotos: {
+      'Chelsea Mini': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg'
+    },
+    galleryImages: [
+      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg'
+    ]
+  },
+  {
+    id: 'chelsea-double',
+    name: 'Chelsea Double',
+    badge: 'Oversized Market Carry',
+    price: 180,
+    specs: 'Approx. 14" × 12" • Heavy-Duty Market Carry • Dual-Yarn Architecture',
+    description: 'An expansive, double-capacity market tote crocheted with two strands of premium T-shirt yarn held together for ultra-durable structure.',
+    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
+    fallbackImage: '/chelsea_leopard_bag.jpg',
+    variants: [
+      {
+        id: 'var_chelsea_double',
+        name: 'Chelsea Double',
+        retailPrice: 180,
+        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
+        isDefault: true
+      }
+    ],
+    variationPhotos: {
+      'Chelsea Double': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg'
+    },
+    galleryImages: [
+      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg'
+    ]
+  },
+  {
+    id: 'ella-b',
+    name: 'Ella B',
     badge: 'Artisan Studio',
     price: 80,
     specs: 'Approx. 11" × 9" • Structured Base • Everyday Shoulder Carry',
@@ -613,7 +667,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
   const isSam = lower.includes('clutch') || lower.includes('sam');
   const isChelsea = lower.includes('chelsea');
 
-  let defaultPhoto = '/Sam Clutch_beige.jpg';
+  let defaultPhoto = FALLBACK_BAG_IMAGE;
   if (isSam) {
     defaultPhoto = SAM_BEIGE_MASTER;
   } else if (isChelsea) {
@@ -706,7 +760,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
     specs: r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
     description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
     image: String(photo),
-    fallbackImage: rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : '/Sam Clutch_beige.jpg',
+    fallbackImage: rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : FALLBACK_BAG_IMAGE,
     galleryImages: gallery,
     variants,
     variationPhotos
@@ -715,7 +769,42 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
 
 function buildSilhouettesFromLiveRecipes(recipes: any[]): BaseSilhouette[] {
   const live = recipes.filter(isLiveBagRecipe);
-  return live.map(convertRecipeToSilhouette);
+  const silhouettes = live.map(convertRecipeToSilhouette);
+
+  // Ensure Chelsea Mini (from $60) and Chelsea Double (from $180) are available choices next to Chelsea ($80)
+  const miniModel = BASE_SILHOUETTES.find(s => s.id === 'chelsea-mini');
+  const doubleModel = BASE_SILHOUETTES.find(s => s.id === 'chelsea-double');
+
+  const hasMini = silhouettes.some(s => s.name.toLowerCase().includes('chelsea mini') || s.id === 'chelsea-mini');
+  const hasDouble = silhouettes.some(s => s.name.toLowerCase().includes('chelsea double') || s.id === 'chelsea-double');
+  const chelseaIndex = silhouettes.findIndex(s => s.name.toLowerCase().includes('chelsea') && !s.name.toLowerCase().includes('mini') && !s.name.toLowerCase().includes('double'));
+
+  if (!hasMini && miniModel) {
+    if (chelseaIndex !== -1) {
+      silhouettes.splice(chelseaIndex + 1, 0, miniModel);
+    } else {
+      silhouettes.push(miniModel);
+    }
+  }
+  if (!hasDouble && doubleModel) {
+    const insertIdx = silhouettes.findIndex(s => s.id === 'chelsea-mini' || s.name.toLowerCase().includes('chelsea mini'));
+    if (insertIdx !== -1) {
+      silhouettes.splice(insertIdx + 1, 0, doubleModel);
+    } else if (chelseaIndex !== -1) {
+      silhouettes.splice(chelseaIndex + 1, 0, doubleModel);
+    } else {
+      silhouettes.push(doubleModel);
+    }
+  }
+
+  // Ensure Ella B is always available as a custom style in the commission builder
+  const ellaModel = BASE_SILHOUETTES.find(s => s.id === 'ella-b' || s.name.toLowerCase().includes('ella'));
+  const hasElla = silhouettes.some(s => s.name.toLowerCase().includes('ella') || s.id.includes('ella'));
+  if (!hasElla && ellaModel) {
+    silhouettes.push(ellaModel);
+  }
+
+  return silhouettes;
 }
 
 export default function CommissionBuilder({ initialModelName }: CommissionBuilderProps = {}) {
@@ -777,10 +866,35 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     fetch(`/api/public/catalog?_t=${Date.now()}`, { cache: "no-store" })
       .then(res => res.json())
       .then(data => {
+        const adminPrices = data.data?.pricing || data.data?.startingPricing;
         if (data.success && Array.isArray(data.data?.silhouettes) && data.data.silhouettes.length > 0) {
           handleRecipeList(data.data.silhouettes);
         } else if (data.success && Array.isArray(data.data)) {
           handleRecipeList(data.data);
+        }
+        if (adminPrices) {
+          setAvailableSilhouettes(prev => prev.map(s => {
+            const low = s.name.toLowerCase();
+            let newPrice = s.price;
+            if (low.includes('mini')) newPrice = Number(adminPrices.chelseaMini) || s.price;
+            else if (low.includes('double')) newPrice = Number(adminPrices.chelseaDouble) || s.price;
+            else if (low.includes('clutch')) newPrice = Number(adminPrices.samClutch) || s.price;
+            else if (low.includes('ella')) newPrice = Number(adminPrices.ellaB) || s.price;
+            else if (low.includes('chelsea')) newPrice = Number(adminPrices.chelsea) || s.price;
+
+            const updatedVariants = s.variants ? s.variants.map(v => {
+              const vLow = v.name.toLowerCase();
+              let vp = v.retailPrice;
+              if (vLow.includes('mini')) vp = Number(adminPrices.chelseaMini) || v.retailPrice;
+              else if (vLow.includes('double')) vp = Number(adminPrices.chelseaDouble) || v.retailPrice;
+              else if (vLow.includes('ella') || low.includes('ella')) vp = Number(adminPrices.ellaB) || v.retailPrice;
+              else if (vLow.includes('clutch') || vLow === 'standard' || vLow.includes('pouch')) vp = Number(adminPrices.samClutch) || v.retailPrice;
+              else if (vLow.includes('chelsea')) vp = Number(adminPrices.chelsea) || v.retailPrice;
+              return { ...v, retailPrice: vp };
+            }) : s.variants;
+
+            return { ...s, price: newPrice, variants: updatedVariants };
+          }));
         }
       })
       .catch(err => console.warn("Could not load dynamic recipes in CommissionBuilder:", err));
@@ -818,7 +932,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         const id = m.id.toLowerCase();
         return n === clean || id === clean ||
           (clean.includes('clutch') && (id.includes('clutch') || n.includes('clutch'))) ||
-          (clean.includes('chelsea') && (id.includes('chelsea') || n.includes('chelsea')));
+          (clean.includes('chelsea') && (id.includes('chelsea') || n.includes('chelsea'))) ||
+          (clean.includes('ella') && (id.includes('ella') || n.includes('ella')));
       });
       if (found) return found;
     }
@@ -1762,9 +1877,15 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <h3 className="font-serif text-xl sm:text-2xl font-light text-[#1C1917] leading-tight">
                       {variant.name}
                     </h3>
-                    <span className="font-mono text-sm font-semibold text-[#1C1917] bg-[#FAF8F5] px-2.5 py-1 rounded-lg border border-[#1C1917]/15 shrink-0 whitespace-nowrap">
-                      ${variant.retailPrice.toFixed(2)}
-                    </span>
+                    {typeof variant.retailPrice === 'number' && variant.retailPrice > 0 ? (
+                      <span className="font-mono text-sm font-semibold text-[#1C1917] bg-[#FAF8F5] px-2.5 py-1 rounded-lg border border-[#1C1917]/15 shrink-0 whitespace-nowrap">
+                        ${variant.retailPrice.toFixed(2)}
+                      </span>
+                    ) : (
+                      <span className="font-serif italic text-xs text-stone-500 bg-[#FAF8F5] px-2 py-0.5 rounded border border-[#1C1917]/15 shrink-0 whitespace-nowrap">
+                        Price coming soon
+                      </span>
+                    )}
                   </div>
 
                   {/* Render custom description only if authored in recipe builder */}
@@ -2827,25 +2948,29 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             ) : (
               <div className="space-y-6">
                 
-                {/* Step Progress Tracker */}
-                <div className="flex items-center gap-2.5 overflow-x-auto pb-2 border-b border-[#1C1917]/15 text-xs uppercase tracking-[0.15em] text-[#1C1917]/70 whitespace-nowrap scrollbar-none font-medium">
+                {/* Step Progress Tracker: Wraps and scrolls on mobile so all 5 steps can be reached and labels are never cut off */}
+                <nav
+                  aria-label="Commission Progress"
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 sm:gap-2.5 overflow-x-auto pb-2.5 border-b border-[#1C1917]/15 text-xs uppercase tracking-[0.12em] text-[#1C1917]/75 font-medium -mx-1 px-1 touch-pan-x"
+                >
                   {stepList.map((st, idx) => (
                     <React.Fragment key={st.stepIndex}>
-                      {idx > 0 && <span className="shrink-0 text-[#1C1917]/30">&bull;</span>}
+                      {idx > 0 && <span className="hidden sm:inline shrink-0 text-[#1C1917]/30 select-none">&bull;</span>}
                       <button
                         type="button"
                         onClick={() => setCurrentStepIndex(st.stepIndex)}
-                        className={`shrink-0 cursor-pointer transition-colors pb-0.5 ${
+                        className={`inline-flex items-center gap-1.5 py-1 px-2.5 rounded-lg sm:rounded-none sm:p-0 sm:pb-0.5 text-xs transition-all cursor-pointer shrink-0 min-h-[36px] sm:min-h-0 whitespace-nowrap ${
                           currentStepIndex === st.stepIndex
-                            ? 'text-[#1C1917] font-bold border-b-2 border-[#1C1917]'
-                            : 'hover:text-[#1C1917]'
+                            ? 'bg-[#1C1917] text-white sm:bg-transparent sm:text-[#1C1917] font-bold sm:border-b-2 sm:border-[#1C1917] shadow-2xs sm:shadow-none'
+                            : 'bg-stone-100 sm:bg-transparent text-[#1C1917]/75 hover:text-[#1C1917] hover:bg-stone-200 sm:hover:bg-transparent'
                         }`}
+                        aria-current={currentStepIndex === st.stepIndex ? 'step' : undefined}
                       >
-                        {st.shortTitle}
+                        <span>{st.shortTitle}</span>
                       </button>
                     </React.Fragment>
                   ))}
-                </div>
+                </nav>
 
                 {/* PHASE 0: Base Model Selection */}
                 <div id="step-0" className={currentStepIndex === 0 ? 'block' : 'hidden'}>
@@ -2865,15 +2990,21 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
                       {sortedSilhouettes.map((model) => {
                         const isSelected = selectedModel.id === model.id;
+                        const hasPrice = typeof model.price === 'number' && model.price > 0;
                         return (
                           <button
                             key={model.id}
                             type="button"
-                            onClick={() => handleModelSelect(model)}
-                            className={`text-left p-6 sm:p-8 border rounded-2xl transition-all duration-300 flex flex-col justify-between h-auto min-h-[220px] min-w-[44px] bg-white cursor-pointer ${
-                              isSelected
-                                ? 'border-[#1C1917] ring-1 ring-[#1C1917] shadow-sm'
-                                : 'border-[#1C1917]/15 hover:border-[#1C1917]/50'
+                            onClick={() => {
+                              if (hasPrice) handleModelSelect(model);
+                            }}
+                            disabled={!hasPrice}
+                            className={`text-left p-6 sm:p-8 border rounded-2xl transition-all duration-300 flex flex-col justify-between h-auto min-h-[220px] min-w-[44px] bg-white ${
+                              !hasPrice
+                                ? 'opacity-60 cursor-not-allowed border-stone-200'
+                                : isSelected
+                                ? 'border-[#1C1917] ring-1 ring-[#1C1917] shadow-sm cursor-pointer'
+                                : 'border-[#1C1917]/15 hover:border-[#1C1917]/50 cursor-pointer'
                             }`}
                           >
                             <div className="w-full">
@@ -2881,9 +3012,15 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                 <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#1C1917]/75 font-mono">
                                   {model.badge}
                                 </span>
-                                <span className="font-mono text-base font-bold text-[#1C1917]">
-                                  ${model.price.toFixed(2)}
-                                </span>
+                                {hasPrice ? (
+                                  <span className="font-mono text-base font-bold text-[#1C1917]">
+                                    ${model.price.toFixed(2)}
+                                  </span>
+                                ) : (
+                                  <span className="font-serif italic text-xs text-stone-500">
+                                    Price coming soon
+                                  </span>
+                                )}
                               </div>
                               <h3 className="font-serif text-xl sm:text-2xl font-light text-[#1C1917] mb-2">
                                 {model.name}
@@ -2893,7 +3030,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                               </p>
                             </div>
                             <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917] pt-3 border-t border-[#1C1917]/15 w-full block">
-                              {isSelected ? '✓ Selected Style' : 'Choose Silhouette'}
+                              {!hasPrice ? 'Price coming soon' : isSelected ? '✓ Selected Style' : 'Choose Silhouette'}
                             </span>
                           </button>
                         );
@@ -2904,7 +3041,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <button
                         type="button"
                         onClick={handleNext}
-                        className="w-full sm:w-auto border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1917]/90 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
+                        disabled={!selectedModel || typeof selectedModel.price !== 'number' || selectedModel.price <= 0}
+                        className="w-full sm:w-auto border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1917]/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                       >
                         Confirm Foundation &rarr;
                       </button>
@@ -3504,13 +3642,19 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         >
                           &larr; Amend Selections
                         </button>
-                        <button
-                          type="submit"
-                          disabled={isProcessingPayment}
-                          className="w-full sm:w-auto border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1917]/90 disabled:opacity-50 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
-                        >
-                          {isProcessingPayment ? 'Authorizing Deposit...' : `Authorize 50% Deposit ($${depositAmount.toFixed(2)})`}
-                        </button>
+                        {totalInvestment > 0 && depositAmount > 0 ? (
+                          <button
+                            type="submit"
+                            disabled={isProcessingPayment}
+                            className="w-full sm:w-auto border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1917]/90 disabled:opacity-50 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
+                          >
+                            {isProcessingPayment ? 'Authorizing Deposit...' : `Authorize 50% Deposit ($${depositAmount.toFixed(2)})`}
+                          </button>
+                        ) : (
+                          <div className="px-6 py-3.5 bg-stone-100 rounded-xl text-xs font-mono uppercase tracking-wider text-stone-500 font-semibold border border-stone-200">
+                            Price coming soon &bull; Checkout Unavailable
+                          </div>
+                        )}
                       </div>
                     </form>
                   </div>

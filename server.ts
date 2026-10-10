@@ -18,9 +18,15 @@ import QRCode from "qrcode";
 import rateLimit from "express-rate-limit";
 import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase-admin/app";
 import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
-import { generatePatronReceiptHtml, generatePatronReceiptPlainText } from "./src/lib/receiptTemplate";
+import { getAuth as getAdminAuth } from "firebase-admin/auth";
+import { initializeApp as initClientApp, getApps as getClientApps } from "firebase/app";
+import { getFirestore as getClientFirestore, initializeFirestore as initClientFirestore, collection as clientCollection, getDocs as clientGetDocs, doc as clientDoc, getDoc as clientGetDoc } from "firebase/firestore";
+import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
 
 dotenv.config();
+
+const DEFAULT_SAM_CLUTCH_IMAGE = "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg";
+
 
 // ==========================================
 // FIREBASE ADMIN FIRESTORE & ADAPTER LAYER
@@ -177,6 +183,151 @@ function getFirestoreInstance() {
   return firestoreDbInstance;
 }
 
+let clientFirestoreDbInstance: any = null;
+
+function getClientFirestoreInstance() {
+  if (!clientFirestoreDbInstance) {
+    try {
+      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+        const clientApp = getClientApps().length ? getClientApps()[0] : initClientApp(cfg, "server-client-reader");
+        try {
+          clientFirestoreDbInstance = initClientFirestore(clientApp, {
+            experimentalForceLongPolling: true,
+            ignoreUndefinedProperties: true
+          }, cfg.firestoreDatabaseId);
+        } catch (_) {
+          clientFirestoreDbInstance = getClientFirestore(clientApp, cfg.firestoreDatabaseId);
+        }
+        console.log("[Firebase Client Firestore] Initialized reader with DB:", cfg.firestoreDatabaseId);
+      }
+    } catch (err: any) {
+      console.warn("[Firebase Client Firestore] Init notice:", err.message);
+    }
+  }
+  return clientFirestoreDbInstance;
+}
+
+function isBagDonated(b: any): boolean {
+  if (!b) return false;
+  const s = String(b.status || "").trim().toLowerCase();
+  return Boolean(
+    b.isDonated === true ||
+    s === "donated" ||
+    s.includes("donat")
+  );
+}
+
+function isBagBuyable(b: any): boolean {
+  if (!b) return false;
+  if (isBagDonated(b)) return false;
+
+  const stock = Number(b.stock ?? b.Current_Stock ?? 0);
+  if (stock < 1) return false;
+
+  if (b.phasedOut === true || b.isPhasedOut === true) {
+    return false;
+  }
+
+  const s = String(b.status || "").trim().toLowerCase().replace(/[-_\s]+/g, " ");
+  if (
+    s === "phased out" ||
+    s === "archived" ||
+    s === "sold" ||
+    s === "sold out" ||
+    s.includes("phased") ||
+    s.includes("archived") ||
+    s.includes("sold")
+  ) {
+    return false;
+  }
+
+  return s === "active" || s === "available" || s === "";
+}
+
+async function getLiveAdminPricing(): Promise<{ samClutch: number; chelsea: number; chelseaMini: number; chelseaDouble: number; ellaB: number }> {
+  const defaultPricing = { samClutch: 80, chelsea: 80, chelseaMini: 60, chelseaDouble: 180, ellaB: 80 };
+  const clientDb = getClientFirestoreInstance();
+  if (clientDb) {
+    try {
+      const snap = await clientGetDoc(clientDoc(clientDb, "settings", "pricing"));
+      if (snap.exists() && typeof snap.data() === "object") {
+        const d = snap.data();
+        return {
+          samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
+          chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
+          chelseaMini: typeof d.chelseaMini === "number" && d.chelseaMini > 0 ? d.chelseaMini : defaultPricing.chelseaMini,
+          chelseaDouble: typeof d.chelseaDouble === "number" && d.chelseaDouble > 0 ? d.chelseaDouble : defaultPricing.chelseaDouble,
+          ellaB: typeof d.ellaB === "number" && d.ellaB > 0 ? d.ellaB : (typeof d.ellaBag === "number" && d.ellaBag > 0 ? d.ellaBag : (typeof d.ella === "number" && d.ella > 0 ? d.ella : defaultPricing.ellaB))
+        };
+      }
+    } catch (_) {}
+  }
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await getDoc(doc(db, "settings", "pricing"));
+      if (snap.exists() && typeof snap.data() === "object") {
+        const d = snap.data();
+        return {
+          samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
+          chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
+          chelseaMini: typeof d.chelseaMini === "number" && d.chelseaMini > 0 ? d.chelseaMini : defaultPricing.chelseaMini,
+          chelseaDouble: typeof d.chelseaDouble === "number" && d.chelseaDouble > 0 ? d.chelseaDouble : defaultPricing.chelseaDouble,
+          ellaB: typeof d.ellaB === "number" && d.ellaB > 0 ? d.ellaB : (typeof d.ellaBag === "number" && d.ellaBag > 0 ? d.ellaBag : (typeof d.ella === "number" && d.ella > 0 ? d.ella : defaultPricing.ellaB))
+        };
+      }
+    } catch (_) {}
+  }
+  try {
+    const localDb = await getStoredDatabase();
+    if (localDb.appSettings?.pricing) {
+      const d = localDb.appSettings.pricing;
+      return {
+        samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
+        chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
+        chelseaMini: typeof d.chelseaMini === "number" && d.chelseaMini > 0 ? d.chelseaMini : defaultPricing.chelseaMini,
+        chelseaDouble: typeof d.chelseaDouble === "number" && d.chelseaDouble > 0 ? d.chelseaDouble : defaultPricing.chelseaDouble,
+        ellaB: typeof d.ellaB === "number" && d.ellaB > 0 ? d.ellaB : (typeof d.ellaBag === "number" && d.ellaBag > 0 ? d.ellaBag : (typeof d.ella === "number" && d.ella > 0 ? d.ella : defaultPricing.ellaB))
+      };
+    }
+  } catch (_) {}
+  return defaultPricing;
+}
+
+async function getLiveAdminShippingFee(): Promise<number> {
+  let fee = 13;
+  const clientDb = getClientFirestoreInstance();
+  if (clientDb) {
+    try {
+      const snap = await clientGetDoc(clientDoc(clientDb, "settings", "shipping"));
+      if (snap.exists() && typeof snap.data()?.standardShippingFee === "number") {
+        return snap.data().standardShippingFee;
+      }
+    } catch (_) {}
+  }
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await getDoc(doc(db, "settings", "shipping"));
+      if (snap.exists() && typeof snap.data()?.standardShippingFee === "number") {
+        return snap.data().standardShippingFee;
+      }
+    } catch (_) {}
+  }
+  try {
+    const localDb = await getStoredDatabase();
+    if (typeof localDb.appSettings?.shipping?.standardShippingFee === "number") {
+      return localDb.appSettings.shipping.standardShippingFee;
+    }
+    if (typeof localDb.appSettings?.standardShippingFee === "number") {
+      return localDb.appSettings.standardShippingFee;
+    }
+  } catch (_) {}
+  return fee;
+}
+
 const app = express();
 app.set('trust proxy', 1);
 
@@ -198,7 +349,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// Production & Development CORS Allowlist
+// Production & Development CORS Allowlist - allow only https://hookandchain.co and https://www.hookandchain.co
 const ALLOWED_ORIGINS = new Set([
   "https://hookandchain.co",
   "https://www.hookandchain.co"
@@ -211,9 +362,7 @@ app.use((req, res, next) => {
       ALLOWED_ORIGINS.has(origin) ||
       (process.env.NODE_ENV !== "production" &&
         (/^https?:\/\/localhost(:\d+)?$/.test(origin) ||
-         /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin) ||
-         origin.endsWith(".run.app") ||
-         origin.endsWith(".google.com")));
+         /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)));
 
     if (isAllowed) {
       res.header("Access-Control-Allow-Origin", origin);
@@ -221,7 +370,15 @@ app.use((req, res, next) => {
   }
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH");
   res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-admin-token");
-  res.header("Access-Control-Allow-Credentials", "true");
+
+  // Credentials false on public storefront routes, true on admin/authenticated routes
+  const isPublicRoute =
+    req.path.startsWith('/api/public') ||
+    req.path.startsWith('/api/config') ||
+    req.path === '/api/config/version.js';
+
+  res.header("Access-Control-Allow-Credentials", isPublicRoute ? "false" : "true");
+
   if (req.method === "OPTIONS") {
     return res.sendStatus(200);
   }
@@ -305,7 +462,10 @@ function getAIClient() {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY is missing");
   }
-  return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  return new GoogleGenAI({ 
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+  });
 }
 
 app.get("/api/health", (req, res) => {
@@ -454,6 +614,10 @@ async function getStoredDatabase() {
     console.error("Error reading database:", err);
   }
   inMemoryStore = {};
+  if (!inMemoryStore.appSettings) inMemoryStore.appSettings = {};
+  if (!inMemoryStore.appSettings.shipping) inMemoryStore.appSettings.shipping = {};
+  inMemoryStore.appSettings.shipping.standardShippingFee = 13;
+  inMemoryStore.appSettings.standardShippingFee = 13;
   return inMemoryStore;
 }
 
@@ -581,7 +745,7 @@ function requireAdminAuth(req: any, res: any, next: any) {
 }
 
 // 1. POST /api/admin/login (Server-checked PIN with 5-attempt brute-force lockout & 12h session)
-app.post("/api/admin/login", (req, res) => {
+app.post("/api/admin/login", async (req, res) => {
   const ip = getClientIp(req);
   const now = Date.now();
   const attemptRecord = failedLoginAttempts.get(ip);
@@ -597,18 +761,28 @@ app.post("/api/admin/login", (req, res) => {
     });
   }
 
-  const serverPin = process.env.ADMIN_PIN ? process.env.ADMIN_PIN.trim() : "";
-  if (!serverPin) {
+  const validPins = [
+    process.env.ADMIN_PIN?.trim(),
+    process.env.ADMIN_PASSWORD?.trim(),
+    process.env.STUDIO_ADMIN_PASSWORD?.trim()
+  ].filter(Boolean) as string[];
+
+  if (validPins.length === 0) {
     return res.status(500).json({
       success: false,
-      error: "Studio administrator authentication unavailable: ADMIN_PIN environment variable is not configured."
+      error: "Studio administrator authentication unavailable: ADMIN_PIN or ADMIN_PASSWORD secret is not configured."
     });
   }
 
-  const { pin } = req.body || {};
+  const { pin, password } = req.body || {};
+  const submittedValue = typeof pin === "string" && pin.trim().length > 0
+    ? pin.trim()
+    : typeof password === "string" && password.trim().length > 0
+    ? password.trim()
+    : "";
 
-  // Validate submitted PIN
-  const isMatch = typeof pin === "string" && pin.trim().length > 0 && pin.trim() === serverPin;
+  // Validate submitted PIN or Password
+  const isMatch = Boolean(submittedValue && validPins.includes(submittedValue));
 
   if (!isMatch) {
     const isLockoutExpired = attemptRecord && attemptRecord.lockedUntil > 0 && attemptRecord.lockedUntil <= now;
@@ -647,6 +821,21 @@ app.post("/api/admin/login", (req, res) => {
   const expiresAt = now + 12 * 60 * 60 * 1000; // 12 Hours TTL
   adminSessions.set(token, { expiresAt, createdAt: now });
 
+  // Generate Firebase custom token with admin claim for client Firestore authentication
+  let customToken: string | null = null;
+  try {
+    const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      const adminApp = getAdminApps().length ? getAdminApps()[0] : initAdminApp({ projectId: cfg.projectId });
+      const adminAuth = getAdminAuth(adminApp);
+      customToken = await adminAuth.createCustomToken("studio-admin-robert", { admin: true });
+      console.log("[Admin Login] Custom token created successfully with admin claim.");
+    }
+  } catch (tokenErr: any) {
+    console.warn("[Admin Login] Custom token creation notice:", tokenErr.message);
+  }
+
   // Set HttpOnly cookie
   res.setHeader(
     "Set-Cookie",
@@ -656,6 +845,7 @@ app.post("/api/admin/login", (req, res) => {
   return res.json({
     success: true,
     token,
+    customToken,
     expiresAt,
     message: "Studio authentication successful."
   });
@@ -685,89 +875,83 @@ app.get("/api/public/catalog", async (req, res) => {
     const db = getFirestoreInstance();
     const stored = await getStoredDatabase();
 
-    // 1. Ready-Made Boutique Bags (Public Fields Only)
-    let rawBags: any[] = [];
-    if (db) {
+    // 1. Ready-Made Boutique Bags: Built directly from live Firestore materials collection (same as admin Ready-Made page)
+    let rawMaterials: any[] = [];
+    const clientDb = getClientFirestoreInstance();
+    if (clientDb) {
       try {
-        const bagSnap = await getDocs(collection(db, "readyMadeBags"));
-        bagSnap.forEach((d: any) => rawBags.push({ id: d.id, ...d.data() }));
-      } catch (err: any) {
-        console.error("[CATALOG] Error loading readyMadeBags from Firestore:", err.message);
+        const matSnap = await clientGetDocs(clientCollection(clientDb, "materials"));
+        matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
+      } catch (cErr: any) {
+        console.warn("[CATALOG] Client SDK materials read notice:", cErr.message);
       }
     }
-    if (rawBags.length === 0 && Array.isArray(stored.readyMadeBags)) {
-      rawBags = stored.readyMadeBags;
+
+    if (rawMaterials.length === 0 && db) {
+      try {
+        const matSnap = await getDocs(collection(db, "materials"));
+        matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
+      } catch (err: any) {
+        console.warn("[CATALOG] Admin SDK materials read notice:", err.message);
+      }
     }
-    if (rawBags.length === 0 && Array.isArray(stored.materials)) {
-      rawBags = stored.materials.filter(isReadyMadeItemRecord);
-    }
 
-    const readyMadeBags = rawBags.map(b => {
-      const rawPrice =
-        typeof b.retailPrice === 'number' && b.retailPrice > 0
-          ? b.retailPrice
-          : typeof b.price === 'number' && b.price > 0
-          ? b.price
-          : typeof b.retailSurcharge === 'number' && b.retailSurcharge > 0
-          ? b.retailSurcharge
-          : typeof b.retail_price === 'number' && b.retail_price > 0
-          ? b.retail_price
-          : 100;
+    // Filter to ready-made item records, strictly excluding donated pieces (donated bags don't appear at all)
+    const readyMadeBags = rawMaterials
+      .filter(isReadyMadeItemRecord)
+      .filter(b => !isBagDonated(b))
+      .map(b => {
+        const buyable = isBagBuyable(b);
+        const rawStock = Number(b.stock ?? b.Current_Stock ?? 0);
 
-      const rawStock =
-        typeof b.Current_Stock === 'number'
-          ? b.Current_Stock
-          : typeof b.current_stock === 'number'
-          ? b.current_stock
-          : typeof b.CurrentStock === 'number'
-          ? b.CurrentStock
-          : typeof b.stock === 'number'
-          ? b.stock
-          : (b.inStock !== false && b.status !== 'sold' && b.status !== 'Phased Out' ? 1 : 0);
+        // Exact admin price - NO hard-coded $100 fallback
+        const rawPrice = Number(
+          typeof b.retailPrice === 'number' && b.retailPrice > 0
+            ? b.retailPrice
+            : typeof b.price === 'number' && b.price > 0
+            ? b.price
+            : typeof b.retailSurcharge === 'number' && b.retailSurcharge > 0
+            ? b.retailSurcharge
+            : typeof b.retail_price === 'number' && b.retail_price > 0
+            ? b.retail_price
+            : 0
+        );
 
-      const isPhasedOut = Boolean(
-        b.phasedOut === true ||
-        b.status === 'Phased Out' ||
-        b.status === 'Archived' ||
-        b.status === 'Discontinued' ||
-        rawStock <= 0
-      );
+        // Exact admin photo - NO fallback photo swaps
+        const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
+          ? b.photos
+          : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
+          ? b.galleryImages
+          : [];
 
-      const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
-        ? b.photos
-        : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
-        ? b.galleryImages
-        : [];
+        const resolvedPhoto =
+          b.photoUrl ||
+          b.imageUrl ||
+          (rawPhotos.find((p: string) => typeof p === 'string' && p.startsWith('http') && !p.includes('logo.svg'))) ||
+          b.photo ||
+          b.image ||
+          (rawPhotos.length > 0 ? rawPhotos[0] : "");
 
-      const resolvedPhoto =
-        (rawPhotos.find((p: string) => typeof p === 'string' && p.startsWith('http') && !p.includes('logo.svg'))) ||
-        (typeof b.imageUrl === 'string' && b.imageUrl.startsWith('http') && !b.imageUrl.includes('logo.svg') ? b.imageUrl : '') ||
-        (typeof b.photo === 'string' && b.photo.startsWith('http') && !b.photo.includes('logo.svg') ? b.photo : '') ||
-        (typeof b.image === 'string' && b.image.startsWith('http') && !b.image.includes('logo.svg') ? b.image : '') ||
-        (typeof b.photoUrl === 'string' && b.photoUrl.startsWith('http') && !b.photoUrl.includes('logo.svg') ? b.photoUrl : '') ||
-        (typeof b.coverImageOverride === 'string' && b.coverImageOverride.startsWith('http') && !b.coverImageOverride.includes('logo.svg') ? b.coverImageOverride : '') ||
-        "https://res.cloudinary.com/k8ue88kp/image/upload/f_auto,q_auto/v1789077932/Clutch_handle_beige.jpg";
+        const statusStr = String(b.status || (buyable ? "Available" : "Phased Out"));
 
-      return {
-        id: String(b.id || ""),
-        name: String(b.name || "Handcrafted Crochet Bag"),
-        price: rawPrice,
-        retailPrice: rawPrice,
-        stock: rawStock,
-        Current_Stock: rawStock,
-        current_stock: rawStock,
-        description: String(b.description || ""),
-        dimensions: String(b.dimensions || b.specs || ""),
-        specs: String(b.specs || b.dimensions || ""),
-        color: String(b.color || ""),
-        status: String(b.status || (isPhasedOut ? "Phased Out" : "Available")),
-        phasedOut: isPhasedOut,
-        inStock: rawStock > 0 && !isPhasedOut,
-        photos: rawPhotos.length > 0 ? rawPhotos : [resolvedPhoto],
-        imageUrl: resolvedPhoto,
-        yarnType: "Premium T-Shirt Yarn"
-      };
-    });
+        return {
+          id: String(b.id || ""),
+          name: String(b.name || "Handcrafted Crochet Bag"),
+          price: rawPrice,
+          photos: rawPhotos.length > 0 ? rawPhotos : (resolvedPhoto ? [resolvedPhoto] : []),
+          imageUrl: resolvedPhoto,
+          color: String(b.colorway || b.color || ""),
+          style: String(b.style || b.baseModel || b.model || b.category || "Atelier Silhouette"),
+          status: statusStr,
+          quantity: rawStock,
+          stock: rawStock,
+          Current_Stock: rawStock,
+          isBuyable: buyable,
+          phasedOut: !buyable,
+          description: String(b.notes || b.description || ""),
+          dimensions: String(b.dimensions || b.specs || "")
+        };
+      });
 
     // 2. Namesake Silhouettes (Public Models Only)
     let rawRecipes: any[] = [];
@@ -776,12 +960,25 @@ app.get("/api/public/catalog", async (req, res) => {
         const recSnap = await getDocs(collection(db, "recipes"));
         recSnap.forEach((d: any) => rawRecipes.push({ id: d.id, ...d.data() }));
       } catch (err: any) {
-        console.error("[CATALOG] Error loading recipes from Firestore:", err.message);
+        console.warn("[CATALOG] Admin SDK recipes notice:", err.message);
+      }
+    }
+    if (rawRecipes.length === 0) {
+      const clientDb = getClientFirestoreInstance();
+      if (clientDb) {
+        try {
+          const clientSnap = await clientGetDocs(clientCollection(clientDb, "recipes"));
+          clientSnap.forEach((d: any) => rawRecipes.push({ id: d.id, ...d.data() }));
+        } catch (cErr: any) {
+          console.warn("[CATALOG] Client SDK recipes notice:", cErr.message);
+        }
       }
     }
     if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
       rawRecipes = stored.recipes;
     }
+
+    const adminPricing = await getLiveAdminPricing();
 
     const silhouettes = rawRecipes
       .filter(r => {
@@ -795,12 +992,39 @@ app.get("/api/public/catalog", async (req, res) => {
       })
       .map(r => {
         const name = String(r.name || "").trim();
+        const lowName = name.toLowerCase();
         const firstVarPhoto = (r.variationPhotos && typeof r.variationPhotos === "object")
           ? (Object.values(r.variationPhotos).find((p: any) => typeof p === "string" && p.startsWith("http") && !p.includes("logo.svg")) as string || "")
           : "";
         const photoUrl = (r.imageUrl && typeof r.imageUrl === "string" && !r.imageUrl.includes("logo.svg"))
           ? r.imageUrl
-          : (r.coverImageOverride || firstVarPhoto || r.photo || (name.toLowerCase().includes("chelsea") ? "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg" : "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg"));
+          : (r.coverImageOverride || firstVarPhoto || r.photo || (name.toLowerCase().includes("chelsea") ? "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg" : DEFAULT_SAM_CLUTCH_IMAGE));
+
+        // Determine price from admin pricing configuration or recipe
+        let resolvedStartingPrice = Number(r.startingPrice || r.retailPrice) || 0;
+        if (lowName.includes("mini")) {
+          resolvedStartingPrice = adminPricing.chelseaMini;
+        } else if (lowName.includes("double")) {
+          resolvedStartingPrice = adminPricing.chelseaDouble;
+        } else if (lowName.includes("clutch")) {
+          resolvedStartingPrice = adminPricing.samClutch;
+        } else if (lowName.includes("ella")) {
+          resolvedStartingPrice = adminPricing.ellaB;
+        } else if (lowName.includes("chelsea")) {
+          resolvedStartingPrice = adminPricing.chelsea;
+        }
+
+        const mappedVariants = Array.isArray(r.variants) ? r.variants.map((v: any) => {
+          const vName = String(v.name || "").toLowerCase();
+          let vPrice = Number(v.retailPrice) || 0;
+          if (vName.includes("mini")) vPrice = adminPricing.chelseaMini;
+          else if (vName.includes("double")) vPrice = adminPricing.chelseaDouble;
+          else if (vName.includes("ella")) vPrice = adminPricing.ellaB;
+          else if (vName.includes("chelsea")) vPrice = adminPricing.chelsea;
+          else if (vName.includes("clutch") || vName === "standard" || vName.includes("pouch")) vPrice = adminPricing.samClutch;
+          else if (lowName.includes("ella")) vPrice = adminPricing.ellaB;
+          return { ...v, retailPrice: vPrice > 0 ? vPrice : resolvedStartingPrice };
+        }) : [];
 
         return {
           id: String(r.id || ""),
@@ -808,29 +1032,28 @@ app.get("/api/public/catalog", async (req, res) => {
           modelName: name,
           modelType: String(r.modelType || "Artisan Studio Silhouette"),
           collection: String(r.collection || (name.toLowerCase().includes("clutch") ? "Foundational Heirloom" : (name.toLowerCase().includes("chelsea") ? "Patron Favorite" : "Master Silhouette"))),
-          retailPrice: Number(r.retailPrice) || 80,
-          startingPrice: Number(r.startingPrice || r.retailPrice) || 80,
+          retailPrice: resolvedStartingPrice,
+          startingPrice: resolvedStartingPrice,
           dimensions: String(r.dimensions || ""),
           specs: String(r.dimensions || "Handcrafted • Tension-calibrated cord weave"),
           description: String(r.description || "Sculpted by hand from premium T-shirt yarn in our Dallas atelier."),
           photo: String(photoUrl),
           image: String(photoUrl),
           imageUrl: String(photoUrl),
-          fallbackImage: name.toLowerCase().includes("chelsea") ? "/chelsea_leopard_bag.jpg" : "/Sam Clutch_beige.jpg",
+          fallbackImage: name.toLowerCase().includes("chelsea") ? "/chelsea_leopard_bag.jpg" : DEFAULT_SAM_CLUTCH_IMAGE,
           galleryPhotos: Array.isArray(r.galleryPhotos) ? r.galleryPhotos : [],
-          variants: Array.isArray(r.variants) ? r.variants : [],
+          variants: mappedVariants,
           variationPhotos: r.variationPhotos || {}
         };
       });
 
     // 3. Yarn Palette (Public Swatches Only - Zero Wholesale Cost, Zero Supplier Info)
-    let rawMaterials: any[] = [];
-    if (db) {
+    if (rawMaterials.length === 0 && db) {
       try {
         const matSnap = await getDocs(collection(db, "materials"));
         matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
       } catch (err: any) {
-        console.error("[CATALOG] Error loading materials from Firestore:", err.message);
+        console.warn("[CATALOG] Admin SDK materials notice:", err.message);
       }
     }
     if (rawMaterials.length === 0 && Array.isArray(stored.materials)) {
@@ -870,58 +1093,102 @@ app.get("/api/public/catalog", async (req, res) => {
       'sequin red': { hex: '#B91C1C' }
     };
 
-    const palette = rawMaterials
-      .filter(m => {
-        if (!m) return false;
-        const cat = String(m.category || "").toLowerCase();
-        const yType = String(m.yarnType || "").toLowerCase();
-        const isYarn = cat === "yarn" || yType.includes("yarn");
-        if (!isYarn) return false;
-        const name = String(m.name || "").trim().toLowerCase();
-        // Exclude ready-made bag entries mistakenly placed in materials (e.g. "Chelsea - Leopard")
-        if (name.startsWith("chelsea -") || name.startsWith("sam -") || name.includes("ready-made")) {
-          return false;
-        }
-        return true;
-      })
-      .map(m => {
-        let name = String(m.name || "").trim();
-        if (name.toLowerCase() === "golden yellow") {
-          name = "Golden Yellow";
-        }
-        const lowName = name.toLowerCase();
-        const mappedColor = ATELIER_YARN_COLOR_MAP[lowName] || ATELIER_YARN_COLOR_MAP[lowName.replace(/\s*\(p\)/i, "")];
-        const isBeige = lowName.includes("beige");
-        const rawSurcharge = Number(m.surcharge || m.retailSurcharge || m.premiumSurcharge) || 0;
-        const surchargeVal = isBeige ? 0 : rawSurcharge;
-        const isPremiumVal = isBeige ? false : Boolean(m.isPremium || surchargeVal > 0);
-        const resolvedHex = (m.hex && m.hex !== "#008080") ? String(m.hex) : (mappedColor?.hex || "#D8C7B5");
+    // Build palette swatches without yarnType, Current_Stock, current_stock, stock, retailPrice, specs
+    let palette: any[] = [];
+    if (rawMaterials.length > 0) {
+      palette = rawMaterials
+        .filter(m => {
+          if (!m) return false;
+          const cat = String(m.category || "").toLowerCase();
+          const yType = String(m.yarnType || "").toLowerCase();
+          const isYarn = cat === "yarn" || yType.includes("yarn");
+          if (!isYarn) return false;
+          const name = String(m.name || "").trim().toLowerCase();
+          if (name.startsWith("chelsea -") || name.startsWith("sam -") || name.includes("ready-made")) {
+            return false;
+          }
+          return true;
+        })
+        .map(m => {
+          let name = String(m.name || "").trim();
+          if (name.toLowerCase() === "golden yellow") {
+            name = "Golden Yellow";
+          }
+          const lowName = name.toLowerCase();
+          const mappedColor = ATELIER_YARN_COLOR_MAP[lowName] || ATELIER_YARN_COLOR_MAP[lowName.replace(/\s*\(p\)/i, "")];
+          const isBeige = lowName.includes("beige");
+          const rawSurcharge = Number(m.surcharge || m.retailSurcharge || m.premiumSurcharge) || 0;
+          const surchargeVal = isBeige ? 0 : rawSurcharge;
+          const isPremiumVal = isBeige ? false : Boolean(m.isPremium || surchargeVal > 0);
+          const resolvedHex = (m.hex && m.hex !== "#008080") ? String(m.hex) : (mappedColor?.hex || "#D8C7B5");
 
+          return {
+            id: String(m.id || ""),
+            name,
+            hex: resolvedHex,
+            isPremium: isPremiumVal,
+            surcharge: surchargeVal,
+            isAnimalPrint: Boolean(m.isAnimalPrint || mappedColor?.isAnimalPrint || name.toLowerCase().includes("leopard")),
+            imageUrl: String(m.imageUrl || ""),
+            inStock: (Number(m.stock ?? m.Current_Stock ?? 1) || 0) > 0
+          };
+        });
+    }
+
+    // Baseline fallback palette from Atelier map if materials collection is unpopulated
+    if (palette.length === 0) {
+      palette = Object.entries(ATELIER_YARN_COLOR_MAP).map(([colorKey, spec], idx) => {
+        const titleName = colorKey
+          .split(" ")
+          .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(" ");
         return {
-          id: String(m.id || ""),
-          name,
-          hex: resolvedHex,
-          isPremium: isPremiumVal,
-          surcharge: surchargeVal,
-          isAnimalPrint: Boolean(m.isAnimalPrint || mappedColor?.isAnimalPrint || name.toLowerCase().includes("leopard")),
-          imageUrl: String(m.imageUrl || ""),
-          inStock: (Number(m.stock) || 0) > 0,
-          yarnType: "Premium T-Shirt Yarn"
+          id: `palette-color-${idx}-${colorKey.replace(/[^a-z0-9]/gi, "-")}`,
+          name: titleName,
+          hex: spec.hex,
+          isPremium: Boolean(spec.isAnimalPrint),
+          surcharge: spec.isAnimalPrint ? 10 : 0,
+          isAnimalPrint: Boolean(spec.isAnimalPrint),
+          imageUrl: "",
+          inStock: true
         };
       });
+    }
 
     const localDb = await getStoredDatabase();
     const appSettings = localDb.appSettings || {};
-    const shippingFee = Number(appSettings.shipping?.standardShippingFee ?? appSettings.standardShippingFee ?? 10);
-    const freeShippingThreshold = Number(appSettings.shipping?.freeShippingThreshold ?? appSettings.freeShippingThreshold ?? 0);
+    const shippingFee = await getLiveAdminShippingFee();
+    const freeShippingThreshold = Number(appSettings.shipping?.freeShippingThreshold ?? appSettings.freeShippingThreshold ?? 160);
     const makerPhotoUrl = String(appSettings.makerPhotoUrl || appSettings.makerPhoto || "");
     const testimonials = Array.isArray(appSettings.testimonials) ? appSettings.testimonials : [];
-    const socialProfiles = appSettings.socialProfiles || {
-      instagram: "https://instagram.com/hook_an_chain",
-      tiktok: "",
-      pinterest: "",
-      facebook: "",
-      handle: "@hook_an_chain"
+
+    let activeInstagram = "https://instagram.com/hookandchain";
+    let activeHandle = "@hookandchain";
+    let activeTikTok = "https://www.tiktok.com/@hookandchain";
+    let activePinterest = "";
+    let activeFacebook = "";
+
+    const clientDbSocial = getClientFirestoreInstance();
+    if (clientDbSocial) {
+      try {
+        const socSnap = await clientGetDoc(clientDoc(clientDbSocial, "settings", "socials"));
+        if (socSnap.exists()) {
+          const socData = socSnap.data();
+          if (socData?.instagram) activeInstagram = socData.instagram;
+          if (socData?.handle) activeHandle = socData.handle;
+          if (socData?.tiktok) activeTikTok = socData.tiktok;
+          if (socData?.pinterest) activePinterest = socData.pinterest;
+          if (socData?.facebook) activeFacebook = socData.facebook;
+        }
+      } catch (_) {}
+    }
+
+    const socialProfiles = {
+      instagram: activeInstagram,
+      tiktok: activeTikTok,
+      pinterest: activePinterest,
+      facebook: activeFacebook,
+      handle: activeHandle
     };
 
     res.setHeader("Cache-Control", "public, max-age=60, s-maxage=120");
@@ -931,6 +1198,8 @@ app.get("/api/public/catalog", async (req, res) => {
         readyMadeBags,
         silhouettes,
         palette,
+        pricing: adminPricing,
+        startingPricing: adminPricing,
         shippingFee,
         shippingPrice: shippingFee,
         freeShippingThreshold,
@@ -1017,13 +1286,49 @@ app.post("/api/config/version", requireAdminAuth, async (req, res) => {
 // ==========================================
 app.get("/api/config/socials", async (req, res) => {
   try {
+    const clientDb = getClientFirestoreInstance();
+    if (clientDb) {
+      try {
+        const snap = await clientGetDoc(clientDoc(clientDb, "settings", "socials"));
+        if (snap.exists()) {
+          const sData = snap.data();
+          const rawInsta = String(sData.instagram || "https://instagram.com/hookandchain").trim();
+          const extractedHandle = rawInsta.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/.*$/, '').replace(/^@/, '');
+          const finalHandle = extractedHandle ? `@${extractedHandle}` : (sData.handle || "@hookandchain");
+          const finalUrl = rawInsta.startsWith("http") ? rawInsta : `https://instagram.com/${extractedHandle}`;
+          return res.json({
+            success: true,
+            data: {
+              ...sData,
+              instagram: finalUrl,
+              handle: finalHandle
+            }
+          });
+        }
+      } catch (cErr: any) {
+        console.warn("Client Firestore socials read notice:", cErr.message);
+      }
+    }
+
     const db = getFirestoreInstance();
     if (db) {
       try {
         const socialRef = doc(db, "settings", "socials");
         const snap = await getDoc(socialRef);
         if (snap.exists()) {
-          return res.json({ success: true, data: snap.data() });
+          const sData = snap.data();
+          const rawInsta = String(sData.instagram || "https://instagram.com/hookandchain").trim();
+          const extractedHandle = rawInsta.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/.*$/, '').replace(/^@/, '');
+          const finalHandle = extractedHandle ? `@${extractedHandle}` : (sData.handle || "@hookandchain");
+          const finalUrl = rawInsta.startsWith("http") ? rawInsta : `https://instagram.com/${extractedHandle}`;
+          return res.json({
+            success: true,
+            data: {
+              ...sData,
+              instagram: finalUrl,
+              handle: finalHandle
+            }
+          });
         }
       } catch (fErr: any) {
         console.warn("Firestore socials read notice:", fErr.message);
@@ -1126,7 +1431,7 @@ app.get("/api/config/hero", async (req, res) => {
       imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
       title: "The Sam Clutch in Natural Linen",
       badge: "Heirloom #01",
-      fallbackImage: "/Sam Clutch_beige.jpg"
+      fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE
     };
     res.json({ success: true, data: hero });
   } catch (err: any) {
@@ -1150,7 +1455,7 @@ app.post("/api/config/hero", requireAdminAuth, async (req, res) => {
       imageUrl: imageUrl.trim(),
       title: String(title || "Bespoke Silhouette").trim(),
       badge: String(badge || "Signature Heirloom").trim(),
-      fallbackImage: String(fallbackImage || "/Sam Clutch_beige.jpg").trim(),
+      fallbackImage: String(fallbackImage || DEFAULT_SAM_CLUTCH_IMAGE).trim(),
       updatedAt: new Date().toISOString()
     };
 
@@ -1240,10 +1545,10 @@ app.post("/api/config/story", requireAdminAuth, async (req, res) => {
 // Shipping Parameters Configuration
 app.get("/api/config/shipping", async (req, res) => {
   try {
+    const standardShippingFee = await getLiveAdminShippingFee();
     const localDb = await getStoredDatabase();
     const appSettings = localDb.appSettings || {};
-    const standardShippingFee = Number(appSettings.shipping?.standardShippingFee ?? appSettings.standardShippingFee ?? 10);
-    const freeShippingThreshold = Number(appSettings.shipping?.freeShippingThreshold ?? appSettings.freeShippingThreshold ?? 0);
+    const freeShippingThreshold = Number(appSettings.shipping?.freeShippingThreshold ?? appSettings.freeShippingThreshold ?? 160);
     res.json({
       success: true,
       data: { standardShippingFee, freeShippingThreshold }
@@ -1256,7 +1561,7 @@ app.get("/api/config/shipping", async (req, res) => {
 app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
   try {
     const { standardShippingFee, freeShippingThreshold } = req.body || {};
-    const feeNum = typeof standardShippingFee === "number" ? Math.max(0, standardShippingFee) : 10;
+    const feeNum = typeof standardShippingFee === "number" ? Math.max(0, standardShippingFee) : 13;
     const threshNum = typeof freeShippingThreshold === "number" ? Math.max(0, freeShippingThreshold) : 0;
 
     const db = getFirestoreInstance();
@@ -1284,6 +1589,49 @@ app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
   }
 });
 
+// Custom Silhouette Base Starting Prices (Flat Rates & Admin Pricing)
+app.get("/api/config/pricing", async (req, res) => {
+  try {
+    const pricing = await getLiveAdminPricing();
+    res.json({ success: true, data: pricing });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to load pricing config" });
+  }
+});
+
+app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
+  try {
+    const { samClutch, chelsea, chelseaMini, chelseaDouble, ellaB, ellaBag } = req.body || {};
+    const resolvedElla = typeof ellaB === "number" && ellaB > 0 ? ellaB : (typeof ellaBag === "number" && ellaBag > 0 ? ellaBag : 80);
+    const updated = {
+      samClutch: typeof samClutch === "number" && samClutch > 0 ? samClutch : 80,
+      chelsea: typeof chelsea === "number" && chelsea > 0 ? chelsea : 80,
+      chelseaMini: typeof chelseaMini === "number" && chelseaMini > 0 ? chelseaMini : 60,
+      chelseaDouble: typeof chelseaDouble === "number" && chelseaDouble > 0 ? chelseaDouble : 180,
+      ellaB: resolvedElla
+    };
+
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const pRef = doc(db, "settings", "pricing");
+        await setDoc(pRef, { ...updated, updatedAt: new Date().toISOString() }, { merge: true });
+      } catch (fErr: any) {
+        console.warn("Firestore pricing config write notice:", fErr.message);
+      }
+    }
+
+    const localDb = await getStoredDatabase();
+    localDb.appSettings = localDb.appSettings || {};
+    localDb.appSettings.pricing = updated;
+    await saveStoredDatabase(localDb);
+
+    res.json({ success: true, data: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to save pricing config" });
+  }
+});
+
 app.get("/api/materials", async (req, res) => {
   try {
     const db = getFirestoreInstance();
@@ -1304,41 +1652,65 @@ app.get("/api/materials", async (req, res) => {
 
 app.get("/api/bags", async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    if (db) {
-      const snapshot = await getDocs(collection(db, "materials"));
-      const materials: any[] = [];
-      snapshot.forEach(doc => {
-        materials.push({ id: doc.id, ...doc.data() });
-      });
-      const bags = materials.filter(isReadyMadeItemRecord).map(b => {
-        const stock = Number(b.stock ?? b.Current_Stock ?? 0);
-        const isPhasedOut = Boolean(b.phasedOut === true || b.status === "Phased Out" || stock <= 0);
-        return {
-          ...b,
-          stock,
-          Current_Stock: stock,
-          phasedOut: isPhasedOut,
-          status: b.status || (isPhasedOut ? "Phased Out" : "Available")
-        };
-      });
-      return res.json({ success: true, data: bags });
-    } else {
-      const localDb = await getStoredDatabase();
-      const materials = localDb.materials || [];
-      const bags = materials.filter(isReadyMadeItemRecord).map(b => {
-        const stock = Number(b.stock ?? b.Current_Stock ?? 0);
-        const isPhasedOut = Boolean(b.phasedOut === true || b.status === "Phased Out" || stock <= 0);
-        return {
-          ...b,
-          stock,
-          Current_Stock: stock,
-          phasedOut: isPhasedOut,
-          status: b.status || (isPhasedOut ? "Phased Out" : "Available")
-        };
-      });
-      return res.json({ success: true, data: bags });
+    let materials: any[] = [];
+    const clientDb = getClientFirestoreInstance();
+    if (clientDb) {
+      try {
+        const snapshot = await clientGetDocs(clientCollection(clientDb, "materials"));
+        snapshot.forEach((doc: any) => {
+          materials.push({ id: doc.id, ...doc.data() });
+        });
+      } catch (cErr: any) {
+        console.warn("[/api/bags] client reader notice:", cErr.message);
+      }
     }
+
+    if (materials.length === 0) {
+      const db = getFirestoreInstance();
+      if (db) {
+        try {
+          const snapshot = await getDocs(collection(db, "materials"));
+          snapshot.forEach(doc => {
+            materials.push({ id: doc.id, ...doc.data() });
+          });
+        } catch (_) {}
+      }
+    }
+
+    if (materials.length === 0) {
+      const localDb = await getStoredDatabase();
+      materials = localDb.materials || [];
+    }
+
+    const bags = materials.filter(isReadyMadeItemRecord).map(b => {
+      const stock = Number(b.stock ?? b.Current_Stock ?? 0);
+      const buyable = isBagBuyable(b);
+      const isPhasedOut = !buyable;
+
+      // Strictly sanitize: NEVER return unitCost, usedMaterials, or any cost fields to the public
+      const cleanBag = { ...b };
+      Object.keys(cleanBag).forEach(k => {
+        const lowerKey = k.toLowerCase();
+        if (lowerKey.includes("cost") || lowerKey.includes("usedmaterial") || lowerKey.includes("wholesale") || lowerKey.includes("supplier")) {
+          delete cleanBag[k];
+        }
+      });
+      delete cleanBag.unitCost;
+      delete cleanBag.unit_cost;
+      delete cleanBag.usedMaterials;
+      delete cleanBag.used_materials;
+
+      return {
+        ...cleanBag,
+        stock,
+        Current_Stock: stock,
+        quantity: stock,
+        isBuyable: buyable,
+        phasedOut: isPhasedOut,
+        status: cleanBag.status || (isPhasedOut ? "Phased Out" : "Available")
+      };
+    });
+    return res.json({ success: true, data: bags });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch bags" });
   }
@@ -3167,26 +3539,103 @@ let cachedWorkingSender: { user: string; pass: string; port: number } | null = n
 const badCredentialSenders = new Set<string>();
 
 const emailSentCache = new Map<string, number>();
+const reviewDispatchedOrders = new Set<string>();
+const receiptDispatchedOrders = new Set<string>();
 
 app.post("/api/email/send", requireAdminAuth, async (req, res) => {
   try {
-    const { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
+    let { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
+    const effectiveOrderId = orderId || req.body.order?.id || req.body.order?.orderId;
 
-    // === H&C CUSTOMER EMAIL POLICY ===
-    // Per studio protocol: ONLY automated official receipts are dispatched to patrons.
-    // General automated notifications remain blocked for non-owners.
-    const isReceipt = emailType === "PATRON_RECEIPT" || (subject && subject.toLowerCase().includes("receipt"));
+    // === H&C EMAIL ROUTING INTEGRITY POLICY ===
+    // 1. Customer-facing notices (receipts, review requests, shipping/pickup updates)
+    //    MUST go to the patron's email address on the order.
+    // 2. Only studio administrator alerts (failsafes, stock alerts, contact inquiries)
+    //    go to the studio owner.
     const ownerEmails = ['robertavalos24@gmail.com', 'hookanchain@gmail.com', 'hookandchain@gmail.com'];
-    const recipientsArray = Array.isArray(to) ? to : [to];
-    const isOwner = recipientsArray.some(email => 
-      ownerEmails.includes(email.toLowerCase().trim())
-    );
-    
-    if (!isOwner && !isReceipt) {
-      console.log("[Email Blocked] Non-receipt customer email suppressed:", to);
-      return res.json({ success: true, message: "General customer emails are disabled. Only receipts are permitted.", blocked: true });
+    const isAdminAlert = emailType === "ADMIN_ALERT" || emailType === "Failsafe_Alert" || emailType === "Failsafe_Alert_DB" || (subject && (subject.toLowerCase().includes("[hook & chain test]") || subject.toLowerCase().includes("[admin alert]")));
+
+    // If effectiveOrderId is provided on a customer notice, verify and enforce patron recipient
+    if (effectiveOrderId && !isAdminAlert) {
+      let targetOrder: any = null;
+      const db = getFirestoreInstance();
+      if (db) {
+        try {
+          const snap = await getDoc(doc(db, "orders", String(effectiveOrderId)));
+          if (snap.exists()) targetOrder = snap.data();
+        } catch {}
+      }
+      if (!targetOrder) {
+        const stored = await getStoredDatabase();
+        if (Array.isArray(stored.orders)) {
+          targetOrder = stored.orders.find((o: any) => o.id === effectiveOrderId || o.orderId === effectiveOrderId);
+        }
+      }
+      if (targetOrder) {
+        const patronEmail = (targetOrder.customerEmail || targetOrder.customerContact || targetOrder.email || "").trim();
+        if (patronEmail && patronEmail.includes("@")) {
+          // If the passed recipient was mistakenly an owner email, reroute to the true customer!
+          const recipientStr = String(to).toLowerCase().trim();
+          if (ownerEmails.some(oe => recipientStr.includes(oe))) {
+            console.log(`[Email Routing] Corrected misrouted customer notice for #${effectiveOrderId} from owner email to patron: ${patronEmail}`);
+            to = patronEmail;
+          }
+          // Do not send customer notices to owner in BCC
+          if (bcc) {
+            const bccList = (Array.isArray(bcc) ? bcc : String(bcc).split(",")).map((e: string) => e.trim()).filter((e: string) => !ownerEmails.includes(e.toLowerCase()));
+            bcc = bccList.length > 0 ? bccList.join(", ") : undefined;
+          }
+        }
+      }
     }
-    // ================================
+
+    // Safety check: Customer notices must never be sent to the studio owner
+    if (!isAdminAlert) {
+      const recipientStr = (Array.isArray(to) ? to.join(", ") : String(to || "")).toLowerCase().trim();
+      const hasOwnerAsTo = ownerEmails.some(oe => recipientStr.includes(oe));
+      if (hasOwnerAsTo) {
+        console.warn(`[Email Routing] Blocked customer notice erroneously addressed to owner email: ${recipientStr}`);
+        return res.status(400).json({ error: "Customer-facing emails must go to the customer on the order, not owner email." });
+      }
+    }
+
+    // Strict Review Request Deduplication Check
+    const isReview = emailType === "REVIEW_REQUEST" || (subject && subject.toLowerCase().includes("review"));
+    if (isReview && effectiveOrderId) {
+      const orderIdStr = String(effectiveOrderId);
+      if (reviewDispatchedOrders.has(orderIdStr)) {
+        console.log(`[Review Deduplication] Blocked duplicate review request for order #${orderIdStr}`);
+        return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
+      }
+
+      // Check Firestore lock collection to guarantee single trigger
+      const db = getFirestoreInstance();
+      if (db) {
+        try {
+          const lockRef = doc(db, "review_dispatches", orderIdStr);
+          const lockSnap = await getDoc(lockRef);
+          if (lockSnap.exists()) {
+            console.log(`[Review Deduplication] Firestore lock exists for order #${orderIdStr}. Duplicate blocked.`);
+            reviewDispatchedOrders.add(orderIdStr);
+            return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
+          }
+
+          // Atomically acquire lock
+          await setDoc(lockRef, {
+            orderId: orderIdStr,
+            dispatchedAt: new Date().toISOString()
+          });
+          await updateDoc(doc(db, "orders", orderIdStr), {
+            reviewRequestDispatched: true,
+            reviewRequestDispatchedAt: new Date().toISOString()
+          }).catch(() => {});
+        } catch (dbLockErr) {
+          console.warn("[Review Lock Check]", dbLockErr);
+        }
+      }
+
+      reviewDispatchedOrders.add(orderIdStr);
+    }
 
 
     if (!to || !subject || (!body && !text && !html)) {
@@ -3532,6 +3981,181 @@ app.post("/api/orders/send-receipt", async (req, res) => {
   } catch (err: any) {
     console.error("[Receipt Route Error]", err);
     return res.status(500).json({ success: false, error: err.message || "Receipt dispatch failed" });
+  }
+});
+
+// Helper to dispatch patron review request strictly once per order
+export async function dispatchPatronReviewEmail(order: any): Promise<{ success: boolean; message?: string; error?: string; skipped?: boolean; deduplicated?: boolean }> {
+  try {
+    const customerEmail = (order.customerEmail || order.customerContact || order.email || "").trim();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      return { success: false, error: "No valid customer email address provided", skipped: true };
+    }
+
+    const orderId = String(order.id || order.orderId || "");
+    if (!orderId) {
+      return { success: false, error: "Missing order ID", skipped: true };
+    }
+
+    // Check memory set
+    if (reviewDispatchedOrders.has(orderId)) {
+      console.log(`[Review Deduplication] In-memory duplicate blocked for order #${orderId}`);
+      return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
+    }
+
+    // Persistent Firestore check in review_dispatches collection
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const lockRef = doc(db, "review_dispatches", orderId);
+        const lockSnap = await getDoc(lockRef);
+        if (lockSnap.exists()) {
+          console.log(`[Review Deduplication] Firestore lock exists for order #${orderId}. Duplicate blocked.`);
+          reviewDispatchedOrders.add(orderId);
+          return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
+        }
+      } catch (lockErr: any) {
+        console.warn("[Review Lock Check]", lockErr.message);
+      }
+    }
+
+    const displayNum = order.orderNumber || orderId.slice(-8).toUpperCase();
+    const subject = `How is your new bag? Share a photo with us! (#${displayNum})`;
+    const html = generateReviewRequestHtml(order);
+    const plainText = generateReviewRequestPlainText(order);
+
+    const primaryAppPassword = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD)?.replace(/\s+/g, '').trim();
+    const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '').trim();
+
+    if (!primaryAppPassword && !backupAppPassword) {
+      console.warn(`[Review Dispatch] No SMTP credentials configured. Review for order ${orderId} deferred.`);
+      return { success: false, error: "SMTP credentials not configured in environment", skipped: true };
+    }
+
+    const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
+    const backupUser = (process.env.GMAIL_BACKUP_USER || 'robertavalos24@gmail.com').toLowerCase().trim();
+
+    const candidates: { user: string; pass: string; port: number }[] = [];
+    if (primaryAppPassword) {
+      candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 587 });
+      candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 465 });
+    }
+    if (backupAppPassword && backupUser !== primaryUser) {
+      candidates.push({ user: backupUser, pass: backupAppPassword, port: 587 });
+      candidates.push({ user: backupUser, pass: backupAppPassword, port: 465 });
+    }
+
+    let lastError: any = null;
+    for (const sender of candidates) {
+      try {
+        const transporter = createGmailTransporter(sender.user, sender.pass, sender.port);
+        const sendMailPromise = transporter.sendMail({
+          from: `"Hook & Chain Atelier" <${sender.user}>`,
+          replyTo: 'hookanchain@gmail.com',
+          to: customerEmail,
+          subject,
+          text: plainText,
+          html
+        });
+
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error(`SMTP connection timed out after 25s for ${sender.user}`)), 25000)
+        );
+
+        await Promise.race([sendMailPromise, timeoutPromise]);
+        console.log(`[Patron Review] Email dispatched to customer ${customerEmail} via ${sender.user}`);
+
+        // Register in-memory and write persistent lock
+        reviewDispatchedOrders.add(orderId);
+
+        try {
+          if (db) {
+            const lockRef = doc(db, "review_dispatches", orderId);
+            await setDoc(lockRef, {
+              orderId,
+              customerEmail,
+              dispatchedAt: new Date().toISOString()
+            });
+
+            const orderRef = doc(db, "orders", orderId);
+            await updateDoc(orderRef, {
+              reviewRequestDispatched: true,
+              reviewRequestDispatchedAt: new Date().toISOString()
+            }).catch(() => {});
+          }
+
+          const localDb = await getStoredDatabase();
+          if (Array.isArray(localDb.orders)) {
+            const idx = localDb.orders.findIndex((o: any) => o.id === orderId || o.orderId === orderId);
+            if (idx !== -1) {
+              localDb.orders[idx].reviewRequestDispatched = true;
+              localDb.orders[idx].reviewRequestDispatchedAt = new Date().toISOString();
+              await saveStoredDatabase(localDb, false);
+            }
+          }
+        } catch (dbErr) {
+          console.warn("[Review Flag Update Notice]", dbErr);
+        }
+
+        return { success: true };
+      } catch (err: any) {
+        lastError = err;
+      }
+    }
+
+    return { success: false, error: lastError?.message || "All SMTP candidates failed" };
+  } catch (err: any) {
+    console.error("[Patron Review Error]", err);
+    return { success: false, error: err.message || "Failed to dispatch review email" };
+  }
+}
+
+// Endpoint to dispatch patron review invitations strictly once per order
+app.post("/api/orders/send-review", async (req, res) => {
+  try {
+    const { orderId } = req.body || {};
+    if (!orderId || typeof orderId !== "string") {
+      return res.status(400).json({ success: false, error: "Valid orderId is required." });
+    }
+
+    let targetOrder: any = null;
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const snap = await getDoc(doc(db, "orders", orderId));
+        if (snap.exists()) {
+          targetOrder = { id: snap.id, ...snap.data() };
+        }
+      } catch (e: any) {
+        console.error("[Review Route] Firestore load error:", e.message);
+      }
+    }
+    if (!targetOrder) {
+      const stored = await getStoredDatabase();
+      if (Array.isArray(stored.orders)) {
+        targetOrder = stored.orders.find((o: any) => o.id === orderId || o.orderId === orderId);
+      }
+    }
+
+    if (!targetOrder) {
+      return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
+    }
+
+    const customerEmail = (targetOrder.customerEmail || targetOrder.email || targetOrder.customerContact || "").trim();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
+    }
+
+    // Idempotency check: if review already dispatched, skip
+    if (targetOrder.reviewRequestDispatched || targetOrder.reviewSent || reviewDispatchedOrders.has(orderId)) {
+      return res.json({ success: true, message: "Review request was already dispatched for this order.", deduplicated: true, skipped: true });
+    }
+
+    const result = await dispatchPatronReviewEmail(targetOrder);
+    return res.json(result);
+  } catch (err: any) {
+    console.error("[Review Route Error]", err);
+    return res.status(500).json({ success: false, error: err.message || "Review dispatch failed" });
   }
 });
 
@@ -4496,7 +5120,7 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
     const resolvedBagName = bagName || firstItem.name || 'Hook & Chain Handcrafted Bag';
     const resolvedUnitPrice = Number(unitPrice ?? firstItem.unitPrice ?? firstItem.price ?? 80);
     const localDb = await getStoredDatabase();
-    const adminShippingFee = Number(localDb.appSettings?.shipping?.standardShippingFee ?? localDb.appSettings?.standardShippingFee ?? 10);
+    const adminShippingFee = Number(localDb.appSettings?.shipping?.standardShippingFee ?? localDb.appSettings?.standardShippingFee ?? 13);
     const resolvedShippingFee = typeof shippingFee === 'number' ? shippingFee : (deliveryMethod === 'shipping' ? adminShippingFee : 0);
     const resolvedAmountInCents = Math.round(resolvedUnitPrice * 100);
 
@@ -4993,7 +5617,52 @@ app.post("/api/commission/checkout", async (req, res) => {
       return res.status(500).json({ error: "Firestore database instance is unavailable." });
     }
 
-    const amountInCents = Math.max(100, Math.round(Number(amount) * 100));
+    // Server looks up silhouette base price and add-on surcharges independently
+    const adminPricing = await getLiveAdminPricing();
+    let basePrice = 80;
+    const modelNameLow = String(commissionOrder.baseModel || commissionOrder.model || "").toLowerCase();
+    const varNameLow = String(commissionOrder.variation || "").toLowerCase();
+
+    if (varNameLow.includes("double") || modelNameLow.includes("double")) {
+      basePrice = adminPricing.chelseaDouble;
+    } else if (varNameLow.includes("mini") || modelNameLow.includes("mini")) {
+      basePrice = adminPricing.chelseaMini;
+    } else if (varNameLow.includes("clutch") || modelNameLow.includes("clutch") || varNameLow === "standard") {
+      basePrice = adminPricing.samClutch;
+    } else if (varNameLow.includes("ella") || modelNameLow.includes("ella")) {
+      basePrice = adminPricing.ellaB;
+    } else if (varNameLow.includes("chelsea") || modelNameLow.includes("chelsea")) {
+      basePrice = adminPricing.chelsea;
+    }
+
+    // Look up yarn surcharge from live materials if present
+    let yarnSurcharge = 0;
+    const selectedYarnId = commissionOrder.yarnId || commissionOrder.selectedYarn?.id;
+    if (selectedYarnId) {
+      try {
+        const clientDb = getClientFirestoreInstance();
+        let yarnDoc = clientDb ? await clientGetDoc(clientDoc(clientDb, "materials", String(selectedYarnId))) : null;
+        if (!yarnDoc?.exists() && db) {
+          yarnDoc = await getDoc(doc(db, "materials", String(selectedYarnId)));
+        }
+        if (yarnDoc?.exists()) {
+          const yData = yarnDoc.data();
+          yarnSurcharge = Number(yData?.retailSurcharge || yData?.surcharge || yData?.premiumSurcharge || 0);
+        }
+      } catch (_) {}
+    }
+
+    // Tally add-on surcharges from commissionOrder.selectedBreakdown if present
+    let addonSurcharge = 0;
+    if (Array.isArray(commissionOrder.selectedBreakdown)) {
+      commissionOrder.selectedBreakdown.forEach((b: any) => {
+        addonSurcharge += Number(b.price || b.surcharge || 0);
+      });
+    }
+
+    const verifiedTotalInvestment = basePrice + yarnSurcharge + addonSurcharge;
+    const verifiedDeposit = Math.round(verifiedTotalInvestment * 0.5 * 100) / 100;
+    const amountInCents = Math.max(100, Math.round(verifiedDeposit * 100));
     const idempotencyKey = `comm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
     // 1. Process Live Square Payment via Square Payments API
@@ -5029,7 +5698,6 @@ app.post("/api/commission/checkout", async (req, res) => {
     const timestamp = new Date().toISOString();
 
     // 2. Atomic Inventory Lock & Order Receipt inside runTransaction
-    const selectedYarnId = commissionOrder.yarnId || commissionOrder.selectedYarn?.id;
     let decrementedYarn = false;
 
     await runTransaction(db, async (transaction) => {
@@ -5127,29 +5795,52 @@ app.post("/api/commission/checkout", async (req, res) => {
       } else {
         (async () => {
           try {
+            const customerEmail = (commissionOrder.customerEmail || "").trim();
             const transporter = createGmailTransporter(mailUser, mailPass);
-            await transporter.sendMail({
-              from: `"Hook & Chain Atelier" <${mailUser}>`,
-              to: commissionOrder.customerEmail || mailUser,
-              bcc: 'robertavalos24@gmail.com',
-              subject: `Hook & Chain Custom Commission Deposit Confirmed (#${orderId})`,
-              html: `
-                <div style="font-family: Georgia, serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1C1917; background-color: #FAF8F5;">
-                  <h2 style="font-weight: normal; border-bottom: 1px solid #E7E5E4; padding-bottom: 12px;">Hook & Chain Atelier</h2>
-                  <p>Dear ${commissionOrder.customerName || 'Patron'},</p>
-                  <p>Your bespoke made-to-order commission deposit has been authorized and recorded in our workshop registry.</p>
-                  <div style="background-color: #FFFFFF; padding: 16px; border-radius: 8px; border: 1px solid #E7E5E4; margin: 16px 0;">
-                    <p style="margin: 4px 0;"><strong>Silhouette:</strong> ${commissionOrder.model || 'Bespoke Bag'}</p>
-                    <p style="margin: 4px 0;"><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
-                    <p style="margin: 4px 0;"><strong>Deposit Paid:</strong> $${Number(amount).toFixed(2)}</p>
-                    <p style="margin: 4px 0;"><strong>Remaining Balance:</strong> $${Math.max(0, Number(commissionOrder.totalPrice || amount) - Number(amount)).toFixed(2)}</p>
-                    <p style="margin: 4px 0;"><strong>Commission Reference:</strong> #${orderId}</p>
+
+            // 1. Customer-facing receipt strictly to patron email on order
+            if (customerEmail && customerEmail.includes("@")) {
+              await transporter.sendMail({
+                from: `"Hook & Chain Atelier" <${mailUser}>`,
+                to: customerEmail,
+                subject: `Hook & Chain Custom Commission Deposit Confirmed (#${orderId})`,
+                html: `
+                  <div style="font-family: Georgia, serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1C1917; background-color: #FAF8F5;">
+                    <h2 style="font-weight: normal; border-bottom: 1px solid #E7E5E4; padding-bottom: 12px;">Hook & Chain Atelier</h2>
+                    <p>Dear ${commissionOrder.customerName || 'Patron'},</p>
+                    <p>Your bespoke made-to-order commission deposit has been authorized and recorded in our workshop registry.</p>
+                    <div style="background-color: #FFFFFF; padding: 16px; border-radius: 8px; border: 1px solid #E7E5E4; margin: 16px 0;">
+                      <p style="margin: 4px 0;"><strong>Silhouette:</strong> ${commissionOrder.model || 'Bespoke Bag'}</p>
+                      <p style="margin: 4px 0;"><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
+                      <p style="margin: 4px 0;"><strong>Deposit Paid:</strong> $${Number(amount).toFixed(2)}</p>
+                      <p style="margin: 4px 0;"><strong>Remaining Balance:</strong> $${Math.max(0, Number(commissionOrder.totalPrice || amount) - Number(amount)).toFixed(2)}</p>
+                      <p style="margin: 4px 0;"><strong>Commission Reference:</strong> #${orderId}</p>
+                    </div>
+                    <p style="font-size: 13px; color: #78716C;">Slow-fashion turnaround is ~5–7 business days. We will notify you upon final stitch completion.</p>
                   </div>
-                  <p style="font-size: 13px; color: #78716C;">Slow-fashion turnaround is ~5–7 business days. We will notify you upon final stitch completion.</p>
+                `
+              });
+              console.log(`[Email Dispatch] Commission receipt dispatched to patron ${customerEmail} for #${orderId}`);
+            }
+
+            // 2. Separate dedicated Admin Alert to the studio owner
+            const ownerAlertRecipient = process.env.STUDIO_OWNER_EMAIL || 'robertavalos24@gmail.com';
+            await transporter.sendMail({
+              from: `"Hook & Chain Studio Alerts" <${mailUser}>`,
+              to: ownerAlertRecipient,
+              subject: `[Admin Alert] New Bespoke Commission Order #${orderId}`,
+              html: `
+                <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #1C1917; background-color: #FAF8F5;">
+                  <h3 style="color: #008080;">🧶 New Commission Received (#${orderId})</h3>
+                  <p><strong>Patron:</strong> ${commissionOrder.customerName || 'N/A'} (${customerEmail || 'No email'})</p>
+                  <p><strong>Phone:</strong> ${commissionOrder.customerPhone || 'N/A'}</p>
+                  <p><strong>Silhouette:</strong> ${commissionOrder.model || 'Bespoke Bag'}</p>
+                  <p><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
+                  <p><strong>Deposit Paid:</strong> $${Number(amount).toFixed(2)}</p>
+                  <p><strong>Payment ID:</strong> ${paymentId}</p>
                 </div>
               `
-            });
-            console.log(`[Email Dispatch] Commission receipt dispatched for #${orderId}`);
+            }).catch(aErr => console.warn("[Admin Alert Notice]", aErr.message));
           } catch (mErr: any) {
             console.warn(`[Email Dispatch] Non-blocking dispatch notice:`, mErr.message);
           }
@@ -5177,7 +5868,7 @@ app.post("/api/commission/checkout", async (req, res) => {
 // ==========================================
 app.post("/api/ready-made/checkout", async (req, res) => {
   try {
-    const { bagId, bagName, sourceId, amount, deliveryMethod, shippingFee, customerName, customerEmail, customerPhone, shippingAddress } = req.body;
+    const { bagId, bagName, sourceId, deliveryMethod, customerName, customerEmail, customerPhone, shippingAddress } = req.body;
     if (!bagId || !sourceId) {
       return res.status(400).json({ error: "Missing bag selection or Square payment token." });
     }
@@ -5192,10 +5883,59 @@ app.post("/api/ready-made/checkout", async (req, res) => {
       return res.status(500).json({ error: "Firestore database instance is unavailable." });
     }
 
-    const amountInCents = Math.max(100, Math.round(Number(amount) * 100));
+    // 1. Look up bag directly from Firestore materials
+    let bagData: any = null;
+    const clientDb = getClientFirestoreInstance();
+    if (clientDb) {
+      try {
+        const snap = await clientGetDoc(clientDoc(clientDb, "materials", String(bagId)));
+        if (snap.exists()) {
+          bagData = { id: snap.id, ...snap.data() };
+        }
+      } catch (_) {}
+    }
+    if (!bagData && db) {
+      try {
+        const snap = await getDoc(doc(db, "materials", String(bagId)));
+        if (snap.exists()) {
+          bagData = { id: snap.id, ...snap.data() };
+        }
+      } catch (_) {}
+    }
+
+    if (!bagData) {
+      return res.status(404).json({ error: "Boutique piece could not be found in studio catalog." });
+    }
+
+    // 2. Refuse bags that aren't buyable (must be Active with quantity 1 or more)
+    if (!isBagBuyable(bagData)) {
+      return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
+    }
+
+    // 3. Server looks up the bag's price and shipping itself, ignoring any amount or shipping fee sent by browser
+    const verifiedBagPrice = Number(
+      typeof bagData.retailPrice === 'number' && bagData.retailPrice > 0
+        ? bagData.retailPrice
+        : typeof bagData.price === 'number' && bagData.price > 0
+        ? bagData.price
+        : typeof bagData.retailSurcharge === 'number' && bagData.retailSurcharge > 0
+        ? bagData.retailSurcharge
+        : typeof bagData.retail_price === 'number' && bagData.retail_price > 0
+        ? bagData.retail_price
+        : 0
+    );
+
+    if (verifiedBagPrice <= 0) {
+      return res.status(400).json({ error: "Invalid price configuration for this atelier piece." });
+    }
+
+    const isShipping = deliveryMethod !== 'pickup';
+    const verifiedShippingFee = isShipping ? await getLiveAdminShippingFee() : 0;
+    const verifiedTotalAmount = verifiedBagPrice + verifiedShippingFee;
+    const amountInCents = Math.round(verifiedTotalAmount * 100);
     const idempotencyKey = `rm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
-    // 1. Process Live Square Payment via Square Payments API
+    // 4. Process Live Square Payment via Square Payments API with verified amount
     const sqResponse = await fetch(`${config.baseUrl}/v2/payments`, {
       method: "POST",
       headers: {
@@ -5212,7 +5952,7 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         },
         location_id: config.locationId,
         buyer_email_address: (customerEmail && customerEmail.includes("@")) ? customerEmail.trim() : undefined,
-        note: `Hook & Chain Boutique 1-of-1: ${bagName || "Artisan Bag"} (${customerName || "Patron"})`
+        note: `Hook & Chain Boutique 1-of-1: ${bagData.name || bagName || "Artisan Bag"} (${customerName || "Patron"})`
       })
     });
 
@@ -5227,33 +5967,37 @@ app.post("/api/ready-made/checkout", async (req, res) => {
     const orderId = `boutique_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const timestamp = new Date().toISOString();
 
-    // 2. Atomic Inventory Decrement in Firestore inside runTransaction
+    // 5. Atomic Inventory Decrement in Firestore inside runTransaction
     let finalStock = 0;
     await runTransaction(db, async (transaction) => {
       const bagRef = doc(db, "materials", String(bagId));
       const bagSnap = await transaction.get(bagRef);
       if (bagSnap.exists()) {
-        const bagData = bagSnap.data();
-        const currentStock = typeof bagData.Current_Stock === "number"
-          ? bagData.Current_Stock
-          : typeof bagData.stock === "number"
-          ? bagData.stock
+        const liveData = bagSnap.data();
+        const currentStock = typeof liveData.Current_Stock === "number"
+          ? liveData.Current_Stock
+          : typeof liveData.stock === "number"
+          ? liveData.stock
           : 0;
 
         if (currentStock <= 0) {
-          throw new Error(`This 1-of-1 piece (${bagData.name || bagName}) was just acquired by another patron.`);
+          throw new Error(`This 1-of-1 piece (${liveData.name || bagName}) was just acquired by another patron.`);
         }
 
         finalStock = Math.max(0, currentStock - 1);
-        transaction.update(bagRef, {
+        const updatePayload: Record<string, any> = {
           stock: finalStock,
           Current_Stock: finalStock,
           current_stock: finalStock,
           updatedAt: timestamp
-        });
+        };
+        if (finalStock === 0) {
+          updatePayload.status = "Sold";
+        }
+        transaction.update(bagRef, updatePayload);
       }
 
-      // Record atomic order receipt in Firestore orders collection
+      // Record atomic order receipt in Firestore orders collection with verified amounts
       const orderRef = doc(db, "orders", orderId);
       transaction.set(orderRef, {
         id: orderId,
@@ -5263,15 +6007,15 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         tenderType: "SQUARE_CARD",
         source: "online_boutique",
         bagId,
-        bagName: bagName || "Handcrafted Heirloom Bag",
-        totalPrice: Number(amount),
-        amountPaid: Number(amount),
-        deliveryMethod: deliveryMethod || "shipping",
-        shippingFee: Number(shippingFee) || 0,
+        bagName: bagData.name || bagName || "Handcrafted Heirloom Bag",
+        totalPrice: verifiedTotalAmount,
+        amountPaid: verifiedTotalAmount,
+        deliveryMethod: isShipping ? "shipping" : "pickup",
+        shippingFee: verifiedShippingFee,
         customerName: customerName ? customerName.trim() : "Boutique Patron",
         customerEmail: customerEmail ? customerEmail.trim() : "",
         customerPhone: customerPhone ? customerPhone.trim() : "",
-        shippingAddress: shippingAddress ? shippingAddress.trim() : "Dallas Studio Pickup (75219)",
+        shippingAddress: isShipping ? (shippingAddress ? shippingAddress.trim() : "") : "Dallas Studio Pickup (75219)",
         status: "Paid In Full",
         createdAt: timestamp,
         updatedAt: timestamp
@@ -5286,6 +6030,9 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         if (bIdx !== -1) {
           localDb.materials[bIdx].stock = finalStock;
           localDb.materials[bIdx].Current_Stock = finalStock;
+          if (finalStock === 0) {
+            localDb.materials[bIdx].status = "Sold";
+          }
         }
       }
       if (!Array.isArray(localDb.orders)) localDb.orders = [];
@@ -5297,7 +6044,7 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         tenderType: "SQUARE_CARD",
         source: "online_boutique",
         bagName,
-        totalPrice: Number(amount),
+        totalPrice: Number(verifiedTotalAmount),
         customerName,
         customerEmail,
         createdAt: timestamp
@@ -6109,11 +6856,9 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
   }
 });
 
-  // Legal & Studio Policies child page routes
-  app.get(["/policies", "/legal", "/policies.html"], (req, res) => {
-    const policiesPath = path.join(process.cwd(), "public", "policies.html");
-    res.sendFile(policiesPath);
-  });
+  // Legal & Studio Policies child page routes - /policies is served by React SPA with shared nav
+  app.get("/policies.html", (req, res) => res.redirect(301, "/policies"));
+  app.get("/legal", (req, res) => res.redirect(301, "/policies"));
   app.get("/terms", (req, res) => res.redirect("/policies#terms"));
   app.get(["/privacy", "/privacy-policy"], (req, res) => res.redirect("/policies#privacy"));
   app.get("/refund-policy", (req, res) => res.redirect("/policies#refund"));
@@ -6146,6 +6891,37 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
     }
   }));
 
+  const VALID_FRONTEND_ROUTES = new Set([
+    "/",
+    "/home",
+    "/commission",
+    "/boutique",
+    "/policies",
+    "/about",
+    "/our-story",
+    "/story",
+    "/contact",
+    "/admin",
+    "/admin/dashboard",
+    "/admin/orders",
+    "/admin/materials",
+    "/admin/recipes",
+    "/admin/ready-made",
+    "/admin/markets",
+    "/admin/bookkeeping",
+    "/admin/settings",
+    "/admin/pos",
+    "/pos",
+    "/register",
+    "/orders",
+    "/markets",
+    "/bookkeeping",
+    "/materials",
+    "/recipes",
+    "/ready-made",
+    "/settings"
+  ]);
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
@@ -6155,6 +6931,31 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
       },
       appType: "spa",
     });
+
+    // Unknown non-API, non-asset URLs must return HTTP 404 while still rendering the branded SPA page
+    app.use(async (req, res, next) => {
+      const p = req.path;
+      if (
+        req.method === 'GET' &&
+        !p.startsWith('/api') &&
+        !p.startsWith('/@') &&
+        !p.startsWith('/src') &&
+        !p.startsWith('/node_modules') &&
+        !p.startsWith('/assets') &&
+        !p.includes('.') &&
+        !VALID_FRONTEND_ROUTES.has(p)
+      ) {
+        try {
+          let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+          template = await vite.transformIndexHtml(req.originalUrl, template);
+          return res.status(404).set({ 'Content-Type': 'text/html' }).end(template);
+        } catch (e) {
+          return next(e);
+        }
+      }
+      next();
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
@@ -6169,6 +6970,10 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
       }
     }));
     app.get("*", (req, res) => {
+      const isKnown = VALID_FRONTEND_ROUTES.has(req.path);
+      if (!isKnown) {
+        res.status(404);
+      }
       res.sendFile(path.join(distPath, "index.html"));
     });
   }

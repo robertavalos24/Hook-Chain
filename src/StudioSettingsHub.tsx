@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { subscribeToWaitlists, WaitlistRecord } from "./lib/firebase";
 import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl, validateDirectImageUrl } from "./utils/cloudinary";
+import { FALLBACK_BAG_IMAGE, DEFAULT_SAM_CLUTCH_IMAGE } from "./constants/images";
 
 export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [activeTab, setActiveTab] = useState("general");
@@ -61,7 +62,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     } catch (_) {}
     return "Heirloom #01";
   });
-  const [heroFallbackImage, setHeroFallbackImage] = useState<string>("/Sam Clutch_beige.jpg");
+  const [heroFallbackImage, setHeroFallbackImage] = useState<string>(FALLBACK_BAG_IMAGE);
   const [heroImageError, setHeroImageError] = useState<string | null>(null);
   const [heroTestSuccess, setHeroTestSuccess] = useState<boolean>(false);
   const [isSavingHero, setIsSavingHero] = useState<boolean>(false);
@@ -75,7 +76,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   const [newHandleImage, setNewHandleImage] = useState("");
 
   // Shipping & Fulfillment Parameters
-  const [standardShippingFee, setStandardShippingFee] = useState<number>(10.00);
+  const [standardShippingFee, setStandardShippingFee] = useState<number>(13.00);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState<number>(0.00);
   const [preferredCarrier, setPreferredCarrier] = useState<string>("Auto-Detect");
   const [studioWebsiteUrl, setStudioWebsiteUrl] = useState<string>("https://hookandchain.co");
@@ -318,9 +319,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   const baseBagModels = useMemo(() => {
     const defaultModels = [
       { id: "Chelsea Regular", name: "The Chelsea (Regular)", price: "$80", desc: "Flagship everyday tote - original silhouette" },
-      { id: "Chelsea Mini", name: "Chelsea Mini", price: "$50", desc: "Petite compact shoulder bag for essentials" },
-      { id: "Chelsea Double", name: "Chelsea Double", price: "$200", desc: "Oversized dual-yarn market tote for heavy duty" },
+      { id: "Chelsea Mini", name: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder bag for essentials" },
+      { id: "Chelsea Double", name: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market tote for heavy duty" },
       { id: "Sam Clutch", name: "The Sam Clutch", price: "$80", desc: "Handheld evening clutch with top or inlay handle" },
+      { id: "Ella B", name: "Ella B", price: "$80", desc: "Artisan Studio bespoke shoulder silhouette" },
       { id: "Custom Bag", name: "Custom Silhouette", price: "$85+", desc: "Bespoke one-off pattern customized per client request" }
     ];
 
@@ -379,15 +381,18 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       const storedDefaultBase = localStorage.getItem("hc_default_base_bag");
       if (storedDefaultBase) setDefaultBaseBag(storedDefaultBase);
 
-      // Shipping & Fulfillment rules
-      const storedShippingFee = localStorage.getItem("hc_standard_shipping_fee");
-      if (storedShippingFee !== null && !isNaN(Number(storedShippingFee))) {
-        setStandardShippingFee(Number(storedShippingFee));
-      }
-      const storedFreeShip = localStorage.getItem("hc_free_shipping_threshold");
-      if (storedFreeShip !== null && !isNaN(Number(storedFreeShip))) {
-        setFreeShippingThreshold(Number(storedFreeShip));
-      }
+      // Shipping & Fulfillment rules (Always from admin shipping setting, never localStorage)
+      fetch("/api/config/shipping")
+        .then(res => res.json())
+        .then(resData => {
+          if (resData.success && typeof resData.data?.standardShippingFee === "number") {
+            setStandardShippingFee(resData.data.standardShippingFee);
+          }
+          if (resData.success && typeof resData.data?.freeShippingThreshold === "number") {
+            setFreeShippingThreshold(resData.data.freeShippingThreshold);
+          }
+        })
+        .catch(() => {});
       const storedCarrier = localStorage.getItem("hc_preferred_carrier");
       if (storedCarrier) setPreferredCarrier(storedCarrier);
 
@@ -816,7 +821,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         badge: "Heirloom #01",
         title: "The Sam Clutch in Natural Linen",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
-        fallback: "/Sam Clutch_beige.jpg"
+        fallback: FALLBACK_BAG_IMAGE
       },
       {
         id: "sam-clutch-sand",
@@ -825,7 +830,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         badge: "Foundational Heirloom",
         title: "The Sam Clutch in Soft Sand",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg",
-        fallback: "/Sam Clutch_beige.jpg"
+        fallback: FALLBACK_BAG_IMAGE
       },
       {
         id: "chelsea-beige",
@@ -852,7 +857,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         badge: "Artisan Heirloom",
         title: "The Sam Clutch in Raw Texture",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg",
-        fallback: "/Sam Clutch_beige.jpg"
+        fallback: FALLBACK_BAG_IMAGE
       }
     ];
 
@@ -868,7 +873,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
             badge: r.collection || "Catalog Feature",
             title: `${r.name} Handcrafted Silhouette`,
             imageUrl: photo,
-            fallback: "/Sam Clutch_beige.jpg"
+            fallback: FALLBACK_BAG_IMAGE
           });
         }
       });
@@ -889,7 +894,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     setHeroImageUrl(preset.imageUrl);
     setHeroTitle(preset.title);
     setHeroBadge(preset.badge);
-    setHeroFallbackImage(preset.fallback || "/Sam Clutch_beige.jpg");
+    setHeroFallbackImage(preset.fallback || FALLBACK_BAG_IMAGE);
     setHeroImageError(null);
     setHeroTestSuccess(true);
     setToast(`Selected "${preset.name}". Click "Save First Photo Now" below to publish!`);
@@ -908,7 +913,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     setHeroImageUrl(preset.imageUrl);
     setHeroTitle(preset.title);
     setHeroBadge(preset.badge);
-    setHeroFallbackImage(preset.fallback || "/Sam Clutch_beige.jpg");
+    setHeroFallbackImage(preset.fallback || FALLBACK_BAG_IMAGE);
     setHeroImageError(null);
     setHeroTestSuccess(true);
     
@@ -916,7 +921,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       imageUrl: preset.imageUrl,
       title: preset.title,
       badge: preset.badge,
-      fallbackImage: preset.fallback || "/Sam Clutch_beige.jpg"
+      fallbackImage: preset.fallback || FALLBACK_BAG_IMAGE
     };
     localStorage.setItem("hc_hero_showcase", JSON.stringify(heroData));
     window.dispatchEvent(new CustomEvent("hc_hero_updated", { detail: heroData }));
@@ -944,7 +949,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       imageUrl: heroImageUrl.trim(),
       title: heroTitle.trim() || "Bespoke Silhouette",
       badge: heroBadge.trim() || "Signature Heirloom",
-      fallbackImage: heroFallbackImage.trim() || "/Sam Clutch_beige.jpg"
+      fallbackImage: heroFallbackImage.trim() || FALLBACK_BAG_IMAGE
     };
 
     localStorage.setItem("hc_hero_showcase", JSON.stringify(heroData));
@@ -1007,7 +1012,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         imageUrl: heroImageUrl.trim(),
         title: heroTitle.trim() || "Bespoke Silhouette",
         badge: heroBadge.trim() || "Signature Heirloom",
-        fallbackImage: heroFallbackImage.trim() || "/Sam Clutch_beige.jpg"
+        fallbackImage: heroFallbackImage.trim() || FALLBACK_BAG_IMAGE
       };
       localStorage.setItem("hc_hero_showcase", JSON.stringify(heroData));
       window.dispatchEvent(new CustomEvent("hc_hero_updated", { detail: heroData }));
@@ -1018,8 +1023,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         body: JSON.stringify(heroData)
       }).catch(err => console.warn("Notice: Failed to sync hero photo config to server:", err));
 
-      // Shipping & Fulfillment rules
-      localStorage.setItem("hc_standard_shipping_fee", standardShippingFee.toString());
+      // Shipping & Fulfillment rules (shipping fee saved directly to server / Firestore)
       localStorage.setItem("hc_free_shipping_threshold", freeShippingThreshold.toString());
       localStorage.setItem("hc_preferred_carrier", preferredCarrier);
       localStorage.setItem("hc_studio_website_url", studioWebsiteUrl);
@@ -1359,7 +1363,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               type="text" 
                               value={socialInstagram} 
                               onChange={(e) => setSocialInstagram(e.target.value)} 
-                              placeholder="e.g. https://instagram.com/hookandchain or @yourhandle" 
+                              placeholder="e.g. https://instagram.com/hookandchain or @hookandchain" 
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
                             />
                           </div>
@@ -1392,7 +1396,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             type="text" 
                             value={socialTiktok} 
                             onChange={(e) => setSocialTiktok(e.target.value)} 
-                            placeholder="e.g. https://tiktok.com/@yourhandle" 
+                            placeholder="e.g. https://www.tiktok.com/@hookandchain" 
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
                           />
                         </div>
@@ -1691,7 +1695,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             type="text"
                             value={heroFallbackImage}
                             onChange={(e) => setHeroFallbackImage(e.target.value)}
-                            placeholder="/Sam Clutch_beige.jpg"
+                            placeholder={DEFAULT_SAM_CLUTCH_IMAGE}
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
                           />
                         </div>
@@ -1754,7 +1758,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   src={preset.imageUrl}
                                   alt={preset.name}
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = preset.fallback || '/Sam Clutch_beige.jpg'; }}
+                                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = preset.fallback || DEFAULT_SAM_CLUTCH_IMAGE; }}
                                 />
                                 {isCurrentlySelected && (
                                   <div className="absolute top-2 right-2 bg-[#008080] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 font-mono uppercase tracking-wider">
@@ -1852,7 +1856,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               const img = e.currentTarget;
                               if (!img.dataset.fallback) {
                                 img.dataset.fallback = 'true';
-                                img.src = '/Sam Clutch_beige.jpg';
+                                img.src = DEFAULT_SAM_CLUTCH_IMAGE;
                               }
                             }}
                           />
@@ -1867,7 +1871,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               type="url"
                               value={makerPhotoUrl}
                               onChange={(e) => setMakerPhotoUrl(e.target.value)}
-                              placeholder="https://res.cloudinary.com/... or /Sam Clutch_beige.jpg"
+                              placeholder={`https://res.cloudinary.com/... or ${DEFAULT_SAM_CLUTCH_IMAGE}`}
                               className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white focus:outline-none focus:border-[#008080]"
                             />
                           </div>
@@ -2724,7 +2728,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               step="0.50" 
                               value={standardShippingFee} 
                               onChange={(e) => setStandardShippingFee(Math.max(0, parseFloat(e.target.value) || 0))} 
-                              placeholder="10.00" 
+                              placeholder="13.00" 
                               className="w-full py-2 pl-8 pr-3 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" 
                             />
                           </div>

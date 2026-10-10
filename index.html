@@ -376,7 +376,7 @@
           "name": "Where is Hook & Chain based and do you offer local pickup?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Hook & Chain is an independent LGBTQ+ and Latinx-owned slow-fashion atelier proudly based in Dallas, Texas (75219). We offer direct local Dallas pickups as well as insured nationwide shipping."
+            "text": "Hook & Chain is an independent LGBTQ+ and Latinx-owned slow-fashion atelier proudly based in Dallas, Texas (75219). We offer direct local Dallas pickups as well as $13 prompt insured nationwide shipping."
           }
         },
         {
@@ -587,268 +587,31 @@
       })();
     </script>
 
+    <!-- Auxiliary scripts are managed via standard React modules; legacy external scripts removed from public pages -->
     <script>
-      // High-performance asynchronous and on-demand loader for auxiliary studio modules
-      window.hcLoadScript = function(src, cb) {
-        var cleanSrc = src.split('?')[0];
-        // If export already exists, fire callback synchronously
-        if (cleanSrc.includes("commission-builder-modal") && typeof window.openCommissionBuilder === "function") {
-          if (cb) cb();
-          return;
-        }
-        if (cleanSrc.includes("ready-made-builder") && typeof window.renderReadyMadeBuilderModal === "function") {
-          if (cb) cb();
-          return;
-        }
-        if (cleanSrc.includes("staging-and-admin") && typeof window.renderStagingAndAdminBar === "function") {
-          if (cb) cb();
-          return;
-        }
-        if (cleanSrc.includes("studio-settings") && typeof window.renderStudioSettingsHub === "function") {
-          if (cb) cb();
-          return;
-        }
-        if (cleanSrc.includes("markets-register") && typeof window.renderMarketsRegister === "function") {
-          if (cb) cb();
-          return;
-        }
-
-        var existing = document.querySelector('script[src*="' + cleanSrc + '"]');
-        if (existing) {
-          if (existing.dataset.loaded === "true") {
-            if (cb) cb();
-            return;
-          }
-          if (cb) {
-            existing.addEventListener("load", function() { cb(); }, { once: true });
-          }
-          return;
-        }
-        var attemptLoad = function(retriesLeft) {
-          var s = document.createElement("script");
-          s.src = src;
-          s.defer = true;
-          s.addEventListener("load", function() {
-            s.dataset.loaded = "true";
-            if (cb) cb();
-          }, { once: true });
-          s.addEventListener("error", function(err) {
-            s.remove();
-            if (retriesLeft > 0) {
-              setTimeout(function() { attemptLoad(retriesLeft - 1); }, 400);
-            } else {
-              console.warn("[Hook & Chain] Script load retry exhausted:", src);
-            }
-          }, { once: true });
-          document.head.appendChild(s);
-        };
-        attemptLoad(2);
-      };
-
-      // Resilient Master Commission Atelier Launcher -> Dedicated Full-Page Route
-      window.hcOpenCommissionBuilder = function(initialBase) {
-        if (initialBase && typeof initialBase === "string") {
-          var model = initialBase;
-          var low = initialBase.toLowerCase();
-          if (low.includes("clutch")) model = "The Sam Clutch";
-          else if (low.includes("double")) model = "The Chelsea Double";
-          else if (low.includes("mini")) model = "The Chelsea Mini";
-          else if (low.includes("chelsea")) model = "The Chelsea";
-          window.location.href = "/commission?model=" + encodeURIComponent(model);
-        } else {
-          window.location.href = "/commission";
-        }
-      };
-
-      // Idle scheduler: preloads auxiliary studio toolkits in background
-      (function() {
-        var secondaryModules = [
-          "/editorial-brand-story.js?v=2",
-          "/staging-and-admin-bar.js?v=4",
-          "/ready-made-builder-modal.js?v=4",
-          "/studio-settings-hub.js?v=5",
-          "/order-status-dashboard.js?v=4",
-          "/admin-recipe-picker.js?v=5",
-          "/recipe-builder-matrix.js?v=4",
-          "/markets-register-manager.js?v=4",
-          "/inspiration-social-manager.js?v=4"
-        ];
-        var idx = 0;
-        function loadNextModule() {
-          if (idx < secondaryModules.length) {
-            window.hcLoadScript(secondaryModules[idx++], function() {
-              if ("requestIdleCallback" in window) {
-                requestIdleCallback(loadNextModule, { timeout: 1200 });
-              } else {
-                setTimeout(loadNextModule, 100);
-              }
-            });
-          }
-        }
-        function startIdlePreload() {
-          if ("requestIdleCallback" in window) {
-            requestIdleCallback(loadNextModule, { timeout: 3000 });
-          } else {
-            setTimeout(loadNextModule, 1500);
-          }
-        }
-        if (document.readyState === "complete") {
-          startIdlePreload();
-        } else {
-          window.addEventListener("load", startIdlePreload);
-        }
-
-        // If URL pathname is /commission, render the dedicated split-screen page immediately
-        var p = window.location.pathname.toLowerCase();
-        var h = window.location.hash.toLowerCase();
-        var s = window.location.search.toLowerCase();
-        function mountCommissionAtelier() {
-          var rootEl = document.getElementById("root");
-          if (!rootEl) {
-            if (document.readyState === "loading") {
-              document.addEventListener("DOMContentLoaded", mountCommissionAtelier);
-            } else {
-              setTimeout(mountCommissionAtelier, 40);
-            }
-            return;
-          }
-          if (rootEl.hasChildNodes && rootEl.hasChildNodes()) {
-            return; // Already mounted by React Router
-          }
-          window.hcLoadScript("/commission-page.js?v=" + Date.now(), function() {
-            if (typeof window.renderCommissionPage === "function") {
-              if (!rootEl.hasChildNodes || !rootEl.hasChildNodes()) {
-                window.renderCommissionPage("root");
-              }
-            }
-          });
-        }
-        if (p.startsWith("/commission")) {
-          mountCommissionAtelier();
-        }
-        if (h.includes("admin") || h.includes("staging") || h.includes("register") || h.includes("pos") || s.includes("pos") || s.includes("register")) {
-          window.hcLoadScript("/staging-and-admin-bar.js?v=4");
-          window.hcLoadScript("/studio-settings-hub.js?v=4");
-          window.hcLoadScript("/markets-register-manager.js?v=4", function() {
-            if (h.includes("pos") || h.includes("register") || s.includes("mode=pos") || s.includes("mode=register")) {
-              if (window.renderMarketsRegister) {
-                window.renderMarketsRegister();
-              }
-            }
-          });
-        }
-      })();
-    </script>
-    <script>
-      // Global listener to route custom commission triggers to the Master A La Carte builder
+      // Global listener to route commission button triggers
       document.addEventListener("click", function(e) {
         var t = e.target;
         if (!t) return;
         var btn = t.closest("button, a");
         if (!btn) return;
-        var text = (btn.innerText || btn.textContent || "").toLowerCase().trim();
-        
-        // Settings Interceptor
-        if (text === "settings" || btn.getAttribute("href") === "#settings") {
-           e.preventDefault();
-           e.stopPropagation();
-           if (window.renderStudioSettingsHub) {
-              window.renderStudioSettingsHub();
-           } else {
-              window.hcLoadScript("/studio-settings-hub.js?v=4", function() {
-                if (window.renderStudioSettingsHub) window.renderStudioSettingsHub();
-              });
-           }
-           return;
-        }
+        var href = btn.getAttribute("href") || "";
 
-        // Market Mode / POS Interceptor
-        if (text === "market mode" || text.includes("market pos") || text === "pos" || btn.getAttribute("href") === "#pos" || btn.getAttribute("href") === "#register") {
-           e.preventDefault();
-           e.stopPropagation();
-           var openPOS = function() {
-              if (window.renderMarketsRegister) {
-                window.renderMarketsRegister();
-              }
-           };
-           if (window.renderMarketsRegister) {
-              openPOS();
-           } else {
-              window.hcLoadScript("/markets-register-manager.js?v=4", openPOS);
-           }
-           return;
-        }
-
-        // Ready-Made Shop A La Carte Builder Interceptor
-        if (window.location.hash.includes("ready-made")) {
-          if (text.includes("add ready-made item") || text.includes("add retail item") || text.includes("edit ready-made item")) {
-             e.preventDefault();
-             e.stopPropagation();
-             var openRM = function() {
-               var existing = document.getElementById("hc-ready-made-builder-root");
-               if (existing) {
-                 var root = existing._reactRoot;
-                 if (root) root.unmount();
-                 existing.remove();
-               }
-               if (window.renderReadyMadeBuilderModal) window.renderReadyMadeBuilderModal();
-             };
-             if (window.renderReadyMadeBuilderModal) {
-               openRM();
-             } else {
-               window.hcLoadScript("/ready-made-builder-modal.js?v=4", openRM);
-             }
-             return;
-          }
-        }
-
-        // Commission Builder Interceptor
-        var isCommissionTrigger = (
-          (text.includes("custom commission") || 
-           text.includes("customizer") ||
-           text.includes("bespoke") ||
-           (text.includes("commission") && (text.includes("start") || text.includes("build") || text.includes("customize") || text.includes("create") || text.includes("bespoke") || text.includes("order") || text.includes("this piece")))) && 
-          !text.includes("receive immediate email alerts") && 
-          !text.includes("settings") && 
-          !text.includes("slot") && 
-          !text.includes("deposit")
-        ) ||
-        btn.getAttribute("data-action") === "open-commission-builder" ||
-        btn.getAttribute("href") === "#custom-builder" ||
-        btn.getAttribute("href") === "#commission" ||
-        btn.getAttribute("href") === "/commission" ||
-        (btn.getAttribute("href") && btn.getAttribute("href").indexOf("/commission") !== -1);
-
-        if (isCommissionTrigger) {
+        if (btn.getAttribute("data-action") === "open-commission-builder" || href === "#commission" || href === "#custom-builder") {
           e.preventDefault();
           e.stopPropagation();
           var modelAttr = btn.getAttribute("data-model") || btn.getAttribute("data-bag");
-          if (!modelAttr && btn.getAttribute("href") && btn.getAttribute("href").includes("model=")) {
+          if (!modelAttr && href.includes("model=")) {
             try {
-              var hrefUrl = new URL(btn.getAttribute("href"), window.location.origin);
+              var hrefUrl = new URL(href, window.location.origin);
               modelAttr = hrefUrl.searchParams.get("model");
             } catch(err) {}
           }
           if (modelAttr) {
             window.location.href = "/commission?model=" + encodeURIComponent(modelAttr);
-            return;
+          } else {
+            window.location.href = "/commission";
           }
-          // Specific bag text triggers
-          if (text.includes("clutch")) {
-            window.location.href = "/commission?model=" + encodeURIComponent("The Sam Clutch");
-            return;
-          }
-          if (text.includes("chelsea mini")) {
-            window.location.href = "/commission?model=" + encodeURIComponent("The Chelsea Mini");
-            return;
-          }
-          if (text.includes("chelsea double")) {
-            window.location.href = "/commission?model=" + encodeURIComponent("The Chelsea Double");
-            return;
-          }
-          // Generic commission entry: always route to Foundation flow (Select Base Silhouette)
-          window.location.href = "/commission";
-          return;
         }
       }, true);
 

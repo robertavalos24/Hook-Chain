@@ -325,3 +325,100 @@ Email: hookanchain@gmail.com
 Dallas, TX 75219
   `.trim();
 }
+
+export function generateReviewRequestHtml(order: ReceiptOrderData): string {
+  const customerName = order.customerName || 'Valued Patron';
+  const displayId = order.orderNumber || order.orderId || order.id || 'N/A';
+  const pieceName = order.bagName || order.recipeName || 'handcrafted Hook & Chain piece';
+
+  return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>How is your new bag? - Hook & Chain</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #FAF8F5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1C1917; line-height: 1.6;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #FAF8F5; width: 100%;">
+    <tr>
+      <td align="center" style="padding: 36px 16px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 580px; background-color: #FFFFFF; border: 1px solid #E7E5E4; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(28, 25, 23, 0.04);">
+          <tr>
+            <td style="padding: 36px 36px 24px 36px; border-bottom: 1px solid #F5F5F4; text-align: center; background-color: #FAF9F6;">
+              <div style="font-family: 'Space Grotesk', monospace; font-size: 11px; letter-spacing: 0.28em; text-transform: uppercase; color: #008080; font-weight: 600; margin-bottom: 8px;">
+                Dallas, Texas 75219 &bull; Slow-Fashion Atelier
+              </div>
+              <h1 style="margin: 0; font-family: 'Playfair Display', Georgia, serif; font-size: 26px; font-weight: 400; color: #1C1917;">
+                Hook &amp; Chain
+              </h1>
+              <p style="margin: 6px 0 0 0; font-family: 'Playfair Display', Georgia, serif; font-style: italic; font-size: 13px; color: #78716C;">
+                Deliberate Craftsmanship &bull; Order #${displayId}
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 32px 36px;">
+              <h2 style="margin: 0 0 14px 0; font-family: 'Playfair Display', Georgia, serif; font-size: 20px; font-weight: 500; color: #1C1917;">
+                How is your new ${pieceName}, ${customerName}?
+              </h2>
+              <p style="margin: 0 0 16px 0; font-size: 13px; color: #57534E; line-height: 1.7;">
+                We hope your piece arrived safely and has quickly found a cherished place in your wardrobe. Every stitch was cast by hand in our Dallas workshop with careful tension and structural integrity.
+              </p>
+              <div style="background-color: #FAF8F5; border-left: 3px solid #008080; padding: 16px; border-radius: 0 8px 8px 0; margin-bottom: 24px;">
+                <p style="margin: 0; font-size: 13px; color: #1C1917; font-weight: 500;">
+                  As an independent artisan atelier, patron photos and feedback mean the world to us.
+                </p>
+                <p style="margin: 8px 0 0 0; font-size: 12px; color: #78716C;">
+                  If you have a quick moment, simply reply directly to this email with a photo of your bag in action or a few words on how it feels. With your permission, we would love to feature your styling in our collector lookbook.
+                </p>
+              </div>
+              <p style="margin: 0; font-size: 12px; color: #78716C;">
+                Thank you for supporting deliberate, independent slow fashion.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 24px 36px; background-color: #1C1917; text-align: center; color: #FAF8F5;">
+              <div style="font-family: 'Playfair Display', Georgia, serif; font-size: 14px; margin-bottom: 6px;">
+                Hook &amp; Chain Atelier
+              </div>
+              <div style="font-size: 11px; color: #A8A29E; line-height: 1.6;">
+                Dallas, Texas 75219 &bull; Inquiries: hookanchain@gmail.com
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `.trim();
+}
+
+export function generateReviewRequestPlainText(order: ReceiptOrderData): string {
+  const customerName = order.customerName || 'Valued Patron';
+  const displayId = order.orderNumber || order.orderId || order.id || 'N/A';
+  const pieceName = order.bagName || order.recipeName || 'handcrafted Hook & Chain piece';
+
+  return `
+HOOK & CHAIN ATELIER
+Dallas, Texas 75219 | Slow-Fashion Studio
+hookandchain.co
+
+Order Reference: #${displayId}
+
+Hi ${customerName},
+
+We hope you are loving your new ${pieceName}!
+
+Every stitch was cast by hand in our Dallas studio with deliberate care and craftsmanship. As an independent artisan workshop, patron reviews and photos mean the world to us.
+
+If you have a quick moment, simply reply to this email with a photo of your bag in action or a few words about how you like it!
+
+Thank you for supporting slow fashion,
+Hook & Chain Atelier
+Dallas, TX 75219
+  `.trim();
+}
+

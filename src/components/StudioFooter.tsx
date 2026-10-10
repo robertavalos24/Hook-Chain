@@ -29,16 +29,16 @@ export const StudioFooter: React.FC = () => {
     try {
       const cached = localStorage.getItem('hc_studio_socials');
       return cached ? JSON.parse(cached) : {
-        instagram: 'https://instagram.com/hook_an_chain',
+        instagram: 'https://instagram.com/hookandchain',
         tiktok: '',
         pinterest: '',
         facebook: '',
-        handle: '@hook_an_chain'
+        handle: '@hookandchain'
       };
     } catch {
       return {
-        instagram: 'https://instagram.com/hook_an_chain',
-        handle: '@hook_an_chain'
+        instagram: 'https://instagram.com/hookandchain',
+        handle: '@hookandchain'
       };
     }
   });
@@ -57,9 +57,10 @@ export const StudioFooter: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  // Filter out any social links with empty / blank URLs
+  // Filter out any social links with empty / blank URLs; TikTok defaults to studio URL if blank
   const hasInstagram = Boolean(socials.instagram && socials.instagram.trim().length > 0);
-  const hasTiktok = Boolean(socials.tiktok && socials.tiktok.trim().length > 0);
+  const tiktokUrl = (socials.tiktok && socials.tiktok.trim().length > 0) ? socials.tiktok.trim() : 'https://www.tiktok.com/@hookandchain';
+  const hasTiktok = Boolean(tiktokUrl);
   const hasPinterest = Boolean(socials.pinterest && socials.pinterest.trim().length > 0);
   const hasFacebook = Boolean(socials.facebook && socials.facebook.trim().length > 0);
 
@@ -107,7 +108,7 @@ export const StudioFooter: React.FC = () => {
 
             {hasTiktok && (
               <a
-                href={socials.tiktok}
+                href={tiktokUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Follow Hook & Chain on TikTok"

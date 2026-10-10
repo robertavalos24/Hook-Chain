@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ShoppingBag, Sparkles } from 'lucide-react';
+import { StudioHeader } from '../components/StudioHeader';
+import { StudioFooter } from '../components/StudioFooter';
 
 export default function NotFound() {
   useEffect(() => {
@@ -10,36 +12,7 @@ export default function NotFound() {
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white flex flex-col justify-between">
       {/* Studio Header Bar */}
-      <header className="border-b border-[#1C1917]/10 bg-[#FAF8F5]/90 backdrop-blur-md px-6 py-4">
-        <div className="max-w-[1400px] mx-auto flex items-center justify-between">
-          <Link
-            to="/home"
-            className="flex items-center gap-3 group"
-            data-studio-logo="true"
-          >
-            <img
-              src="/logo.svg"
-              alt="Hook & Chain Atelier"
-              className="h-8 w-auto object-contain"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.dataset.fallback) {
-                  img.dataset.fallback = 'true';
-                  img.src = '/LOGO.jpg';
-                }
-              }}
-            />
-          </Link>
-          <div className="flex items-center gap-6 text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1917]/80">
-            <Link to="/home" className="hover:text-[#008080] transition-colors">
-              Atelier
-            </Link>
-            <Link to="/boutique" className="hover:text-[#008080] transition-colors">
-              Boutique
-            </Link>
-          </div>
-        </div>
-      </header>
+      <StudioHeader />
 
       {/* Main 404 Hero Card */}
       <main className="flex-1 flex items-center justify-center px-4 py-16 sm:py-24">
@@ -81,10 +54,8 @@ export default function NotFound() {
         </div>
       </main>
 
-      {/* Atelier Footer */}
-      <footer className="border-t border-[#1C1917]/10 bg-white/70 py-6 text-xs text-center text-[#1C1917]/70 font-medium">
-        &copy; {new Date().getFullYear()} Hook &amp; Chain Studio. Handcrafted in Dallas, TX 75219.
-      </footer>
+      {/* Atelier Branded Footer */}
+      <StudioFooter />
     </div>
   );
 }

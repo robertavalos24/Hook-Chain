@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
+import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
 import { ReadyMadeBuilderModal } from '../ReadyMadeBuilderModal';
 import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
@@ -2972,7 +2973,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   const img = e.currentTarget;
                                   if (!img.dataset.fallback) {
                                     img.dataset.fallback = 'true';
-                                    img.src = '/Sam Clutch_beige.jpg';
+                                    img.src = FALLBACK_BAG_IMAGE;
                                   }
                                 }}
                               />
@@ -3184,8 +3185,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   unit: 'bags',
                   stock: Number(bag.stockQty || bag.stock) || 1,
                   Current_Stock: Number(bag.stockQty || bag.stock) || 1,
-                  retailPrice: Number(bag.salePrice || bag.retailPrice) || 110,
-                  price: Number(bag.salePrice || bag.retailPrice) || 110,
+                  retailPrice: Number(bag.salePrice || bag.retailPrice) || 0,
+                  price: Number(bag.salePrice || bag.retailPrice) || 0,
                   createdAt: new Date().toISOString(),
                   updatedAt: new Date().toISOString()
                 };

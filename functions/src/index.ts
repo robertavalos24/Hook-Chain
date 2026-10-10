@@ -32,6 +32,9 @@ interface OrderRecord {
   status?: string;
   receiptDispatched?: boolean;
   receiptDispatchedAt?: string;
+  reviewRequestDispatched?: boolean;
+  reviewRequestDispatchedAt?: string;
+  reviewSent?: boolean;
   createdAt?: string;
   items?: Array<{ name?: string; itemName?: string; quantity?: number; price?: number; color?: string }>;
 }
@@ -276,6 +279,12 @@ async function handleOrderReceiptDispatch(orderId: string, orderData: OrderRecor
     return;
   }
 
+  // Lock flag first to prevent duplicate concurrent triggers
+  await db.collection('orders').doc(orderId).update({
+    receiptDispatched: true,
+    receiptDispatchedAt: new Date().toISOString()
+  });
+
   const transporter = getMailTransporter();
   const subject = `Receipt: Your Hook & Chain Atelier Order #${orderData.orderNumber || orderId.slice(-8).toUpperCase()}`;
   const html = generateReceiptHtml(orderData);
@@ -290,14 +299,91 @@ async function handleOrderReceiptDispatch(orderId: string, orderData: OrderRecor
     });
 
     console.log(`[Patron Receipt] Successfully sent receipt for order ${orderId} to ${customerEmail}`);
-
-    // Mark as dispatched in Firestore
-    await db.collection('orders').doc(orderId).update({
-      receiptDispatched: true,
-      receiptDispatchedAt: new Date().toISOString()
-    });
   } catch (err: any) {
     console.error(`[Patron Receipt] Failed to dispatch receipt email for order ${orderId}:`, err);
+  }
+}
+
+async function handleReviewRequestDispatch(orderId: string, orderData: OrderRecord) {
+  const status = (orderData.status || '').toLowerCase().trim();
+  const isDeliveredOrComplete = status === 'delivered' || status === 'completed' || status === 'paid & complete';
+
+  if (!isDeliveredOrComplete) {
+    return;
+  }
+
+  // Strict deduplication check: each order triggers only one review request
+  if (orderData.reviewRequestDispatched || orderData.reviewSent || orderData.reviewRequestDispatchedAt) {
+    console.log(`[Review Request] Order ${orderId} already had a review request sent. Duplicate blocked.`);
+    return;
+  }
+
+  // Cross-trigger idempotency lock in Firestore
+  const lockRef = db.collection('review_dispatches').doc(orderId);
+  const lockSnap = await lockRef.get();
+  if (lockSnap.exists) {
+    console.log(`[Review Request] Order ${orderId} review_dispatches record already exists. Duplicate blocked.`);
+    return;
+  }
+
+  const customerEmail = (orderData.customerEmail || '').trim();
+  if (!customerEmail || !customerEmail.includes('@')) {
+    console.log(`[Review Request] Order ${orderId} does not have a valid customer email. Skipping.`);
+    return;
+  }
+
+  const senderUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
+  const senderPass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim();
+
+  if (!senderPass) {
+    console.warn(`[Review Request] SMTP password not set. Unable to dispatch review email for order ${orderId}.`);
+    return;
+  }
+
+  // Atomically create lock record FIRST before sending email
+  await lockRef.set({
+    orderId,
+    customerEmail,
+    dispatchedAt: new Date().toISOString()
+  });
+
+  // Lock review flag immediately in Firestore so subsequent order updates cannot trigger duplicates
+  await db.collection('orders').doc(orderId).update({
+    reviewRequestDispatched: true,
+    reviewRequestDispatchedAt: new Date().toISOString()
+  }).catch(() => {});
+
+  const transporter = getMailTransporter();
+  const customerName = orderData.customerName || 'Valued Patron';
+  const displayId = orderData.orderNumber || orderId.slice(-8).toUpperCase();
+  const pieceName = orderData.bagName || orderData.recipeName || 'handcrafted Hook & Chain piece';
+
+  const subject = `How is your new bag? Share a photo with us! (#${displayId})`;
+  const html = `
+    <div style="font-family: Georgia, serif; max-width: 580px; margin: 0 auto; padding: 24px; color: #1C1917; background-color: #FAF8F5;">
+      <h2 style="color: #008080; border-bottom: 1px solid #E7E5E4; padding-bottom: 10px;">Hook &amp; Chain Atelier</h2>
+      <p>Hi ${customerName},</p>
+      <p>We hope you are loving your new ${pieceName}!</p>
+      <p>As an independent slow-fashion artisan studio, customer reviews and photos mean the world to us. If you have a quick moment, we would love to see a photo of your bag in action or hear your thoughts!</p>
+      <div style="background-color: #FFFFFF; padding: 14px 16px; border-radius: 8px; border-left: 3px solid #008080; margin: 16px 0;">
+        <p style="margin: 0; font-size: 13px; color: #57534E;">Simply reply directly to this email with a photo or review note to share with our Dallas atelier.</p>
+      </div>
+      <p style="font-size: 12px; color: #78716C;">Thank you for supporting handcrafted slow fashion,<br><strong>Hook &amp; Chain Atelier</strong><br>Dallas, TX 75219</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: `"Hook & Chain Atelier" <${senderUser}>`,
+      replyTo: 'hookanchain@gmail.com',
+      to: customerEmail,
+      subject,
+      html
+    });
+
+    console.log(`[Review Request] Successfully dispatched review invitation for order ${orderId} to customer: ${customerEmail}`);
+  } catch (err: any) {
+    console.error(`[Review Request] Failed to dispatch review email for order ${orderId}:`, err);
   }
 }
 
@@ -321,4 +407,5 @@ export const onOrderUpdatedReceipt = onDocumentUpdated('orders/{orderId}', async
   const orderId = event.params.orderId;
   const data = snap.data() as OrderRecord;
   await handleOrderReceiptDispatch(orderId, data);
+  await handleReviewRequestDispatch(orderId, data);
 });

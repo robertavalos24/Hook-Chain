@@ -27,11 +27,11 @@ interface SocialLinks {
 
 export const Contact: React.FC = () => {
   const [socials, setSocials] = useState<SocialLinks>({
-    instagram: 'https://instagram.com/hook_an_chain',
+    instagram: 'https://instagram.com/hookandchain',
     tiktok: '',
     pinterest: '',
     facebook: '',
-    handle: '@hook_an_chain'
+    handle: '@hookandchain'
   });
 
   const [formName, setFormName] = useState('');
@@ -201,7 +201,7 @@ export const Contact: React.FC = () => {
                 Dallas, Texas 75219
               </p>
               <p className="text-xs text-[#1C1917]/75 font-normal leading-relaxed">
-                Free Dallas studio pickup is available for all custom commissions and ready-made bags upon order completion.
+                Free Dallas studio pickup is available for all custom commissions and ready-made bags upon order completion, or select prompt nationwide insured shipping for $13.
               </p>
               <div className="flex items-center gap-2 text-xs font-mono text-[#1C1917]/80 pt-2">
                 <Clock size={14} className="text-[#008080]" />
@@ -322,7 +322,7 @@ export const Contact: React.FC = () => {
                   className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl border border-[#1C1917]/20 bg-[#FAF8F5] hover:bg-white hover:border-[#008080] text-xs font-medium text-[#1C1917] transition-all min-h-[44px]"
                 >
                   <InstagramIcon size={16} className="text-[#008080]" />
-                  <span>Instagram ({socials.handle || '@hook_an_chain'})</span>
+                  <span>Instagram ({socials.handle || '@hookandchain'})</span>
                 </a>
               )}
 

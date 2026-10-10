@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, Sparkles, Heart, Quote, User } from 'lucide-react';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
+import { FALLBACK_BAG_IMAGE } from '../constants/images';
 
 interface Testimonial {
   id: string;
@@ -235,7 +236,7 @@ export const About: React.FC = () => {
                     const img = e.currentTarget;
                     if (!img.dataset.fallback) {
                       img.dataset.fallback = 'true';
-                      img.src = '/Sam Clutch_beige.jpg';
+                      img.src = FALLBACK_BAG_IMAGE;
                     }
                   }}
                 />

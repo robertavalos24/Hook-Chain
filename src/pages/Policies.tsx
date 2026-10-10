@@ -239,10 +239,10 @@ export default function Policies() {
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
-              4. Dallas Studio Pickup Protocol
+              4. Nationwide Insured Shipping &amp; Dallas Studio Pickup Protocol
             </h3>
             <p>
-              Patrons selecting free local studio pickup in Dallas, TX (75219) will receive an email confirmation when their order has been packaged. Items are held for a maximum of <strong>14 calendar days</strong> unless an extended courtesy hold is agreed upon in writing.
+              Patrons may select between <strong>$13 Insured Shipping</strong> nationwide (with prompt courier tracking) or free local studio pickup in Dallas, TX (75219). Patrons selecting studio pickup will receive an email confirmation when their order has been packaged. Items are held for a maximum of <strong>14 calendar days</strong> unless an extended courtesy hold is agreed upon in writing.
             </p>
           </div>
         </article>

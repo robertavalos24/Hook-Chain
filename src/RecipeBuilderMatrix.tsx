@@ -3,6 +3,7 @@ import { useState, useMemo, useEffect } from "react";
 import * as ReactDOM from "react-dom/client";
 import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl } from "./utils/cloudinary";
 import { updateFirestoreRecipe, deleteFirestoreRecipe } from "./lib/firebase";
+import { DEFAULT_SAM_CLUTCH_IMAGE } from "./lib/constants";
 
 export interface MaterialItem {
   id: string;
@@ -1737,7 +1738,7 @@ export function RecipeBuilderMatrix({
                 <span>Variation Photos Keying</span>
               </div>
               <p className="text-[11px] text-stone-600 leading-relaxed">
-                Photos are stored inside the Master Recipe keyed to variation names. For <em>The Sam Clutch</em>, <strong>Tight Stitch</strong> maps to <code>/Sam Clutch_beige.jpg</code> and <strong>Loose Stitch</strong> maps to <code>/Sam Clutch_soft_beige.jpg</code>. Customer selections switch photos automatically!
+                Photos are stored inside the Master Recipe keyed to variation names. For <em>The Sam Clutch</em>, <strong>Tight Stitch</strong> maps to the studio default heirloom image and <strong>Loose Stitch</strong> maps to <code>/Sam Clutch_soft_beige.jpg</code>. Customer selections switch photos automatically!
               </p>
             </div>
 
@@ -2577,7 +2578,7 @@ export function RecipeBuilderMatrix({
                         type="text"
                         value={editPrimaryImage}
                         onChange={(e) => setEditPrimaryImage(e.target.value)}
-                        placeholder="/Sam Clutch_beige.jpg or https://..."
+                        placeholder={`${DEFAULT_SAM_CLUTCH_IMAGE} or https://...`}
                         className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-700"
                       />
                     </div>

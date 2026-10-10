@@ -1,5 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import appletConfig from '../../firebase-applet-config.json';
+import { DEFAULT_SAM_CLUTCH_IMAGE } from './constants';
 import { 
   initializeFirestore, 
   getFirestore, 
@@ -190,7 +191,7 @@ export function subscribeToReadyMadeBags(
                 data.photoUrl ||
                 data.photo ||
                 data.coverImageOverride ||
-                '/Sam Clutch_beige.jpg',
+                DEFAULT_SAM_CLUTCH_IMAGE,
               category: data.category || 'Ready-Made Items',
               retailType: data.retailType || 'ready-made',
               specs: data.specs || data.dimensions,
@@ -373,7 +374,7 @@ export async function updateOrderFirestoreStatus(orderId: string, newStatus: str
       updatedAt: new Date().toISOString()
     });
 
-    // Check if newStatus is a Paid state and trigger automated patron receipt
+    // Check if newStatus is a Paid state and trigger automated patron receipt (strictly idempotent)
     const normStatus = newStatus.toLowerCase().trim();
     const isPaid = normStatus === 'paid' || normStatus === 'paid & complete' || normStatus === 'completed' || normStatus === 'paid in full';
     if (isPaid) {
@@ -385,12 +386,28 @@ export async function updateOrderFirestoreStatus(orderId: string, newStatus: str
             await fetch('/api/orders/send-receipt', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ order: { id: orderId, ...ord, status: newStatus } })
+              body: JSON.stringify({ orderId, order: { id: orderId, ...ord, status: newStatus } })
             });
           }
+
+          // Check if order is delivered or completed for post-delivery review invitation (strictly once per order)
+          const isDeliveredOrComplete = normStatus === 'delivered' || normStatus === 'completed' || normStatus === 'paid & complete';
+          if (isDeliveredOrComplete && !ord.reviewRequestDispatched && !ord.reviewSent && !ord.reviewRequestDispatchedAt && (ord.customerEmail || ord.customerContact)) {
+            // Lock flag in Firestore immediately to prevent duplicate concurrent triggers
+            await updateDoc(orderDocRef, {
+              reviewRequestDispatched: true,
+              reviewRequestDispatchedAt: new Date().toISOString()
+            }).catch(() => {});
+
+            await fetch('/api/orders/send-review', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ orderId, order: { id: orderId, ...ord, status: newStatus, reviewRequestDispatched: true } })
+            }).catch(e => console.warn('[Review Request Fetch Notice]', e));
+          }
         }
-      } catch (receiptErr) {
-        console.warn('[Firestore Receipt Trigger Notice]', receiptErr);
+      } catch (triggerErr) {
+        console.warn('[Firestore Notification Trigger Notice]', triggerErr);
       }
     }
 
@@ -1046,13 +1063,14 @@ export async function updateFirestoreRecipe(id: string, data: any): Promise<bool
     );
     return true;
   } catch (err: any) {
-    if (String(err?.message || err).includes('insufficient permissions') || String(err?.code || '').includes('permission-denied')) {
-      console.warn(`[Firestore] Recipe ${id} update deferred to authenticated server endpoint.`);
+    const errMsg = String(err?.message || err);
+    const errCode = String(err?.code || '');
+    if (errMsg.includes('permissions') || errCode.includes('permission-denied') || errMsg.includes('PERMISSION_DENIED')) {
+      console.warn(`[Firestore] Recipe ${id} client write restricted by security rules; persisted via authenticated server sync.`);
       return false;
     }
-    console.error(`[Firestore] Failed to update recipe ${id}:`, err);
-    handleFirestoreError(err, OperationType.WRITE, path);
-    throw err;
+    console.warn(`[Firestore] Recipe ${id} update notice:`, errMsg);
+    return false;
   }
 }
 
@@ -1066,13 +1084,14 @@ export async function deleteFirestoreRecipe(id: string): Promise<boolean> {
     await deleteDoc(docRef);
     return true;
   } catch (err: any) {
-    if (String(err?.message || err).includes('insufficient permissions') || String(err?.code || '').includes('permission-denied')) {
-      console.warn(`[Firestore] Recipe ${id} delete deferred to authenticated server endpoint.`);
+    const errMsg = String(err?.message || err);
+    const errCode = String(err?.code || '');
+    if (errMsg.includes('permissions') || errCode.includes('permission-denied') || errMsg.includes('PERMISSION_DENIED')) {
+      console.warn(`[Firestore] Recipe ${id} client delete restricted by security rules; handled via authenticated server endpoint.`);
       return false;
     }
-    console.error(`[Firestore] Failed to delete recipe ${id}:`, err);
-    handleFirestoreError(err, OperationType.DELETE, path);
-    throw err;
+    console.warn(`[Firestore] Recipe ${id} delete notice:`, errMsg);
+    return false;
   }
 }
 

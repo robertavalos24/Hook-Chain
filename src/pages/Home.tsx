@@ -4,6 +4,7 @@ import { ArrowRight, Sparkles, Compass, ShieldCheck, Heart, Camera, Settings as 
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
+import { FALLBACK_BAG_IMAGE } from '../constants/images';
 
 export interface SilhouetteVariationItem {
   name: string;
@@ -36,7 +37,7 @@ const NAMESAKE_SILHOUETTES: NamesakeSilhouette[] = [
     description:
       'The cornerstone of our atelier. Sculpted with a crisp envelope fold, hidden magnetic closure, and dense ribbing designed for effortless formal carriage.',
     image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg',
-    fallbackImage: '/Sam Clutch_beige.jpg',
+    fallbackImage: FALLBACK_BAG_IMAGE,
     optionsList: ['Inlaid Handle', 'No Handle (Pouch)', 'Top Handles']
   },
   {
@@ -97,7 +98,7 @@ function convertRecipeToArchival(r: any): NamesakeSilhouette {
       ? r.imageUrl
       : (r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos).find((p: any) => typeof p === 'string' && p.startsWith('http') && !p.includes('logo.svg')) : '') || (rName.toLowerCase().includes('chelsea') ? 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg' : 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg')));
 
-  const fallback = rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : '/Sam Clutch_beige.jpg';
+  const fallback = rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : FALLBACK_BAG_IMAGE;
 
   return {
     id: r.id || `silhouette-${rName.toLowerCase().replace(/\s+/g, '-')}`,
@@ -242,7 +243,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
       title: "The Sam Clutch in Natural Linen",
       badge: "Heirloom #01",
-      fallbackImage: "/Sam Clutch_beige.jpg"
+      fallbackImage: FALLBACK_BAG_IMAGE
     };
   });
 
@@ -329,7 +330,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       "longitude": -96.8087
     },
     "sameAs": [
-      "https://instagram.com/hook_an_chain"
+      "https://instagram.com/hookandchain"
     ]
   }), []);
 
@@ -427,7 +428,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                       const img = e.currentTarget;
                       if (!img.dataset.fallback) {
                         img.dataset.fallback = 'true';
-                        img.src = heroShowcase.fallbackImage || '/Sam Clutch_beige.jpg';
+                        img.src = heroShowcase.fallbackImage || FALLBACK_BAG_IMAGE;
                       }
                     }}
                   />
@@ -593,7 +594,9 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                       {silhouette.description}
                     </p>
                     <p className="text-xs 2xl:text-sm font-mono font-bold text-[#1C1917] pt-2">
-                      Starting at ${silhouette.startingPrice}.00
+                      {silhouette.startingPrice > 0
+                        ? `Starting at $${silhouette.startingPrice.toFixed(0)}`
+                        : 'Price coming soon'}
                     </p>
                   </div>
                 </div>

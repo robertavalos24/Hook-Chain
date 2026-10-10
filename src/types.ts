@@ -43,6 +43,11 @@ export interface StudioOrder {
   source?: string;
   deliveryMethod?: 'shipping' | 'pickup';
   shippingFee?: number;
+  receiptDispatched?: boolean;
+  receiptDispatchedAt?: string;
+  reviewRequestDispatched?: boolean;
+  reviewRequestDispatchedAt?: string;
+  reviewSent?: boolean;
   createdAt?: string;
   completedAt?: string;
 }

@@ -1,50 +1,88 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isOwner() {
-      return request.auth != null && (request.auth.token.email.lower() == 'robertavalos24@gmail.com');
+    // Only signed-in users with the admin claim (anonymous blocked)
+    function isAdmin() {
+      return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous' &&
+        (request.auth.token.admin == true ||
+         request.auth.token.email.lower() == 'robertavalos24@gmail.com');
     }
 
-    // Public read-only catalog and configuration collections
+    // Public catalog collections: read-only for public, writes require admin claim
+    match /readyMadeBags/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     match /recipes/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if isAdmin();
     }
 
     match /commissionSteps/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if isAdmin();
     }
 
     match /commissionVariations/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
-    }
-
-    match /readyMadeBags/{document=**} {
-      allow read: if true;
-      allow write: if isOwner();
+      allow write: if isAdmin();
     }
 
     match /bagPhotos/{document=**} {
       allow read: if true;
-      allow write: if isOwner();
+      allow write: if isAdmin();
     }
 
-    // Public create-only subscription and waitlist collections
+    match /bagPatterns/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Public create-only subscription and waitlist collections (anonymous blocked)
     match /waitlists/{document=**} {
       allow create: if true;
-      allow read, update, delete: if isOwner();
+      allow read, update, delete: if isAdmin();
     }
 
     match /vipSubscribers/{document=**} {
       allow create: if true;
-      allow read, update, delete: if isOwner();
+      allow read, update, delete: if isAdmin();
     }
 
-    // Everything else, and all writes, require isOwner()
+    // Customer checkout orders: creation allowed, reads and management require admin claim
+    match /orders/{document=**} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Orders, bookkeeping, materials, and settings: restricted to signed-in admin
+    match /bookkeeping/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    match /Bookkeeping/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    match /materials/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /settings/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /appSettings/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    // Catch-all: require admin claim for all other reads and writes
     match /{document=**} {
-      allow read, write: if isOwner();
+      allow read, write: if isAdmin();
     }
   }
 }

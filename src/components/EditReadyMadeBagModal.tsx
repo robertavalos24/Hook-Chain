@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-react';
+import { FALLBACK_BAG_IMAGE } from '../constants/images';
 
 export interface EditReadyMadeBagModalProps {
   isOpen: boolean;
@@ -14,9 +15,19 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
   bag,
   onSave
 }) => {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    name: string;
+    retailPrice: number | '';
+    stock: number;
+    baseModel: string;
+    handleStyle: string;
+    colorway: string;
+    photoUrl: string;
+    notes: string;
+    isPhasedOut: boolean;
+  }>({
     name: '',
-    retailPrice: 110,
+    retailPrice: '',
     stock: 1,
     baseModel: 'Sam Clutch',
     handleStyle: 'Standard',
@@ -30,9 +41,11 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
 
   useEffect(() => {
     if (bag) {
+      const rawPrice = bag.retailPrice ?? bag.price;
+      const numPrice = typeof rawPrice === 'number' && rawPrice > 0 ? rawPrice : (rawPrice ? Number(rawPrice) : '');
       setFormData({
         name: bag.name || '',
-        retailPrice: Number(bag.retailPrice || bag.price || 110),
+        retailPrice: typeof numPrice === 'number' && !isNaN(numPrice) && numPrice > 0 ? numPrice : '',
         stock: Number(bag.stock ?? bag.Current_Stock ?? 1),
         baseModel: bag.baseModel || (bag.name?.includes('Chelsea') ? 'Chelsea' : 'Sam Clutch'),
         handleStyle: bag.handleStyle || 'Standard',
@@ -51,6 +64,11 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     e.preventDefault();
     if (!formData.name.trim()) {
       setError('Bag name is required');
+      return;
+    }
+
+    if (formData.retailPrice === '' || Number(formData.retailPrice) <= 0) {
+      setError('Retail Price is required and must be greater than zero');
       return;
     }
 
@@ -139,7 +157,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                     const img = e.currentTarget;
                     if (!img.dataset.fallback) {
                       img.dataset.fallback = 'true';
-                      img.src = '/Sam Clutch_beige.jpg';
+                      img.src = FALLBACK_BAG_IMAGE;
                     }
                   }}
                 />
@@ -155,7 +173,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 type="url"
                 value={formData.photoUrl}
                 onChange={e => setFormData({ ...formData, photoUrl: e.target.value })}
-                placeholder="https://... or /Sam Clutch_beige.jpg"
+                placeholder="https://... direct image URL"
                 className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
               />
               <span className="text-[10px] text-stone-400 font-mono">
@@ -252,7 +270,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 min={0}
                 required
                 value={formData.retailPrice}
-                onChange={e => setFormData({ ...formData, retailPrice: Number(e.target.value) })}
+                onChange={e => setFormData({ ...formData, retailPrice: e.target.value === '' ? '' : Number(e.target.value) })}
+                placeholder="Required"
                 className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono text-sm font-bold text-stone-900 focus:outline-none focus:border-[#008080]"
               />
               <span className="text-[10px] text-stone-500 font-mono mt-0.5 block">

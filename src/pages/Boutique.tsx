@@ -20,6 +20,7 @@ import { initializeSquarePayments } from '../utils/squarePayment';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
+import { FALLBACK_BAG_IMAGE } from '../constants/images';
 
 export default function Boutique() {
   const [searchParams] = useSearchParams();
@@ -59,15 +60,8 @@ export default function Boutique() {
     }
   });
 
-  // Dynamic Shipping Fee (Synced with Admin Settings via Public Catalog)
-  const [shippingPrice, setShippingPrice] = useState<number>(() => {
-    try {
-      const stored = localStorage.getItem("hc_standard_shipping_fee");
-      return stored && !isNaN(Number(stored)) ? Number(stored) : 10;
-    } catch {
-      return 10;
-    }
-  });
+  // Dynamic Shipping Fee (Synced with Admin Settings via Public Catalog, default fallback 13, no localStorage)
+  const [shippingPrice, setShippingPrice] = useState<number>(13);
 
   // Dynamic Socials Profile
   const [socials, setSocials] = useState<{ instagram?: string; handle?: string }>(() => {
@@ -139,11 +133,11 @@ export default function Boutique() {
       .then(json => {
         const publicBags = json?.data?.readyMadeBags;
         if (Array.isArray(publicBags)) {
-          setBags(publicBags);
+          setBags(publicBags.filter((b: any) => !isBagDonated(b)));
         }
         if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
           const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
-          if (!isNaN(fee)) setShippingPrice(fee);
+          if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
         }
       })
       .catch((err) => {
@@ -159,31 +153,53 @@ export default function Boutique() {
     loadBoutiqueCatalog();
   }, [loadBoutiqueCatalog]);
 
-  // Helper to extract numeric price
+  // Helper to identify donated bags (strictly hidden from public boutique)
+  const isBagDonated = (bag: ReadyMadeBag): boolean => {
+    if (!bag) return false;
+    const s = String(bag.status || '').trim().toLowerCase();
+    return Boolean(bag.isDonated === true || s === 'donated' || s.includes('donat'));
+  };
+
+  // Helper to extract numeric price - NO hard-coded $100 fallback
   const getBagPrice = (bag: ReadyMadeBag): number => {
     if (typeof bag.price === 'number' && bag.price > 0) return bag.price;
     if (typeof bag.retailPrice === 'number' && bag.retailPrice > 0) return bag.retailPrice;
     if (typeof bag.retailSurcharge === 'number' && bag.retailSurcharge > 0) return bag.retailSurcharge;
     if (typeof bag.retail_price === 'number' && bag.retail_price > 0) return bag.retail_price;
-    return 100;
-  };
-
-  // Helper to extract numeric stock
-  const getBagStock = (bag: ReadyMadeBag): number => {
-    if (typeof bag.Current_Stock === 'number') return bag.Current_Stock;
-    if (typeof bag.current_stock === 'number') return bag.current_stock;
-    if (typeof bag.CurrentStock === 'number') return bag.CurrentStock;
-    if (typeof bag.stock === 'number') return bag.stock;
-    if (bag.inStock === true) return 1;
     return 0;
   };
 
-  // Helper to determine if a bag is available for purchase
+  // Helper to extract numeric stock exactly as admin uses
+  const getBagStock = (bag: ReadyMadeBag): number => {
+    return Number(bag.stock ?? bag.Current_Stock ?? bag.quantity ?? 0);
+  };
+
+  // Helper to determine if a bag is buyable: Active with quantity 1 or more AND a valid price saved in admin
+  // Phased Out, Donated, Archived, Sold, missing price, or quantity 0 means it isn't for sale.
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
-    if (bag.phasedOut || bag.status === 'Phased Out' || bag.status === 'Archived' || bag.status === 'Discontinued' || bag.status === 'sold') {
+    if (!bag) return false;
+    if (isBagDonated(bag)) return false;
+    const stock = getBagStock(bag);
+    if (stock < 1) return false;
+    const price = getBagPrice(bag);
+    if (price <= 0) return false;
+
+    if (bag.phasedOut === true || bag.isPhasedOut === true) return false;
+
+    const s = String(bag.status || '').trim().toLowerCase().replace(/[-_\s]+/g, ' ');
+    if (
+      s === 'phased out' ||
+      s === 'archived' ||
+      s === 'sold' ||
+      s === 'sold out' ||
+      s.includes('phased') ||
+      s.includes('archived') ||
+      s.includes('sold')
+    ) {
       return false;
     }
-    return getBagStock(bag) > 0;
+
+    return s === 'active' || s === 'available' || s === '';
   };
 
   // The Double Sort:
@@ -206,7 +222,7 @@ export default function Boutique() {
     });
   }, [bags]);
 
-  // Counts for available vs sold-out / phased out
+  // Counts for available vs sold-out / phased out (matches admin active count)
   const availableCount = useMemo(() => {
     return bags.filter(isBagAvailable).length;
   }, [bags]);
@@ -1001,7 +1017,7 @@ export default function Boutique() {
           <div className="py-24 text-center">
             <div className="inline-block w-8 h-8 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin mb-4" />
             <p className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/60">
-              Querying Atelier Firestore Vault...
+              Loading bags...
             </p>
           </div>
         )}
@@ -1019,8 +1035,8 @@ export default function Boutique() {
           </div>
         )}
 
-        {/* Empty State */}
-        {!isLoading && !loadError && visibleBags.length === 0 && (
+        {/* Empty State: shown only when zero bags are Available */}
+        {!isLoading && !loadError && availableCount === 0 && (
           <div className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 max-w-lg mx-auto shadow-2xs">
             <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
             <h3 className="font-serif text-xl text-[#1C1917] mb-2 font-normal">
@@ -1069,7 +1085,7 @@ export default function Boutique() {
                   {/* Bag Image Presentation Container */}
                   <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden">
                     <img
-                      src={optimizeCloudinaryUrl(bag.imageUrl || '/Sam Clutch_beige.jpg', 'f_auto,q_auto,w_800')}
+                      src={optimizeCloudinaryUrl(bag.imageUrl || FALLBACK_BAG_IMAGE, 'f_auto,q_auto,w_800')}
                       alt={bag.name}
                       className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102 ${
                         isSoldOut ? 'filter grayscale-25 opacity-80' : ''
@@ -1080,7 +1096,7 @@ export default function Boutique() {
                         const img = e.currentTarget;
                         if (!img.dataset.fallback) {
                           img.dataset.fallback = 'true';
-                          img.src = '/Sam Clutch_beige.jpg';
+                          img.src = FALLBACK_BAG_IMAGE;
                         }
                       }}
                     />
@@ -1114,9 +1130,9 @@ export default function Boutique() {
                         <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-semibold">
                           {bag.category || 'Handcrafted Heirloom'}
                         </span>
-                        {stock > 0 && stock <= 2 && (
+                        {isBagAvailable(bag) && stock === 1 && (
                           <span className="text-xs text-amber-950 font-mono tracking-wider font-bold bg-amber-100/80 px-2 py-0.5 rounded border border-amber-300">
-                            Only {stock} Left
+                            Only 1 Left
                           </span>
                         )}
                       </div>
@@ -1141,13 +1157,23 @@ export default function Boutique() {
                         <span className="block text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-bold font-mono">
                           Artisan Price
                         </span>
-                        <span className="text-2xl font-mono font-bold text-[#1C1917] tracking-tight">
-                          ${price.toFixed(2)}
-                        </span>
+                        {price > 0 ? (
+                          <span className="text-2xl font-mono font-bold text-[#1C1917] tracking-tight">
+                            ${price.toFixed(2)}
+                          </span>
+                        ) : (
+                          <span className="text-base font-serif italic font-normal text-[#1C1917]/70 tracking-tight">
+                            Price coming soon
+                          </span>
+                        )}
                       </div>
 
                       {/* Primary Action Button */}
-                      {isSoldOut ? (
+                      {price <= 0 ? (
+                        <span className="text-xs font-mono uppercase tracking-wider text-stone-500 py-3.5 px-3">
+                          Price coming soon
+                        </span>
+                      ) : isSoldOut ? (
                         <button
                           type="button"
                           disabled
@@ -1327,7 +1353,7 @@ export default function Boutique() {
                   {/* Selected Bag Preview */}
                   <div className="flex gap-4 p-3.5 bg-white border border-[#1C1917]/10 rounded-xl">
                     <img
-                      src={optimizeCloudinaryUrl(selectedBag.imageUrl || '/Sam Clutch_beige.jpg', 'f_auto,q_auto,w_300')}
+                      src={optimizeCloudinaryUrl(selectedBag.imageUrl || FALLBACK_BAG_IMAGE, 'f_auto,q_auto,w_300')}
                       alt={selectedBag.name}
                       loading="lazy"
                       decoding="async"
@@ -1368,7 +1394,7 @@ export default function Boutique() {
                       >
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-xs font-medium">Insured Shipping</span>
-                          <span className="text-xs font-mono font-bold">$10.00</span>
+                          <span className="text-xs font-mono font-bold">${shippingPrice.toFixed(2)}</span>
                         </div>
                         <p className="text-xs text-[#1C1917]/80">Prompt courier delivery</p>
                       </button>
