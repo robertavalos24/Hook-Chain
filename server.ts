@@ -865,8 +865,20 @@ app.post("/api/admin/logout", (req, res) => {
 });
 
 // 3. GET /api/admin/verify-session (Fast session status check for client)
-app.get("/api/admin/verify-session", requireAdminAuth, (req, res) => {
-  res.json({ success: true, valid: true });
+app.get("/api/admin/verify-session", requireAdminAuth, async (req, res) => {
+  let customToken: string | null = null;
+  try {
+    const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      const adminApp = getAdminApps().length ? getAdminApps()[0] : initAdminApp({ projectId: cfg.projectId });
+      const adminAuth = getAdminAuth(adminApp);
+      customToken = await adminAuth.createCustomToken("studio-admin-robert", { admin: true });
+    }
+  } catch (tokenErr: any) {
+    console.warn("[Verify Session] Custom token notice:", tokenErr.message);
+  }
+  res.json({ success: true, valid: true, customToken });
 });
 
 // 4. GET /api/public/catalog (Strictly Sanitized Public Storefront Data - Zero Customer/Financial Leakage)

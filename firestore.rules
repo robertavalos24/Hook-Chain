@@ -6,58 +6,14 @@ service cloud.firestore {
       return request.auth != null &&
         request.auth.token.firebase.sign_in_provider != 'anonymous' &&
         (request.auth.token.admin == true ||
-         request.auth.token.email.lower() == 'robertavalos24@gmail.com');
+         (request.auth.token.email != null && request.auth.token.email.lower() == 'robertavalos24@gmail.com'));
     }
 
-    // Public catalog collections: read-only for public, writes require admin claim
-    match /readyMadeBags/{document=**} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /recipes/{document=**} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /commissionSteps/{document=**} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /commissionVariations/{document=**} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /bagPhotos/{document=**} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    match /bagPatterns/{document=**} {
-      allow read: if true;
-      allow write: if isAdmin();
-    }
-
-    // Public create-only subscription and waitlist collections (anonymous blocked)
-    match /waitlists/{document=**} {
-      allow create: if true;
-      allow read, update, delete: if isAdmin();
-    }
-
-    match /vipSubscribers/{document=**} {
-      allow create: if true;
-      allow read, update, delete: if isAdmin();
-    }
-
-    // Customer checkout orders: creation allowed, reads and management require admin claim
+    // Orders, bookkeeping, expenses, donations, markets, materials, and settings: restricted to signed-in admin
     match /orders/{document=**} {
-      allow create: if true;
-      allow read, update, delete: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
-    // Orders, bookkeeping, materials, and settings: restricted to signed-in admin
     match /bookkeeping/{document=**} {
       allow read, write: if isAdmin();
     }
@@ -66,17 +22,35 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    match /expenses/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    match /donations/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    match /markets/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
     match /materials/{document=**} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
     match /settings/{document=**} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
     match /appSettings/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    match /recipes/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    match /readyMadeBags/{document=**} {
       allow read, write: if isAdmin();
     }
 

@@ -54,6 +54,10 @@ import {
   updateDoc,
   setDoc,
   collection,
+  auth,
+  signInWithCustomToken,
+  signOut,
+  onAuthStateChanged,
   subscribeToOrders, 
   subscribeToMaterials,
   subscribeToBookkeeping,
@@ -93,9 +97,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
     return false;
   });
+  const [isFirebaseSignedIn, setIsFirebaseSignedIn] = useState<boolean>(() => Boolean(auth?.currentUser));
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+
+  // Sync Firebase authentication state
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setIsFirebaseSignedIn(Boolean(user));
+    });
+    return () => unsub();
+  }, []);
 
   // Silently verify stored session token with the server on mount
   useEffect(() => {
@@ -103,20 +116,35 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     const token = sessionStorage.getItem('hc_admin_token');
     if (!token) {
       setIsAuthenticated(false);
+      setIsFirebaseSignedIn(false);
       sessionStorage.removeItem('hc_admin_auth');
+      signOut(auth).catch(() => {});
       return;
     }
 
     fetch('/api/admin/verify-session', {
       headers: { Authorization: `Bearer ${token}` }
     })
-      .then((res) => {
+      .then(async (res) => {
         if (!res.ok) {
           setIsAuthenticated(false);
+          setIsFirebaseSignedIn(false);
           sessionStorage.removeItem('hc_admin_auth');
           sessionStorage.removeItem('hc_admin_token');
+          signOut(auth).catch(() => {});
         } else {
           setIsAuthenticated(true);
+          try {
+            const data = await res.json();
+            if (data?.customToken && !auth?.currentUser) {
+              await signInWithCustomToken(auth, data.customToken);
+              setIsFirebaseSignedIn(true);
+            } else if (auth?.currentUser) {
+              setIsFirebaseSignedIn(true);
+            }
+          } catch (tokenErr) {
+            console.warn('Notice: Firebase sign-in from session check:', tokenErr);
+          }
         }
       })
       .catch(() => {
@@ -189,16 +217,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [appSettings, setAppSettings] = useState<any>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Markets & Pop-up Registry State (Firestore real-time subscription)
-  const [markets, setMarkets] = useState<StudioMarket[]>([]);
-
-  useEffect(() => {
-    const unsubscribe = subscribeToMarkets(
-      (items) => setMarkets(items),
-      (err) => console.warn('Markets fetch notice:', err)
-    );
-    return () => unsubscribe();
-  }, []);
+  // Markets & Pop-up Registry State (Hydrated from cache/REST, subscribed when Firebase auth active)
+  const [markets, setMarkets] = useState<StudioMarket[]>(() => {
+    try {
+      const cached = localStorage.getItem('hc_markets');
+      return cached ? JSON.parse(cached) : [];
+    } catch (_) {
+      return [];
+    }
+  });
 
   // 4. Orders Filter State
   const [ordersFilter, setOrdersFilter] = useState<'all' | 'active' | 'completed' | 'delayed' | 'donations'>('all');
@@ -307,6 +334,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         });
         if (res.status === 401) {
           setIsAuthenticated(false);
+          setIsFirebaseSignedIn(false);
+          signOut(auth).catch(() => {});
           sessionStorage.removeItem('hc_admin_auth');
           sessionStorage.removeItem('hc_admin_token');
           setPinError('Admin session expired. Please enter your Studio PIN.');
@@ -351,6 +380,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               });
             }
 
+            if (Array.isArray(json.data.markets)) {
+              setMarkets(json.data.markets);
+              try {
+                localStorage.setItem('hc_markets', JSON.stringify(json.data.markets));
+              } catch (_) {}
+            }
+
             setAppSettings(json.data.appSettings || {});
             setIsLoading(false);
             return;
@@ -370,6 +406,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   useEffect(() => {
     if (isAuthenticated) {
       fetchStudioState();
+
+      // Only start the admin's real-time listeners after that Firebase sign-in succeeds
+      if (!isFirebaseSignedIn) {
+        return;
+      }
 
       // Real-time Firestore listener on the orders collection (100% single source of truth)
       const unsubscribeOrders = subscribeToOrders(
@@ -419,14 +460,23 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         }
       );
 
+      // Real-time Firestore listener on the markets collection (single source of truth)
+      const unsubscribeMarkets = subscribeToMarkets(
+        (items) => setMarkets(items),
+        (err) => {
+          console.warn('Real-time markets listener notice:', err);
+        }
+      );
+
       return () => {
         unsubscribeOrders();
         unsubscribeMaterials();
         unsubscribeBookkeeping();
         unsubscribeRecipes();
+        unsubscribeMarkets();
       };
     }
-  }, [isAuthenticated, fetchStudioState]);
+  }, [isAuthenticated, isFirebaseSignedIn, fetchStudioState]);
 
   // Handle PIN Submission with Server Authentication & Brute-Force Shield
   const handlePinSubmit = async (e?: React.FormEvent) => {
@@ -463,6 +513,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       setIsAuthenticated(true);
       setPinError(null);
       setPinInput('');
+
+      // Sign in to Firebase with custom token before any Firestore listeners start
+      if (data.customToken) {
+        try {
+          await signInWithCustomToken(auth, data.customToken);
+          setIsFirebaseSignedIn(true);
+          console.log('[Admin Portal] Signed in to Firebase with custom token.');
+        } catch (authErr: any) {
+          console.warn('[Admin Portal] Firebase sign-in with custom token failed:', authErr?.message || authErr);
+          setIsFirebaseSignedIn(false);
+        }
+      } else {
+        setIsFirebaseSignedIn(false);
+      }
     } catch (err: any) {
       console.error('Login error:', err);
       setPinError('Connection error. Please try again.');
@@ -479,6 +543,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
     } catch (_) {}
+    try {
+      await signOut(auth);
+    } catch (_) {}
+    setIsFirebaseSignedIn(false);
     setIsAuthenticated(false);
     sessionStorage.removeItem('hc_admin_auth');
     sessionStorage.removeItem('hc_admin_token');
@@ -2067,10 +2135,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              Atelier Connected
-            </span>
+            {isFirebaseSignedIn ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                Atelier Connected
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono text-stone-500 bg-stone-100 border border-stone-200" title="Server sync active. Real-time Firestore stream inactive.">
+                <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
+                Live updates off, reload to refresh
+              </span>
+            )}
 
             <button
               onClick={handleLogout}

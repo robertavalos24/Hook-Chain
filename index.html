@@ -542,9 +542,15 @@
     <!-- SYNC POLYFILL -->
     <script>
       (function() {
-        function isAdmin() { return localStorage.getItem("hc_admin_authenticated") === "true"; }
+        function isAdmin() { 
+          return localStorage.getItem("hc_admin_authenticated") === "true" && Boolean(sessionStorage.getItem("hc_admin_token")); 
+        }
         function pullFromServer() {
-          fetch('/api/db/state').then(function(r) { return r.json(); }).then(function(res) {
+          var token = sessionStorage.getItem("hc_admin_token");
+          if (!token || !isAdmin()) return;
+          fetch('/api/db/state', {
+            headers: { 'Authorization': 'Bearer ' + token }
+          }).then(function(r) { return r.json(); }).then(function(res) {
             if (res && res.success && res.data) {
               if (res.data.materials && res.data.materials.length > 0) {
                 localStorage.setItem("hc_materials", JSON.stringify(res.data.materials));
@@ -556,20 +562,22 @@
         }
         function pushToServer() {
           if (!isAdmin()) return;
+          var token = sessionStorage.getItem("hc_admin_token");
           var mats = localStorage.getItem("hc_materials");
           var toSave = {};
           if (mats) toSave.materials = JSON.parse(mats);
           fetch('/api/db/save-all', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 
+              'Content-Type': 'application/json',
+              ...(token ? { 'Authorization': 'Bearer ' + token } : {})
+            },
             body: JSON.stringify(toSave)
           }).catch(function(e) { console.warn("Push sync failed", e); });
         }
         
         if (isAdmin()) {
           pushToServer();
-        } else {
-          pullFromServer();
         }
         
         window.addEventListener("hc_materials_updated", function() { if (isAdmin()) pushToServer(); });

@@ -1,4 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getAuth, signInWithCustomToken, signOut, onAuthStateChanged } from 'firebase/auth';
 import appletConfig from '../../firebase-applet-config.json';
 import { DEFAULT_SAM_CLUTCH_IMAGE } from './constants';
 import { 
@@ -14,7 +15,7 @@ import {
   deleteDoc,
   getDocs, 
   getDoc,
-  addDoc,
+  addDoc, 
   Unsubscribe 
 } from 'firebase/firestore';
 
@@ -46,24 +47,6 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: null,
-      email: null,
-      emailVerified: null,
-      isAnonymous: null,
-      tenantId: null,
-      providerInfo: []
-    },
-    operationType,
-    path
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
-
 // Suppress internal Firestore gRPC stream disconnect warnings from logger
 try {
   setLogLevel('error');
@@ -81,6 +64,31 @@ export const firebaseConfig = {
 };
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+
+export const auth = getAuth(app);
+export { signInWithCustomToken, signOut, onAuthStateChanged };
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const current = auth?.currentUser;
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: current?.uid || null,
+      email: current?.email || null,
+      emailVerified: current?.emailVerified || null,
+      isAnonymous: current?.isAnonymous || null,
+      tenantId: current?.tenantId || null,
+      providerInfo: current?.providerData?.map(provider => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
 
 // Initialize Firestore with experimentalForceLongPolling to prevent GrpcConnection Listen RST_STREAM drops in iframe/proxies
 export const db = (() => {
@@ -244,6 +252,10 @@ export function subscribeToReadyMadeBags(
  */
 export async function deleteFirestoreMaterial(id: string): Promise<boolean> {
   const path = `materials/${id}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct delete skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'materials', id);
     await deleteDoc(docRef);
@@ -252,9 +264,8 @@ export async function deleteFirestoreMaterial(id: string): Promise<boolean> {
     } catch (_) {}
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to delete material/bag document ${id}:`, err);
-    handleFirestoreError(err, OperationType.DELETE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to delete material/bag document ${id}:`, err);
+    return false;
   }
 }
 
@@ -265,14 +276,17 @@ export const deleteFirestoreReadyMadePiece = deleteFirestoreMaterial;
  */
 export async function deleteFirestoreOrder(orderId: string): Promise<boolean> {
   const path = `orders/${orderId}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct delete skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'orders', orderId);
     await deleteDoc(docRef);
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to delete order document ${orderId}:`, err);
-    handleFirestoreError(err, OperationType.DELETE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to delete order document ${orderId}:`, err);
+    return false;
   }
 }
 
@@ -281,6 +295,10 @@ export async function deleteFirestoreOrder(orderId: string): Promise<boolean> {
  */
 export async function updateFirestoreOrder(orderId: string, updates: Partial<FirestoreOrderRecord>): Promise<boolean> {
   const path = `orders/${orderId}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct update skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'orders', orderId);
     await updateDoc(docRef, {
@@ -289,9 +307,8 @@ export async function updateFirestoreOrder(orderId: string, updates: Partial<Fir
     });
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to update order document ${orderId}:`, err);
-    handleFirestoreError(err, OperationType.UPDATE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to update order document ${orderId}:`, err);
+    return false;
   }
 }
 
@@ -332,6 +349,9 @@ export function subscribeToOrders(
   onUpdate: (orders: FirestoreOrderRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!auth?.currentUser) {
+    return () => {};
+  }
   try {
     const ordersCol = collection(db, 'orders');
     const unsubscribe = onSnapshot(
@@ -367,6 +387,10 @@ export function subscribeToOrders(
 }
 
 export async function updateOrderFirestoreStatus(orderId: string, newStatus: string): Promise<boolean> {
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct status update skipped (auth inactive): orders/${orderId}`);
+    return false;
+  }
   try {
     const orderDocRef = doc(db, 'orders', orderId);
     await updateDoc(orderDocRef, {
@@ -492,6 +516,9 @@ export function subscribeToWaitlists(
   onUpdate: (waitlists: WaitlistRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!auth?.currentUser) {
+    return () => {};
+  }
   try {
     const colRef = collection(db, 'waitlists');
     return onSnapshot(
@@ -526,6 +553,9 @@ export function subscribeToMaterials(
   onUpdate: (materials: any[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!auth?.currentUser) {
+    return () => {};
+  }
   try {
     const materialsCol = collection(db, 'materials');
     return onSnapshot(
@@ -561,6 +591,10 @@ export function subscribeToMaterials(
  */
 export async function updateFirestoreMaterial(id: string, updates: Record<string, any>): Promise<boolean> {
   const path = `materials/${id}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct update skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'materials', id);
     await updateDoc(docRef, {
@@ -569,9 +603,8 @@ export async function updateFirestoreMaterial(id: string, updates: Record<string
     });
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to update material ${id}:`, err);
-    handleFirestoreError(err, OperationType.UPDATE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to update material ${id}:`, err);
+    return false;
   }
 }
 
@@ -580,6 +613,10 @@ export async function updateFirestoreMaterial(id: string, updates: Record<string
  */
 export async function updateFirestoreMaterialStock(id: string, newStock: number): Promise<boolean> {
   const path = `materials/${id}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct stock update skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'materials', id);
     const safeStock = Math.max(0, Number(newStock) || 0);
@@ -597,9 +634,8 @@ export async function updateFirestoreMaterialStock(id: string, newStock: number)
     } catch (_) {}
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to update stock for material ${id}:`, err);
-    handleFirestoreError(err, OperationType.UPDATE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to update stock for material ${id}:`, err);
+    return false;
   }
 }
 
@@ -630,6 +666,10 @@ export async function updateFirestoreReadyMadeStatus(
   stock?: number
 ): Promise<boolean> {
   const path = `materials/${id}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct status update skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'materials', id);
     const updates: Record<string, any> = {
@@ -647,9 +687,8 @@ export async function updateFirestoreReadyMadeStatus(
     } catch (_) {}
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to update phased-out status for piece ${id}:`, err);
-    handleFirestoreError(err, OperationType.UPDATE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to update phased-out status for piece ${id}:`, err);
+    return false;
   }
 }
 
@@ -658,6 +697,10 @@ export async function updateFirestoreReadyMadeStatus(
  */
 export async function setFirestoreMaterial(id: string, data: Record<string, any>): Promise<boolean> {
   const path = `materials/${id}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct write skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'materials', id);
     const cleanData = sanitizeFirestoreData(data);
@@ -668,9 +711,8 @@ export async function setFirestoreMaterial(id: string, data: Record<string, any>
     }, { merge: true });
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to write material ${id}:`, err);
-    handleFirestoreError(err, OperationType.WRITE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to write material ${id}:`, err);
+    return false;
   }
 }
 
@@ -699,6 +741,9 @@ export function subscribeToBookkeeping(
   onUpdate: (records: BookkeepingRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!auth?.currentUser) {
+    return () => {};
+  }
   try {
     const bkCol = collection(db, 'bookkeeping');
     const expCol = collection(db, 'expenses');
@@ -937,6 +982,11 @@ export async function updateFirestoreBookkeepingRecord(id: string, updates: Part
   if (cleanUpdates.quantity !== undefined) cleanUpdates.quantity = Number(cleanUpdates.quantity) || 1;
   cleanUpdates.updatedAt = new Date().toISOString();
 
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct bookkeeping update skipped (auth inactive): ${id}`);
+    return false;
+  }
+
   try {
     // If the ID explicitly has the expense_ prefix, update in expenses collection
     if (id.startsWith('expense_')) {
@@ -958,15 +1008,8 @@ export async function updateFirestoreBookkeepingRecord(id: string, updates: Part
 
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to update bookkeeping/expense record ${id}:`, err);
-    try {
-      const bkDocRef = doc(db, 'bookkeeping', id);
-      await setDoc(bkDocRef, { id, ...cleanUpdates }, { merge: true });
-      return true;
-    } catch (fallbackErr: any) {
-      handleFirestoreError(fallbackErr, OperationType.WRITE, `bookkeeping/${id}`);
-      throw fallbackErr;
-    }
+    console.warn(`[Firestore] Failed to update bookkeeping/expense record ${id}:`, err);
+    return false;
   }
 }
 
@@ -974,9 +1017,12 @@ export async function updateFirestoreBookkeepingRecord(id: string, updates: Part
  * Adds or updates a bookkeeping record in Firestore
  */
 export async function addFirestoreBookkeepingRecord(record: Partial<BookkeepingRecord>): Promise<string> {
-  const path = 'bookkeeping';
+  const id = record.id || `bk_${Date.now()}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct bookkeeping add skipped (auth inactive): ${id}`);
+    return id;
+  }
   try {
-    const id = record.id || `bk_${Date.now()}`;
     const timestamp = new Date().toISOString();
     const docRef = doc(db, 'bookkeeping', id);
     const payload = {
@@ -1003,9 +1049,8 @@ export async function addFirestoreBookkeepingRecord(record: Partial<BookkeepingR
 
     return id;
   } catch (err: any) {
-    console.error('[Firestore] Failed to add bookkeeping record:', err);
-    handleFirestoreError(err, OperationType.WRITE, path);
-    throw err;
+    console.warn('[Firestore] Failed to add bookkeeping record:', err);
+    return id;
   }
 }
 
@@ -1016,6 +1061,9 @@ export function subscribeToRecipes(
   onUpdate: (recipes: any[]) => void,
   onError?: (err: Error) => void
 ): () => void {
+  if (!auth?.currentUser) {
+    return () => {};
+  }
   try {
     const recCol = collection(db, 'recipes');
     return onSnapshot(
@@ -1116,6 +1164,9 @@ export function subscribeToMarkets(
   onUpdate: (markets: StudioMarket[]) => void,
   onError?: (err: Error) => void
 ): () => void {
+  if (!auth?.currentUser) {
+    return () => {};
+  }
   try {
     const mktCol = collection(db, 'markets');
     return onSnapshot(
@@ -1155,9 +1206,12 @@ export function subscribeToMarkets(
  * Adds or updates a market in Firestore
  */
 export async function addFirestoreMarket(data: Partial<StudioMarket>): Promise<string> {
-  const path = 'markets';
+  const id = data.id || `mkt_${Date.now()}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct market add skipped (auth inactive): ${id}`);
+    return id;
+  }
   try {
-    const id = data.id || `mkt_${Date.now()}`;
     const docRef = doc(db, 'markets', id);
     const timestamp = new Date().toISOString();
     const cleanData = sanitizeFirestoreData({
@@ -1172,9 +1226,8 @@ export async function addFirestoreMarket(data: Partial<StudioMarket>): Promise<s
     await setDoc(docRef, cleanData, { merge: true });
     return id;
   } catch (err: any) {
-    console.error('[Firestore] Failed to add market:', err);
-    handleFirestoreError(err, OperationType.WRITE, path);
-    throw err;
+    console.warn('[Firestore] Failed to add market:', err);
+    return id;
   }
 }
 
@@ -1183,6 +1236,10 @@ export async function addFirestoreMarket(data: Partial<StudioMarket>): Promise<s
  */
 export async function updateFirestoreMarket(id: string, updates: Partial<StudioMarket>): Promise<boolean> {
   const path = `markets/${id}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct market update skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'markets', id);
     const cleanUpdates = sanitizeFirestoreData({
@@ -1192,9 +1249,8 @@ export async function updateFirestoreMarket(id: string, updates: Partial<StudioM
     await updateDoc(docRef, cleanUpdates);
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to update market ${id}:`, err);
-    handleFirestoreError(err, OperationType.UPDATE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to update market ${id}:`, err);
+    return false;
   }
 }
 
@@ -1203,14 +1259,16 @@ export async function updateFirestoreMarket(id: string, updates: Partial<StudioM
  */
 export async function deleteFirestoreMarket(id: string): Promise<boolean> {
   const path = `markets/${id}`;
+  if (!auth?.currentUser) {
+    console.warn(`[Firestore] Direct market delete skipped (auth inactive): ${path}`);
+    return false;
+  }
   try {
     const docRef = doc(db, 'markets', id);
     await deleteDoc(docRef);
     return true;
   } catch (err: any) {
-    console.error(`[Firestore] Failed to delete market ${id}:`, err);
-    handleFirestoreError(err, OperationType.DELETE, path);
-    throw err;
+    console.warn(`[Firestore] Failed to delete market ${id}:`, err);
   }
 }
 
