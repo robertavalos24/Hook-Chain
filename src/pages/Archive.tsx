@@ -15,6 +15,7 @@ import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { resolveReadyMadeRetailPrice } from '../lib/readyMadeCatalog';
 
 export default function Archive() {
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
@@ -29,13 +30,7 @@ export default function Archive() {
   };
 
   // Helper to extract numeric price without changing data
-  const getBagPrice = (bag: ReadyMadeBag): number => {
-    if (typeof bag.price === 'number' && bag.price > 0) return bag.price;
-    if (typeof bag.retailPrice === 'number' && bag.retailPrice > 0) return bag.retailPrice;
-    if (typeof bag.retailSurcharge === 'number' && bag.retailSurcharge > 0) return bag.retailSurcharge;
-    if (typeof bag.retail_price === 'number' && bag.retail_price > 0) return bag.retail_price;
-    return 0;
-  };
+  const getBagPrice = (bag: ReadyMadeBag): number => resolveReadyMadeRetailPrice(bag);
 
   // Helper to extract numeric stock exactly as admin uses
   const getBagStock = (bag: ReadyMadeBag): number => {
@@ -45,6 +40,7 @@ export default function Archive() {
   // Helper to determine if a bag is available (for sale)
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
     if (!bag) return false;
+    if (bag.isBuyable === false) return false;
     if (isBagDonated(bag)) return false;
     const stock = getBagStock(bag);
     if (stock < 1) return false;

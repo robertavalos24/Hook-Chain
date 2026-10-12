@@ -37,6 +37,7 @@ import {
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { resolveReadyMadePhoto, resolveReadyMadeRetailPrice } from '../lib/readyMadeCatalog';
 import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
 import { ReadyMadeBuilderModal } from '../ReadyMadeBuilderModal';
 import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
@@ -3023,7 +3024,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   filteredReadyMadeBags.map((bag) => {
                     const isPhased = isBagPhasedOut(bag);
                     const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
-                    const photoSrc = bag.photoUrl || bag.imageUrl || bag.galleryImages?.[0];
+                    const photoSrc = resolveReadyMadePhoto(bag) || bag.photoUrl || bag.imageUrl || bag.galleryImages?.[0];
 
                     return (
                       <div
@@ -3134,7 +3135,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       {isDonated ? 'FMV / Retail: ' : 'Retail: '}
                                     </span>
                                     <span className="font-serif font-bold text-lg text-stone-900">
-                                      ${Number(bag.retailPrice || bag.price || donInfo?.amount || 110).toFixed(2)}
+                                      ${Number(resolveReadyMadeRetailPrice(bag) || donInfo?.amount || 0).toFixed(2)}
                                     </span>
                                     {isDonated && (
                                       <span className="block text-[10px] font-mono text-amber-800 font-semibold">

@@ -21,6 +21,7 @@ import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { resolveReadyMadeRetailPrice } from '../lib/readyMadeCatalog';
 
 export default function Boutique() {
   const navigate = useNavigate();
@@ -156,14 +157,7 @@ export default function Boutique() {
     return Boolean(bag.isDonated === true || s === 'donated' || s.includes('donat'));
   };
 
-  // Helper to extract numeric price - NO hard-coded $100 fallback
-  const getBagPrice = (bag: ReadyMadeBag): number => {
-    if (typeof bag.price === 'number' && bag.price > 0) return bag.price;
-    if (typeof bag.retailPrice === 'number' && bag.retailPrice > 0) return bag.retailPrice;
-    if (typeof bag.retailSurcharge === 'number' && bag.retailSurcharge > 0) return bag.retailSurcharge;
-    if (typeof bag.retail_price === 'number' && bag.retail_price > 0) return bag.retail_price;
-    return 0;
-  };
+  const getBagPrice = (bag: ReadyMadeBag): number => resolveReadyMadeRetailPrice(bag);
 
   // Helper to extract numeric stock exactly as admin uses
   const getBagStock = (bag: ReadyMadeBag): number => {
@@ -174,6 +168,7 @@ export default function Boutique() {
   // Phased Out, Donated, Archived, Sold, missing price, or quantity 0 means it isn't for sale.
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
     if (!bag) return false;
+    if (bag.isBuyable === false) return false;
     if (isBagDonated(bag)) return false;
     const stock = getBagStock(bag);
     if (stock < 1) return false;
@@ -295,7 +290,7 @@ export default function Boutique() {
     canonicalEl.setAttribute('href', 'https://hookandchain.co/boutique');
 
     // In-Stock Inventory Product Schema (Schema.org ItemList with nested Product elements)
-    const inStockBags = bags.filter((b) => getBagStock(b) > 0);
+    const inStockBags = bags.filter((b) => isBagAvailable(b));
     const primaryImage = inStockBags.find((b) => b.imageUrl)?.imageUrl || 'https://hookandchain.co/ICON.jpg';
     const formattedPrimaryImage = primaryImage.startsWith('http') 
       ? primaryImage 
@@ -817,12 +812,12 @@ export default function Boutique() {
 
   // Product Schema.org JSON-LD for Search Engine Rich Snippets (Prices & InStock availability)
   const productSchemaJson = useMemo(() => {
-    const inStockBags = bags.filter((b) => getBagStock(b) > 0);
-    const activeList = inStockBags.length > 0 ? inStockBags : bags;
+    const inStockBags = bags.filter((b) => isBagAvailable(b));
+    const activeList = inStockBags;
 
     const items = activeList.map((bag, index) => {
       const bagPrice = getBagPrice(bag);
-      const isAvailable = getBagStock(bag) > 0;
+      const isAvailable = isBagAvailable(bag);
       const bagImage = bag.imageUrl
         ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
         : 'https://hookandchain.co/ICON.jpg';
@@ -1041,7 +1036,6 @@ export default function Boutique() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
             {visibleBags.map((bag) => {
               const price = getBagPrice(bag);
-              const stock = getBagStock(bag);
               const isSoldOut = !isBagAvailable(bag);
 
               return (
@@ -1102,11 +1096,6 @@ export default function Boutique() {
                         <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-semibold">
                           {bag.category || 'Handcrafted Heirloom'}
                         </span>
-                        {isBagAvailable(bag) && stock === 1 && (
-                          <span className="text-xs text-amber-950 font-mono tracking-wider font-bold bg-amber-100/80 px-2 py-0.5 rounded border border-amber-300">
-                            Only 1 Left
-                          </span>
-                        )}
                       </div>
 
                       {/* Bag Name in Editorial Serif (Cormorant Garamond / Playfair Display feel) */}

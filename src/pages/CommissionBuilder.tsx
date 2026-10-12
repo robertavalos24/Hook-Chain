@@ -2951,7 +2951,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 {/* Step Progress Tracker: Wraps and scrolls on mobile so all 5 steps can be reached and labels are never cut off */}
                 <nav
                   aria-label="Commission Progress"
-                  className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 sm:gap-2.5 overflow-x-auto pb-2.5 border-b border-[#1C1917]/15 text-xs uppercase tracking-[0.12em] text-[#1C1917]/75 font-medium -mx-1 px-1 touch-pan-x"
+                  className="flex flex-wrap items-center gap-x-2 gap-y-2 pb-2.5 border-b border-[#1C1917]/15 text-xs uppercase tracking-[0.12em] text-[#1C1917]/75 font-medium"
                 >
                   {stepList.map((st, idx) => (
                     <React.Fragment key={st.stepIndex}>
@@ -2959,7 +2959,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <button
                         type="button"
                         onClick={() => setCurrentStepIndex(st.stepIndex)}
-                        className={`inline-flex items-center gap-1.5 py-1 px-2.5 rounded-lg sm:rounded-none sm:p-0 sm:pb-0.5 text-xs transition-all cursor-pointer shrink-0 min-h-[36px] sm:min-h-0 whitespace-nowrap ${
+                        className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg sm:rounded-none sm:px-1 sm:py-1 text-xs transition-all cursor-pointer shrink-0 min-h-[44px] sm:min-h-[44px] whitespace-nowrap ${
                           currentStepIndex === st.stepIndex
                             ? 'bg-[#1C1917] text-white sm:bg-transparent sm:text-[#1C1917] font-bold sm:border-b-2 sm:border-[#1C1917] shadow-2xs sm:shadow-none'
                             : 'bg-stone-100 sm:bg-transparent text-[#1C1917]/75 hover:text-[#1C1917] hover:bg-stone-200 sm:hover:bg-transparent'
