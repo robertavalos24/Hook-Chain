@@ -4,6 +4,7 @@ import Home from './pages/Home';
 import CommissionBuilder from './pages/CommissionBuilder';
 import StudioWorkspace from './pages/StudioWorkspace';
 import Boutique from './pages/Boutique';
+import Archive from './pages/Archive';
 import Policies from './pages/Policies';
 import About from './pages/About';
 import Contact from './pages/Contact';
@@ -78,6 +79,7 @@ export default function App() {
           <Route path="/home" element={<Home />} />
           <Route path="/commission" element={<CommissionBuilder />} />
           <Route path="/boutique" element={<Boutique />} />
+          <Route path="/archive" element={<Archive />} />
           <Route path="/policies" element={<Policies />} />
           <Route path="/about" element={<About />} />
           <Route path="/our-story" element={<About />} />

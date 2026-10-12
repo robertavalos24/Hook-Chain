@@ -20,8 +20,63 @@ import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase
 import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { initializeApp as initClientApp, getApps as getClientApps } from "firebase/app";
-import { getFirestore as getClientFirestore, initializeFirestore as initClientFirestore, collection as clientCollection, getDocs as clientGetDocs, doc as clientDoc, getDoc as clientGetDoc } from "firebase/firestore";
+import { getFirestore as getClientFirestore, initializeFirestore as initClientFirestore, collection as clientCollection, getDocs as clientGetDocs, doc as clientDoc, getDoc as clientGetDoc, setLogLevel as setClientFirestoreLogLevel } from "firebase/firestore";
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
+
+// Suppress internal Firestore client stream disconnect notices in server runtime
+try {
+  setClientFirestoreLogLevel("silent");
+} catch (_) {}
+
+try {
+  const { setLogLevel: setLoggerLevel, LogLevel } = require("@firebase/logger");
+  if (typeof setLoggerLevel === 'function' && LogLevel) {
+    setLoggerLevel(LogLevel.SILENT);
+  }
+} catch (_) {}
+
+function isIdleStreamNotice(str: string): boolean {
+  return str.includes("Disconnecting idle stream") ||
+    str.includes("Timed out waiting for new targets") ||
+    (str.includes("GrpcConnection") && str.includes("CANCELLED")) ||
+    (str.includes("Listen") && str.includes("error. Code: 1"));
+}
+
+const originalServerConsoleWarn = console.warn;
+console.warn = function(...args: any[]) {
+  const combined = args.map(a => {
+    try {
+      if (typeof a === 'string') return a;
+      if (a && a.message) return a.message;
+      return typeof a === 'object' ? JSON.stringify(a) : String(a);
+    } catch (_) {
+      return String(a);
+    }
+  }).join(' ');
+
+  if (isIdleStreamNotice(combined)) {
+    return;
+  }
+  originalServerConsoleWarn.apply(console, args);
+};
+
+const originalServerConsoleError = console.error;
+console.error = function(...args: any[]) {
+  const combined = args.map(a => {
+    try {
+      if (typeof a === 'string') return a;
+      if (a && a.message) return a.message;
+      return typeof a === 'object' ? JSON.stringify(a) : String(a);
+    } catch (_) {
+      return String(a);
+    }
+  }).join(' ');
+
+  if (isIdleStreamNotice(combined)) {
+    return;
+  }
+  originalServerConsoleError.apply(console, args);
+};
 
 dotenv.config();
 

@@ -19,6 +19,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ cartCount = 0 }) => 
   const navItems = [
     { label: 'Home', path: '/' },
     { label: 'Shop Ready-to-Ship', path: '/boutique' },
+    { label: 'Studio Archive', path: '/archive' },
     { label: 'Custom Commission', path: '/commission' },
     { label: 'Our Story', path: '/about' },
     { label: 'Contact', path: '/contact' }

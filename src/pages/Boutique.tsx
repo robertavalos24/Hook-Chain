@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { 
   ShoppingBag, 
   Archive, 
@@ -23,6 +23,7 @@ import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 
 export default function Boutique() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const orderConfirmed = searchParams.get('status') === 'order_confirmed';
   const orderId = searchParams.get('order_id');
@@ -31,7 +32,6 @@ export default function Boutique() {
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<boolean>(false);
-  const [isHidingSoldOut, setIsHidingSoldOut] = useState<boolean>(true);
   
   // Checkout Modal State
   const [selectedBag, setSelectedBag] = useState<ReadyMadeBag | null>(null);
@@ -104,21 +104,17 @@ export default function Boutique() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedBag]);
 
-  // Handle #archive direct URL hash
+  // Handle #archive direct URL hash by redirecting to dedicated /archive route
   useEffect(() => {
     const handleHash = () => {
       if (window.location.hash === '#archive' || window.location.hash.toLowerCase().includes('archive')) {
-        setIsHidingSoldOut(false);
-        setTimeout(() => {
-          const el = document.getElementById('collection') || document.getElementById('toggle-archive-button');
-          el?.scrollIntoView({ behavior: 'smooth' });
-        }, 150);
+        navigate('/archive', { replace: true });
       }
     };
     handleHash();
     window.addEventListener('hashchange', handleHash);
     return () => window.removeEventListener('hashchange', handleHash);
-  }, []);
+  }, [navigate]);
 
   // Hydrate boutique catalog exclusively via secure public catalog API
   const loadBoutiqueCatalog = useCallback(() => {
@@ -231,13 +227,10 @@ export default function Boutique() {
     return bags.filter((b) => !isBagAvailable(b)).length;
   }, [bags]);
 
-  // Filter based on isHidingSoldOut toggle
+  // Exclusively available (for-sale) ready-made pieces on /boutique (archive pieces moved to /archive)
   const visibleBags = useMemo(() => {
-    if (isHidingSoldOut) {
-      return sortedBags.filter(isBagAvailable);
-    }
-    return sortedBags;
-  }, [sortedBags, isHidingSoldOut]);
+    return sortedBags.filter(isBagAvailable);
+  }, [sortedBags]);
 
   // Dynamic SEO Head Injection & Schema.org ItemList / Product JSON-LD
   useEffect(() => {
@@ -975,40 +968,21 @@ export default function Boutique() {
               )}
             </div>
 
-            {/* Sleek Toggle Button for Studio Archive */}
-            {soldOutCount > 0 && (
-              <button
-                type="button"
-                id="toggle-archive-button"
-                onClick={() => setIsHidingSoldOut((prev) => !prev)}
-                className={`group flex items-center gap-2.5 px-4 py-2.5 rounded-full border text-xs tracking-wider uppercase transition-all duration-300 cursor-pointer min-h-[44px] ${
-                  isHidingSoldOut
-                    ? 'border-[#1C1917]/20 bg-white hover:border-[#1C1917] text-[#1C1917]'
-                    : 'border-[#1C1917] bg-[#1C1917] text-white shadow-sm'
-                }`}
-                aria-pressed={!isHidingSoldOut}
-              >
-                <Archive
-                  size={14}
-                  className={`transition-transform duration-300 ${
-                    isHidingSoldOut ? 'text-[#1C1917]/60 group-hover:scale-110' : 'text-white'
-                  }`}
-                />
-                <span className="font-medium text-[11px]">
-                  {isHidingSoldOut ? (
-                    <>
-                      View Studio Archive{' '}
-                      <span className="opacity-60">({soldOutCount} Sold)</span>
-                    </>
-                  ) : (
-                    <>
-                      Hide Sold Out{' '}
-                      <span className="opacity-80">({soldOutCount} Archived)</span>
-                    </>
-                  )}
-                </span>
-              </button>
-            )}
+            {/* Link to Dedicated Studio Archive */}
+            <Link
+              to="/archive"
+              id="view-archive-link"
+              className="group flex items-center gap-2.5 px-4 py-2.5 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] text-[#1C1917] text-xs tracking-wider uppercase transition-all duration-300 min-h-[44px] shadow-2xs"
+            >
+              <Archive
+                size={14}
+                className="text-[#1C1917]/60 group-hover:scale-110 transition-transform duration-300"
+              />
+              <span className="font-medium text-[11px]">
+                View Studio Archive{soldOutCount > 0 ? ` (${soldOutCount} Sold)` : ''}
+              </span>
+              <ArrowRight size={13} className="text-[#1C1917]/40 group-hover:translate-x-0.5 transition-transform" />
+            </Link>
           </div>
         </section>
 
@@ -1046,17 +1020,15 @@ export default function Boutique() {
               Every ready-to-ship piece has found a patron. You can view past creations in our archive or commission an heirloom made precisely to your specifications.
             </p>
             <div className="flex flex-col sm:flex-row justify-center gap-3">
-              {soldOutCount > 0 && isHidingSoldOut && (
-                <button
-                  onClick={() => setIsHidingSoldOut(false)}
-                  className="border border-[#1C1917]/30 px-6 py-3 text-xs uppercase tracking-widest hover:border-[#1C1917] transition-all"
-                >
-                  View Studio Archive
-                </button>
-              )}
+              <Link
+                to="/archive"
+                className="border border-[#1C1917]/30 px-6 py-3 text-xs uppercase tracking-widest hover:border-[#1C1917] transition-all inline-flex items-center justify-center min-h-[44px]"
+              >
+                View Studio Archive
+              </Link>
               <Link
                 to="/commission?model=The%20Sam%20Clutch"
-                className="bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1917]/90 transition-all shadow-2xs"
+                className="bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1917]/90 transition-all shadow-2xs inline-flex items-center justify-center min-h-[44px]"
               >
                 Commission Bespoke Bag &rarr;
               </Link>
@@ -1224,18 +1196,12 @@ export default function Boutique() {
               >
                 Open Commission Builder &rarr;
               </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsHidingSoldOut(false);
-                  window.location.hash = 'archive';
-                  const el = document.getElementById('collection') || document.getElementById('toggle-archive-button');
-                  el?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="border border-[#1C1917]/20 hover:border-[#1C1917] px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all cursor-pointer"
+              <Link
+                to="/archive"
+                className="border border-[#1C1917]/20 hover:border-[#1C1917] px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all cursor-pointer inline-flex items-center justify-center min-h-[44px]"
               >
                 Explore Namesake Archive
-              </button>
+              </Link>
             </div>
           </div>
         </section>

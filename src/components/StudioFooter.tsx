@@ -164,6 +164,7 @@ export const StudioFooter: React.FC = () => {
         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-8 gap-y-3 font-semibold uppercase tracking-[0.2em] text-[11px] text-[#1C1917]/85">
           <Link to="/" className="hover:text-[#008080] transition-colors py-1">Home</Link>
           <Link to="/boutique" className="hover:text-[#008080] transition-colors py-1">Shop Ready-to-Ship</Link>
+          <Link to="/archive" className="hover:text-[#008080] transition-colors py-1">Studio Archive</Link>
           <Link to="/commission" className="hover:text-[#008080] transition-colors py-1">Custom Commission</Link>
           <Link to="/about" className="hover:text-[#008080] transition-colors py-1">Our Story</Link>
           <Link to="/contact" className="hover:text-[#008080] transition-colors py-1">Contact</Link>
