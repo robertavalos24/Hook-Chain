@@ -2,6 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, signInWithCustomToken, signOut, onAuthStateChanged } from 'firebase/auth';
 import appletConfig from '../../firebase-applet-config.json';
 import { DEFAULT_SAM_CLUTCH_IMAGE } from './constants';
+import { resolveReadyMadePhoto, resolveReadyMadeRetailPrice } from './readyMadeCatalog';
 import { 
   initializeFirestore, 
   getFirestore, 
@@ -170,16 +171,7 @@ export function subscribeToReadyMadeBags(
         snapshot.forEach((docSnap) => {
           const data = docSnap.data();
           if (isReadyMadeBag(data)) {
-            const rawPrice =
-              typeof data.retailPrice === 'number' && data.retailPrice > 0
-                ? data.retailPrice
-                : typeof data.price === 'number' && data.price > 0
-                ? data.price
-                : typeof data.retailSurcharge === 'number' && data.retailSurcharge > 0
-                ? data.retailSurcharge
-                : typeof data.retail_price === 'number' && data.retail_price > 0
-                ? data.retail_price
-                : 100;
+            const rawPrice = resolveReadyMadeRetailPrice(data);
 
             const rawStock =
               typeof data.Current_Stock === 'number'
@@ -209,14 +201,7 @@ export function subscribeToReadyMadeBags(
               Current_Stock: rawStock,
               phasedOut: isPhasedOut,
               status: data.status || (isPhasedOut ? 'Phased Out' : 'Available'),
-              imageUrl:
-                data.imageUrl ||
-                data.image ||
-                data.img ||
-                data.photoUrl ||
-                data.photo ||
-                data.coverImageOverride ||
-                DEFAULT_SAM_CLUTCH_IMAGE,
+              imageUrl: resolveReadyMadePhoto(data) || DEFAULT_SAM_CLUTCH_IMAGE,
               category: data.category || 'Ready-Made Items',
               retailType: data.retailType || 'ready-made',
               specs: data.specs || data.dimensions,

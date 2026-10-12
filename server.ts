@@ -11,7 +11,7 @@ import fs from "fs";
 import https from "https";
 import { exec } from "child_process";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
@@ -22,6 +22,7 @@ import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { initializeApp as initClientApp, getApps as getClientApps } from "firebase/app";
 import { getFirestore as getClientFirestore, initializeFirestore as initClientFirestore, collection as clientCollection, getDocs as clientGetDocs, doc as clientDoc, getDoc as clientGetDoc, setLogLevel as setClientFirestoreLogLevel } from "firebase/firestore";
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
+import { normalizeReadyMadeSaleName, resolveReadyMadePhoto, resolveReadyMadeRetailPrice } from "./src/lib/readyMadeCatalog";
 
 // Suppress internal Firestore client stream disconnect notices in server runtime
 try {
@@ -277,6 +278,7 @@ function isBagDonated(b: any): boolean {
 function isBagBuyable(b: any): boolean {
   if (!b) return false;
   if (isBagDonated(b)) return false;
+  if (resolveReadyMadeRetailPrice(b) <= 0) return false;
 
   const stock = Number(b.stock ?? b.Current_Stock ?? 0);
   if (stock < 1) return false;
@@ -335,19 +337,6 @@ async function getLiveAdminPricing(): Promise<{ samClutch: number; chelsea: numb
       }
     } catch (_) {}
   }
-  try {
-    const localDb = await getStoredDatabase();
-    if (localDb.appSettings?.pricing) {
-      const d = localDb.appSettings.pricing;
-      return {
-        samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
-        chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
-        chelseaMini: typeof d.chelseaMini === "number" && d.chelseaMini > 0 ? d.chelseaMini : defaultPricing.chelseaMini,
-        chelseaDouble: typeof d.chelseaDouble === "number" && d.chelseaDouble > 0 ? d.chelseaDouble : defaultPricing.chelseaDouble,
-        ellaB: typeof d.ellaB === "number" && d.ellaB > 0 ? d.ellaB : (typeof d.ellaBag === "number" && d.ellaBag > 0 ? d.ellaBag : (typeof d.ella === "number" && d.ella > 0 ? d.ella : defaultPricing.ellaB))
-      };
-    }
-  } catch (_) {}
   return defaultPricing;
 }
 
@@ -371,15 +360,6 @@ async function getLiveAdminShippingFee(): Promise<number> {
       }
     } catch (_) {}
   }
-  try {
-    const localDb = await getStoredDatabase();
-    if (typeof localDb.appSettings?.shipping?.standardShippingFee === "number") {
-      return localDb.appSettings.shipping.standardShippingFee;
-    }
-    if (typeof localDb.appSettings?.standardShippingFee === "number") {
-      return localDb.appSettings.standardShippingFee;
-    }
-  } catch (_) {}
   return fee;
 }
 
@@ -936,11 +916,101 @@ app.get("/api/admin/verify-session", requireAdminAuth, async (req, res) => {
   res.json({ success: true, valid: true, customToken });
 });
 
+function isDonationOrderRecord(order: any): boolean {
+  if (!order) return false;
+  const status = String(order.status || "").toLowerCase();
+  const type = String(order.orderType || order.tenderType || "").toUpperCase();
+  const notes = String(order.notes || "").toLowerCase();
+  const customer = String(order.customerName || "").toLowerCase();
+  return (
+    status.includes("donat") ||
+    type === "DONATION" ||
+    notes.includes("tender: donation") ||
+    notes.includes("[tax write-off donation]") ||
+    notes.includes("charitable bag donation") ||
+    notes.includes("donation") ||
+    customer.includes("(donation)") ||
+    order.customerContact === "Donation"
+  );
+}
+
+function rememberDonationKey(ids: Set<string>, names: Set<string>, idValue: unknown, nameValue: unknown) {
+  const id = String(idValue || "").trim();
+  if (id) ids.add(id);
+  const name = String(nameValue || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (name) names.add(name);
+}
+
+async function loadDonatedBagKeys(): Promise<{ ids: Set<string>; names: Set<string> }> {
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  const db = getFirestoreInstance();
+  if (!db) return { ids, names };
+
+  try {
+    const ledger = await getDocs(collection(db, "bookkeeping"));
+    ledger.forEach((entry: any) => {
+      const row = entry.data?.() || entry.data() || {};
+      const category = String(row.category || row.type || "").toLowerCase();
+      if (!category.includes("donat")) return;
+      rememberDonationKey(ids, names, row.selectedBagId || row.bagId || row.itemId, row.itemName);
+    });
+  } catch (err: any) {
+    console.warn("[CATALOG] Donation ledger notice:", err.message);
+  }
+
+  try {
+    const orders = await getDocs(collection(db, "orders"));
+    orders.forEach((entry: any) => {
+      const row = entry.data?.() || entry.data() || {};
+      if (!isDonationOrderRecord(row)) return;
+      rememberDonationKey(ids, names, row.bagId || row.selectedBagId, row.bagName || row.itemName);
+      if (Array.isArray(row.items)) {
+        row.items.forEach((item: any) => {
+          rememberDonationKey(ids, names, item?.id, item?.name || item?.itemName);
+        });
+      }
+    });
+  } catch (err: any) {
+    console.warn("[CATALOG] Donation order notice:", err.message);
+  }
+
+  return { ids, names };
+}
+
+function bagIsOnDonationLedger(bag: any, donated: { ids: Set<string>; names: Set<string> }): boolean {
+  if (!bag) return false;
+  if (donated.ids.has(String(bag.id || "").trim())) return true;
+  const name = String(bag.name || "").toLowerCase().replace(/\s+/g, " ").trim();
+  return Boolean(name && donated.names.has(name));
+}
+
+function dedupeBuyableReadyMadeBags(bags: any[]): any[] {
+  const forSale = new Map<string, any>();
+  const heldBack: any[] = [];
+  for (const bag of bags) {
+    if (!bag?.isBuyable) {
+      heldBack.push(bag);
+      continue;
+    }
+    const key = normalizeReadyMadeSaleName(bag.name);
+    const previous = forSale.get(key);
+    if (!previous) {
+      forSale.set(key, bag);
+      continue;
+    }
+    const previousStamp = Date.parse(previous.updatedAt || "") || 0;
+    const nextStamp = Date.parse(bag.updatedAt || "") || 0;
+    if (nextStamp >= previousStamp) forSale.set(key, bag);
+  }
+  return [...forSale.values(), ...heldBack].map(({ updatedAt, ...publicBag }) => publicBag);
+}
+
 // 4. GET /api/public/catalog (Strictly Sanitized Public Storefront Data - Zero Customer/Financial Leakage)
 app.get("/api/public/catalog", async (req, res) => {
   try {
     const db = getFirestoreInstance();
-    const stored = await getStoredDatabase();
+    const donatedBags = await loadDonatedBagKeys();
 
     // 1. Ready-Made Boutique Bags: Built directly from live Firestore materials collection (same as admin Ready-Made page)
     let rawMaterials: any[] = [];
@@ -963,48 +1033,25 @@ app.get("/api/public/catalog", async (req, res) => {
       }
     }
 
-    // Filter to ready-made item records, strictly excluding donated pieces (donated bags don't appear at all)
-    const readyMadeBags = rawMaterials
+    // Ready-made records from Firestore only. Donated pieces (bag status or the donation ledger) stay off the public catalog.
+    const readyMadeBags = dedupeBuyableReadyMadeBags(rawMaterials
       .filter(isReadyMadeItemRecord)
-      .filter(b => !isBagDonated(b))
+      .filter(b => !isBagDonated(b) && !bagIsOnDonationLedger(b, donatedBags))
       .map(b => {
-        const buyable = isBagBuyable(b);
+        const rawPrice = resolveReadyMadeRetailPrice(b);
+        const pricedRecord = { ...b, retailPrice: rawPrice > 0 ? rawPrice : b.retailPrice, price: rawPrice > 0 ? rawPrice : b.price };
+        const buyable = isBagBuyable(pricedRecord);
         const rawStock = Number(b.stock ?? b.Current_Stock ?? 0);
-
-        // Exact admin price - NO hard-coded $100 fallback
-        const rawPrice = Number(
-          typeof b.retailPrice === 'number' && b.retailPrice > 0
-            ? b.retailPrice
-            : typeof b.price === 'number' && b.price > 0
-            ? b.price
-            : typeof b.retailSurcharge === 'number' && b.retailSurcharge > 0
-            ? b.retailSurcharge
-            : typeof b.retail_price === 'number' && b.retail_price > 0
-            ? b.retail_price
-            : 0
-        );
-
-        // Exact admin photo - NO fallback photo swaps
-        const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
-          ? b.photos
-          : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
-          ? b.galleryImages
-          : [];
-
-        const resolvedPhoto =
-          b.photoUrl ||
-          b.imageUrl ||
-          (rawPhotos.find((p: string) => typeof p === 'string' && p.startsWith('http') && !p.includes('logo.svg'))) ||
-          b.photo ||
-          b.image ||
-          (rawPhotos.length > 0 ? rawPhotos[0] : "");
-
+        const resolvedPhoto = resolveReadyMadePhoto(b);
+        const rawPhotos = (Array.isArray(b.galleryImages) ? b.galleryImages : Array.isArray(b.photos) ? b.photos : [])
+          .filter((photo: unknown) => typeof photo === "string" && photo && !String(photo).includes("logo.svg"));
         const statusStr = String(b.status || (buyable ? "Available" : "Phased Out"));
 
         return {
           id: String(b.id || ""),
           name: String(b.name || "Handcrafted Crochet Bag"),
           price: rawPrice,
+          retailPrice: rawPrice,
           photos: rawPhotos.length > 0 ? rawPhotos : (resolvedPhoto ? [resolvedPhoto] : []),
           imageUrl: resolvedPhoto,
           color: String(b.colorway || b.color || ""),
@@ -1016,9 +1063,10 @@ app.get("/api/public/catalog", async (req, res) => {
           isBuyable: buyable,
           phasedOut: !buyable,
           description: String(b.notes || b.description || ""),
-          dimensions: String(b.dimensions || b.specs || "")
+          dimensions: String(b.dimensions || b.specs || ""),
+          updatedAt: b.updatedAt || b.createdAt || ""
         };
-      });
+      }));
 
     // 2. Namesake Silhouettes (Public Models Only)
     let rawRecipes: any[] = [];
@@ -1041,10 +1089,6 @@ app.get("/api/public/catalog", async (req, res) => {
         }
       }
     }
-    if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
-      rawRecipes = stored.recipes;
-    }
-
     const adminPricing = await getLiveAdminPricing();
 
     const silhouettes = rawRecipes
@@ -1123,10 +1167,6 @@ app.get("/api/public/catalog", async (req, res) => {
         console.warn("[CATALOG] Admin SDK materials notice:", err.message);
       }
     }
-    if (rawMaterials.length === 0 && Array.isArray(stored.materials)) {
-      rawMaterials = stored.materials;
-    }
-
     const ATELIER_YARN_COLOR_MAP: Record<string, { hex: string; isAnimalPrint?: boolean }> = {
       'red': { hex: '#B91C1C' },
       'navy blue': { hex: '#1E293B' },
@@ -1699,19 +1739,103 @@ app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
   }
 });
 
+function hasValidAdminSession(req: any): boolean {
+  const token = extractAdminToken(req);
+  if (!token) return false;
+  const session = adminSessions.get(token);
+  if (!session || session.expiresAt < Date.now()) {
+    if (session) adminSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
+const PUBLIC_MATERIAL_SECRET = /cost|cogs|margin|profit|wholesale|supplier|usedmaterial|packageprice|purchaseprice/i;
+const PUBLIC_MATERIAL_LINK_KEYS = new Set(["link", "amazonurl", "purchaseurl", "supplierurl", "supplierlink", "producturl"]);
+
+function sanitizePublicMaterial(item: any) {
+  const clean: Record<string, any> = {};
+  Object.entries(item || {}).forEach(([key, value]) => {
+    const lower = key.toLowerCase();
+    if (PUBLIC_MATERIAL_SECRET.test(lower) || PUBLIC_MATERIAL_LINK_KEYS.has(lower)) return;
+    clean[key] = value;
+  });
+  return clean;
+}
+
+async function loadReadyMadeBagRecord(bagId: string): Promise<any | null> {
+  if (!bagId) return null;
+  const clientDb = getClientFirestoreInstance();
+  if (clientDb) {
+    try {
+      const snap = await clientGetDoc(clientDoc(clientDb, "materials", bagId));
+      if (snap.exists()) return { id: snap.id, ...snap.data() };
+    } catch (_) {}
+  }
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await getDoc(doc(db, "materials", bagId));
+      if (snap.exists()) return { id: snap.id, ...snap.data() };
+    } catch (_) {}
+  }
+  return null;
+}
+
+function projectPublicReadyMadeBag(bag: any) {
+  const price = resolveReadyMadeRetailPrice(bag);
+  const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
+  const priced = { ...bag, retailPrice: price > 0 ? price : bag.retailPrice, price: price > 0 ? price : bag.price };
+  const buyable = isBagBuyable(priced);
+  const photo = resolveReadyMadePhoto(bag);
+  return {
+    id: bag.id,
+    name: bag.name,
+    imageUrl: photo,
+    photoUrl: photo,
+    photo,
+    image: photo,
+    galleryImages: Array.isArray(bag.galleryImages) ? bag.galleryImages : [],
+    price,
+    retailPrice: price,
+    stock,
+    Current_Stock: stock,
+    quantity: stock,
+    category: bag.category,
+    retailType: bag.retailType,
+    productType: bag.productType,
+    description: bag.description || bag.notes || "",
+    notes: bag.notes || "",
+    color: bag.color,
+    colorway: bag.colorway,
+    baseModel: bag.baseModel,
+    style: bag.style,
+    specs: bag.specs || bag.dimensions || "",
+    dimensions: bag.dimensions || bag.specs || "",
+    handleStyle: bag.handleStyle,
+    status: bag.status || (buyable ? "Available" : "Phased Out"),
+    isBuyable: buyable,
+    phasedOut: !buyable,
+    isDonated: isBagDonated(bag)
+  };
+}
+
 app.get("/api/materials", async (req, res) => {
   try {
+    const adminView = hasValidAdminSession(req);
     const db = getFirestoreInstance();
+    let items: any[] = [];
     if (db) {
       const snapshot = await getDocs(collection(db, "materials"));
-      const items: any[] = [];
       snapshot.forEach(docSnap => {
         items.push({ id: docSnap.id, ...docSnap.data() });
       });
-      return res.json({ success: true, data: items });
+    } else if (adminView) {
+      const localDb = await getStoredDatabase();
+      items = Array.isArray(localDb.materials) ? localDb.materials : [];
     }
-    const localDb = await getStoredDatabase();
-    res.json({ success: true, data: localDb.materials || [] });
+    const data = adminView ? items : items.map(sanitizePublicMaterial);
+    return res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch materials" });
   }
@@ -1744,38 +1868,25 @@ app.get("/api/bags", async (req, res) => {
       }
     }
 
-    if (materials.length === 0) {
+    if (materials.length === 0 && hasValidAdminSession(req)) {
       const localDb = await getStoredDatabase();
       materials = localDb.materials || [];
     }
 
-    const bags = materials.filter(isReadyMadeItemRecord).map(b => {
-      const stock = Number(b.stock ?? b.Current_Stock ?? 0);
-      const buyable = isBagBuyable(b);
-      const isPhasedOut = !buyable;
-
-      // Strictly sanitize: NEVER return unitCost, usedMaterials, or any cost fields to the public
-      const cleanBag = { ...b };
-      Object.keys(cleanBag).forEach(k => {
-        const lowerKey = k.toLowerCase();
-        if (lowerKey.includes("cost") || lowerKey.includes("usedmaterial") || lowerKey.includes("wholesale") || lowerKey.includes("supplier")) {
-          delete cleanBag[k];
-        }
-      });
-      delete cleanBag.unitCost;
-      delete cleanBag.unit_cost;
-      delete cleanBag.usedMaterials;
-      delete cleanBag.used_materials;
-
-      return {
-        ...cleanBag,
-        stock,
-        Current_Stock: stock,
-        quantity: stock,
-        isBuyable: buyable,
-        phasedOut: isPhasedOut,
-        status: cleanBag.status || (isPhasedOut ? "Phased Out" : "Available")
-      };
+    const bags = materials.filter(isReadyMadeItemRecord).map((bag) => {
+      if (hasValidAdminSession(req)) {
+        const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
+        const buyable = isBagBuyable({ ...bag, price: resolveReadyMadeRetailPrice(bag) || bag.price });
+        return {
+          ...bag,
+          stock,
+          Current_Stock: stock,
+          quantity: stock,
+          isBuyable: buyable,
+          phasedOut: !buyable
+        };
+      }
+      return projectPublicReadyMadeBag(bag);
     });
     return res.json({ success: true, data: bags });
   } catch (err) {
@@ -3338,7 +3449,8 @@ Extract the yarn specifications and return a single raw JSON object:
       toolsConfig = [{ googleSearch: {} }];
     }    const runModel = async (modelName: string) => {
       const configObj: any = {
-        systemInstruction: "You are an expert inventory tracker. Your ONLY job is to extract clean, ultra-short identifiers from messy Amazon SEO titles. For yarn, the 'name' field MUST ONLY BE THE COLOR (e.g., 'Beige', 'Denim Blue', 'Dark Green'). For hardware, it MUST ONLY BE THE OBJECT (e.g. 'Purse Frame'). NEVER include words like 'Yarn', 'Pack', 'Crochet', 'Thick', 'DIY' in the name field. Be merciless in shortening the name."
+        systemInstruction: "You are an expert inventory tracker. Your ONLY job is to extract clean, ultra-short identifiers from messy Amazon SEO titles. For yarn, the 'name' field MUST ONLY BE THE COLOR (e.g., 'Beige', 'Denim Blue', 'Dark Green'). For hardware, it MUST ONLY BE THE OBJECT (e.g. 'Purse Frame'). NEVER include words like 'Yarn', 'Pack', 'Crochet', 'Thick', 'DIY' in the name field. Be merciless in shortening the name.",
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
       };
       if (toolsConfig.length > 0) {
         configObj.tools = toolsConfig;
@@ -3526,25 +3638,52 @@ app.post('/api/create-checkout-session', async (req, res) => {
     if (!items || !items.length) {
       return res.status(400).json({ error: 'Items array is required' });
     }
-    
-    const firstItem = items[0];
+
     const origin = req.headers.origin || 'http://localhost:3000';
     const stripe = getStripe();
     if (!stripe) {
       return res.status(200).json({ error: 'Stripe payments are temporarily disabled.' });
     }
-    
-    const lineItems = items.map((item: any) => ({
-      price_data: {
-        currency: 'usd',
-        product_data: {
-          name: item.name,
-          images: item.image ? [item.image] : [],
+
+    const lineItems: any[] = [];
+    for (const item of items) {
+      const bagId = item?.bagId || item?.id;
+      const bag = await loadReadyMadeBagRecord(String(bagId || ""));
+      if (!bag) {
+        return res.status(400).json({ error: "Checkout item must be a ready-made piece in the studio catalog." });
+      }
+      const unitPrice = resolveReadyMadeRetailPrice(bag);
+      if (!isBagBuyable({ ...bag, retailPrice: unitPrice, price: unitPrice }) || unitPrice <= 0) {
+        return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
+      }
+      const photo = resolveReadyMadePhoto(bag);
+      lineItems.push({
+        price_data: {
+          currency: 'usd',
+          product_data: {
+            name: bag.name || "Handcrafted Crochet Bag",
+            images: photo && photo.startsWith("http") ? [photo] : [],
+          },
+          unit_amount: Math.round(unitPrice * 100),
         },
-        unit_amount: Math.round(item.price * 100),
-      },
-      quantity: item.quantity || 1,
-    }));
+        quantity: 1,
+      });
+    }
+
+    const deliveryMethod = String(req.body?.deliveryMethod || items[0]?.deliveryMethod || "").toLowerCase();
+    if (deliveryMethod === "shipping") {
+      const shippingFee = await getLiveAdminShippingFee();
+      if (shippingFee > 0) {
+        lineItems.push({
+          price_data: {
+            currency: "usd",
+            product_data: { name: "Insured shipping" },
+            unit_amount: Math.round(shippingFee * 100),
+          },
+          quantity: 1,
+        });
+      }
+    }
 
     const sessionParams: any = {
       line_items: lineItems,
@@ -3609,6 +3748,52 @@ const emailSentCache = new Map<string, number>();
 const reviewDispatchedOrders = new Set<string>();
 const receiptDispatchedOrders = new Set<string>();
 
+const STUDIO_OWNER_INBOXES = ["robertavalos24@gmail.com", "hookanchain@gmail.com", "hookandchain@gmail.com"];
+
+function isOwnerInbox(email: unknown): boolean {
+  const normalized = String(email || "").toLowerCase().trim();
+  return STUDIO_OWNER_INBOXES.includes(normalized);
+}
+
+function resolvePatronEmail(order: any): string | null {
+  const candidates = [order?.customerEmail, order?.email, order?.customerContact];
+  for (const candidate of candidates) {
+    const trimmed = String(candidate || "").trim();
+    if (!trimmed.includes("@")) continue;
+    if (isOwnerInbox(trimmed)) continue;
+    return trimmed;
+  }
+  return null;
+}
+
+async function claimReviewDispatchLock(orderId: string, customerEmail: string): Promise<boolean> {
+  if (!orderId) return false;
+  if (reviewDispatchedOrders.has(orderId)) return false;
+  const db = getFirestoreInstance();
+  if (!db) {
+    reviewDispatchedOrders.add(orderId);
+    return true;
+  }
+  try {
+    const claimed = await runTransaction(db, async (transaction) => {
+      const lockRef = doc(db, "review_dispatches", orderId);
+      const existing = await transaction.get(lockRef);
+      if (existing.exists()) return false;
+      transaction.set(lockRef, {
+        orderId,
+        customerEmail,
+        dispatchedAt: new Date().toISOString()
+      });
+      return true;
+    });
+    if (claimed) reviewDispatchedOrders.add(orderId);
+    return Boolean(claimed);
+  } catch (err: any) {
+    console.warn("[Review Lock] Refusing to send without an exclusive lock:", err.message || err);
+    return false;
+  }
+}
+
 app.post("/api/email/send", requireAdminAuth, async (req, res) => {
   try {
     let { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
@@ -3639,19 +3824,15 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
         }
       }
       if (targetOrder) {
-        const patronEmail = (targetOrder.customerEmail || targetOrder.customerContact || targetOrder.email || "").trim();
-        if (patronEmail && patronEmail.includes("@")) {
-          // If the passed recipient was mistakenly an owner email, reroute to the true customer!
-          const recipientStr = String(to).toLowerCase().trim();
-          if (ownerEmails.some(oe => recipientStr.includes(oe))) {
-            console.log(`[Email Routing] Corrected misrouted customer notice for #${effectiveOrderId} from owner email to patron: ${patronEmail}`);
-            to = patronEmail;
-          }
-          // Do not send customer notices to owner in BCC
-          if (bcc) {
-            const bccList = (Array.isArray(bcc) ? bcc : String(bcc).split(",")).map((e: string) => e.trim()).filter((e: string) => !ownerEmails.includes(e.toLowerCase()));
-            bcc = bccList.length > 0 ? bccList.join(", ") : undefined;
-          }
+        const patronEmail = resolvePatronEmail(targetOrder);
+        if (!patronEmail) {
+          console.warn(`[Email Routing] Blocked customer notice for #${effectiveOrderId}: no patron address outside the studio inbox.`);
+          return res.status(400).json({ error: "Customer-facing emails must go to the customer on the order, not the studio inbox." });
+        }
+        to = patronEmail;
+        if (bcc) {
+          const bccList = (Array.isArray(bcc) ? bcc : String(bcc).split(",")).map((e: string) => e.trim()).filter((e: string) => !isOwnerInbox(e));
+          bcc = bccList.length > 0 ? bccList.join(", ") : undefined;
         }
       }
     }
@@ -3666,44 +3847,11 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
       }
     }
 
-    // Strict Review Request Deduplication Check
     const isReview = emailType === "REVIEW_REQUEST" || (subject && subject.toLowerCase().includes("review"));
-    if (isReview && effectiveOrderId) {
-      const orderIdStr = String(effectiveOrderId);
-      if (reviewDispatchedOrders.has(orderIdStr)) {
-        console.log(`[Review Deduplication] Blocked duplicate review request for order #${orderIdStr}`);
-        return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
-      }
-
-      // Check Firestore lock collection to guarantee single trigger
-      const db = getFirestoreInstance();
-      if (db) {
-        try {
-          const lockRef = doc(db, "review_dispatches", orderIdStr);
-          const lockSnap = await getDoc(lockRef);
-          if (lockSnap.exists()) {
-            console.log(`[Review Deduplication] Firestore lock exists for order #${orderIdStr}. Duplicate blocked.`);
-            reviewDispatchedOrders.add(orderIdStr);
-            return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
-          }
-
-          // Atomically acquire lock
-          await setDoc(lockRef, {
-            orderId: orderIdStr,
-            dispatchedAt: new Date().toISOString()
-          });
-          await updateDoc(doc(db, "orders", orderIdStr), {
-            reviewRequestDispatched: true,
-            reviewRequestDispatchedAt: new Date().toISOString()
-          }).catch(() => {});
-        } catch (dbLockErr) {
-          console.warn("[Review Lock Check]", dbLockErr);
-        }
-      }
-
-      reviewDispatchedOrders.add(orderIdStr);
+    if (isReview && effectiveOrderId && reviewDispatchedOrders.has(String(effectiveOrderId))) {
+      console.log(`[Review Deduplication] Blocked duplicate review request for order #${effectiveOrderId}`);
+      return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
     }
-
 
     if (!to || !subject || (!body && !text && !html)) {
       return res.status(400).json({ error: "Missing required fields: to, subject, and body/html" });
@@ -3722,7 +3870,22 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
     }
 
     const recipients = Array.isArray(to) ? to.filter(Boolean).join(", ") : to;
-    
+
+    if (isReview && effectiveOrderId) {
+      const claimed = await claimReviewDispatchLock(String(effectiveOrderId), String(recipients || ""));
+      if (!claimed) {
+        console.log(`[Review Deduplication] Exclusive lock already held for order #${effectiveOrderId}.`);
+        return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
+      }
+      const db = getFirestoreInstance();
+      if (db) {
+        await updateDoc(doc(db, "orders", String(effectiveOrderId)), {
+          reviewRequestDispatched: true,
+          reviewRequestDispatchedAt: new Date().toISOString()
+        }).catch(() => {});
+      }
+    }
+
     // Deduplication check to prevent spamming customers with identical emails
     const dedupKey = (orderId && emailType) ? `${orderId}|${emailType}` : `${recipients}|${subject}`;
     const now = Date.now();
@@ -3913,9 +4076,9 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
 // Server-side helper to dispatch patron receipt directly
 export async function dispatchPatronReceiptEmail(order: any): Promise<{ success: boolean; error?: string; skipped?: boolean }> {
   try {
-    const customerEmail = (order.customerEmail || order.customerContact || "").trim();
-    if (!customerEmail || !customerEmail.includes("@")) {
-      return { success: false, error: "No valid customer email address provided", skipped: true };
+    const customerEmail = resolvePatronEmail(order);
+    if (!customerEmail) {
+      return { success: false, error: "No customer email outside the studio inbox", skipped: true };
     }
 
     const orderId = order.id || order.orderId || `HC-${Date.now()}`;
@@ -4033,9 +4196,9 @@ app.post("/api/orders/send-receipt", async (req, res) => {
       return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
     }
 
-    const customerEmail = (targetOrder.customerEmail || targetOrder.email || targetOrder.customerContact || "").trim();
-    if (!customerEmail || !customerEmail.includes("@")) {
-      return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
+    const customerEmail = resolvePatronEmail(targetOrder);
+    if (!customerEmail) {
+      return res.status(400).json({ success: false, error: "Customer email missing, or the only address on the order is a studio inbox." });
     }
 
     // Idempotency check: if receipt already dispatched, skip
@@ -4054,9 +4217,9 @@ app.post("/api/orders/send-receipt", async (req, res) => {
 // Helper to dispatch patron review request strictly once per order
 export async function dispatchPatronReviewEmail(order: any): Promise<{ success: boolean; message?: string; error?: string; skipped?: boolean; deduplicated?: boolean }> {
   try {
-    const customerEmail = (order.customerEmail || order.customerContact || order.email || "").trim();
-    if (!customerEmail || !customerEmail.includes("@")) {
-      return { success: false, error: "No valid customer email address provided", skipped: true };
+    const customerEmail = resolvePatronEmail(order);
+    if (!customerEmail) {
+      return { success: false, error: "No customer email outside the studio inbox", skipped: true };
     }
 
     const orderId = String(order.id || order.orderId || "");
@@ -4064,26 +4227,9 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
       return { success: false, error: "Missing order ID", skipped: true };
     }
 
-    // Check memory set
     if (reviewDispatchedOrders.has(orderId)) {
       console.log(`[Review Deduplication] In-memory duplicate blocked for order #${orderId}`);
       return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
-    }
-
-    // Persistent Firestore check in review_dispatches collection
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const lockRef = doc(db, "review_dispatches", orderId);
-        const lockSnap = await getDoc(lockRef);
-        if (lockSnap.exists()) {
-          console.log(`[Review Deduplication] Firestore lock exists for order #${orderId}. Duplicate blocked.`);
-          reviewDispatchedOrders.add(orderId);
-          return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
-        }
-      } catch (lockErr: any) {
-        console.warn("[Review Lock Check]", lockErr.message);
-      }
     }
 
     const displayNum = order.orderNumber || orderId.slice(-8).toUpperCase();
@@ -4099,6 +4245,12 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
       return { success: false, error: "SMTP credentials not configured in environment", skipped: true };
     }
 
+    const claimed = await claimReviewDispatchLock(orderId, customerEmail);
+    if (!claimed) {
+      return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
+    }
+
+    const db = getFirestoreInstance();
     const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
     const backupUser = (process.env.GMAIL_BACKUP_USER || 'robertavalos24@gmail.com').toLowerCase().trim();
 
@@ -4132,18 +4284,8 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
         await Promise.race([sendMailPromise, timeoutPromise]);
         console.log(`[Patron Review] Email dispatched to customer ${customerEmail} via ${sender.user}`);
 
-        // Register in-memory and write persistent lock
-        reviewDispatchedOrders.add(orderId);
-
         try {
           if (db) {
-            const lockRef = doc(db, "review_dispatches", orderId);
-            await setDoc(lockRef, {
-              orderId,
-              customerEmail,
-              dispatchedAt: new Date().toISOString()
-            });
-
             const orderRef = doc(db, "orders", orderId);
             await updateDoc(orderRef, {
               reviewRequestDispatched: true,
@@ -4208,14 +4350,8 @@ app.post("/api/orders/send-review", async (req, res) => {
       return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
     }
 
-    const customerEmail = (targetOrder.customerEmail || targetOrder.email || targetOrder.customerContact || "").trim();
-    if (!customerEmail || !customerEmail.includes("@")) {
-      return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
-    }
-
-    // Idempotency check: if review already dispatched, skip
-    if (targetOrder.reviewRequestDispatched || targetOrder.reviewSent || reviewDispatchedOrders.has(orderId)) {
-      return res.json({ success: true, message: "Review request was already dispatched for this order.", deduplicated: true, skipped: true });
+    if (!resolvePatronEmail(targetOrder)) {
+      return res.status(400).json({ success: false, error: "Customer email missing, or the only address on the order is a studio inbox." });
     }
 
     const result = await dispatchPatronReviewEmail(targetOrder);
@@ -5183,12 +5319,18 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
     }
 
     const firstItem = items[0];
-    const resolvedBagId = bagId || firstItem.bagId || firstItem.id || '';
-    const resolvedBagName = bagName || firstItem.name || 'Hook & Chain Handcrafted Bag';
-    const resolvedUnitPrice = Number(unitPrice ?? firstItem.unitPrice ?? firstItem.price ?? 80);
-    const localDb = await getStoredDatabase();
-    const adminShippingFee = Number(localDb.appSettings?.shipping?.standardShippingFee ?? localDb.appSettings?.standardShippingFee ?? 13);
-    const resolvedShippingFee = typeof shippingFee === 'number' ? shippingFee : (deliveryMethod === 'shipping' ? adminShippingFee : 0);
+    const resolvedBagId = String(bagId || firstItem.bagId || firstItem.id || "");
+    const bagRecord = await loadReadyMadeBagRecord(resolvedBagId);
+    if (!bagRecord) {
+      return res.status(400).json({ error: "Checkout item must be a ready-made piece in the studio catalog." });
+    }
+    const resolvedUnitPrice = resolveReadyMadeRetailPrice(bagRecord);
+    if (!isBagBuyable({ ...bagRecord, retailPrice: resolvedUnitPrice, price: resolvedUnitPrice }) || resolvedUnitPrice <= 0) {
+      return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
+    }
+    const resolvedBagName = bagRecord.name || bagName || firstItem.name || "Hook & Chain Handcrafted Bag";
+    const isPickup = String(deliveryMethod || "").toLowerCase() === "pickup";
+    const resolvedShippingFee = isPickup ? 0 : await getLiveAdminShippingFee();
     const resolvedAmountInCents = Math.round(resolvedUnitPrice * 100);
 
     const idempotencyKey = `hc_sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -5207,7 +5349,7 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
       }
     ];
 
-    if (resolvedShippingFee > 0 && deliveryMethod === 'shipping') {
+    if (!isPickup && resolvedShippingFee > 0) {
       lineItems.push({
         name: "Flat Rate Insured Shipping",
         quantity: "1",
@@ -5626,6 +5768,7 @@ app.post("/api/parse-invoice", requireAdminAuth, async (req, res) => {
         ]
       },
       config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -5719,17 +5862,43 @@ app.post("/api/commission/checkout", async (req, res) => {
       } catch (_) {}
     }
 
-    // Tally add-on surcharges from commissionOrder.selectedBreakdown if present
-    let addonSurcharge = 0;
-    if (Array.isArray(commissionOrder.selectedBreakdown)) {
-      commissionOrder.selectedBreakdown.forEach((b: any) => {
-        addonSurcharge += Number(b.price || b.surcharge || 0);
-      });
+    if (yarnSurcharge > 0) {
+      try {
+        const yarnName = String(commissionOrder.selectedColor || commissionOrder.yarnName || "").toLowerCase();
+        if (yarnName.includes("beige")) yarnSurcharge = 0;
+      } catch (_) {}
     }
 
-    const verifiedTotalInvestment = basePrice + yarnSurcharge + addonSurcharge;
-    const verifiedDeposit = Math.round(verifiedTotalInvestment * 0.5 * 100) / 100;
-    const amountInCents = Math.max(100, Math.round(verifiedDeposit * 100));
+    let addonSurcharge = 0;
+    let commissionSteps: any[] = [];
+    try {
+      const stepSnap = await getDocs(collection(db, "commissionSteps"));
+      stepSnap.forEach((stepDoc: any) => commissionSteps.push({ id: stepDoc.id, ...stepDoc.data() }));
+    } catch (_) {}
+    if (commissionSteps.length === 0) commissionSteps = DEFAULT_COMMISSION_STEPS;
+
+    const customSelections = commissionOrder.customSelections && typeof commissionOrder.customSelections === "object"
+      ? commissionOrder.customSelections
+      : {};
+    commissionSteps.forEach((step: any) => {
+      const selection = customSelections[step.id];
+      if (!selection || !Array.isArray(step.options)) return;
+      const selectedIds = Array.isArray(selection) ? selection : [selection];
+      selectedIds.forEach((optionId: any) => {
+        const option = step.options.find((opt: any) => opt && String(opt.id) === String(optionId) && opt.isActive !== false);
+        if (option) addonSurcharge += Number(option.surcharge) || 0;
+      });
+    });
+
+    const verifiedTotalInvestment = Math.round((basePrice + yarnSurcharge + addonSurcharge) * 100) / 100;
+    if (verifiedTotalInvestment <= 0) {
+      return res.status(400).json({ error: "This commission could not be priced from the studio catalog." });
+    }
+    const payFull = commissionOrder.payFull === true;
+    const verifiedCharge = payFull
+      ? verifiedTotalInvestment
+      : Math.round(verifiedTotalInvestment * 0.5 * 100) / 100;
+    const amountInCents = Math.max(100, Math.round(verifiedCharge * 100));
     const idempotencyKey = `comm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
     // 1. Process Live Square Payment via Square Payments API
@@ -5795,9 +5964,14 @@ app.post("/api/commission/checkout", async (req, res) => {
         paymentId,
         receiptUrl,
         tenderType: "SQUARE_CARD",
-        status: commissionOrder.payFull ? "Paid In Full" : "Deposit Paid",
-        amountPaid: Number(amount),
-        remainingBalance: commissionOrder.payFull ? 0 : Math.max(0, Number(commissionOrder.totalPrice || amount) - Number(amount)),
+        status: payFull ? "Paid In Full" : "Deposit Paid",
+        basePrice,
+        yarnSurcharge,
+        addonSurcharge,
+        totalPrice: verifiedTotalInvestment,
+        amountPaid: verifiedCharge,
+        depositPaid: verifiedCharge,
+        remainingBalance: payFull ? 0 : Math.max(0, verifiedTotalInvestment - verifiedCharge),
         createdAt: timestamp,
         updatedAt: timestamp
       });
@@ -5821,8 +5995,14 @@ app.post("/api/commission/checkout", async (req, res) => {
         paymentId,
         receiptUrl,
         tenderType: "SQUARE_CARD",
-        status: commissionOrder.payFull ? "Paid In Full" : "Deposit Paid",
-        amountPaid: Number(amount),
+        status: payFull ? "Paid In Full" : "Deposit Paid",
+        basePrice,
+        yarnSurcharge,
+        addonSurcharge,
+        totalPrice: verifiedTotalInvestment,
+        amountPaid: verifiedCharge,
+        depositPaid: verifiedCharge,
+        remainingBalance: payFull ? 0 : Math.max(0, verifiedTotalInvestment - verifiedCharge),
         createdAt: timestamp
       });
       await saveStoredDatabase(localDb);
@@ -5843,7 +6023,7 @@ app.post("/api/commission/checkout", async (req, res) => {
             paymentId,
             customerName: commissionOrder.customerName,
             customerEmail: commissionOrder.customerEmail,
-            amount: Number(amount),
+            amount: verifiedCharge,
             timestamp
           })
         }).catch(e => console.warn("Google Sheets isolated webhook catch:", e));
@@ -5866,7 +6046,7 @@ app.post("/api/commission/checkout", async (req, res) => {
             const transporter = createGmailTransporter(mailUser, mailPass);
 
             // 1. Customer-facing receipt strictly to patron email on order
-            if (customerEmail && customerEmail.includes("@")) {
+            if (customerEmail && customerEmail.includes("@") && !isOwnerInbox(customerEmail)) {
               await transporter.sendMail({
                 from: `"Hook & Chain Atelier" <${mailUser}>`,
                 to: customerEmail,
@@ -5879,8 +6059,8 @@ app.post("/api/commission/checkout", async (req, res) => {
                     <div style="background-color: #FFFFFF; padding: 16px; border-radius: 8px; border: 1px solid #E7E5E4; margin: 16px 0;">
                       <p style="margin: 4px 0;"><strong>Silhouette:</strong> ${commissionOrder.model || 'Bespoke Bag'}</p>
                       <p style="margin: 4px 0;"><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
-                      <p style="margin: 4px 0;"><strong>Deposit Paid:</strong> $${Number(amount).toFixed(2)}</p>
-                      <p style="margin: 4px 0;"><strong>Remaining Balance:</strong> $${Math.max(0, Number(commissionOrder.totalPrice || amount) - Number(amount)).toFixed(2)}</p>
+                      <p style="margin: 4px 0;"><strong>Deposit Paid:</strong> $${verifiedCharge.toFixed(2)}</p>
+                      <p style="margin: 4px 0;"><strong>Remaining Balance:</strong> $${Math.max(0, verifiedTotalInvestment - verifiedCharge).toFixed(2)}</p>
                       <p style="margin: 4px 0;"><strong>Commission Reference:</strong> #${orderId}</p>
                     </div>
                     <p style="font-size: 13px; color: #78716C;">Slow-fashion turnaround is ~5–7 business days. We will notify you upon final stitch completion.</p>
@@ -5903,7 +6083,7 @@ app.post("/api/commission/checkout", async (req, res) => {
                   <p><strong>Phone:</strong> ${commissionOrder.customerPhone || 'N/A'}</p>
                   <p><strong>Silhouette:</strong> ${commissionOrder.model || 'Bespoke Bag'}</p>
                   <p><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
-                  <p><strong>Deposit Paid:</strong> $${Number(amount).toFixed(2)}</p>
+                  <p><strong>Deposit Paid:</strong> $${verifiedCharge.toFixed(2)}</p>
                   <p><strong>Payment ID:</strong> ${paymentId}</p>
                 </div>
               `
@@ -5979,18 +6159,8 @@ app.post("/api/ready-made/checkout", async (req, res) => {
       return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
     }
 
-    // 3. Server looks up the bag's price and shipping itself, ignoring any amount or shipping fee sent by browser
-    const verifiedBagPrice = Number(
-      typeof bagData.retailPrice === 'number' && bagData.retailPrice > 0
-        ? bagData.retailPrice
-        : typeof bagData.price === 'number' && bagData.price > 0
-        ? bagData.price
-        : typeof bagData.retailSurcharge === 'number' && bagData.retailSurcharge > 0
-        ? bagData.retailSurcharge
-        : typeof bagData.retail_price === 'number' && bagData.retail_price > 0
-        ? bagData.retail_price
-        : 0
-    );
+    // Server looks up the bag's price and shipping itself, ignoring any amount sent by the browser.
+    const verifiedBagPrice = resolveReadyMadeRetailPrice(bagData);
 
     if (verifiedBagPrice <= 0) {
       return res.status(400).json({ error: "Invalid price configuration for this atelier piece." });
@@ -6807,16 +6977,29 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
           id: itemId,
           name: itemName,
           stock: 0,
-          retailPrice: Number(retailValue) || 110,
+          Current_Stock: 0,
+          retailPrice: Number(retailValue) || 0,
           category: "Ready-Made Items",
           retailType: "ready-made",
+          status: "Donated",
+          isDonated: true,
           updatedAt: timestamp
         });
       } else {
         const data = snap.data();
-        if (data.stock !== undefined) {
-          transaction.update(itemRef, { stock: Math.max(0, data.stock - quantity) });
+        const currentStock = Number(data.stock ?? data.Current_Stock ?? 0);
+        const nextStock = Math.max(0, currentStock - Number(quantity));
+        const updatePayload: Record<string, any> = {
+          stock: nextStock,
+          Current_Stock: nextStock,
+          current_stock: nextStock,
+          updatedAt: timestamp
+        };
+        if (nextStock === 0) {
+          updatePayload.status = "Donated";
+          updatePayload.isDonated = true;
         }
+        transaction.update(itemRef, updatePayload);
       }
 
       // Create Bookkeeping Document
@@ -6830,6 +7013,7 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
         totalBill: Number(retailValue) * Number(quantity),
         eventName: eventName || "General Donation",
         itemName: itemName,
+        selectedBagId: itemId,
         quantity: Number(quantity),
         retailValue: Number(retailValue) * Number(quantity),
         receiptStatus: "Completed",
@@ -6905,6 +7089,7 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
         totalBill: Number(retailValue) * Number(quantity),
         eventName: eventName || "General Donation",
         itemName: itemName,
+        selectedBagId: itemId,
         quantity: Number(quantity),
         retailValue: Number(retailValue) * Number(quantity),
         receiptStatus: "Completed",

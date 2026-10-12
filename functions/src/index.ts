@@ -10,12 +10,27 @@ if (!getApps().length) {
 
 const db = getFirestore();
 
+const STUDIO_OWNER_INBOXES = ['robertavalos24@gmail.com', 'hookanchain@gmail.com', 'hookandchain@gmail.com'];
+
+function resolvePatronEmail(order: OrderRecord | undefined): string | null {
+  const candidates = [order?.customerEmail, order?.email, order?.customerContact];
+  for (const candidate of candidates) {
+    const trimmed = String(candidate || '').trim();
+    if (!trimmed.includes('@')) continue;
+    if (STUDIO_OWNER_INBOXES.includes(trimmed.toLowerCase())) continue;
+    return trimmed;
+  }
+  return null;
+}
+
 interface OrderRecord {
   id?: string;
   orderId?: string;
   orderNumber?: string;
   customerName?: string;
   customerEmail?: string;
+  email?: string;
+  customerContact?: string;
   customerPhone?: string;
   recipeName?: string;
   recipeId?: string;
@@ -265,9 +280,9 @@ async function handleOrderReceiptDispatch(orderId: string, orderData: OrderRecor
     return;
   }
 
-  const customerEmail = (orderData.customerEmail || '').trim();
-  if (!customerEmail || !customerEmail.includes('@')) {
-    console.log(`[Patron Receipt] Order ${orderId} does not have a valid customer email. Skipping.`);
+  const customerEmail = resolvePatronEmail(orderData);
+  if (!customerEmail) {
+    console.log(`[Patron Receipt] Order ${orderId} has no customer email outside the studio inbox. Skipping.`);
     return;
   }
 
@@ -312,23 +327,14 @@ async function handleReviewRequestDispatch(orderId: string, orderData: OrderReco
     return;
   }
 
-  // Strict deduplication check: each order triggers only one review request
   if (orderData.reviewRequestDispatched || orderData.reviewSent || orderData.reviewRequestDispatchedAt) {
     console.log(`[Review Request] Order ${orderId} already had a review request sent. Duplicate blocked.`);
     return;
   }
 
-  // Cross-trigger idempotency lock in Firestore
-  const lockRef = db.collection('review_dispatches').doc(orderId);
-  const lockSnap = await lockRef.get();
-  if (lockSnap.exists) {
-    console.log(`[Review Request] Order ${orderId} review_dispatches record already exists. Duplicate blocked.`);
-    return;
-  }
-
-  const customerEmail = (orderData.customerEmail || '').trim();
-  if (!customerEmail || !customerEmail.includes('@')) {
-    console.log(`[Review Request] Order ${orderId} does not have a valid customer email. Skipping.`);
+  const customerEmail = resolvePatronEmail(orderData);
+  if (!customerEmail) {
+    console.log(`[Review Request] Order ${orderId} has no customer email outside the studio inbox. Skipping.`);
     return;
   }
 
@@ -340,12 +346,28 @@ async function handleReviewRequestDispatch(orderId: string, orderData: OrderReco
     return;
   }
 
-  // Atomically create lock record FIRST before sending email
-  await lockRef.set({
-    orderId,
-    customerEmail,
-    dispatchedAt: new Date().toISOString()
-  });
+  const lockRef = db.collection('review_dispatches').doc(orderId);
+  let claimed = false;
+  try {
+    claimed = await db.runTransaction(async (transaction) => {
+      const existing = await transaction.get(lockRef);
+      if (existing.exists) return false;
+      transaction.set(lockRef, {
+        orderId,
+        customerEmail,
+        dispatchedAt: new Date().toISOString()
+      });
+      return true;
+    });
+  } catch (lockErr) {
+    console.warn(`[Review Request] Refusing to send for order ${orderId} without an exclusive lock.`, lockErr);
+    return;
+  }
+
+  if (!claimed) {
+    console.log(`[Review Request] Order ${orderId} review_dispatches record already exists. Duplicate blocked.`);
+    return;
+  }
 
   // Lock review flag immediately in Firestore so subsequent order updates cannot trigger duplicates
   await db.collection('orders').doc(orderId).update({
