@@ -57,6 +57,17 @@ export interface RecipeItem {
   tags?: string[];
   variationPhotos?: Record<string, string>;
   baselineSkeinsByVariation?: Record<string, number>;
+  variationDimensions?: Record<string, string>; // Internal workshop dimensions per variation slot (admin-only)
+  yarnVariants?: Array<{
+    id?: string;
+    name: string;
+    yarnQuantity?: number;
+    retailPrice?: number;
+    description?: string;
+    dimensions?: string;
+    isDefault?: boolean;
+    imageUrl?: string;
+  }>;
   hardwareKit?: {
     swivelClasps?: number;
     oRings?: number;
@@ -239,6 +250,10 @@ const MASTER_SPEC_RECIPES: RecipeItem[] = [
     tags: ["Wrist Straps", "Top Handles"],
     variationPhotos: {},
     baselineSkeinsByVariation: {},
+    variationDimensions: {
+      "Tight Stitch": "10\" W x 5.5\" H x 1.5\" D",
+      "Loose Stitch": "11\" W x 6.5\" H x 2\" D",
+    },
     materials: [
       { materialId: "mat-yarn-tshirt-standard", quantity: 2.0, notes: "Baseline 5mm T-Shirt Yarn (Polyester Blend) (Colors & Tiers selected à la carte by customer)" },
       { materialId: "mat-hw-snap-mag", quantity: 1, notes: "High-power concealed magnetic clasp" },
@@ -273,6 +288,11 @@ const MASTER_SPEC_RECIPES: RecipeItem[] = [
     coverImageOverride: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg",
     variationPhotos: {},
     baselineSkeinsByVariation: {},
+    variationDimensions: {
+      "Standard": "13.5\" W x 10\" H x 5\" D",
+      "Double": "16\" W x 12\" H x 6\" D",
+      "MINI": "8.5\" W x 6.5\" H x 3.5\" D",
+    },
     materials: [
       { materialId: "mat-yarn-tshirt-standard", quantity: 3.0, notes: "Baseline Chunky T-Shirt Yarn (Polyester Blend) (Colors & Tiers selected à la carte by customer)" },
       { materialId: "mat-hw-swivel-brass", quantity: 2, notes: "Heavy-duty brass swivel clasps" },
@@ -384,6 +404,7 @@ export function RecipeBuilderMatrix({
   const [editVariationPrices, setEditVariationPrices] = useState<Record<string, number>>({});
   const [editVariationSkeins, setEditVariationSkeins] = useState<Record<string, number>>({});
   const [editVariationDescriptions, setEditVariationDescriptions] = useState<Record<string, string>>({});
+  const [editVariationDimensions, setEditVariationDimensions] = useState<Record<string, string>>({});
   const [editingVariationName, setEditingVariationName] = useState<string | null>(null);
   const [tempVarName, setTempVarName] = useState<string>("");
   const [newHardwareId, setNewHardwareId] = useState<string>("");
@@ -777,16 +798,21 @@ export function RecipeBuilderMatrix({
       setEditGalleryImages(Array.isArray(recipe.galleryImages) && recipe.galleryImages.length > 0 ? [...recipe.galleryImages] : (primary ? [primary] : []));
       setNewGalleryUrl("");
       setEditPhotos(photos);
-      // Populate variation prices, yarn skein requirements, and custom descriptions
+      // Populate variation prices, yarn skein requirements, custom descriptions, and internal dimensions
       const initialVarPrices: Record<string, number> = {};
       const initialVarSkeins: Record<string, number> = {};
       const initialVarDescriptions: Record<string, string> = {};
+      const initialVarDimensions: Record<string, string> = {};
+      if (recipe.variationDimensions && typeof recipe.variationDimensions === "object") {
+        Object.assign(initialVarDimensions, recipe.variationDimensions);
+      }
       if (Array.isArray(recipe.yarnVariants)) {
         recipe.yarnVariants.forEach((v) => {
           if (v && v.name) {
             if (v.retailPrice !== undefined) initialVarPrices[v.name] = Number(v.retailPrice);
             if (v.yarnQuantity !== undefined) initialVarSkeins[v.name] = Number(v.yarnQuantity);
             if (v.description) initialVarDescriptions[v.name] = String(v.description);
+            if (v.dimensions && !initialVarDimensions[v.name]) initialVarDimensions[v.name] = String(v.dimensions);
           }
         });
       }
@@ -796,6 +822,7 @@ export function RecipeBuilderMatrix({
       setEditVariationPrices(initialVarPrices);
       setEditVariationSkeins(initialVarSkeins);
       setEditVariationDescriptions(initialVarDescriptions);
+      setEditVariationDimensions(initialVarDimensions);
 
       setEditTags(Array.isArray(recipe.tags) && recipe.tags.length > 0 ? [...recipe.tags] : (
         recipe.name.toLowerCase().includes("clutch") ? ["Wrist Straps", "Top Handles"] :
@@ -865,6 +892,10 @@ export function RecipeBuilderMatrix({
     setEditIsProductionReady(false);
     setEditPrimaryImage("");
     setEditPhotos({});
+    setEditVariationPrices({});
+    setEditVariationSkeins({});
+    setEditVariationDescriptions({});
+    setEditVariationDimensions({});
     setEditTags(["Top Handles", "Wrist Straps"]);
     setEditBaselineYarnId("mat-yarn-tshirt-standard");
     setEditBaselineSkeins(2.0);
@@ -1120,6 +1151,7 @@ export function RecipeBuilderMatrix({
         yarnQuantity: Number(skeins),
         retailPrice: editVariationPrices[k] !== undefined ? Number(editVariationPrices[k]) : editRetail,
         description: editVariationDescriptions[k] ? editVariationDescriptions[k].trim() : "",
+        dimensions: editVariationDimensions[k] ? editVariationDimensions[k].trim() : (editingRecipe.dimensions || ""),
         isDefault: idx === 0 || k.toLowerCase() === editDefaultVariation.toLowerCase(),
         imageUrl: url || primaryImg,
       };
@@ -1141,6 +1173,7 @@ export function RecipeBuilderMatrix({
       galleryImages: editGalleryImages.filter(url => typeof url === "string" && url.trim() !== ""),
       variationPhotos: { ...cleanedPhotos },
       baselineSkeinsByVariation: { ...editVariationSkeins },
+      variationDimensions: { ...editVariationDimensions },
       yarnVariants: generatedVariants,
       isMasterRecipe: true,
       isProductionReady: editIsProductionReady,
@@ -1171,6 +1204,7 @@ export function RecipeBuilderMatrix({
             retailPrice: updatedRecipe.retailPrice,
             hookSize: updatedRecipe.hookSize,
             dimensions: updatedRecipe.dimensions,
+            variationDimensions: updatedRecipe.variationDimensions,
             description: updatedRecipe.description !== undefined ? updatedRecipe.description : r.description,
             coverImageOverride: updatedRecipe.coverImageOverride,
             defaultVariation: updatedRecipe.defaultVariation,
@@ -1219,9 +1253,15 @@ export function RecipeBuilderMatrix({
     try {
       if (updatedRecipe.id) {
         updateFirestoreRecipe(updatedRecipe.id, updatedRecipe).catch(console.warn);
+        const adminTok = sessionStorage.getItem("hc_admin_token") || localStorage.getItem("hc_admin_token") || "";
+        const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+        if (adminTok) {
+          reqHeaders["Authorization"] = `Bearer ${adminTok}`;
+          reqHeaders["x-admin-token"] = adminTok;
+        }
         fetch(`/api/recipes/${encodeURIComponent(updatedRecipe.id)}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: reqHeaders,
           body: JSON.stringify(updatedRecipe),
         }).catch((apiErr) => console.warn("Direct /api/recipes sync notice:", apiErr));
       }
@@ -1913,10 +1953,24 @@ export function RecipeBuilderMatrix({
                     </div>
                   </td>
 
-                  {/* Hook Gauge */}
+                  {/* Hook Gauge & Dimensions */}
                   <td className="p-3 font-mono">
                     <div className="font-bold text-amber-950">🧶 {row.recipe.hookSize}</div>
                     <div className="text-[10.5px] text-stone-500 font-sans mt-0.5">{row.recipe.dimensions}</div>
+                    {row.recipe.variationDimensions && Object.keys(row.recipe.variationDimensions).length > 0 && (
+                      <div className="mt-1 flex flex-col gap-0.5 text-[9.5px] text-stone-600 font-sans border-t border-stone-200/60 pt-1">
+                        {Object.entries(row.recipe.variationDimensions).slice(0, 2).map(([vName, vDim]) => (
+                          <div key={vName} className="truncate max-w-[160px]" title={`${vName}: ${vDim} (internal)`}>
+                            <span className="font-semibold text-amber-900">{vName}:</span> {vDim}
+                          </div>
+                        ))}
+                        {Object.keys(row.recipe.variationDimensions).length > 2 && (
+                          <span className="text-[8.5px] text-stone-400 font-sans">
+                            +{Object.keys(row.recipe.variationDimensions).length - 2} more specs
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </td>
 
                   {/* Variation Count */}
@@ -2861,6 +2915,36 @@ export function RecipeBuilderMatrix({
                                   onChange={(e) => setEditVariationDescriptions({ ...editVariationDescriptions, [varKey]: e.target.value })}
                                   placeholder={`Enter authentic description for ${varKey} (displayed in Commission Builder)...`}
                                   className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-500 resize-none leading-relaxed"
+                                />
+                              </div>
+
+                              {/* Internal Variation Dimensions (Admin-Only Workshop Specs) */}
+                              <div className="flex flex-col gap-1 pt-0.5">
+                                <label className="text-[10px] uppercase tracking-wider font-semibold text-stone-600 flex items-center justify-between">
+                                  <span className="flex items-center gap-1.5">
+                                    <span>Internal Dimensions:</span>
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-bold">
+                                      Admin Only • Workshop Specs
+                                    </span>
+                                  </span>
+                                  {editVariationDimensions[varKey] && (
+                                    <span className="text-[9px] font-mono text-stone-400 font-normal">
+                                      {editVariationDimensions[varKey]}
+                                    </span>
+                                  )}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editVariationDimensions[varKey] !== undefined ? editVariationDimensions[varKey] : ""}
+                                  onChange={(e) => setEditVariationDimensions({ ...editVariationDimensions, [varKey]: e.target.value })}
+                                  placeholder={
+                                    varKey.toLowerCase().includes("double")
+                                      ? 'e.g. 16" W x 12" H x 6" D (internal atelier workshop reference)'
+                                      : varKey.toLowerCase().includes("mini")
+                                      ? 'e.g. 8.5" W x 6.5" H x 3.5" D (internal atelier workshop reference)'
+                                      : 'e.g. 13.5" W x 10" H x 5" D (internal atelier workshop reference)'
+                                  }
+                                  className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs font-mono text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-500"
                                 />
                               </div>
                             </div>

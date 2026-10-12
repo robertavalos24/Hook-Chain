@@ -49,8 +49,21 @@ export interface FirestoreErrorInfo {
 
 // Suppress internal Firestore gRPC stream disconnect warnings from logger
 try {
-  setLogLevel('error');
+  setLogLevel('silent');
 } catch (_) {}
+
+export function isTransientStreamError(err: any): boolean {
+  if (!err) return false;
+  const msg = String(err?.message || err);
+  return (
+    msg.includes('RST_STREAM') ||
+    msg.includes('Disconnecting idle stream') ||
+    msg.includes('Timed out waiting for new targets') ||
+    msg.includes('CANCELLED') ||
+    msg.includes('channel') ||
+    msg.includes('backend')
+  );
+}
 
 export const firebaseConfig = {
   apiKey: appletConfig.apiKey || "AIzaSyCh738YLFvp8EW2Nd1JGwOZIXoPuVHW-7I",
@@ -69,6 +82,10 @@ export const auth = getAuth(app);
 export { signInWithCustomToken, signOut, onAuthStateChanged };
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  if (isTransientStreamError(error)) {
+    console.debug('[Firestore] Transient stream notice:', error);
+    return;
+  }
   const current = auth?.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -370,7 +387,7 @@ export function subscribeToOrders(
         onUpdate(items);
       },
       (err) => {
-        if (err.message && err.message.includes('RST_STREAM')) {
+        if (isTransientStreamError(err)) {
           console.debug('[Firestore] Transient stream reconnect for orders.');
           return;
         }
@@ -531,7 +548,7 @@ export function subscribeToWaitlists(
         onUpdate(items);
       },
       (err) => {
-        if (err.message && err.message.includes('RST_STREAM')) {
+        if (isTransientStreamError(err)) {
           console.debug('[Firestore] Transient stream reconnect for waitlists.');
           return;
         }
@@ -540,7 +557,9 @@ export function subscribeToWaitlists(
       }
     );
   } catch (err: any) {
-    console.warn('[Firestore Waitlist Subscribe Error]:', err);
+    if (!isTransientStreamError(err)) {
+      console.warn('[Firestore Waitlist Subscribe Error]:', err);
+    }
     if (onError) onError(err);
     return () => {};
   }
@@ -571,7 +590,7 @@ export function subscribeToMaterials(
         onUpdate(items);
       },
       (err) => {
-        if (err.message && err.message.includes('RST_STREAM')) {
+        if (isTransientStreamError(err)) {
           console.debug('[Firestore] Transient stream reconnect for materials.');
           return;
         }
@@ -580,7 +599,9 @@ export function subscribeToMaterials(
       }
     );
   } catch (err: any) {
-    console.warn('[Firestore Materials Subscribe Error]:', err);
+    if (!isTransientStreamError(err)) {
+      console.warn('[Firestore Materials Subscribe Error]:', err);
+    }
     if (onError) onError(err);
     return () => {};
   }
@@ -817,9 +838,11 @@ export function subscribeToBookkeeping(
         pushCombined();
       },
       (err) => {
-        if (!err.message?.includes('RST_STREAM')) {
-          console.warn('[Firestore Bookkeeping Listener Notice]:', err.message);
+        if (isTransientStreamError(err)) {
+          console.debug('[Firestore] Transient stream notice for bookkeeping.');
+          return;
         }
+        console.warn('[Firestore Bookkeeping Listener Notice]:', err.message);
         if (onError) onError(err);
       }
     );
@@ -867,9 +890,8 @@ export function subscribeToBookkeeping(
         pushCombined();
       },
       (err) => {
-        if (!err.message?.includes('RST_STREAM')) {
-          console.warn('[Firestore Expenses Listener Notice]:', err.message);
-        }
+        if (isTransientStreamError(err)) return;
+        console.warn('[Firestore Expenses Listener Notice]:', err.message);
       }
     );
 
@@ -904,9 +926,8 @@ export function subscribeToBookkeeping(
         pushCombined();
       },
       (err) => {
-        if (!err.message?.includes('RST_STREAM')) {
-          console.warn('[Firestore Donations Listener Notice]:', err.message);
-        }
+        if (isTransientStreamError(err)) return;
+        console.warn('[Firestore Donations Listener Notice]:', err.message);
       }
     );
 
@@ -916,7 +937,9 @@ export function subscribeToBookkeeping(
       unsubDon();
     };
   } catch (err: any) {
-    console.warn('[Firestore Bookkeeping Subscribe Error]:', err);
+    if (!isTransientStreamError(err)) {
+      console.warn('[Firestore Bookkeeping Subscribe Error]:', err);
+    }
     if (onError) onError(err);
     return () => {};
   }
@@ -1079,7 +1102,7 @@ export function subscribeToRecipes(
         onUpdate(items);
       },
       (err) => {
-        if (err.message && (err.message.includes('channel') || err.message.includes('backend'))) {
+        if (isTransientStreamError(err)) {
           console.debug('[Firestore] Transient stream reconnect for recipes.');
           return;
         }
@@ -1088,7 +1111,9 @@ export function subscribeToRecipes(
       }
     );
   } catch (err: any) {
-    console.warn('[Firestore Recipes Subscribe Error]:', err);
+    if (!isTransientStreamError(err)) {
+      console.warn('[Firestore Recipes Subscribe Error]:', err);
+    }
     return () => {};
   }
 }
@@ -1192,12 +1217,18 @@ export function subscribeToMarkets(
         onUpdate(items);
       },
       (err) => {
+        if (isTransientStreamError(err)) {
+          console.debug('[Firestore] Transient stream reconnect for markets.');
+          return;
+        }
         console.warn('[Firestore Markets Listener Notice]:', err.message);
         if (onError) onError(err);
       }
     );
   } catch (err: any) {
-    console.warn('[Firestore Markets Subscribe Error]:', err);
+    if (!isTransientStreamError(err)) {
+      console.warn('[Firestore Markets Subscribe Error]:', err);
+    }
     return () => {};
   }
 }

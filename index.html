@@ -35,7 +35,7 @@
             window.HookAndChainReact = window.React;
           }
 
-          // 0. Defense against styled-components Error #17 and early hook destructuring exceptions
+          // 0. Defense against styled-components Error #17, early hook destructuring exceptions, and Firestore idle stream disconnects
           window.addEventListener('error', function(ev) {
             var msg = (ev && ev.message) ? String(ev.message) : '';
             if (msg.indexOf('styled-components') !== -1 || msg.indexOf('errors.md#17') !== -1 || msg.indexOf('CSSStyleSheet') !== -1) {
@@ -50,28 +50,77 @@
               console.warn('[Hook & Chain Resilience Guard] Handled early hook destructuring notice safely.');
               return true;
             }
+            if (msg.indexOf('Disconnecting idle stream') !== -1 || msg.indexOf('Timed out waiting for new targets') !== -1 || msg.indexOf('GrpcConnection RPC') !== -1 || (msg.indexOf('Listen') !== -1 && msg.indexOf('CANCELLED') !== -1)) {
+              if (ev.preventDefault) ev.preventDefault();
+              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+              return true;
+            }
           }, true);
 
           window.addEventListener('unhandledrejection', function(ev) {
             var reason = ev && ev.reason;
-            var msg = reason && (reason.message || String(reason));
+            var msg = String((reason && (reason.message || (typeof reason === 'string' ? reason : JSON.stringify(reason)))) || '');
             if (msg && (msg.indexOf('styled-components') !== -1 || msg.indexOf('errors.md#17') !== -1 || msg.indexOf('CSSStyleSheet') !== -1)) {
               if (ev.preventDefault) ev.preventDefault();
               if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
               console.warn('[Hook & Chain Resilience Guard] Handled styled-components rejection safely.');
             }
+            if (msg && (msg.indexOf('Disconnecting idle stream') !== -1 || msg.indexOf('Timed out waiting for new targets') !== -1 || msg.indexOf('GrpcConnection RPC') !== -1 || (msg.indexOf('Listen') !== -1 && msg.indexOf('CANCELLED') !== -1))) {
+              if (ev.preventDefault) ev.preventDefault();
+              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+            }
           }, true);
+
+          function isIdleStreamNotice(str) {
+            return str.indexOf('Disconnecting idle stream') !== -1 ||
+              str.indexOf('Timed out waiting for new targets') !== -1 ||
+              (str.indexOf('GrpcConnection RPC') !== -1 && str.indexOf('CANCELLED') !== -1) ||
+              (str.indexOf('Listen') !== -1 && str.indexOf('stream') !== -1 && str.indexOf('error. Code: 1') !== -1);
+          }
 
           var originalConsoleError = console.error;
           console.error = function() {
             var args = Array.prototype.slice.call(arguments);
-            var firstStr = args.length > 0 ? String(args[0]) : '';
-            if (firstStr.indexOf('styled-components') !== -1 && (firstStr.indexOf('errors.md#17') !== -1 || firstStr.indexOf('CSSStyleSheet') !== -1)) {
+            var combinedStr = args.map(function(item) {
+              try {
+                if (typeof item === 'string') return item;
+                if (item && item.message) return item.message;
+                return typeof item === 'object' ? JSON.stringify(item) : String(item);
+              } catch (_) {
+                return String(item);
+              }
+            }).join(' ');
+
+            if (combinedStr.indexOf('styled-components') !== -1 && (combinedStr.indexOf('errors.md#17') !== -1 || combinedStr.indexOf('CSSStyleSheet') !== -1)) {
               console.warn('[Hook & Chain Resilience Guard] Suppressed styled-components #17 console warning.');
+              return;
+            }
+            if (isIdleStreamNotice(combinedStr)) {
               return;
             }
             if (originalConsoleError) {
               originalConsoleError.apply(console, args);
+            }
+          };
+
+          var originalConsoleWarn = console.warn;
+          console.warn = function() {
+            var args = Array.prototype.slice.call(arguments);
+            var combinedStr = args.map(function(item) {
+              try {
+                if (typeof item === 'string') return item;
+                if (item && item.message) return item.message;
+                return typeof item === 'object' ? JSON.stringify(item) : String(item);
+              } catch (_) {
+                return String(item);
+              }
+            }).join(' ');
+
+            if (isIdleStreamNotice(combinedStr)) {
+              return;
+            }
+            if (originalConsoleWarn) {
+              originalConsoleWarn.apply(console, args);
             }
           };
 
