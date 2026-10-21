@@ -232,7 +232,7 @@ const OBSOLETE_RECIPE_IDS = new Set([
 const MASTER_SPEC_RECIPES: RecipeItem[] = [
   {
     id: "rec-sam-clutch-master",
-    name: "The Sam Clutch",
+    name: "Sam Clutch",
     isMasterRecipe: true,
     isProductionReady: true,
     imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
@@ -270,7 +270,7 @@ const MASTER_SPEC_RECIPES: RecipeItem[] = [
   },
   {
     id: "rec-chelsea-oval-tote",
-    name: "The Chelsea",
+    name: "Chelsea",
     isMasterRecipe: true,
     isProductionReady: true,
     modelType: "Oval Base Tote",
@@ -454,14 +454,14 @@ export function RecipeBuilderMatrix({
       console.warn("Storage update notice:", err);
     }
 
-    // 2. Direct Firestore atomic update and server sync
+    // 2. Direct Firestore atomic update and server sync (only update description field, never overwrite image fields)
     try {
       if (recipe.id) {
-        updateFirestoreRecipe(recipe.id, updatedRecipe).catch(console.warn);
+        updateFirestoreRecipe(recipe.id, { description: trimmed }).catch(console.warn);
         fetch(`/api/recipes/${encodeURIComponent(recipe.id)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updatedRecipe),
+          body: JSON.stringify({ description: trimmed }),
         }).catch(() => {});
       }
     } catch (err) {
@@ -469,7 +469,7 @@ export function RecipeBuilderMatrix({
     }
 
     if (onUpdateRecipe && recipe.id) {
-      onUpdateRecipe(recipe.id, updatedRecipe);
+      onUpdateRecipe(recipe.id, { description: trimmed });
     }
 
     setInlineEditingDescRecipeId(null);
@@ -515,14 +515,14 @@ export function RecipeBuilderMatrix({
       console.warn("Storage update notice:", err);
     }
 
-    // 2. Direct Firestore atomic update and server sync
+    // 2. Direct Firestore atomic update and server sync (only update name field, never overwrite image fields)
     try {
       if (recipe.id) {
-        updateFirestoreRecipe(recipe.id, updatedRecipe).catch(console.warn);
+        updateFirestoreRecipe(recipe.id, { name: trimmed }).catch(console.warn);
         fetch(`/api/recipes/${encodeURIComponent(recipe.id)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updatedRecipe),
+          body: JSON.stringify({ name: trimmed }),
         }).catch(() => {});
       }
     } catch (err) {
@@ -530,7 +530,7 @@ export function RecipeBuilderMatrix({
     }
 
     if (onUpdateRecipe && recipe.id) {
-      onUpdateRecipe(recipe.id, updatedRecipe);
+      onUpdateRecipe(recipe.id, { name: trimmed });
     }
 
     setInlineEditingRecipeId(null);
@@ -538,7 +538,7 @@ export function RecipeBuilderMatrix({
   };
 
   // Simulator dynamic sandbox values
-  const [simName, setSimName] = useState("The Sam Clutch");
+  const [simName, setSimName] = useState("Sam Clutch");
   const [simHook, setSimHook] = useState("7.0mm");
   const [simSkeins, setSimSkeins] = useState<number>(2.0);
   const [simYarnCost, setSimYarnCost] = useState<number>(7.50);
@@ -599,45 +599,23 @@ export function RecipeBuilderMatrix({
     } catch {}
 
 
-    const source = (recipes && recipes.length > 0) ? recipes : (stored && stored.length > 0 ? stored : MASTER_SPEC_RECIPES);
+    const hasLiveRecipes = Array.isArray(recipes) && recipes.length > 0;
+    const hasStoredRecipes = Array.isArray(stored) && stored.length > 0;
+    const isCompletelyEmpty = !hasLiveRecipes && !hasStoredRecipes;
 
-    // Group items into clean Master Recipes keyed by unique ID
+    // Seed/default data may only fill a collection that is completely empty, and never overwrite existing fields.
+    if (isCompletelyEmpty) {
+      return MASTER_SPEC_RECIPES.filter((master) => {
+        const isDeleted = (master.id && deletedSet.has(master.id.toLowerCase())) ||
+                          (master.name && deletedSet.has(master.name.toLowerCase().trim()));
+        return !isDeleted;
+      }).map((master) => ({ ...master }));
+    }
+
+    const source = hasLiveRecipes ? recipes : stored;
     const masterMap = new Map<string, RecipeItem>();
 
-    // Helper to find existing master in map by id, alias, or silhouette name
-    const findMaster = (id?: string, name?: string): { key: string; item: RecipeItem } | null => {
-      if (id && masterMap.has(id)) return { key: id, item: masterMap.get(id)! };
-      // Check canonical aliases for Sam Clutch
-      if (id === "rec-sam-clutch-master" || (name && (name.toLowerCase() === "the sam clutch" || name.toLowerCase() === "sam clutch"))) {
-        for (const [k, v] of masterMap.entries()) {
-          if (k === "rec-sam-clutch-master" || v.id === "rec-sam-clutch-master") return { key: k, item: v };
-        }
-      }
-      // Check canonical aliases for Chelsea
-      if (id === "rec-chelsea-oval-tote" || id === "r1787629928760" || (name && (name.toLowerCase() === "the chelsea" || name.toLowerCase() === "chelsea"))) {
-        for (const [k, v] of masterMap.entries()) {
-          if (k === "rec-chelsea-oval-tote" || k === "r1787629928760" || v.id === "r1787629928760" || v.id === "rec-chelsea-oval-tote") return { key: k, item: v };
-        }
-      }
-      // Check by exact name match if id not found
-      if (name) {
-        for (const [k, v] of masterMap.entries()) {
-          if (v.name && v.name.toLowerCase().trim() === name.toLowerCase().trim()) return { key: k, item: v };
-        }
-      }
-      return null;
-    };
-
-    // Seed with Master Spec default silhouettes if not deleted
-    MASTER_SPEC_RECIPES.forEach((master) => {
-      const isDeleted = (master.id && deletedSet.has(master.id.toLowerCase())) ||
-                        (master.name && deletedSet.has(master.name.toLowerCase().trim()));
-      if (!isDeleted) {
-        masterMap.set(master.id, { ...master });
-      }
-    });
-
-    // Merge in any custom pricing, notes, materials, pictures from user recipes
+    // Use existing recipes as-is without merging or repairing image fields from default specs
     source.forEach((item) => {
       if (!item) return;
       const rawName = (item.name || "").trim();
@@ -651,53 +629,18 @@ export function RecipeBuilderMatrix({
       const lower = rawName.toLowerCase();
       if (lower.includes("test") || lower.includes("old") || lower.includes("$5")) return;
 
-      const matched = findMaster(item.id, rawName);
-      if (matched) {
-        const existing = matched.item;
-        const targetId = item.id || existing.id;
-
-        // Prioritize explicit user variationPhotos without re-injecting deleted variations
-        let finalPhotos: Record<string, string>;
-        if (item.variationPhotos && typeof item.variationPhotos === "object" && Object.keys(item.variationPhotos).length > 0) {
-          finalPhotos = cleanPhotosRecord(item.variationPhotos);
-        } else {
-          finalPhotos = cleanPhotosRecord(existing.variationPhotos);
-        }
-
-        const primaryImage = item.imageUrl || existing.imageUrl;
-        const isReady = item.isProductionReady !== undefined ? !!item.isProductionReady : (existing.isProductionReady !== undefined ? !!existing.isProductionReady : true);
-
-        // If the matched key is different from targetId (e.g., alias rec-chelsea-oval-tote vs r1787629928760), clean up old key
-        if (matched.key !== targetId) {
-          masterMap.delete(matched.key);
-        }
-
-        masterMap.set(targetId, {
-          ...existing,
-          ...item,
-          id: targetId,
-          name: rawName, // Keep user's exact customized/renamed name without forcing static strings
-          retailPrice: item.retailPrice !== undefined ? item.retailPrice : existing.retailPrice,
-          tags: (item.tags && item.tags.length > 0) ? item.tags : (existing.tags || []),
-          imageUrl: primaryImage,
-          variationPhotos: finalPhotos,
-          isProductionReady: isReady,
-        });
-      } else {
-        const newId = item.id || `rec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-        masterMap.set(newId, {
-          ...item,
-          id: newId,
-          name: rawName,
-          isMasterRecipe: true,
-          isProductionReady: item.isProductionReady !== undefined ? !!item.isProductionReady : false,
-          tags: item.tags || [],
-          imageUrl: item.imageUrl,
-          variationPhotos: item.variationPhotos ? cleanPhotosRecord(item.variationPhotos) : {},
-        });
-      }
+      const newId = item.id || `rec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      masterMap.set(newId, {
+        ...item,
+        id: newId,
+        name: rawName,
+        isMasterRecipe: true,
+        isProductionReady: item.isProductionReady !== undefined ? !!item.isProductionReady : false,
+        tags: item.tags || [],
+        imageUrl: item.imageUrl,
+        variationPhotos: item.variationPhotos ? cleanPhotosRecord(item.variationPhotos) : {},
+      });
     });
-
 
     return Array.from(masterMap.values());
   }, [recipes, storageVersion]);
@@ -1778,7 +1721,7 @@ export function RecipeBuilderMatrix({
                 <span>Variation Photos Keying</span>
               </div>
               <p className="text-[11px] text-stone-600 leading-relaxed">
-                Photos are stored inside the Master Recipe keyed to variation names. For <em>The Sam Clutch</em>, <strong>Tight Stitch</strong> maps to the studio default heirloom image and <strong>Loose Stitch</strong> maps to <code>/Sam Clutch_soft_beige.jpg</code>. Customer selections switch photos automatically!
+                Photos are stored inside the Master Recipe keyed to variation names. For <em>Sam Clutch</em>, <strong>Tight Stitch</strong> maps to the studio default heirloom image and <strong>Loose Stitch</strong> maps to <code>/Sam Clutch_soft_beige.jpg</code>. Customer selections switch photos automatically!
               </p>
             </div>
 
@@ -1795,10 +1738,10 @@ export function RecipeBuilderMatrix({
             <div className="bg-white/90 p-3 rounded-xl border border-amber-200/60">
               <div className="font-extrabold text-amber-900 mb-1 flex items-center gap-1.5">
                 <span>✨</span>
-                <span>The Sam Clutch Master Setup</span>
+                <span>Sam Clutch Master Setup</span>
               </div>
               <p className="text-[11px] text-stone-600 leading-relaxed">
-                You only need <strong>1 Master Recipe</strong>: <em>The Sam Clutch</em> ($95.00). Baseline yarn: <strong>Standard T-Shirt Yarn (Polyester Blend - 2.0 skeins)</strong>. It automatically handles all variations, yarn colors, and options.
+                You only need <strong>1 Master Recipe</strong>: <em>Sam Clutch</em> ($95.00). Baseline yarn: <strong>Standard T-Shirt Yarn (Polyester Blend - 2.0 skeins)</strong>. It automatically handles all variations, yarn colors, and options.
               </p>
             </div>
           </div>
@@ -2163,7 +2106,7 @@ export function RecipeBuilderMatrix({
                     onChange={(e) => setEditName(e.target.value)}
                     required
                     className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-semibold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
-                    placeholder="e.g. The Sam Clutch"
+                    placeholder="e.g. Sam Clutch"
                   />
                 </div>
                 <div>

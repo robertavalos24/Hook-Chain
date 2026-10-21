@@ -288,13 +288,13 @@ export function BookkeepingLedger({
     const modelLookup: Record<string, string> = {
       'r1789075804432': 'Sam Clutch',
       'rec-sam-clutch-master': 'Sam Clutch',
-      'r1787629928760': 'The Chelsea',
+      'r1787629928760': 'Chelsea',
       'r1787630005249': 'Chelsea Double',
       'r1787639130670': 'Chelsea Mini',
       'recipe-custom-1789791904605': 'Ella B',
-      'r1787629292060': 'The Chelsea',
-      'r1787630717232': 'The Chelsea',
-      'r1787629183219': 'The Chelsea',
+      'r1787629292060': 'Chelsea',
+      'r1787630717232': 'Chelsea',
+      'r1787629183219': 'Chelsea',
       'r1787629226507': 'Chelsea Mini',
       'r1787632058688': 'Sam Clutch'
     };
@@ -833,7 +833,7 @@ export function BookkeepingLedger({
               onClick={() => {
                 if (categoryFilter === 'donation') {
                   const initialBag = readyMadeBags.find((b) => Number(b.stock ?? b.Current_Stock ?? 0) > 0) || readyMadeBags[0];
-                  const initialPrice = initialBag ? Number(initialBag.retailPrice ?? initialBag.price ?? initialBag.salePrice ?? 110) : 110;
+                  const initialPrice = initialBag ? Number(initialBag.retailPrice ?? initialBag.price ?? initialBag.salePrice ?? 0) : 0;
                   const initialStock = initialBag ? Number(initialBag.stock ?? initialBag.Current_Stock ?? 0) : undefined;
                   setFormState({
                     date: new Date().toISOString().split('T')[0],
@@ -1663,7 +1663,7 @@ export function BookkeepingLedger({
                           filteredReadyMadeBags.map((bag) => {
                             const isSelected = formState.selectedBagId === bag.id || formState.itemName === bag.name;
                             const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
-                            const price = Number(bag.retailPrice ?? bag.price ?? bag.salePrice ?? 110);
+                            const price = Number(bag.retailPrice ?? bag.price ?? bag.salePrice ?? 0);
                             const imageSrc = bag.photoUrl || (bag.galleryImages && bag.galleryImages[0]);
 
                             return (

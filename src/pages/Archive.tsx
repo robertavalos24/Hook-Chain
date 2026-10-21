@@ -15,7 +15,6 @@ import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
-import { resolveReadyMadeRetailPrice } from '../lib/readyMadeCatalog';
 
 export default function Archive() {
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
@@ -29,8 +28,25 @@ export default function Archive() {
     return Boolean(bag.isDonated === true || s === 'donated' || s.includes('donat'));
   };
 
-  // Helper to extract numeric price without changing data
-  const getBagPrice = (bag: ReadyMadeBag): number => resolveReadyMadeRetailPrice(bag);
+  // Helper to extract numeric price from admin price fields (supports $105, $110, $113, etc.) - NO hardcoded fallbacks
+  const getBagPrice = (bag: ReadyMadeBag): number => {
+    if (!bag) return 0;
+    const candidates = [
+      (bag as any).retailPrice,
+      bag.price,
+      (bag as any).salePrice,
+      (bag as any).sale_price,
+      (bag as any).retail_price,
+      (bag as any).retailSurcharge
+    ];
+    for (const c of candidates) {
+      if (c !== undefined && c !== null && c !== '') {
+        const num = Number(c);
+        if (!isNaN(num) && num > 0) return num;
+      }
+    }
+    return 0;
+  };
 
   // Helper to extract numeric stock exactly as admin uses
   const getBagStock = (bag: ReadyMadeBag): number => {
@@ -40,7 +56,6 @@ export default function Archive() {
   // Helper to determine if a bag is available (for sale)
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
     if (!bag) return false;
-    if (bag.isBuyable === false) return false;
     if (isBagDonated(bag)) return false;
     const stock = getBagStock(bag);
     if (stock < 1) return false;
@@ -78,7 +93,14 @@ export default function Archive() {
       .then((json) => {
         const publicBags = json?.data?.readyMadeBags;
         if (Array.isArray(publicBags)) {
-          setBags(publicBags.filter((b: any) => !isBagDonated(b)));
+          setBags(
+            publicBags
+              .filter((b: any) => !isBagDonated(b))
+              .map((b: any) => ({
+                ...b,
+                name: String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '')
+              }))
+          );
         }
       })
       .catch((err) => {
@@ -286,7 +308,7 @@ export default function Archive() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
             {archivedBags.map((bag) => {
               const price = getBagPrice(bag);
-              const modelParam = bag.name.toLowerCase().includes('chelsea') ? 'The Chelsea' : 'The Sam Clutch';
+              const modelParam = bag.name.toLowerCase().includes('chelsea') ? 'Chelsea' : 'Sam Clutch';
 
               return (
                 <article
@@ -297,7 +319,10 @@ export default function Archive() {
                   {/* Bag Image Presentation Container */}
                   <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden">
                     <img
-                      src={optimizeCloudinaryUrl(bag.imageUrl || FALLBACK_BAG_IMAGE, 'f_auto,q_auto,w_600,c_limit')}
+                      src={optimizeCloudinaryUrl(
+                        (bag as any).photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || FALLBACK_BAG_IMAGE,
+                        'f_auto,q_auto,w_600,c_limit'
+                      )}
                       alt={bag.name}
                       className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102"
                       loading="lazy"
@@ -307,6 +332,7 @@ export default function Archive() {
                         if (!img.dataset.fallback) {
                           img.dataset.fallback = 'true';
                           img.src = FALLBACK_BAG_IMAGE;
+                          img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
                         }
                       }}
                     />

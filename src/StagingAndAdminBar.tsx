@@ -19,7 +19,7 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showScheduleModal, setShowScheduleModal] = useState<boolean>(false);
   const [scheduledDateTime, setScheduledDateTime] = useState<string>("");
-  const [scheduledBagName, setScheduledBagName] = useState<string>("The Chelsea Oval Tote");
+  const [scheduledBagName, setScheduledBagName] = useState<string>("Chelsea Oval Tote");
 
   const showToast = (msg: string) => {
     setToastMessage(msg);

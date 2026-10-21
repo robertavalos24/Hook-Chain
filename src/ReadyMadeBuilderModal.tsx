@@ -50,7 +50,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
   const allBaseModels = useMemo(() => [
     { name: "Sam Clutch", label: "Sam Clutch", price: "$80", desc: "Handheld evening clutch" },
-    { name: "Chelsea Regular", label: "The Chelsea", price: "$80", desc: "Flagship everyday tote" },
+    { name: "Chelsea Regular", label: "Chelsea", price: "$80", desc: "Flagship everyday tote" },
     { name: "Chelsea Mini", label: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder carry" },
     { name: "Chelsea Double", label: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market carry" },
     { name: "Custom Bag", label: "Custom Silhouette", price: "$85+", desc: "Bespoke one-off pattern" }

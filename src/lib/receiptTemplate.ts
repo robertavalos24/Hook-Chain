@@ -51,7 +51,7 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
   if (Array.isArray(order.items) && order.items.length > 0) {
     order.items.forEach((it) => {
       lineItems.push({
-        name: it.name || it.itemName || 'Handcrafted Artisan Piece',
+        name: String(it.name || it.itemName || 'Handcrafted Artisan Piece').replace(/^The\s+/i, ''),
         detail: it.color ? `Colorway: ${it.color}` : (order.yarnColorName || 'Bespoke Palette'),
         quantity: it.quantity || 1,
         price: Number(it.price || total)
@@ -59,7 +59,7 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
     });
   } else {
     lineItems.push({
-      name: order.bagName || order.recipeName || order.recipeId || 'Signature Handcrafted Bag',
+      name: String(order.bagName || order.recipeName || order.recipeId || 'Signature Handcrafted Bag').replace(/^The\s+/i, ''),
       detail: order.yarnColorName || order.yarnColor ? `Colorway: ${order.yarnColorName || order.yarnColor}` : 'Bespoke Atelier Commission',
       quantity: 1,
       price: total > 0 ? (total - shippingFee > 0 ? total - shippingFee : total) : 0
@@ -311,7 +311,7 @@ Customer: ${customerName}
 Delivery Method: ${deliveryMethod}
 Total Paid: $${total.toFixed(2)}
 
-Piece: ${order.bagName || order.recipeName || 'Handcrafted Artisan Bag'}
+Piece: ${String(order.bagName || order.recipeName || 'Handcrafted Artisan Bag').replace(/^The\s+/i, '')}
 Colorway: ${order.yarnColorName || order.yarnColor || 'Bespoke Palette'}
 
 PRODUCTION TIMELINE:
@@ -329,7 +329,7 @@ Dallas, TX 75219
 export function generateReviewRequestHtml(order: ReceiptOrderData): string {
   const customerName = order.customerName || 'Valued Patron';
   const displayId = order.orderNumber || order.orderId || order.id || 'N/A';
-  const pieceName = order.bagName || order.recipeName || 'handcrafted Hook & Chain piece';
+  const pieceName = String(order.bagName || order.recipeName || 'handcrafted Hook & Chain piece').replace(/^The\s+/i, '');
 
   return `
 <!DOCTYPE html>
@@ -399,7 +399,7 @@ export function generateReviewRequestHtml(order: ReceiptOrderData): string {
 export function generateReviewRequestPlainText(order: ReceiptOrderData): string {
   const customerName = order.customerName || 'Valued Patron';
   const displayId = order.orderNumber || order.orderId || order.id || 'N/A';
-  const pieceName = order.bagName || order.recipeName || 'handcrafted Hook & Chain piece';
+  const pieceName = String(order.bagName || order.recipeName || 'handcrafted Hook & Chain piece').replace(/^The\s+/i, '');
 
   return `
 HOOK & CHAIN ATELIER

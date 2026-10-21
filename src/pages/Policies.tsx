@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
@@ -15,6 +15,28 @@ import {
 } from 'lucide-react';
 
 export default function Policies() {
+  const [shippingPrice, setShippingPrice] = useState<number>(13);
+
+  useEffect(() => {
+    fetch('/api/config/shipping')
+      .then((res) => res.json())
+      .then((resData) => {
+        if (resData?.success && typeof resData.data?.standardShippingFee === 'number') {
+          setShippingPrice(resData.data.standardShippingFee);
+        }
+      })
+      .catch(() => {});
+
+    const handleSettingsUpdated = (e: any) => {
+      if (e?.detail?.standardShippingFee !== undefined) {
+        const fee = Number(e.detail.standardShippingFee);
+        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+      }
+    };
+    window.addEventListener('hc_settings_updated', handleSettingsUpdated);
+    return () => window.removeEventListener('hc_settings_updated', handleSettingsUpdated);
+  }, []);
+
   useEffect(() => {
     window.scrollTo(0, 0);
     const prevTitle = document.title;
@@ -242,7 +264,7 @@ export default function Policies() {
               4. Nationwide Insured Shipping &amp; Dallas Studio Pickup Protocol
             </h3>
             <p>
-              Patrons may select between <strong>$13 Insured Shipping</strong> nationwide (with prompt courier tracking) or free local studio pickup in Dallas, TX (75219). Patrons selecting studio pickup will receive an email confirmation when their order has been packaged. Items are held for a maximum of <strong>14 calendar days</strong> unless an extended courtesy hold is agreed upon in writing.
+              Patrons may select between <strong>${shippingPrice.toFixed(0)} Insured Shipping</strong> nationwide (with prompt courier tracking) or Dallas studio pickup in Dallas, TX (75219). Patrons selecting Dallas studio pickup will receive an email confirmation when their order has been packaged. Items are held for a maximum of <strong>14 calendar days</strong> unless an extended courtesy hold is agreed upon in writing.
             </p>
           </div>
         </article>

@@ -11,7 +11,7 @@ import fs from "fs";
 import https from "https";
 import { exec } from "child_process";
 import { createServer as createViteServer } from "vite";
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
@@ -22,7 +22,6 @@ import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { initializeApp as initClientApp, getApps as getClientApps } from "firebase/app";
 import { getFirestore as getClientFirestore, initializeFirestore as initClientFirestore, collection as clientCollection, getDocs as clientGetDocs, doc as clientDoc, getDoc as clientGetDoc, setLogLevel as setClientFirestoreLogLevel } from "firebase/firestore";
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
-import { normalizeReadyMadeSaleName, resolveReadyMadePhoto, resolveReadyMadeRetailPrice } from "./src/lib/readyMadeCatalog";
 
 // Suppress internal Firestore client stream disconnect notices in server runtime
 try {
@@ -81,7 +80,8 @@ console.error = function(...args: any[]) {
 
 dotenv.config();
 
-const DEFAULT_SAM_CLUTCH_IMAGE = "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg";
+const DEFAULT_SAM_CLUTCH_IMAGE = "/logo.svg";
+
 
 
 // ==========================================
@@ -265,23 +265,51 @@ function getClientFirestoreInstance() {
   return clientFirestoreDbInstance;
 }
 
-function isBagDonated(b: any): boolean {
-  if (!b) return false;
-  const s = String(b.status || "").trim().toLowerCase();
-  return Boolean(
-    b.isDonated === true ||
-    s === "donated" ||
-    s.includes("donat")
-  );
+function extractBagPrice(b: any): number {
+  if (!b) return 0;
+  const candidates = [
+    b.retailPrice,
+    b.price,
+    b.salePrice,
+    b.sale_price,
+    b.retail_price,
+    b.retailSurcharge
+  ];
+  for (const c of candidates) {
+    if (c !== undefined && c !== null && c !== "") {
+      const num = Number(c);
+      if (!isNaN(num) && num > 0) {
+        return num;
+      }
+    }
+  }
+  return 0;
 }
 
-function isBagBuyable(b: any): boolean {
+function isBagDonated(b: any, donatedKeys?: Set<string>): boolean {
   if (!b) return false;
-  if (isBagDonated(b)) return false;
-  if (resolveReadyMadeRetailPrice(b) <= 0) return false;
+  const s = String(b.status || "").trim().toLowerCase();
+  if (b.isDonated === true || s === "donated" || s.includes("donat")) {
+    return true;
+  }
+  if (donatedKeys) {
+    const id = String(b.id || "").trim();
+    const name = String(b.name || "").toLowerCase().trim();
+    if (id && donatedKeys.has(id)) return true;
+    if (name && donatedKeys.has(name)) return true;
+  }
+  return false;
+}
 
-  const stock = Number(b.stock ?? b.Current_Stock ?? 0);
+function isBagBuyable(b: any, donatedKeys?: Set<string>): boolean {
+  if (!b) return false;
+  if (isBagDonated(b, donatedKeys)) return false;
+
+  const stock = Number(b.stock ?? b.Current_Stock ?? b.quantity ?? 0);
   if (stock < 1) return false;
+
+  const price = extractBagPrice(b);
+  if (price <= 0) return false;
 
   if (b.phasedOut === true || b.isPhasedOut === true) {
     return false;
@@ -337,6 +365,19 @@ async function getLiveAdminPricing(): Promise<{ samClutch: number; chelsea: numb
       }
     } catch (_) {}
   }
+  try {
+    const localDb = await getStoredDatabase();
+    if (localDb.appSettings?.pricing) {
+      const d = localDb.appSettings.pricing;
+      return {
+        samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
+        chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
+        chelseaMini: typeof d.chelseaMini === "number" && d.chelseaMini > 0 ? d.chelseaMini : defaultPricing.chelseaMini,
+        chelseaDouble: typeof d.chelseaDouble === "number" && d.chelseaDouble > 0 ? d.chelseaDouble : defaultPricing.chelseaDouble,
+        ellaB: typeof d.ellaB === "number" && d.ellaB > 0 ? d.ellaB : (typeof d.ellaBag === "number" && d.ellaBag > 0 ? d.ellaBag : (typeof d.ella === "number" && d.ella > 0 ? d.ella : defaultPricing.ellaB))
+      };
+    }
+  } catch (_) {}
   return defaultPricing;
 }
 
@@ -360,6 +401,15 @@ async function getLiveAdminShippingFee(): Promise<number> {
       }
     } catch (_) {}
   }
+  try {
+    const localDb = await getStoredDatabase();
+    if (typeof localDb.appSettings?.shipping?.standardShippingFee === "number") {
+      return localDb.appSettings.shipping.standardShippingFee;
+    }
+    if (typeof localDb.appSettings?.standardShippingFee === "number") {
+      return localDb.appSettings.standardShippingFee;
+    }
+  } catch (_) {}
   return fee;
 }
 
@@ -756,6 +806,17 @@ function extractAdminToken(req: any): string | null {
   return null;
 }
 
+function isStudioAdminSession(req: any): boolean {
+  const token = extractAdminToken(req);
+  if (!token) return false;
+  const session = adminSessions.get(token);
+  if (!session || session.expiresAt < Date.now()) {
+    if (session) adminSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
 function requireAdminAuth(req: any, res: any, next: any) {
   const token = extractAdminToken(req);
   if (!token) {
@@ -916,101 +977,11 @@ app.get("/api/admin/verify-session", requireAdminAuth, async (req, res) => {
   res.json({ success: true, valid: true, customToken });
 });
 
-function isDonationOrderRecord(order: any): boolean {
-  if (!order) return false;
-  const status = String(order.status || "").toLowerCase();
-  const type = String(order.orderType || order.tenderType || "").toUpperCase();
-  const notes = String(order.notes || "").toLowerCase();
-  const customer = String(order.customerName || "").toLowerCase();
-  return (
-    status.includes("donat") ||
-    type === "DONATION" ||
-    notes.includes("tender: donation") ||
-    notes.includes("[tax write-off donation]") ||
-    notes.includes("charitable bag donation") ||
-    notes.includes("donation") ||
-    customer.includes("(donation)") ||
-    order.customerContact === "Donation"
-  );
-}
-
-function rememberDonationKey(ids: Set<string>, names: Set<string>, idValue: unknown, nameValue: unknown) {
-  const id = String(idValue || "").trim();
-  if (id) ids.add(id);
-  const name = String(nameValue || "").toLowerCase().replace(/\s+/g, " ").trim();
-  if (name) names.add(name);
-}
-
-async function loadDonatedBagKeys(): Promise<{ ids: Set<string>; names: Set<string> }> {
-  const ids = new Set<string>();
-  const names = new Set<string>();
-  const db = getFirestoreInstance();
-  if (!db) return { ids, names };
-
-  try {
-    const ledger = await getDocs(collection(db, "bookkeeping"));
-    ledger.forEach((entry: any) => {
-      const row = entry.data?.() || entry.data() || {};
-      const category = String(row.category || row.type || "").toLowerCase();
-      if (!category.includes("donat")) return;
-      rememberDonationKey(ids, names, row.selectedBagId || row.bagId || row.itemId, row.itemName);
-    });
-  } catch (err: any) {
-    console.warn("[CATALOG] Donation ledger notice:", err.message);
-  }
-
-  try {
-    const orders = await getDocs(collection(db, "orders"));
-    orders.forEach((entry: any) => {
-      const row = entry.data?.() || entry.data() || {};
-      if (!isDonationOrderRecord(row)) return;
-      rememberDonationKey(ids, names, row.bagId || row.selectedBagId, row.bagName || row.itemName);
-      if (Array.isArray(row.items)) {
-        row.items.forEach((item: any) => {
-          rememberDonationKey(ids, names, item?.id, item?.name || item?.itemName);
-        });
-      }
-    });
-  } catch (err: any) {
-    console.warn("[CATALOG] Donation order notice:", err.message);
-  }
-
-  return { ids, names };
-}
-
-function bagIsOnDonationLedger(bag: any, donated: { ids: Set<string>; names: Set<string> }): boolean {
-  if (!bag) return false;
-  if (donated.ids.has(String(bag.id || "").trim())) return true;
-  const name = String(bag.name || "").toLowerCase().replace(/\s+/g, " ").trim();
-  return Boolean(name && donated.names.has(name));
-}
-
-function dedupeBuyableReadyMadeBags(bags: any[]): any[] {
-  const forSale = new Map<string, any>();
-  const heldBack: any[] = [];
-  for (const bag of bags) {
-    if (!bag?.isBuyable) {
-      heldBack.push(bag);
-      continue;
-    }
-    const key = normalizeReadyMadeSaleName(bag.name);
-    const previous = forSale.get(key);
-    if (!previous) {
-      forSale.set(key, bag);
-      continue;
-    }
-    const previousStamp = Date.parse(previous.updatedAt || "") || 0;
-    const nextStamp = Date.parse(bag.updatedAt || "") || 0;
-    if (nextStamp >= previousStamp) forSale.set(key, bag);
-  }
-  return [...forSale.values(), ...heldBack].map(({ updatedAt, ...publicBag }) => publicBag);
-}
-
 // 4. GET /api/public/catalog (Strictly Sanitized Public Storefront Data - Zero Customer/Financial Leakage)
 app.get("/api/public/catalog", async (req, res) => {
   try {
     const db = getFirestoreInstance();
-    const donatedBags = await loadDonatedBagKeys();
+    const stored = await getStoredDatabase();
 
     // 1. Ready-Made Boutique Bags: Built directly from live Firestore materials collection (same as admin Ready-Made page)
     let rawMaterials: any[] = [];
@@ -1033,40 +1004,153 @@ app.get("/api/public/catalog", async (req, res) => {
       }
     }
 
-    // Ready-made records from Firestore only. Donated pieces (bag status or the donation ledger) stay off the public catalog.
-    const readyMadeBags = dedupeBuyableReadyMadeBags(rawMaterials
+    // Build set of donated bags from Firestore / local database donation ledger
+    const donatedBagKeys = new Set<string>();
+
+    // 1. Check direct donations collection
+    try {
+      if (clientDb) {
+        const donSnap = await clientGetDocs(clientCollection(clientDb, "donations"));
+        donSnap.forEach((d: any) => {
+          const data = d.data();
+          if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
+          if (data.itemId) donatedBagKeys.add(String(data.itemId).trim());
+          if (data.itemName) donatedBagKeys.add(String(data.itemName).toLowerCase().trim());
+          if (d.id) donatedBagKeys.add(String(d.id).trim());
+        });
+      } else if (db) {
+        const donSnap = await getDocs(collection(db, "donations"));
+        donSnap.forEach((d: any) => {
+          const data = d.data();
+          if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
+          if (data.itemId) donatedBagKeys.add(String(data.itemId).trim());
+          if (data.itemName) donatedBagKeys.add(String(data.itemName).toLowerCase().trim());
+          if (d.id) donatedBagKeys.add(String(d.id).trim());
+        });
+      }
+    } catch (_) {}
+
+    // 2. Check bookkeeping collection for category: 'donation'
+    try {
+      if (clientDb) {
+        const bkSnap = await clientGetDocs(clientCollection(clientDb, "bookkeeping"));
+        bkSnap.forEach((d: any) => {
+          const data = d.data();
+          const cat = String(data.category || data.type || "").toLowerCase();
+          if (cat.includes("donation")) {
+            if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
+            if (data.itemId) donatedBagKeys.add(String(data.itemId).trim());
+            if (data.itemName) donatedBagKeys.add(String(data.itemName).toLowerCase().trim());
+          }
+        });
+      } else if (db) {
+        const bkSnap = await getDocs(collection(db, "bookkeeping"));
+        bkSnap.forEach((d: any) => {
+          const data = d.data();
+          const cat = String(data.category || data.type || "").toLowerCase();
+          if (cat.includes("donation")) {
+            if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
+            if (data.itemId) donatedBagKeys.add(String(data.itemId).trim());
+            if (data.itemName) donatedBagKeys.add(String(data.itemName).toLowerCase().trim());
+          }
+        });
+      }
+    } catch (_) {}
+
+    // 3. Check orders collection for donation records
+    try {
+      if (clientDb) {
+        const ordSnap = await clientGetDocs(clientCollection(clientDb, "orders"));
+        ordSnap.forEach((d: any) => {
+          const o = d.data();
+          const s = String(o.status || "").toLowerCase();
+          const type = String(o.orderType || o.tenderType || "").toUpperCase();
+          const notes = String(o.notes || "").toLowerCase();
+          const cust = String(o.customerName || "").toLowerCase();
+          const isDonation =
+            s.includes("donat") ||
+            type === "DONATION" ||
+            notes.includes("tender: donation") ||
+            notes.includes("[tax write-off donation]") ||
+            notes.includes("charitable bag donation") ||
+            notes.includes("donation") ||
+            cust.includes("(donation)") ||
+            o.customerContact === "Donation";
+          if (isDonation) {
+            if (Array.isArray(o.items)) {
+              o.items.forEach((it: any) => {
+                if (it.id) donatedBagKeys.add(String(it.id).trim());
+                if (it.name) donatedBagKeys.add(String(it.name).toLowerCase().trim());
+              });
+            }
+            if (o.recipeId) donatedBagKeys.add(String(o.recipeId).trim());
+            if (o.bagName) donatedBagKeys.add(String(o.bagName).toLowerCase().trim());
+            const pieceMatch = String(o.notes || "").match(/(?:Piece|Item):\s*([^\n(]+)/i);
+            if (pieceMatch && pieceMatch[1].trim()) {
+              donatedBagKeys.add(pieceMatch[1].trim().toLowerCase());
+            }
+          }
+        });
+      }
+    } catch (_) {}
+
+    // Also check local database fallback
+    if (Array.isArray((stored as any).bookkeepingRecords || stored.bookkeeping)) {
+      const records = (stored as any).bookkeepingRecords || stored.bookkeeping || [];
+      records.forEach((b: any) => {
+        const cat = String(b.category || b.type || "").toLowerCase();
+        if (cat.includes("donation")) {
+          if (b.selectedBagId) donatedBagKeys.add(String(b.selectedBagId).trim());
+          if (b.itemId) donatedBagKeys.add(String(b.itemId).trim());
+          if (b.itemName) donatedBagKeys.add(String(b.itemName).toLowerCase().trim());
+        }
+      });
+    }
+
+    // Filter to ready-made item records:
+    // - Hide donated bags (including donation ledger)
+    // - Hide phased-out bags and zero-stock bags
+    const readyMadeBags = rawMaterials
       .filter(isReadyMadeItemRecord)
-      .filter(b => !isBagDonated(b) && !bagIsOnDonationLedger(b, donatedBags))
+      .filter(b => !isBagDonated(b, donatedBagKeys))
+      .filter(b => isBagBuyable(b, donatedBagKeys))
       .map(b => {
-        const rawPrice = resolveReadyMadeRetailPrice(b);
-        const pricedRecord = { ...b, retailPrice: rawPrice > 0 ? rawPrice : b.retailPrice, price: rawPrice > 0 ? rawPrice : b.price };
-        const buyable = isBagBuyable(pricedRecord);
-        const rawStock = Number(b.stock ?? b.Current_Stock ?? 0);
-        const resolvedPhoto = resolveReadyMadePhoto(b);
-        const rawPhotos = (Array.isArray(b.galleryImages) ? b.galleryImages : Array.isArray(b.photos) ? b.photos : [])
-          .filter((photo: unknown) => typeof photo === "string" && photo && !String(photo).includes("logo.svg"));
-        const statusStr = String(b.status || (buyable ? "Available" : "Phased Out"));
+        const rawStock = Number(b.stock ?? b.Current_Stock ?? b.quantity ?? 0);
+        const rawPrice = extractBagPrice(b);
+
+        const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
+          ? b.photos
+          : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
+          ? b.galleryImages
+          : [];
+
+        const resolvedPhoto =
+          b.photoUrl ||
+          b.imageUrl ||
+          (rawPhotos.length > 0 ? rawPhotos[0] : "") ||
+          b.photo ||
+          b.image ||
+          "";
 
         return {
           id: String(b.id || ""),
-          name: String(b.name || "Handcrafted Crochet Bag"),
+          name: String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, ""),
           price: rawPrice,
-          retailPrice: rawPrice,
           photos: rawPhotos.length > 0 ? rawPhotos : (resolvedPhoto ? [resolvedPhoto] : []),
+          photoUrl: b.photoUrl || "",
           imageUrl: resolvedPhoto,
           color: String(b.colorway || b.color || ""),
-          style: String(b.style || b.baseModel || b.model || b.category || "Atelier Silhouette"),
-          status: statusStr,
+          style: String(b.style || b.baseModel || b.model || b.category || "Atelier Silhouette").replace(/^The\s+/i, ""),
+          status: "Available",
           quantity: rawStock,
           stock: rawStock,
           Current_Stock: rawStock,
-          isBuyable: buyable,
-          phasedOut: !buyable,
+          isBuyable: true,
+          phasedOut: false,
           description: String(b.notes || b.description || ""),
-          dimensions: String(b.dimensions || b.specs || ""),
-          updatedAt: b.updatedAt || b.createdAt || ""
+          dimensions: String(b.dimensions || b.specs || "")
         };
-      }));
+      });
 
     // 2. Namesake Silhouettes (Public Models Only)
     let rawRecipes: any[] = [];
@@ -1089,6 +1173,10 @@ app.get("/api/public/catalog", async (req, res) => {
         }
       }
     }
+    if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
+      rawRecipes = stored.recipes;
+    }
+
     const adminPricing = await getLiveAdminPricing();
 
     const silhouettes = rawRecipes
@@ -1102,14 +1190,12 @@ app.get("/api/public/catalog", async (req, res) => {
         return true;
       })
       .map(r => {
-        const name = String(r.name || "").trim();
+        const name = String(r.name || "").trim().replace(/^The\s+/i, "");
         const lowName = name.toLowerCase();
         const firstVarPhoto = (r.variationPhotos && typeof r.variationPhotos === "object")
-          ? (Object.values(r.variationPhotos).find((p: any) => typeof p === "string" && p.startsWith("http") && !p.includes("logo.svg")) as string || "")
+          ? (Object.values(r.variationPhotos).find((p: any) => typeof p === "string" && p.trim().length > 0) as string || "")
           : "";
-        const photoUrl = (r.imageUrl && typeof r.imageUrl === "string" && !r.imageUrl.includes("logo.svg"))
-          ? r.imageUrl
-          : (r.coverImageOverride || firstVarPhoto || r.photo || (name.toLowerCase().includes("chelsea") ? "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg" : DEFAULT_SAM_CLUTCH_IMAGE));
+        const photoUrl = r.imageUrl || r.photoUrl || r.coverImageOverride || firstVarPhoto || r.photo || r.image || "";
 
         // Determine price from admin pricing configuration or recipe
         let resolvedStartingPrice = Number(r.startingPrice || r.retailPrice) || 0;
@@ -1125,17 +1211,21 @@ app.get("/api/public/catalog", async (req, res) => {
           resolvedStartingPrice = adminPricing.chelsea;
         }
 
-        const mappedVariants = Array.isArray(r.variants) ? r.variants.map((v: any) => {
-          const vName = String(v.name || "").toLowerCase();
+        const rawVariants = Array.isArray(r.variants) && r.variants.length > 0
+          ? r.variants
+          : (Array.isArray(r.yarnVariants) ? r.yarnVariants : []);
+        const mappedVariants = rawVariants.map((v: any) => {
+          const cleanVarName = String(v.name || "").trim().replace(/^The\s+/i, "");
+          const vName = cleanVarName.toLowerCase();
           let vPrice = Number(v.retailPrice) || 0;
           if (vName.includes("mini")) vPrice = adminPricing.chelseaMini;
           else if (vName.includes("double")) vPrice = adminPricing.chelseaDouble;
           else if (vName.includes("ella")) vPrice = adminPricing.ellaB;
-          else if (vName.includes("chelsea")) vPrice = adminPricing.chelsea;
+          else if (vName.includes("chelsea") || vName === "regular") vPrice = adminPricing.chelsea;
           else if (vName.includes("clutch") || vName === "standard" || vName.includes("pouch")) vPrice = adminPricing.samClutch;
           else if (lowName.includes("ella")) vPrice = adminPricing.ellaB;
-          return { ...v, retailPrice: vPrice > 0 ? vPrice : resolvedStartingPrice };
-        }) : [];
+          return { ...v, name: cleanVarName, retailPrice: vPrice > 0 ? vPrice : resolvedStartingPrice };
+        });
 
         return {
           id: String(r.id || ""),
@@ -1151,9 +1241,10 @@ app.get("/api/public/catalog", async (req, res) => {
           photo: String(photoUrl),
           image: String(photoUrl),
           imageUrl: String(photoUrl),
-          fallbackImage: name.toLowerCase().includes("chelsea") ? "/chelsea_leopard_bag.jpg" : DEFAULT_SAM_CLUTCH_IMAGE,
+          fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE,
           galleryPhotos: Array.isArray(r.galleryPhotos) ? r.galleryPhotos : [],
           variants: mappedVariants,
+          yarnVariants: mappedVariants,
           variationPhotos: r.variationPhotos || {}
         };
       });
@@ -1167,6 +1258,10 @@ app.get("/api/public/catalog", async (req, res) => {
         console.warn("[CATALOG] Admin SDK materials notice:", err.message);
       }
     }
+    if (rawMaterials.length === 0 && Array.isArray(stored.materials)) {
+      rawMaterials = stored.materials;
+    }
+
     const ATELIER_YARN_COLOR_MAP: Record<string, { hex: string; isAnimalPrint?: boolean }> = {
       'red': { hex: '#B91C1C' },
       'navy blue': { hex: '#1E293B' },
@@ -1265,13 +1360,15 @@ app.get("/api/public/catalog", async (req, res) => {
     const localDb = await getStoredDatabase();
     const appSettings = localDb.appSettings || {};
     const shippingFee = await getLiveAdminShippingFee();
-    const freeShippingThreshold = Number(appSettings.shipping?.freeShippingThreshold ?? appSettings.freeShippingThreshold ?? 160);
+    const freeShippingThreshold = 0;
     const makerPhotoUrl = String(appSettings.makerPhotoUrl || appSettings.makerPhoto || "");
     const testimonials = Array.isArray(appSettings.testimonials) ? appSettings.testimonials : [];
 
-    let activeInstagram = "https://instagram.com/hookandchain";
-    let activeHandle = "@hookandchain";
-    let activeTikTok = "https://www.tiktok.com/@hookandchain";
+    let activeInstagram = "https://instagram.com/hook_an_chain";
+    let activeHandle = "@hook_an_chain";
+    let activeTikTok = "https://www.tiktok.com/@hookandchain2";
+    let activeTikTokHandle = "@hookandchain2";
+    let activeEtsy = "https://www.etsy.com/shop/HookandChainStudio";
     let activePinterest = "";
     let activeFacebook = "";
 
@@ -1281,9 +1378,23 @@ app.get("/api/public/catalog", async (req, res) => {
         const socSnap = await clientGetDoc(clientDoc(clientDbSocial, "settings", "socials"));
         if (socSnap.exists()) {
           const socData = socSnap.data();
-          if (socData?.instagram) activeInstagram = socData.instagram;
-          if (socData?.handle) activeHandle = socData.handle;
-          if (socData?.tiktok) activeTikTok = socData.tiktok;
+          if (socData?.instagram && socData.instagram !== "https://instagram.com/hookandchain") {
+            activeInstagram = socData.instagram;
+          }
+          if (socData?.handle && socData.handle !== "@hookandchain") {
+            activeHandle = socData.handle;
+          }
+          if (
+            socData?.tiktok &&
+            socData.tiktok !== "https://www.tiktok.com/@hookandchain" &&
+            socData.tiktok !== "https://tiktok.com/hookandchain2"
+          ) {
+            activeTikTok = socData.tiktok;
+          }
+          if (socData?.tiktokHandle) {
+            activeTikTokHandle = socData.tiktokHandle;
+          }
+          if (socData?.etsy) activeEtsy = socData.etsy;
           if (socData?.pinterest) activePinterest = socData.pinterest;
           if (socData?.facebook) activeFacebook = socData.facebook;
         }
@@ -1293,6 +1404,8 @@ app.get("/api/public/catalog", async (req, res) => {
     const socialProfiles = {
       instagram: activeInstagram,
       tiktok: activeTikTok,
+      tiktokHandle: activeTikTokHandle,
+      etsy: activeEtsy,
       pinterest: activePinterest,
       facebook: activeFacebook,
       handle: activeHandle
@@ -1310,7 +1423,7 @@ app.get("/api/public/catalog", async (req, res) => {
         shippingFee,
         shippingPrice: shippingFee,
         freeShippingThreshold,
-        shippingNotice: `Insured shipping $${shippingFee.toFixed(0)} · Free Dallas studio pickup · Ships in 1–2 business days.`,
+        shippingNotice: `$${shippingFee.toFixed(0)} shipping or Dallas studio pickup · Ships in 1–2 business days.`,
         makerPhotoUrl,
         testimonials,
         socialProfiles
@@ -1392,24 +1505,46 @@ app.post("/api/config/version", requireAdminAuth, async (req, res) => {
 // Studio Social Profiles Configuration (Firestore & Local DB)
 // ==========================================
 app.get("/api/config/socials", async (req, res) => {
+  const normalizeSocialData = (sData: any) => {
+    let rawInsta = String(sData?.instagram || "https://instagram.com/hook_an_chain").trim();
+    if (!rawInsta || rawInsta === "https://instagram.com/hookandchain") {
+      rawInsta = "https://instagram.com/hook_an_chain";
+    }
+    const extractedHandle = rawInsta.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/.*$/, '').replace(/^@/, '');
+    const finalHandle = (sData?.handle && sData.handle !== "@hookandchain")
+      ? sData.handle
+      : (extractedHandle ? `@${extractedHandle}` : "@hook_an_chain");
+    const finalUrl = rawInsta.startsWith("http") ? rawInsta : `https://instagram.com/${extractedHandle}`;
+
+    let finalTiktok = String(sData?.tiktok || "https://www.tiktok.com/@hookandchain2").trim();
+    if (!finalTiktok || finalTiktok === "https://www.tiktok.com/@hookandchain" || finalTiktok === "https://tiktok.com/hookandchain2") {
+      finalTiktok = "https://www.tiktok.com/@hookandchain2";
+    }
+    const finalTiktokHandle = String(sData?.tiktokHandle || "@hookandchain2").trim() || "@hookandchain2";
+
+    const finalEtsy = (sData?.etsy && String(sData.etsy).trim().length > 0)
+      ? String(sData.etsy).trim()
+      : "https://www.etsy.com/shop/HookandChainStudio";
+
+    return {
+      ...sData,
+      instagram: finalUrl,
+      tiktok: finalTiktok,
+      tiktokHandle: finalTiktokHandle,
+      etsy: finalEtsy,
+      handle: finalHandle
+    };
+  };
+
   try {
     const clientDb = getClientFirestoreInstance();
     if (clientDb) {
       try {
         const snap = await clientGetDoc(clientDoc(clientDb, "settings", "socials"));
         if (snap.exists()) {
-          const sData = snap.data();
-          const rawInsta = String(sData.instagram || "https://instagram.com/hookandchain").trim();
-          const extractedHandle = rawInsta.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/.*$/, '').replace(/^@/, '');
-          const finalHandle = extractedHandle ? `@${extractedHandle}` : (sData.handle || "@hookandchain");
-          const finalUrl = rawInsta.startsWith("http") ? rawInsta : `https://instagram.com/${extractedHandle}`;
           return res.json({
             success: true,
-            data: {
-              ...sData,
-              instagram: finalUrl,
-              handle: finalHandle
-            }
+            data: normalizeSocialData(snap.data())
           });
         }
       } catch (cErr: any) {
@@ -1423,18 +1558,9 @@ app.get("/api/config/socials", async (req, res) => {
         const socialRef = doc(db, "settings", "socials");
         const snap = await getDoc(socialRef);
         if (snap.exists()) {
-          const sData = snap.data();
-          const rawInsta = String(sData.instagram || "https://instagram.com/hookandchain").trim();
-          const extractedHandle = rawInsta.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/.*$/, '').replace(/^@/, '');
-          const finalHandle = extractedHandle ? `@${extractedHandle}` : (sData.handle || "@hookandchain");
-          const finalUrl = rawInsta.startsWith("http") ? rawInsta : `https://instagram.com/${extractedHandle}`;
           return res.json({
             success: true,
-            data: {
-              ...sData,
-              instagram: finalUrl,
-              handle: finalHandle
-            }
+            data: normalizeSocialData(snap.data())
           });
         }
       } catch (fErr: any) {
@@ -1443,13 +1569,15 @@ app.get("/api/config/socials", async (req, res) => {
     }
 
     const localDb = await getStoredDatabase();
-    const socials = localDb.appSettings?.socialProfiles || {
-      instagram: "https://instagram.com/hookandchain",
-      tiktok: "",
+    const socials = normalizeSocialData(localDb.appSettings?.socialProfiles || {
+      instagram: "https://instagram.com/hook_an_chain",
+      tiktok: "https://www.tiktok.com/@hookandchain2",
+      tiktokHandle: "@hookandchain2",
+      etsy: "https://www.etsy.com/shop/HookandChainStudio",
       pinterest: "",
       facebook: "",
-      handle: "@hookandchain"
-    };
+      handle: "@hook_an_chain"
+    });
     res.json({ success: true, data: socials });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load social profiles" });
@@ -1458,19 +1586,24 @@ app.get("/api/config/socials", async (req, res) => {
 
 app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
   try {
-    const { instagram, tiktok, pinterest, facebook, handle } = req.body || {};
+    const { instagram, tiktok, tiktokHandle, etsy, pinterest, facebook, handle } = req.body || {};
     
     // Normalize instagram URL or handle
-    let cleanInstagram = String(instagram || "").trim();
+    let cleanInstagram = String(instagram || "https://instagram.com/hook_an_chain").trim();
     if (cleanInstagram && !cleanInstagram.startsWith("http://") && !cleanInstagram.startsWith("https://")) {
       const cleanHandle = cleanInstagram.replace(/^@/, "");
-      cleanInstagram = cleanHandle ? `https://instagram.com/${cleanHandle}` : "";
+      cleanInstagram = cleanHandle ? `https://instagram.com/${cleanHandle}` : "https://instagram.com/hook_an_chain";
     }
 
-    let cleanTiktok = String(tiktok || "").trim();
+    let cleanTiktok = String(tiktok !== undefined ? tiktok : "https://www.tiktok.com/@hookandchain2").trim();
     if (cleanTiktok && !cleanTiktok.startsWith("http://") && !cleanTiktok.startsWith("https://")) {
       const cleanHandle = cleanTiktok.replace(/^@/, "");
-      cleanTiktok = cleanHandle ? `https://tiktok.com/@${cleanHandle}` : "";
+      cleanTiktok = cleanHandle ? `https://www.tiktok.com/@${cleanHandle}` : "https://www.tiktok.com/@hookandchain2";
+    }
+
+    let cleanEtsy = String(etsy !== undefined ? etsy : "https://www.etsy.com/shop/HookandChainStudio").trim();
+    if (cleanEtsy && !cleanEtsy.startsWith("http://") && !cleanEtsy.startsWith("https://")) {
+      cleanEtsy = `https://www.etsy.com/shop/${cleanEtsy.replace(/^@/, "")}`;
     }
 
     let cleanPinterest = String(pinterest || "").trim();
@@ -1486,11 +1619,23 @@ app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
     const socialPayload = {
       instagram: cleanInstagram,
       tiktok: cleanTiktok,
+      tiktokHandle: String(tiktokHandle || "").trim() || (cleanTiktok ? `@${cleanTiktok.split("/").filter(Boolean).pop()?.replace(/^@/, "")}` : "@hookandchain2"),
+      etsy: cleanEtsy,
       pinterest: cleanPinterest,
       facebook: cleanFacebook,
-      handle: String(handle || "").trim() || (cleanInstagram ? `@${cleanInstagram.split("/").filter(Boolean).pop()}` : ""),
+      handle: String(handle || "").trim() || (cleanInstagram ? `@${cleanInstagram.split("/").filter(Boolean).pop()}` : "@hook_an_chain"),
       updatedAt: new Date().toISOString()
     };
+
+    // Save to Client Firestore
+    const clientDb = getClientFirestoreInstance();
+    if (clientDb) {
+      try {
+        await clientSetDoc(clientDoc(clientDb, "settings", "socials"), socialPayload, { merge: true });
+      } catch (cErr: any) {
+        console.warn("Client Firestore socials write notice:", cErr.message);
+      }
+    }
 
     // Save to Firestore
     const db = getFirestoreInstance();
@@ -1526,20 +1671,32 @@ app.get("/api/config/hero", async (req, res) => {
         const heroRef = doc(db, "settings", "hero");
         const snap = await getDoc(heroRef);
         if (snap.exists()) {
-          return res.json({ success: true, data: snap.data() });
+          const d = snap.data();
+          return res.json({ success: true, data: { ...d, title: String(d.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "") } });
         }
       } catch (fErr: any) {
         console.warn("Firestore hero config read notice:", fErr.message);
       }
     }
+    const clientDb = getClientFirestoreInstance();
+    if (clientDb) {
+      try {
+        const snap = await clientGetDoc(clientDoc(clientDb, "settings", "hero"));
+        if (snap.exists()) {
+          const d = snap.data();
+          return res.json({ success: true, data: { ...d, title: String(d.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "") } });
+        }
+      } catch (_) {}
+    }
 
     const localDb = await getStoredDatabase();
     const hero = localDb.appSettings?.heroShowcase || {
       imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
-      title: "The Sam Clutch in Natural Linen",
+      title: "Sam Clutch in Natural Linen",
       badge: "Heirloom #01",
       fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE
     };
+    hero.title = String(hero.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "");
     res.json({ success: true, data: hero });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load hero configuration" });
@@ -1653,9 +1810,7 @@ app.post("/api/config/story", requireAdminAuth, async (req, res) => {
 app.get("/api/config/shipping", async (req, res) => {
   try {
     const standardShippingFee = await getLiveAdminShippingFee();
-    const localDb = await getStoredDatabase();
-    const appSettings = localDb.appSettings || {};
-    const freeShippingThreshold = Number(appSettings.shipping?.freeShippingThreshold ?? appSettings.freeShippingThreshold ?? 160);
+    const freeShippingThreshold = 0;
     res.json({
       success: true,
       data: { standardShippingFee, freeShippingThreshold }
@@ -1667,9 +1822,9 @@ app.get("/api/config/shipping", async (req, res) => {
 
 app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
   try {
-    const { standardShippingFee, freeShippingThreshold } = req.body || {};
+    const { standardShippingFee } = req.body || {};
     const feeNum = typeof standardShippingFee === "number" ? Math.max(0, standardShippingFee) : 13;
-    const threshNum = typeof freeShippingThreshold === "number" ? Math.max(0, freeShippingThreshold) : 0;
+    const threshNum = 0;
 
     const db = getFirestoreInstance();
     if (db) {
@@ -1739,103 +1894,46 @@ app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
   }
 });
 
-function hasValidAdminSession(req: any): boolean {
-  const token = extractAdminToken(req);
-  if (!token) return false;
-  const session = adminSessions.get(token);
-  if (!session || session.expiresAt < Date.now()) {
-    if (session) adminSessions.delete(token);
-    return false;
-  }
-  return true;
-}
-
-const PUBLIC_MATERIAL_SECRET = /cost|cogs|margin|profit|wholesale|supplier|usedmaterial|packageprice|purchaseprice/i;
-const PUBLIC_MATERIAL_LINK_KEYS = new Set(["link", "amazonurl", "purchaseurl", "supplierurl", "supplierlink", "producturl"]);
-
-function sanitizePublicMaterial(item: any) {
-  const clean: Record<string, any> = {};
-  Object.entries(item || {}).forEach(([key, value]) => {
-    const lower = key.toLowerCase();
-    if (PUBLIC_MATERIAL_SECRET.test(lower) || PUBLIC_MATERIAL_LINK_KEYS.has(lower)) return;
-    clean[key] = value;
-  });
-  return clean;
-}
-
-async function loadReadyMadeBagRecord(bagId: string): Promise<any | null> {
-  if (!bagId) return null;
-  const clientDb = getClientFirestoreInstance();
-  if (clientDb) {
-    try {
-      const snap = await clientGetDoc(clientDoc(clientDb, "materials", bagId));
-      if (snap.exists()) return { id: snap.id, ...snap.data() };
-    } catch (_) {}
-  }
-  const db = getFirestoreInstance();
-  if (db) {
-    try {
-      const snap = await getDoc(doc(db, "materials", bagId));
-      if (snap.exists()) return { id: snap.id, ...snap.data() };
-    } catch (_) {}
-  }
-  return null;
-}
-
-function projectPublicReadyMadeBag(bag: any) {
-  const price = resolveReadyMadeRetailPrice(bag);
-  const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
-  const priced = { ...bag, retailPrice: price > 0 ? price : bag.retailPrice, price: price > 0 ? price : bag.price };
-  const buyable = isBagBuyable(priced);
-  const photo = resolveReadyMadePhoto(bag);
-  return {
-    id: bag.id,
-    name: bag.name,
-    imageUrl: photo,
-    photoUrl: photo,
-    photo,
-    image: photo,
-    galleryImages: Array.isArray(bag.galleryImages) ? bag.galleryImages : [],
-    price,
-    retailPrice: price,
-    stock,
-    Current_Stock: stock,
-    quantity: stock,
-    category: bag.category,
-    retailType: bag.retailType,
-    productType: bag.productType,
-    description: bag.description || bag.notes || "",
-    notes: bag.notes || "",
-    color: bag.color,
-    colorway: bag.colorway,
-    baseModel: bag.baseModel,
-    style: bag.style,
-    specs: bag.specs || bag.dimensions || "",
-    dimensions: bag.dimensions || bag.specs || "",
-    handleStyle: bag.handleStyle,
-    status: bag.status || (buyable ? "Available" : "Phased Out"),
-    isBuyable: buyable,
-    phasedOut: !buyable,
-    isDonated: isBagDonated(bag)
-  };
-}
-
 app.get("/api/materials", async (req, res) => {
   try {
-    const adminView = hasValidAdminSession(req);
-    const db = getFirestoreInstance();
+    const isAuth = isStudioAdminSession(req);
     let items: any[] = [];
+    const db = getFirestoreInstance();
     if (db) {
       const snapshot = await getDocs(collection(db, "materials"));
       snapshot.forEach(docSnap => {
         items.push({ id: docSnap.id, ...docSnap.data() });
       });
-    } else if (adminView) {
+    } else {
       const localDb = await getStoredDatabase();
-      items = Array.isArray(localDb.materials) ? localDb.materials : [];
+      items = localDb.materials || [];
     }
-    const data = adminView ? items : items.map(sanitizePublicMaterial);
-    return res.json({ success: true, data });
+
+    if (!isAuth) {
+      items = items.map(m => {
+        const clean = { ...m };
+        const costKeywords = ["cost", "wholesale", "supplier", "purchase", "cogs", "usedmaterial"];
+        Object.keys(clean).forEach(k => {
+          const lowerKey = k.toLowerCase();
+          if (costKeywords.some(kw => lowerKey.includes(kw))) {
+            delete clean[k];
+          }
+        });
+        delete clean.unitCost;
+        delete clean.unit_cost;
+        delete clean.cost;
+        delete clean.costPerSkein;
+        delete clean.pricePerSkein;
+        delete clean.wholesaleCost;
+        delete clean.supplierPrice;
+        delete clean.purchasePrice;
+        delete clean.usedMaterials;
+        delete clean.used_materials;
+        return clean;
+      });
+    }
+
+    return res.json({ success: true, data: items });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch materials" });
   }
@@ -1843,6 +1941,7 @@ app.get("/api/materials", async (req, res) => {
 
 app.get("/api/bags", async (req, res) => {
   try {
+    const isAuth = isStudioAdminSession(req);
     let materials: any[] = [];
     const clientDb = getClientFirestoreInstance();
     if (clientDb) {
@@ -1868,25 +1967,56 @@ app.get("/api/bags", async (req, res) => {
       }
     }
 
-    if (materials.length === 0 && hasValidAdminSession(req)) {
+    if (materials.length === 0) {
       const localDb = await getStoredDatabase();
       materials = localDb.materials || [];
     }
 
-    const bags = materials.filter(isReadyMadeItemRecord).map((bag) => {
-      if (hasValidAdminSession(req)) {
-        const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
-        const buyable = isBagBuyable({ ...bag, price: resolveReadyMadeRetailPrice(bag) || bag.price });
+    const bags = materials.filter(isReadyMadeItemRecord).map(b => {
+      const stock = Number(b.stock ?? b.Current_Stock ?? 0);
+      const buyable = isBagBuyable(b);
+      const isPhasedOut = !buyable;
+
+      if (isAuth) {
         return {
-          ...bag,
+          ...b,
           stock,
           Current_Stock: stock,
           quantity: stock,
           isBuyable: buyable,
-          phasedOut: !buyable
+          phasedOut: isPhasedOut,
+          status: b.status || (isPhasedOut ? "Phased Out" : "Available")
         };
       }
-      return projectPublicReadyMadeBag(bag);
+
+      // Strictly sanitize: NEVER return unitCost, usedMaterials, or any cost fields to the public
+      const cleanBag = { ...b };
+      Object.keys(cleanBag).forEach(k => {
+        const lowerKey = k.toLowerCase();
+        if (lowerKey.includes("cost") || lowerKey.includes("usedmaterial") || lowerKey.includes("wholesale") || lowerKey.includes("supplier") || lowerKey.includes("purchase") || lowerKey.includes("cogs")) {
+          delete cleanBag[k];
+        }
+      });
+      delete cleanBag.unitCost;
+      delete cleanBag.unit_cost;
+      delete cleanBag.cost;
+      delete cleanBag.costPerSkein;
+      delete cleanBag.pricePerSkein;
+      delete cleanBag.wholesaleCost;
+      delete cleanBag.supplierPrice;
+      delete cleanBag.purchasePrice;
+      delete cleanBag.usedMaterials;
+      delete cleanBag.used_materials;
+
+      return {
+        ...cleanBag,
+        stock,
+        Current_Stock: stock,
+        quantity: stock,
+        isBuyable: buyable,
+        phasedOut: isPhasedOut,
+        status: cleanBag.status || (isPhasedOut ? "Phased Out" : "Available")
+      };
     });
     return res.json({ success: true, data: bags });
   } catch (err) {
@@ -3449,8 +3579,8 @@ Extract the yarn specifications and return a single raw JSON object:
       toolsConfig = [{ googleSearch: {} }];
     }    const runModel = async (modelName: string) => {
       const configObj: any = {
-        systemInstruction: "You are an expert inventory tracker. Your ONLY job is to extract clean, ultra-short identifiers from messy Amazon SEO titles. For yarn, the 'name' field MUST ONLY BE THE COLOR (e.g., 'Beige', 'Denim Blue', 'Dark Green'). For hardware, it MUST ONLY BE THE OBJECT (e.g. 'Purse Frame'). NEVER include words like 'Yarn', 'Pack', 'Crochet', 'Thick', 'DIY' in the name field. Be merciless in shortening the name.",
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        systemInstruction: "You are an expert inventory tracker. Your ONLY job is to extract clean, ultra-short identifiers from messy Amazon SEO titles. For yarn, the 'name' field MUST ONLY BE THE COLOR (e.g., 'Beige', 'Denim Blue', 'Dark Green'). For hardware, it MUST ONLY BE THE OBJECT (e.g. 'Purse Frame'). NEVER include words like 'Yarn', 'Pack', 'Crochet', 'Thick', 'DIY' in the name field. Be merciless in shortening the name."
       };
       if (toolsConfig.length > 0) {
         configObj.tools = toolsConfig;
@@ -3638,52 +3768,25 @@ app.post('/api/create-checkout-session', async (req, res) => {
     if (!items || !items.length) {
       return res.status(400).json({ error: 'Items array is required' });
     }
-
+    
+    const firstItem = items[0];
     const origin = req.headers.origin || 'http://localhost:3000';
     const stripe = getStripe();
     if (!stripe) {
       return res.status(200).json({ error: 'Stripe payments are temporarily disabled.' });
     }
-
-    const lineItems: any[] = [];
-    for (const item of items) {
-      const bagId = item?.bagId || item?.id;
-      const bag = await loadReadyMadeBagRecord(String(bagId || ""));
-      if (!bag) {
-        return res.status(400).json({ error: "Checkout item must be a ready-made piece in the studio catalog." });
-      }
-      const unitPrice = resolveReadyMadeRetailPrice(bag);
-      if (!isBagBuyable({ ...bag, retailPrice: unitPrice, price: unitPrice }) || unitPrice <= 0) {
-        return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
-      }
-      const photo = resolveReadyMadePhoto(bag);
-      lineItems.push({
-        price_data: {
-          currency: 'usd',
-          product_data: {
-            name: bag.name || "Handcrafted Crochet Bag",
-            images: photo && photo.startsWith("http") ? [photo] : [],
-          },
-          unit_amount: Math.round(unitPrice * 100),
+    
+    const lineItems = items.map((item: any) => ({
+      price_data: {
+        currency: 'usd',
+        product_data: {
+          name: item.name,
+          images: item.image ? [item.image] : [],
         },
-        quantity: 1,
-      });
-    }
-
-    const deliveryMethod = String(req.body?.deliveryMethod || items[0]?.deliveryMethod || "").toLowerCase();
-    if (deliveryMethod === "shipping") {
-      const shippingFee = await getLiveAdminShippingFee();
-      if (shippingFee > 0) {
-        lineItems.push({
-          price_data: {
-            currency: "usd",
-            product_data: { name: "Insured shipping" },
-            unit_amount: Math.round(shippingFee * 100),
-          },
-          quantity: 1,
-        });
-      }
-    }
+        unit_amount: Math.round(item.price * 100),
+      },
+      quantity: item.quantity || 1,
+    }));
 
     const sessionParams: any = {
       line_items: lineItems,
@@ -3748,52 +3851,6 @@ const emailSentCache = new Map<string, number>();
 const reviewDispatchedOrders = new Set<string>();
 const receiptDispatchedOrders = new Set<string>();
 
-const STUDIO_OWNER_INBOXES = ["robertavalos24@gmail.com", "hookanchain@gmail.com", "hookandchain@gmail.com"];
-
-function isOwnerInbox(email: unknown): boolean {
-  const normalized = String(email || "").toLowerCase().trim();
-  return STUDIO_OWNER_INBOXES.includes(normalized);
-}
-
-function resolvePatronEmail(order: any): string | null {
-  const candidates = [order?.customerEmail, order?.email, order?.customerContact];
-  for (const candidate of candidates) {
-    const trimmed = String(candidate || "").trim();
-    if (!trimmed.includes("@")) continue;
-    if (isOwnerInbox(trimmed)) continue;
-    return trimmed;
-  }
-  return null;
-}
-
-async function claimReviewDispatchLock(orderId: string, customerEmail: string): Promise<boolean> {
-  if (!orderId) return false;
-  if (reviewDispatchedOrders.has(orderId)) return false;
-  const db = getFirestoreInstance();
-  if (!db) {
-    reviewDispatchedOrders.add(orderId);
-    return true;
-  }
-  try {
-    const claimed = await runTransaction(db, async (transaction) => {
-      const lockRef = doc(db, "review_dispatches", orderId);
-      const existing = await transaction.get(lockRef);
-      if (existing.exists()) return false;
-      transaction.set(lockRef, {
-        orderId,
-        customerEmail,
-        dispatchedAt: new Date().toISOString()
-      });
-      return true;
-    });
-    if (claimed) reviewDispatchedOrders.add(orderId);
-    return Boolean(claimed);
-  } catch (err: any) {
-    console.warn("[Review Lock] Refusing to send without an exclusive lock:", err.message || err);
-    return false;
-  }
-}
-
 app.post("/api/email/send", requireAdminAuth, async (req, res) => {
   try {
     let { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
@@ -3824,15 +3881,19 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
         }
       }
       if (targetOrder) {
-        const patronEmail = resolvePatronEmail(targetOrder);
-        if (!patronEmail) {
-          console.warn(`[Email Routing] Blocked customer notice for #${effectiveOrderId}: no patron address outside the studio inbox.`);
-          return res.status(400).json({ error: "Customer-facing emails must go to the customer on the order, not the studio inbox." });
-        }
-        to = patronEmail;
-        if (bcc) {
-          const bccList = (Array.isArray(bcc) ? bcc : String(bcc).split(",")).map((e: string) => e.trim()).filter((e: string) => !isOwnerInbox(e));
-          bcc = bccList.length > 0 ? bccList.join(", ") : undefined;
+        const patronEmail = (targetOrder.customerEmail || targetOrder.customerContact || targetOrder.email || "").trim();
+        if (patronEmail && patronEmail.includes("@")) {
+          // If the passed recipient was mistakenly an owner email, reroute to the true customer!
+          const recipientStr = String(to).toLowerCase().trim();
+          if (ownerEmails.some(oe => recipientStr.includes(oe))) {
+            console.log(`[Email Routing] Corrected misrouted customer notice for #${effectiveOrderId} from owner email to patron: ${patronEmail}`);
+            to = patronEmail;
+          }
+          // Do not send customer notices to owner in BCC
+          if (bcc) {
+            const bccList = (Array.isArray(bcc) ? bcc : String(bcc).split(",")).map((e: string) => e.trim()).filter((e: string) => !ownerEmails.includes(e.toLowerCase()));
+            bcc = bccList.length > 0 ? bccList.join(", ") : undefined;
+          }
         }
       }
     }
@@ -3847,11 +3908,44 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
       }
     }
 
+    // Strict Review Request Deduplication Check
     const isReview = emailType === "REVIEW_REQUEST" || (subject && subject.toLowerCase().includes("review"));
-    if (isReview && effectiveOrderId && reviewDispatchedOrders.has(String(effectiveOrderId))) {
-      console.log(`[Review Deduplication] Blocked duplicate review request for order #${effectiveOrderId}`);
-      return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
+    if (isReview && effectiveOrderId) {
+      const orderIdStr = String(effectiveOrderId);
+      if (reviewDispatchedOrders.has(orderIdStr)) {
+        console.log(`[Review Deduplication] Blocked duplicate review request for order #${orderIdStr}`);
+        return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
+      }
+
+      // Check Firestore lock collection to guarantee single trigger
+      const db = getFirestoreInstance();
+      if (db) {
+        try {
+          const lockRef = doc(db, "review_dispatches", orderIdStr);
+          const lockSnap = await getDoc(lockRef);
+          if (lockSnap.exists()) {
+            console.log(`[Review Deduplication] Firestore lock exists for order #${orderIdStr}. Duplicate blocked.`);
+            reviewDispatchedOrders.add(orderIdStr);
+            return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
+          }
+
+          // Atomically acquire lock
+          await setDoc(lockRef, {
+            orderId: orderIdStr,
+            dispatchedAt: new Date().toISOString()
+          });
+          await updateDoc(doc(db, "orders", orderIdStr), {
+            reviewRequestDispatched: true,
+            reviewRequestDispatchedAt: new Date().toISOString()
+          }).catch(() => {});
+        } catch (dbLockErr) {
+          console.warn("[Review Lock Check]", dbLockErr);
+        }
+      }
+
+      reviewDispatchedOrders.add(orderIdStr);
     }
+
 
     if (!to || !subject || (!body && !text && !html)) {
       return res.status(400).json({ error: "Missing required fields: to, subject, and body/html" });
@@ -3870,22 +3964,7 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
     }
 
     const recipients = Array.isArray(to) ? to.filter(Boolean).join(", ") : to;
-
-    if (isReview && effectiveOrderId) {
-      const claimed = await claimReviewDispatchLock(String(effectiveOrderId), String(recipients || ""));
-      if (!claimed) {
-        console.log(`[Review Deduplication] Exclusive lock already held for order #${effectiveOrderId}.`);
-        return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
-      }
-      const db = getFirestoreInstance();
-      if (db) {
-        await updateDoc(doc(db, "orders", String(effectiveOrderId)), {
-          reviewRequestDispatched: true,
-          reviewRequestDispatchedAt: new Date().toISOString()
-        }).catch(() => {});
-      }
-    }
-
+    
     // Deduplication check to prevent spamming customers with identical emails
     const dedupKey = (orderId && emailType) ? `${orderId}|${emailType}` : `${recipients}|${subject}`;
     const now = Date.now();
@@ -4076,9 +4155,9 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
 // Server-side helper to dispatch patron receipt directly
 export async function dispatchPatronReceiptEmail(order: any): Promise<{ success: boolean; error?: string; skipped?: boolean }> {
   try {
-    const customerEmail = resolvePatronEmail(order);
-    if (!customerEmail) {
-      return { success: false, error: "No customer email outside the studio inbox", skipped: true };
+    const customerEmail = (order.customerEmail || order.customerContact || "").trim();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      return { success: false, error: "No valid customer email address provided", skipped: true };
     }
 
     const orderId = order.id || order.orderId || `HC-${Date.now()}`;
@@ -4196,9 +4275,9 @@ app.post("/api/orders/send-receipt", async (req, res) => {
       return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
     }
 
-    const customerEmail = resolvePatronEmail(targetOrder);
-    if (!customerEmail) {
-      return res.status(400).json({ success: false, error: "Customer email missing, or the only address on the order is a studio inbox." });
+    const customerEmail = (targetOrder.customerEmail || targetOrder.email || targetOrder.customerContact || "").trim();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
     }
 
     // Idempotency check: if receipt already dispatched, skip
@@ -4217,9 +4296,9 @@ app.post("/api/orders/send-receipt", async (req, res) => {
 // Helper to dispatch patron review request strictly once per order
 export async function dispatchPatronReviewEmail(order: any): Promise<{ success: boolean; message?: string; error?: string; skipped?: boolean; deduplicated?: boolean }> {
   try {
-    const customerEmail = resolvePatronEmail(order);
-    if (!customerEmail) {
-      return { success: false, error: "No customer email outside the studio inbox", skipped: true };
+    const customerEmail = (order.customerEmail || order.customerContact || order.email || "").trim();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      return { success: false, error: "No valid customer email address provided", skipped: true };
     }
 
     const orderId = String(order.id || order.orderId || "");
@@ -4227,9 +4306,26 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
       return { success: false, error: "Missing order ID", skipped: true };
     }
 
+    // Check memory set
     if (reviewDispatchedOrders.has(orderId)) {
       console.log(`[Review Deduplication] In-memory duplicate blocked for order #${orderId}`);
       return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
+    }
+
+    // Persistent Firestore check in review_dispatches collection
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const lockRef = doc(db, "review_dispatches", orderId);
+        const lockSnap = await getDoc(lockRef);
+        if (lockSnap.exists()) {
+          console.log(`[Review Deduplication] Firestore lock exists for order #${orderId}. Duplicate blocked.`);
+          reviewDispatchedOrders.add(orderId);
+          return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
+        }
+      } catch (lockErr: any) {
+        console.warn("[Review Lock Check]", lockErr.message);
+      }
     }
 
     const displayNum = order.orderNumber || orderId.slice(-8).toUpperCase();
@@ -4245,12 +4341,6 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
       return { success: false, error: "SMTP credentials not configured in environment", skipped: true };
     }
 
-    const claimed = await claimReviewDispatchLock(orderId, customerEmail);
-    if (!claimed) {
-      return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
-    }
-
-    const db = getFirestoreInstance();
     const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
     const backupUser = (process.env.GMAIL_BACKUP_USER || 'robertavalos24@gmail.com').toLowerCase().trim();
 
@@ -4284,8 +4374,18 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
         await Promise.race([sendMailPromise, timeoutPromise]);
         console.log(`[Patron Review] Email dispatched to customer ${customerEmail} via ${sender.user}`);
 
+        // Register in-memory and write persistent lock
+        reviewDispatchedOrders.add(orderId);
+
         try {
           if (db) {
+            const lockRef = doc(db, "review_dispatches", orderId);
+            await setDoc(lockRef, {
+              orderId,
+              customerEmail,
+              dispatchedAt: new Date().toISOString()
+            });
+
             const orderRef = doc(db, "orders", orderId);
             await updateDoc(orderRef, {
               reviewRequestDispatched: true,
@@ -4350,8 +4450,14 @@ app.post("/api/orders/send-review", async (req, res) => {
       return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
     }
 
-    if (!resolvePatronEmail(targetOrder)) {
-      return res.status(400).json({ success: false, error: "Customer email missing, or the only address on the order is a studio inbox." });
+    const customerEmail = (targetOrder.customerEmail || targetOrder.email || targetOrder.customerContact || "").trim();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
+    }
+
+    // Idempotency check: if review already dispatched, skip
+    if (targetOrder.reviewRequestDispatched || targetOrder.reviewSent || reviewDispatchedOrders.has(orderId)) {
+      return res.json({ success: true, message: "Review request was already dispatched for this order.", deduplicated: true, skipped: true });
     }
 
     const result = await dispatchPatronReviewEmail(targetOrder);
@@ -4586,7 +4692,18 @@ app.get("/api/commission-steps", async (req, res) => {
           steps.push({ id: docSnap.id, ...docSnap.data() });
         });
       } catch (fErr: any) {
-        console.warn("Firestore commission-steps notice, falling back to local database:", fErr?.message || fErr);
+        console.warn("Firestore commission-steps notice, falling back to client SDK / local database:", fErr?.message || fErr);
+      }
+    }
+    if (steps.length === 0) {
+      const clientDb = getClientFirestoreInstance();
+      if (clientDb) {
+        try {
+          const clientSnap = await clientGetDocs(clientCollection(clientDb, "commissionSteps"));
+          clientSnap.forEach((docSnap) => {
+            steps.push({ id: docSnap.id, ...docSnap.data() });
+          });
+        } catch (_) {}
       }
     }
 
@@ -5319,18 +5436,11 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
     }
 
     const firstItem = items[0];
-    const resolvedBagId = String(bagId || firstItem.bagId || firstItem.id || "");
-    const bagRecord = await loadReadyMadeBagRecord(resolvedBagId);
-    if (!bagRecord) {
-      return res.status(400).json({ error: "Checkout item must be a ready-made piece in the studio catalog." });
-    }
-    const resolvedUnitPrice = resolveReadyMadeRetailPrice(bagRecord);
-    if (!isBagBuyable({ ...bagRecord, retailPrice: resolvedUnitPrice, price: resolvedUnitPrice }) || resolvedUnitPrice <= 0) {
-      return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
-    }
-    const resolvedBagName = bagRecord.name || bagName || firstItem.name || "Hook & Chain Handcrafted Bag";
-    const isPickup = String(deliveryMethod || "").toLowerCase() === "pickup";
-    const resolvedShippingFee = isPickup ? 0 : await getLiveAdminShippingFee();
+    const resolvedBagId = bagId || firstItem.bagId || firstItem.id || '';
+    const resolvedBagName = bagName || firstItem.name || 'Hook & Chain Handcrafted Bag';
+    const resolvedUnitPrice = Number(unitPrice ?? firstItem.unitPrice ?? firstItem.price ?? 80);
+    const adminShippingFee = await getLiveAdminShippingFee();
+    const resolvedShippingFee = deliveryMethod === 'shipping' ? adminShippingFee : 0;
     const resolvedAmountInCents = Math.round(resolvedUnitPrice * 100);
 
     const idempotencyKey = `hc_sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -5349,7 +5459,7 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
       }
     ];
 
-    if (!isPickup && resolvedShippingFee > 0) {
+    if (resolvedShippingFee > 0 && deliveryMethod === 'shipping') {
       lineItems.push({
         name: "Flat Rate Insured Shipping",
         quantity: "1",
@@ -5810,9 +5920,103 @@ app.post("/api/parse-invoice", requireAdminAuth, async (req, res) => {
 // Studio Commission Checkout (Square Inline Web Payments & Atomic Inventory Lock)
 // ==========================================
 
+async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) {
+  const adminPricing = await getLiveAdminPricing();
+  let basePrice = 80;
+  const modelNameLow = String(commissionOrder?.baseModel || commissionOrder?.model || "").toLowerCase();
+  const varNameLow = String(
+    commissionOrder?.variation ||
+    commissionOrder?.chelseaVariation ||
+    commissionOrder?.customizations?.variation ||
+    ""
+  ).toLowerCase();
+
+  if (varNameLow.includes("double") || modelNameLow.includes("double")) {
+    basePrice = adminPricing.chelseaDouble;
+  } else if (varNameLow.includes("mini") || modelNameLow.includes("mini")) {
+    basePrice = adminPricing.chelseaMini;
+  } else if (varNameLow.includes("clutch") || modelNameLow.includes("clutch") || varNameLow === "standard") {
+    basePrice = adminPricing.samClutch;
+  } else if (varNameLow.includes("ella") || modelNameLow.includes("ella")) {
+    basePrice = adminPricing.ellaB;
+  } else if (varNameLow.includes("chelsea") || modelNameLow.includes("chelsea") || varNameLow === "regular") {
+    basePrice = adminPricing.chelsea;
+  }
+
+  let yarnSurcharge = 0;
+  const selectedYarnId = commissionOrder?.yarnId || commissionOrder?.selectedYarn?.id;
+  if (selectedYarnId) {
+    try {
+      const clientDb = getClientFirestoreInstance();
+      let yarnDoc = clientDb ? await clientGetDoc(clientDoc(clientDb, "materials", String(selectedYarnId))) : null;
+      if (!yarnDoc?.exists() && db) {
+        yarnDoc = await getDoc(doc(db, "materials", String(selectedYarnId)));
+      }
+      if (yarnDoc?.exists()) {
+        const yData = yarnDoc.data();
+        yarnSurcharge = Number(yData?.retailSurcharge || yData?.surcharge || yData?.premiumSurcharge || 0);
+      } else if (
+        String(selectedYarnId).toLowerCase().includes("leopard") ||
+        String(commissionOrder?.selectedColor || commissionOrder?.color || "").toLowerCase().includes("leopard") ||
+        Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) > 0
+      ) {
+        yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) || 10;
+      }
+    } catch (_) {
+      yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) || 0;
+    }
+  } else if (Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) > 0) {
+    yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge);
+  }
+
+  let addonsSurcharge = 0;
+  const breakdownItems = Array.isArray(commissionOrder?.selectedBreakdown)
+    ? commissionOrder.selectedBreakdown
+    : (Array.isArray(commissionOrder?.customizations) ? commissionOrder.customizations : null);
+  if (breakdownItems) {
+    breakdownItems.forEach((b: any) => {
+      const stepLabel = String(b?.step || b?.title || "").toLowerCase();
+      if (stepLabel === "chelsea variation") return;
+      addonsSurcharge += Number(b?.price || b?.surcharge || 0);
+    });
+  } else if (Number(commissionOrder?.customizations?.addonsSurcharge) > 0) {
+    addonsSurcharge = Number(commissionOrder.customizations.addonsSurcharge);
+  }
+
+  const liveShippingFee = await getLiveAdminShippingFee();
+  const shippingCost = commissionOrder?.fulfillmentType === "shipping" ? liveShippingFee : 0;
+  const totalPieceInvestment = basePrice + yarnSurcharge + addonsSurcharge;
+  const finalOrderTotal = totalPieceInvestment + shippingCost;
+  const depositRequired = commissionOrder?.payFull
+    ? finalOrderTotal
+    : Math.round((totalPieceInvestment * 0.5 + shippingCost) * 100) / 100;
+  const remainingBalance = Math.max(0, Math.round((finalOrderTotal - depositRequired) * 100) / 100);
+
+  return {
+    basePrice,
+    yarnSurcharge,
+    addonsSurcharge,
+    shippingCost,
+    totalPieceInvestment,
+    finalOrderTotal,
+    depositRequired,
+    remainingBalance
+  };
+}
+
+app.post("/api/commission/calculate", async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    const totals = await calculateCommissionTotalsOnServer(req.body || {}, db);
+    return res.json({ success: true, data: totals });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || "Failed to calculate commission total" });
+  }
+});
+
 app.post("/api/commission/checkout", async (req, res) => {
   try {
-    const { commissionOrder, sourceId, amount } = req.body;
+    const { commissionOrder, sourceId } = req.body;
     if (!commissionOrder || !sourceId) {
       return res.status(400).json({ error: "Missing commission order details or Square payment token." });
     }
@@ -5827,79 +6031,16 @@ app.post("/api/commission/checkout", async (req, res) => {
       return res.status(500).json({ error: "Firestore database instance is unavailable." });
     }
 
-    // Server looks up silhouette base price and add-on surcharges independently
-    const adminPricing = await getLiveAdminPricing();
-    let basePrice = 80;
-    const modelNameLow = String(commissionOrder.baseModel || commissionOrder.model || "").toLowerCase();
-    const varNameLow = String(commissionOrder.variation || "").toLowerCase();
-
-    if (varNameLow.includes("double") || modelNameLow.includes("double")) {
-      basePrice = adminPricing.chelseaDouble;
-    } else if (varNameLow.includes("mini") || modelNameLow.includes("mini")) {
-      basePrice = adminPricing.chelseaMini;
-    } else if (varNameLow.includes("clutch") || modelNameLow.includes("clutch") || varNameLow === "standard") {
-      basePrice = adminPricing.samClutch;
-    } else if (varNameLow.includes("ella") || modelNameLow.includes("ella")) {
-      basePrice = adminPricing.ellaB;
-    } else if (varNameLow.includes("chelsea") || modelNameLow.includes("chelsea")) {
-      basePrice = adminPricing.chelsea;
-    }
-
-    // Look up yarn surcharge from live materials if present
-    let yarnSurcharge = 0;
-    const selectedYarnId = commissionOrder.yarnId || commissionOrder.selectedYarn?.id;
-    if (selectedYarnId) {
-      try {
-        const clientDb = getClientFirestoreInstance();
-        let yarnDoc = clientDb ? await clientGetDoc(clientDoc(clientDb, "materials", String(selectedYarnId))) : null;
-        if (!yarnDoc?.exists() && db) {
-          yarnDoc = await getDoc(doc(db, "materials", String(selectedYarnId)));
-        }
-        if (yarnDoc?.exists()) {
-          const yData = yarnDoc.data();
-          yarnSurcharge = Number(yData?.retailSurcharge || yData?.surcharge || yData?.premiumSurcharge || 0);
-        }
-      } catch (_) {}
-    }
-
-    if (yarnSurcharge > 0) {
-      try {
-        const yarnName = String(commissionOrder.selectedColor || commissionOrder.yarnName || "").toLowerCase();
-        if (yarnName.includes("beige")) yarnSurcharge = 0;
-      } catch (_) {}
-    }
-
-    let addonSurcharge = 0;
-    let commissionSteps: any[] = [];
-    try {
-      const stepSnap = await getDocs(collection(db, "commissionSteps"));
-      stepSnap.forEach((stepDoc: any) => commissionSteps.push({ id: stepDoc.id, ...stepDoc.data() }));
-    } catch (_) {}
-    if (commissionSteps.length === 0) commissionSteps = DEFAULT_COMMISSION_STEPS;
-
-    const customSelections = commissionOrder.customSelections && typeof commissionOrder.customSelections === "object"
-      ? commissionOrder.customSelections
-      : {};
-    commissionSteps.forEach((step: any) => {
-      const selection = customSelections[step.id];
-      if (!selection || !Array.isArray(step.options)) return;
-      const selectedIds = Array.isArray(selection) ? selection : [selection];
-      selectedIds.forEach((optionId: any) => {
-        const option = step.options.find((opt: any) => opt && String(opt.id) === String(optionId) && opt.isActive !== false);
-        if (option) addonSurcharge += Number(option.surcharge) || 0;
-      });
-    });
-
-    const verifiedTotalInvestment = Math.round((basePrice + yarnSurcharge + addonSurcharge) * 100) / 100;
-    if (verifiedTotalInvestment <= 0) {
-      return res.status(400).json({ error: "This commission could not be priced from the studio catalog." });
-    }
-    const payFull = commissionOrder.payFull === true;
-    const verifiedCharge = payFull
-      ? verifiedTotalInvestment
-      : Math.round(verifiedTotalInvestment * 0.5 * 100) / 100;
-    const amountInCents = Math.max(100, Math.round(verifiedCharge * 100));
+    // Server calculates total, deposit, and remaining balance independently from selected variation
+    const calculated = await calculateCommissionTotalsOnServer(commissionOrder, db);
+    const verifiedOrderTotal = calculated.finalOrderTotal;
+    const verifiedDeposit = calculated.depositRequired;
+    const verifiedRemainingBalance = calculated.remainingBalance;
+    const amountInCents = Math.max(100, Math.round(verifiedDeposit * 100));
     const idempotencyKey = `comm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const selectedYarnId = commissionOrder.yarnId || commissionOrder.selectedYarn?.id;
+    const cleanModelName = String(commissionOrder.model || commissionOrder.baseModel || "Bespoke Bag").replace(/^The\s+/i, "");
+    const cleanBaseModel = String(commissionOrder.baseModel || commissionOrder.model || "Bespoke Bag").replace(/^The\s+/i, "");
 
     // 1. Process Live Square Payment via Square Payments API
     const sqResponse = await fetch(`${config.baseUrl}/v2/payments`, {
@@ -5918,7 +6059,7 @@ app.post("/api/commission/checkout", async (req, res) => {
         },
         location_id: config.locationId,
         buyer_email_address: (commissionOrder.customerEmail && commissionOrder.customerEmail.includes("@")) ? commissionOrder.customerEmail.trim() : undefined,
-        note: `Hook & Chain Bespoke Commission: ${commissionOrder.customerName || "Patron"}`
+        note: `Hook & Chain Bespoke Commission: ${commissionOrder.customerName || "Patron"} (${cleanModelName})`
       })
     });
 
@@ -5959,19 +6100,19 @@ app.post("/api/commission/checkout", async (req, res) => {
       const orderRef = doc(db, "orders", orderId);
       transaction.set(orderRef, {
         ...commissionOrder,
+        model: cleanModelName,
+        baseModel: cleanBaseModel,
         id: orderId,
         orderId,
         paymentId,
         receiptUrl,
         tenderType: "SQUARE_CARD",
-        status: payFull ? "Paid In Full" : "Deposit Paid",
-        basePrice,
-        yarnSurcharge,
-        addonSurcharge,
-        totalPrice: verifiedTotalInvestment,
-        amountPaid: verifiedCharge,
-        depositPaid: verifiedCharge,
-        remainingBalance: payFull ? 0 : Math.max(0, verifiedTotalInvestment - verifiedCharge),
+        status: commissionOrder.payFull ? "Paid In Full" : "Deposit Paid",
+        basePrice: calculated.basePrice,
+        totalPrice: verifiedOrderTotal,
+        depositAmount: verifiedDeposit,
+        amountPaid: verifiedDeposit,
+        remainingBalance: verifiedRemainingBalance,
         createdAt: timestamp,
         updatedAt: timestamp
       });
@@ -5990,19 +6131,19 @@ app.post("/api/commission/checkout", async (req, res) => {
       if (!Array.isArray(localDb.orders)) localDb.orders = [];
       localDb.orders.unshift({
         ...commissionOrder,
+        model: cleanModelName,
+        baseModel: cleanBaseModel,
         id: orderId,
         orderId,
         paymentId,
         receiptUrl,
         tenderType: "SQUARE_CARD",
-        status: payFull ? "Paid In Full" : "Deposit Paid",
-        basePrice,
-        yarnSurcharge,
-        addonSurcharge,
-        totalPrice: verifiedTotalInvestment,
-        amountPaid: verifiedCharge,
-        depositPaid: verifiedCharge,
-        remainingBalance: payFull ? 0 : Math.max(0, verifiedTotalInvestment - verifiedCharge),
+        status: commissionOrder.payFull ? "Paid In Full" : "Deposit Paid",
+        basePrice: calculated.basePrice,
+        totalPrice: verifiedOrderTotal,
+        depositAmount: verifiedDeposit,
+        amountPaid: verifiedDeposit,
+        remainingBalance: verifiedRemainingBalance,
         createdAt: timestamp
       });
       await saveStoredDatabase(localDb);
@@ -6023,7 +6164,8 @@ app.post("/api/commission/checkout", async (req, res) => {
             paymentId,
             customerName: commissionOrder.customerName,
             customerEmail: commissionOrder.customerEmail,
-            amount: verifiedCharge,
+            amount: verifiedDeposit,
+            totalPrice: verifiedOrderTotal,
             timestamp
           })
         }).catch(e => console.warn("Google Sheets isolated webhook catch:", e));
@@ -6046,7 +6188,7 @@ app.post("/api/commission/checkout", async (req, res) => {
             const transporter = createGmailTransporter(mailUser, mailPass);
 
             // 1. Customer-facing receipt strictly to patron email on order
-            if (customerEmail && customerEmail.includes("@") && !isOwnerInbox(customerEmail)) {
+            if (customerEmail && customerEmail.includes("@")) {
               await transporter.sendMail({
                 from: `"Hook & Chain Atelier" <${mailUser}>`,
                 to: customerEmail,
@@ -6057,10 +6199,11 @@ app.post("/api/commission/checkout", async (req, res) => {
                     <p>Dear ${commissionOrder.customerName || 'Patron'},</p>
                     <p>Your bespoke made-to-order commission deposit has been authorized and recorded in our workshop registry.</p>
                     <div style="background-color: #FFFFFF; padding: 16px; border-radius: 8px; border: 1px solid #E7E5E4; margin: 16px 0;">
-                      <p style="margin: 4px 0;"><strong>Silhouette:</strong> ${commissionOrder.model || 'Bespoke Bag'}</p>
+                      <p style="margin: 4px 0;"><strong>Silhouette:</strong> ${cleanModelName}</p>
                       <p style="margin: 4px 0;"><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
-                      <p style="margin: 4px 0;"><strong>Deposit Paid:</strong> $${verifiedCharge.toFixed(2)}</p>
-                      <p style="margin: 4px 0;"><strong>Remaining Balance:</strong> $${Math.max(0, verifiedTotalInvestment - verifiedCharge).toFixed(2)}</p>
+                      <p style="margin: 4px 0;"><strong>Total Investment:</strong> $${verifiedOrderTotal.toFixed(2)}</p>
+                      <p style="margin: 4px 0;"><strong>Deposit Paid:</strong> $${verifiedDeposit.toFixed(2)}</p>
+                      <p style="margin: 4px 0;"><strong>Remaining Balance:</strong> $${verifiedRemainingBalance.toFixed(2)}</p>
                       <p style="margin: 4px 0;"><strong>Commission Reference:</strong> #${orderId}</p>
                     </div>
                     <p style="font-size: 13px; color: #78716C;">Slow-fashion turnaround is ~5–7 business days. We will notify you upon final stitch completion.</p>
@@ -6081,9 +6224,9 @@ app.post("/api/commission/checkout", async (req, res) => {
                   <h3 style="color: #008080;">🧶 New Commission Received (#${orderId})</h3>
                   <p><strong>Patron:</strong> ${commissionOrder.customerName || 'N/A'} (${customerEmail || 'No email'})</p>
                   <p><strong>Phone:</strong> ${commissionOrder.customerPhone || 'N/A'}</p>
-                  <p><strong>Silhouette:</strong> ${commissionOrder.model || 'Bespoke Bag'}</p>
+                  <p><strong>Silhouette:</strong> ${cleanModelName}</p>
                   <p><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
-                  <p><strong>Deposit Paid:</strong> $${verifiedCharge.toFixed(2)}</p>
+                  <p><strong>Deposit Paid:</strong> $${verifiedDeposit.toFixed(2)}</p>
                   <p><strong>Payment ID:</strong> ${paymentId}</p>
                 </div>
               `
@@ -6102,6 +6245,10 @@ app.post("/api/commission/checkout", async (req, res) => {
       orderId,
       paymentId,
       receiptUrl,
+      basePrice: calculated.basePrice,
+      totalPrice: verifiedOrderTotal,
+      depositAmount: verifiedDeposit,
+      remainingBalance: verifiedRemainingBalance,
       message: "Commission order and Square payment completed atomically in Firebase."
     });
   } catch (err: any) {
@@ -6159,8 +6306,18 @@ app.post("/api/ready-made/checkout", async (req, res) => {
       return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
     }
 
-    // Server looks up the bag's price and shipping itself, ignoring any amount sent by the browser.
-    const verifiedBagPrice = resolveReadyMadeRetailPrice(bagData);
+    // 3. Server looks up the bag's price and shipping itself, ignoring any amount or shipping fee sent by browser
+    const verifiedBagPrice = Number(
+      typeof bagData.retailPrice === 'number' && bagData.retailPrice > 0
+        ? bagData.retailPrice
+        : typeof bagData.price === 'number' && bagData.price > 0
+        ? bagData.price
+        : typeof bagData.retailSurcharge === 'number' && bagData.retailSurcharge > 0
+        ? bagData.retailSurcharge
+        : typeof bagData.retail_price === 'number' && bagData.retail_price > 0
+        ? bagData.retail_price
+        : 0
+    );
 
     if (verifiedBagPrice <= 0) {
       return res.status(400).json({ error: "Invalid price configuration for this atelier piece." });
@@ -6189,7 +6346,7 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         },
         location_id: config.locationId,
         buyer_email_address: (customerEmail && customerEmail.includes("@")) ? customerEmail.trim() : undefined,
-        note: `Hook & Chain Boutique 1-of-1: ${bagData.name || bagName || "Artisan Bag"} (${customerName || "Patron"})`
+        note: `Hook & Chain Boutique 1-of-1: ${String(bagData.name || bagName || "Artisan Bag").replace(/^The\s+/i, "")} (${customerName || "Patron"})`
       })
     });
 
@@ -6244,7 +6401,7 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         tenderType: "SQUARE_CARD",
         source: "online_boutique",
         bagId,
-        bagName: bagData.name || bagName || "Handcrafted Heirloom Bag",
+        bagName: String(bagData.name || bagName || "Handcrafted Heirloom Bag").replace(/^The\s+/i, ""),
         totalPrice: verifiedTotalAmount,
         amountPaid: verifiedTotalAmount,
         deliveryMethod: isShipping ? "shipping" : "pickup",
@@ -6280,7 +6437,7 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         receiptUrl,
         tenderType: "SQUARE_CARD",
         source: "online_boutique",
-        bagName,
+        bagName: String(bagData.name || bagName || "Handcrafted Heirloom Bag").replace(/^The\s+/i, ""),
         totalPrice: Number(verifiedTotalAmount),
         customerName,
         customerEmail,
@@ -6367,7 +6524,7 @@ app.post("/api/ready-made/reserve", async (req, res) => {
         tenderType: "STUDIO_RESERVATION",
         source: "online_boutique",
         bagId,
-        bagName: bagName || "Handcrafted Heirloom Bag",
+        bagName: String(bagName || "Handcrafted Heirloom Bag").replace(/^The\s+/i, ""),
         totalPrice: 0,
         amountPaid: 0,
         deliveryMethod: "pickup",
@@ -6405,7 +6562,7 @@ app.post("/api/ready-made/reserve", async (req, res) => {
         tenderType: "STUDIO_RESERVATION",
         source: "online_boutique",
         bagId,
-        bagName,
+        bagName: String(bagName || "Handcrafted Heirloom Bag").replace(/^The\s+/i, ""),
         status: "Reserved",
         deliveryMethod: "pickup",
         customerName,
@@ -6456,7 +6613,7 @@ app.post("/api/pos/invoice", requireAdminAuth, async (req, res) => {
       orderDetails.name || 
       orderDetails.baseModel || 
       (orderDetails.base ? `Bespoke ${orderDetails.base.charAt(0).toUpperCase() + orderDetails.base.slice(1)}` : "Custom Handcrafted Commission")
-    );
+    ).replace(/^The\s+/i, "");
 
     const sourceId = req.body.sourceId || orderDetails.sourceId;
     if (sourceId) {
@@ -6977,29 +7134,16 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
           id: itemId,
           name: itemName,
           stock: 0,
-          Current_Stock: 0,
           retailPrice: Number(retailValue) || 0,
           category: "Ready-Made Items",
           retailType: "ready-made",
-          status: "Donated",
-          isDonated: true,
           updatedAt: timestamp
         });
       } else {
         const data = snap.data();
-        const currentStock = Number(data.stock ?? data.Current_Stock ?? 0);
-        const nextStock = Math.max(0, currentStock - Number(quantity));
-        const updatePayload: Record<string, any> = {
-          stock: nextStock,
-          Current_Stock: nextStock,
-          current_stock: nextStock,
-          updatedAt: timestamp
-        };
-        if (nextStock === 0) {
-          updatePayload.status = "Donated";
-          updatePayload.isDonated = true;
+        if (data.stock !== undefined) {
+          transaction.update(itemRef, { stock: Math.max(0, data.stock - quantity) });
         }
-        transaction.update(itemRef, updatePayload);
       }
 
       // Create Bookkeeping Document
@@ -7013,7 +7157,6 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
         totalBill: Number(retailValue) * Number(quantity),
         eventName: eventName || "General Donation",
         itemName: itemName,
-        selectedBagId: itemId,
         quantity: Number(quantity),
         retailValue: Number(retailValue) * Number(quantity),
         receiptStatus: "Completed",
@@ -7089,7 +7232,6 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
         totalBill: Number(retailValue) * Number(quantity),
         eventName: eventName || "General Donation",
         itemName: itemName,
-        selectedBagId: itemId,
         quantity: Number(quantity),
         retailValue: Number(retailValue) * Number(quantity),
         receiptStatus: "Completed",

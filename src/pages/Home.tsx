@@ -29,7 +29,7 @@ export interface NamesakeSilhouette {
 const NAMESAKE_SILHOUETTES: NamesakeSilhouette[] = [
   {
     id: 'sam-clutch',
-    modelName: 'The Sam Clutch',
+    modelName: 'Sam Clutch',
     category: 'Signature Evening Envelope',
     badge: 'Foundational Heirloom',
     startingPrice: 80,
@@ -42,7 +42,7 @@ const NAMESAKE_SILHOUETTES: NamesakeSilhouette[] = [
   },
   {
     id: 'chelsea',
-    modelName: 'The Chelsea',
+    modelName: 'Chelsea',
     category: 'Flagship Structured Tote',
     badge: 'Patron Favorite',
     startingPrice: 80,
@@ -50,16 +50,16 @@ const NAMESAKE_SILHOUETTES: NamesakeSilhouette[] = [
     description:
       'The quintessential slow-fashion everyday companion. Handcrafted with an ergonomic shoulder drape, balanced ribbing tension, and configurable proportion variations.',
     image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg',
-    fallbackImage: '/chelsea_leopard_bag.jpg',
+    fallbackImage: FALLBACK_BAG_IMAGE,
     variations: [
-      { name: 'Chelsea Regular', price: 80, key: 'regular' },
-      { name: 'Chelsea Mini', price: 60, key: 'mini' },
-      { name: 'Chelsea Double', price: 180, key: 'double' }
+      { name: 'Regular', price: 80, key: 'regular' },
+      { name: 'Mini', price: 60, key: 'mini' },
+      { name: 'Double', price: 180, key: 'double' }
     ]
   },
   {
     id: 'recipe-custom-1789791904605',
-    modelName: 'The Ella Bag',
+    modelName: 'Ella B',
     category: 'Artisan Studio Shoulder Carry',
     badge: 'Artisan Studio',
     startingPrice: 80,
@@ -67,7 +67,7 @@ const NAMESAKE_SILHOUETTES: NamesakeSilhouette[] = [
     description:
       'Handcrafted bespoke crochet shoulder bag featuring artisanal cord structure, seamless base gusset, and customizable handle configurations.',
     image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-    fallbackImage: '/chelsea_leopard_bag.jpg',
+    fallbackImage: FALLBACK_BAG_IMAGE,
     optionsList: ['Inlayed Handle', 'Inlayed Handle with Fringe']
   }
 ];
@@ -91,14 +91,8 @@ function isLiveBagRecipe(r: any): boolean {
 }
 
 function convertRecipeToArchival(r: any): NamesakeSilhouette {
-  const rName = String(r.name || r.modelName || '').trim();
-  const rawPhoto = (r.image && typeof r.image === 'string' && !r.image.includes('logo.svg') && r.image.trim().length > 0)
-    ? r.image
-    : ((r.imageUrl && typeof r.imageUrl === 'string' && !r.imageUrl.includes('logo.svg') && r.imageUrl.trim().length > 0)
-      ? r.imageUrl
-      : (r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos).find((p: any) => typeof p === 'string' && p.startsWith('http') && !p.includes('logo.svg')) : '') || (rName.toLowerCase().includes('chelsea') ? 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg' : 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg')));
-
-  const fallback = rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : FALLBACK_BAG_IMAGE;
+  const rName = String(r.name || r.modelName || '').trim().replace(/^The\s+/i, '');
+  const rawPhoto = r.imageUrl || r.photoUrl || r.image || r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos).find((p: any) => typeof p === 'string' && p.trim().length > 0) : '') || FALLBACK_BAG_IMAGE;
 
   return {
     id: r.id || `silhouette-${rName.toLowerCase().replace(/\s+/g, '-')}`,
@@ -109,7 +103,7 @@ function convertRecipeToArchival(r: any): NamesakeSilhouette {
     specs: r.specs || r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
     description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
     image: String(rawPhoto),
-    fallbackImage: fallback
+    fallbackImage: FALLBACK_BAG_IMAGE
   };
 }
 
@@ -133,6 +127,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     return NAMESAKE_SILHOUETTES;
   });
 
+  const [shippingPrice, setShippingPrice] = useState<number>(13);
+
   useEffect(() => {
     const handleRecipeList = (recipesList: any[]) => {
       if (!Array.isArray(recipesList)) return;
@@ -148,6 +144,10 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     fetch(`/api/public/catalog?_t=${Date.now()}`)
       .then(res => res.json())
       .then(json => {
+        if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
+          const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
+          if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+        }
         const catalogSilhouettes = json?.data?.silhouettes;
         if (Array.isArray(catalogSilhouettes) && catalogSilhouettes.length > 0) {
           const normalized = catalogSilhouettes.map(convertRecipeToArchival);
@@ -175,11 +175,20 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       }
     };
 
+    const handleSettingsUpdated = (e: any) => {
+      if (e?.detail?.standardShippingFee !== undefined) {
+        const fee = Number(e.detail.standardShippingFee);
+        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+      }
+    };
+
     window.addEventListener("hc_recipes_updated", onStorageOrCustomEvent);
     window.addEventListener("storage", onStorageOrCustomEvent);
+    window.addEventListener("hc_settings_updated", handleSettingsUpdated);
     return () => {
       window.removeEventListener("hc_recipes_updated", onStorageOrCustomEvent);
       window.removeEventListener("storage", onStorageOrCustomEvent);
+      window.removeEventListener("hc_settings_updated", handleSettingsUpdated);
     };
   }, []);
 
@@ -187,6 +196,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
   const [socials, setSocials] = useState<{
     instagram: string;
     tiktok?: string;
+    etsy?: string;
     pinterest?: string;
     facebook?: string;
     handle?: string;
@@ -196,8 +206,10 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       if (cached) return JSON.parse(cached);
     } catch (_) {}
     return {
-      instagram: "https://instagram.com/hookandchain",
-      handle: "@hookandchain"
+      instagram: "https://instagram.com/hook_an_chain",
+      tiktok: "https://www.tiktok.com/@hookandchain2",
+      etsy: "https://www.etsy.com/shop/HookandChainStudio",
+      handle: "@hook_an_chain"
     };
   });
 
@@ -236,12 +248,17 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       const cached = localStorage.getItem("hc_hero_showcase");
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (parsed && parsed.imageUrl) return parsed;
+        if (parsed && parsed.imageUrl) {
+          return {
+            ...parsed,
+            title: String(parsed.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "")
+          };
+        }
       }
     } catch (_) {}
     return {
       imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
-      title: "The Sam Clutch in Natural Linen",
+      title: "Sam Clutch in Natural Linen",
       badge: "Heirloom #01",
       fallbackImage: FALLBACK_BAG_IMAGE
     };
@@ -253,9 +270,13 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       .then(res => res.json())
       .then(data => {
         if (data.success && data.data && data.data.imageUrl) {
-          setHeroShowcase(data.data);
+          const cleanHero = {
+            ...data.data,
+            title: String(data.data.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "")
+          };
+          setHeroShowcase(cleanHero);
           try {
-            localStorage.setItem("hc_hero_showcase", JSON.stringify(data.data));
+            localStorage.setItem("hc_hero_showcase", JSON.stringify(cleanHero));
           } catch (_) {}
         }
       })
@@ -264,14 +285,22 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     // 2. Listen for live updates dispatched from StudioSettingsHub or other windows
     const handleHeroUpdated = (e: any) => {
       if (e.detail && e.detail.imageUrl) {
-        setHeroShowcase(e.detail);
+        setHeroShowcase({
+          ...e.detail,
+          title: String(e.detail.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "")
+        });
       }
     };
     const handleStorageUpdate = (e: StorageEvent) => {
       if (e.key === "hc_hero_showcase" && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
-          if (parsed && parsed.imageUrl) setHeroShowcase(parsed);
+          if (parsed && parsed.imageUrl) {
+            setHeroShowcase({
+              ...parsed,
+              title: String(parsed.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "")
+            });
+          }
         } catch (_) {}
       }
     };
@@ -330,7 +359,9 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       "longitude": -96.8087
     },
     "sameAs": [
-      "https://instagram.com/hookandchain"
+      "https://instagram.com/hook_an_chain",
+      "https://www.tiktok.com/@hookandchain2",
+      "https://www.etsy.com/shop/HookandChainStudio"
     ]
   }), []);
 
@@ -412,6 +443,9 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                   <span>Made-To-Order</span>
                 </div>
               </div>
+              <p className="text-xs font-mono text-[#1C1917]/75">
+                ${shippingPrice.toFixed(0)} shipping or Dallas studio pickup
+              </p>
             </div>
 
             {/* Editorial Image Asset Showcase */}
@@ -428,7 +462,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                       const img = e.currentTarget;
                       if (!img.dataset.fallback) {
                         img.dataset.fallback = 'true';
-                        img.src = heroShowcase.fallbackImage || FALLBACK_BAG_IMAGE;
+                        img.src = FALLBACK_BAG_IMAGE;
+                        img.className = 'w-full h-full object-contain p-12 opacity-40 bg-stone-100';
                       }
                     }}
                   />
@@ -574,7 +609,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                         const img = e.currentTarget;
                         if (!img.dataset.fallback) {
                           img.dataset.fallback = 'true';
-                          img.src = silhouette.fallbackImage;
+                          img.src = FALLBACK_BAG_IMAGE;
+                          img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
                         }
                       }}
                     />

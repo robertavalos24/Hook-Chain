@@ -143,13 +143,13 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
 
       if (nameLower.includes("chelsea mini") || (nameLower.includes("chelsea") && hasMiniVar)) bases.add("Chelsea Mini");
       if (nameLower.includes("chelsea double") || (nameLower.includes("chelsea") && hasDoubleVar)) bases.add("Chelsea Double");
-      if (nameLower.includes("chelsea") || nameLower.includes("purse")) bases.add("The Chelsea");
+      if (nameLower.includes("chelsea") || nameLower.includes("purse")) bases.add("Chelsea");
       else if (nameLower.includes("sam clutch") || nameLower.includes("clutch")) bases.add("Sam Clutch");
       else if (nameLower.includes("handle") || nameLower.includes("strap") || nameLower.includes("chain") || r.category === "Handle" || r.category === "Strap") bases.add("Straps & Accessories");
       else if (name) bases.add(name);
     });
 
-    const ordered = ["Sam Clutch", "The Chelsea", "Chelsea Mini", "Chelsea Double", "Straps & Accessories"];
+    const ordered = ["Sam Clutch", "Chelsea", "Chelsea Mini", "Chelsea Double", "Straps & Accessories"];
     const otherBases = Array.from(bases).filter(b => !ordered.includes(b));
     return [...ordered.filter(b => bases.has(b)), ...otherBases];
   }, [canonicalRecipes]);
@@ -163,7 +163,7 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
     if (selectedBase) {
       if (selectedBase === "Sam Clutch") {
         filtered = filtered.filter((r: any) => String(r.name).toLowerCase().includes("clutch"));
-      } else if (selectedBase === "The Chelsea") {
+      } else if (selectedBase === "Chelsea") {
         filtered = filtered.filter((r: any) => {
           const n = String(r.name).toLowerCase();
           return n.includes("chelsea") || n.includes("purse");

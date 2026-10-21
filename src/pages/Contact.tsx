@@ -20,6 +20,8 @@ const FacebookIcon: React.FC<{ size?: number; className?: string }> = ({ size = 
 interface SocialLinks {
   instagram?: string;
   tiktok?: string;
+  tiktokHandle?: string;
+  etsy?: string;
   pinterest?: string;
   facebook?: string;
   handle?: string;
@@ -27,13 +29,16 @@ interface SocialLinks {
 
 export const Contact: React.FC = () => {
   const [socials, setSocials] = useState<SocialLinks>({
-    instagram: 'https://instagram.com/hookandchain',
-    tiktok: '',
+    instagram: 'https://instagram.com/hook_an_chain',
+    tiktok: 'https://www.tiktok.com/@hookandchain2',
+    tiktokHandle: '@hookandchain2',
+    etsy: 'https://www.etsy.com/shop/HookandChainStudio',
     pinterest: '',
     facebook: '',
-    handle: '@hookandchain'
+    handle: '@hook_an_chain'
   });
 
+  const [shippingPrice, setShippingPrice] = useState<number>(13);
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formMessage, setFormMessage] = useState('');
@@ -121,6 +126,23 @@ export const Contact: React.FC = () => {
       })
       .catch(() => {});
 
+    fetch('/api/config/shipping')
+      .then(res => res.json())
+      .then(resData => {
+        if (resData?.success && typeof resData.data?.standardShippingFee === 'number') {
+          setShippingPrice(resData.data.standardShippingFee);
+        }
+      })
+      .catch(() => {});
+
+    const handleSettingsUpdated = (e: any) => {
+      if (e?.detail?.standardShippingFee !== undefined) {
+        const fee = Number(e.detail.standardShippingFee);
+        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+      }
+    };
+    window.addEventListener('hc_settings_updated', handleSettingsUpdated);
+
     return () => {
       document.title = prevTitle;
       createdElements.forEach(el => {
@@ -133,11 +155,33 @@ export const Contact: React.FC = () => {
           element.setAttribute('content', val);
         }
       });
+      window.removeEventListener('hc_settings_updated', handleSettingsUpdated);
     };
   }, []);
 
-  const hasInstagram = Boolean(socials.instagram && socials.instagram.trim().length > 0);
-  const hasTiktok = Boolean(socials.tiktok && socials.tiktok.trim().length > 0);
+  const instagramUrl = (socials.instagram && socials.instagram.trim().length > 0 && socials.instagram.trim() !== 'https://instagram.com/hookandchain')
+    ? socials.instagram.trim()
+    : 'https://instagram.com/hook_an_chain';
+  const instagramHandle = (socials.handle && socials.handle.trim().length > 0 && socials.handle.trim() !== '@hookandchain')
+    ? socials.handle.trim()
+    : '@hook_an_chain';
+  const hasInstagram = Boolean(instagramUrl);
+
+  const tiktokUrl = (
+    socials.tiktok &&
+    socials.tiktok.trim().length > 0 &&
+    socials.tiktok.trim() !== 'https://www.tiktok.com/@hookandchain' &&
+    socials.tiktok.trim() !== 'https://tiktok.com/hookandchain2'
+  )
+    ? socials.tiktok.trim()
+    : 'https://www.tiktok.com/@hookandchain2';
+  const tiktokHandle = (socials.tiktokHandle && socials.tiktokHandle.trim().length > 0)
+    ? socials.tiktokHandle.trim()
+    : '@hookandchain2';
+  const hasTiktok = Boolean(tiktokUrl);
+
+  const etsyUrl = (socials.etsy && socials.etsy.trim().length > 0) ? socials.etsy.trim() : 'https://www.etsy.com/shop/HookandChainStudio';
+  const hasEtsy = Boolean(etsyUrl);
   const hasPinterest = Boolean(socials.pinterest && socials.pinterest.trim().length > 0);
   const hasFacebook = Boolean(socials.facebook && socials.facebook.trim().length > 0);
 
@@ -201,7 +245,7 @@ export const Contact: React.FC = () => {
                 Dallas, Texas 75219
               </p>
               <p className="text-xs text-[#1C1917]/75 font-normal leading-relaxed">
-                Free Dallas studio pickup is available for all custom commissions and ready-made bags upon order completion, or select prompt nationwide insured shipping for $13.
+                ${shippingPrice.toFixed(0)} shipping or Dallas studio pickup is available for all custom commissions and ready-made bags upon order completion.
               </p>
               <div className="flex items-center gap-2 text-xs font-mono text-[#1C1917]/80 pt-2">
                 <Clock size={14} className="text-[#008080]" />
@@ -316,19 +360,19 @@ export const Contact: React.FC = () => {
             <div className="flex flex-wrap gap-4">
               {hasInstagram && (
                 <a
-                  href={socials.instagram}
+                  href={instagramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl border border-[#1C1917]/20 bg-[#FAF8F5] hover:bg-white hover:border-[#008080] text-xs font-medium text-[#1C1917] transition-all min-h-[44px]"
                 >
                   <InstagramIcon size={16} className="text-[#008080]" />
-                  <span>Instagram ({socials.handle || '@hookandchain'})</span>
+                  <span>Instagram ({instagramHandle})</span>
                 </a>
               )}
 
               {hasTiktok && (
                 <a
-                  href={socials.tiktok}
+                  href={tiktokUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl border border-[#1C1917]/20 bg-[#FAF8F5] hover:bg-white hover:border-[#008080] text-xs font-medium text-[#1C1917] transition-all min-h-[44px]"
@@ -336,7 +380,21 @@ export const Contact: React.FC = () => {
                   <svg className="w-4 h-4 fill-current text-[#008080]" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.97v7.54c-.03 2.58-1.14 5.1-3.08 6.78-2.22 1.95-5.36 2.7-8.24 2.05-3.04-.67-5.63-2.84-6.68-5.75-1.17-3.23-.39-7.05 1.98-9.52 2.1-2.23 5.31-3.21 8.35-2.58.01 1.45.01 2.89.01 4.34-1.57-.45-3.32-.23-4.67.66-1.39.91-2.18 2.53-2.02 4.19.14 1.68 1.3 3.16 2.91 3.65 1.69.52 3.61.12 4.89-.99 1.05-.91 1.63-2.28 1.63-3.69V.02z" />
                   </svg>
-                  <span>TikTok</span>
+                  <span>TikTok ({tiktokHandle})</span>
+                </a>
+              )}
+
+              {hasEtsy && (
+                <a
+                  href={etsyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2.5 px-5 py-3 rounded-xl border border-[#1C1917]/20 bg-[#FAF8F5] hover:bg-white hover:border-[#008080] text-xs font-medium text-[#1C1917] transition-all min-h-[44px]"
+                >
+                  <svg className="w-4 h-4 fill-current text-[#008080]" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M8.56 4.75c0-.32.04-.52.58-.56l5.42-.04c.96 0 1.5.81 1.88 2.35l.33 1.25h1.06l-.19-4.79s-1.08.06-1.81.06H5.19L3.5 3.04v1.02l1.29.15c.9.1 1.12.38 1.19 1.23 0 0 .08 2.62.08 6.94 0 4.31-.08 6.92-.08 6.92-.06.81-.29 1.1-1.19 1.21l-1.29.15v1.02l1.69-.02h10.29c.96 0 2.27.06 2.27.06.12-1.29.75-4.96.81-5.4h-1.06l-.65 1.88c-.69 1.83-1.56 2.19-3.23 2.19h-3.6c-1.19 0-1.46-.46-1.46-1.42v-5.73s2.15 0 2.85.06c.73.06 1.17.27 1.35 1.17l.29 1.31h1.08l-.06-3.35.12-3.38H14.1l-.33 1.44c-.19.85-.52 1.02-1.35 1.1-.88.08-2.85.08-2.85.08V4.75z" />
+                  </svg>
+                  <span>Etsy</span>
                 </a>
               )}
 

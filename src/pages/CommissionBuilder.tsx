@@ -72,7 +72,7 @@ export const CHELSEA_BEIGE_MASTER = 'https://res.cloudinary.com/k8ue88kp/image/u
 const BASE_SILHOUETTES: BaseSilhouette[] = [
   {
     id: 'sam-clutch',
-    name: 'The Sam Clutch',
+    name: 'Sam Clutch',
     badge: 'Foundational Heirloom',
     price: 80,
     specs: 'Approx. 9.5" × 5.5" • Inlaid Closure • Rigid Structural Weave',
@@ -121,93 +121,46 @@ const BASE_SILHOUETTES: BaseSilhouette[] = [
   },
   {
     id: 'chelsea',
-    name: 'The Chelsea',
+    name: 'Chelsea',
     badge: 'Patron Favorite',
     price: 80,
     specs: 'Approx. 12" × 10" • Seamless Gusset • Daily Essential Carry',
     description: 'The quintessential slow-fashion everyday companion. Handcrafted with an ergonomic shoulder drape, balanced ribbing tension, and reinforced bottom gusset.',
     image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg',
-    fallbackImage: '/chelsea_leopard_bag.jpg',
+    fallbackImage: FALLBACK_BAG_IMAGE,
     variants: [
       {
-        id: 'var_chelsea',
-        name: 'Chelsea',
+        id: 'var_chelsea_regular',
+        name: 'Regular',
         retailPrice: 80,
         imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg',
         isDefault: true
       },
       {
         id: 'var_chelsea_mini',
-        name: 'Chelsea Mini',
+        name: 'Mini',
         retailPrice: 60,
         imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
         isDefault: false
       },
       {
         id: 'var_chelsea_double',
-        name: 'Chelsea Double',
+        name: 'Double',
         retailPrice: 180,
         imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
         isDefault: false
       }
     ],
     variationPhotos: {
+      'Regular': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg',
       'Chelsea': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg',
+      'Mini': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
       'Chelsea Mini': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
+      'Double': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
       'Chelsea Double': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg'
     },
     galleryImages: [
       'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg'
-    ]
-  },
-  {
-    id: 'chelsea-mini',
-    name: 'Chelsea Mini',
-    badge: 'Petite Shoulder Carry',
-    price: 60,
-    specs: 'Approx. 8" × 7" • Compact Shoulder Drape • Daily Essentials',
-    description: 'A compact, lightweight interpretation of our flagship Chelsea. Perfect for phone, keys, and lip balm with calibrated structure.',
-    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-    fallbackImage: '/chelsea_leopard_bag.jpg',
-    variants: [
-      {
-        id: 'var_chelsea_mini',
-        name: 'Chelsea Mini',
-        retailPrice: 60,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-        isDefault: true
-      }
-    ],
-    variationPhotos: {
-      'Chelsea Mini': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg'
-    },
-    galleryImages: [
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg'
-    ]
-  },
-  {
-    id: 'chelsea-double',
-    name: 'Chelsea Double',
-    badge: 'Oversized Market Carry',
-    price: 180,
-    specs: 'Approx. 14" × 12" • Heavy-Duty Market Carry • Dual-Yarn Architecture',
-    description: 'An expansive, double-capacity market tote crocheted with two strands of premium T-shirt yarn held together for ultra-durable structure.',
-    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
-    fallbackImage: '/chelsea_leopard_bag.jpg',
-    variants: [
-      {
-        id: 'var_chelsea_double',
-        name: 'Chelsea Double',
-        retailPrice: 180,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
-        isDefault: true
-      }
-    ],
-    variationPhotos: {
-      'Chelsea Double': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg'
-    },
-    galleryImages: [
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg'
     ]
   },
   {
@@ -218,7 +171,7 @@ const BASE_SILHOUETTES: BaseSilhouette[] = [
     specs: 'Approx. 11" × 9" • Structured Base • Everyday Shoulder Carry',
     description: 'Handcrafted bespoke crochet shoulder bag featuring artisanal cord structure, seamless base gusset, and customizable handle configurations.',
     image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-    fallbackImage: '/chelsea_leopard_bag.jpg',
+    fallbackImage: FALLBACK_BAG_IMAGE,
     variants: [
       {
         id: 'var_inlayed_handle',
@@ -345,7 +298,7 @@ export const ATELIER_STYLE_COLOR_PHOTOS: Array<{
     colorMatch: (c) => c.includes('greenish-blue'),
     photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1788376568/IMG_2318.jpg'
   },
-  // The Chelsea / Chelsea Purse
+  // Chelsea / Chelsea Purse
   {
     modelMatch: (id, name) => id === 'chelsea' || name.toLowerCase().includes('chelsea'),
     colorMatch: (c) => c === 'blue' || c.includes('denim blue'),
@@ -430,7 +383,7 @@ export function resolveBagColorConfig(
   if (clean.includes('leopard')) {
     const vLower = (variantName || '').toLowerCase();
 
-    // The Chelsea: defaults to specified leopard print bags
+    // Chelsea: defaults to specified leopard print bags
     if (isChelsea) {
       if (vLower.includes('double')) {
         return {
@@ -450,7 +403,7 @@ export function resolveBagColorConfig(
       };
     }
 
-    // The Ella Bag: defaults to specified leopard print bags
+    // Ella B: defaults to specified leopard print bags
     if (isElla) {
       if (vLower.includes('fringe')) {
         return {
@@ -475,7 +428,7 @@ export function resolveBagColorConfig(
       }
     }
 
-    // For The Sam Clutch (and any silhouette without a dedicated leopard bag photo yet):
+    // For Sam Clutch (and any silhouette without a dedicated leopard bag photo yet):
     // "I just dont have one for the clutch just yet."
     // Preserves authentic clutch bag photography rather than overriding with a yarn spool (IMG_2313.jpg).
     return {
@@ -655,6 +608,8 @@ function isLiveBagRecipe(r: any): boolean {
   const n = String(r.name).toLowerCase().trim();
   if (n === "top handle" || n === "braided handle" || n.includes("strap only") || n.includes("handle only")) return false;
   if (n.includes("- test") || n.includes("old") || n.includes("test item")) return false;
+  // Standalone Chelsea Mini and Chelsea Double are selected in Step 2 (Chelsea Variation) after picking Chelsea
+  if (n === "chelsea mini" || n === "the chelsea mini" || n === "chelsea double" || n === "the chelsea double") return false;
   if (r.retailPrice !== undefined && Number(r.retailPrice) <= 5) return false;
 
   return true;
@@ -662,48 +617,65 @@ function isLiveBagRecipe(r: any): boolean {
 
 // Convert a live studio recipe into a BaseSilhouette matching exact recipe list names and specs
 function convertRecipeToSilhouette(r: any): BaseSilhouette {
-  const rName = String(r.name).trim();
+  const rName = String(r.name || r.modelName || '').trim().replace(/^The\s+/i, '');
   const lower = rName.toLowerCase();
   const isSam = lower.includes('clutch') || lower.includes('sam');
   const isChelsea = lower.includes('chelsea');
 
-  let defaultPhoto = FALLBACK_BAG_IMAGE;
-  if (isSam) {
-    defaultPhoto = SAM_BEIGE_MASTER;
-  } else if (isChelsea) {
-    defaultPhoto = CHELSEA_BEIGE_MASTER;
-  }
-
-  let photo = (r.imageUrl && !r.imageUrl.includes('logo.svg'))
-    ? r.imageUrl
-    : (r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos)[0] : '') || defaultPhoto);
-
-  if (isSam && (!photo || photo.includes('logo.svg'))) {
-    photo = SAM_BEIGE_MASTER;
-  } else if (isChelsea && (!photo || photo.includes('IMG_2274_1') || photo.includes('logo.svg'))) {
-    photo = CHELSEA_BEIGE_MASTER;
-  }
+  const photo = r.imageUrl || r.photoUrl || r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos)[0] : '') || FALLBACK_BAG_IMAGE;
 
   let variants: SilhouetteVariant[] | undefined = undefined;
-  if (Array.isArray(r.yarnVariants) && r.yarnVariants.length > 0) {
-    variants = r.yarnVariants.map((v: any) => {
-      const vName = String(v.name || '').trim();
-      const vLower = vName.toLowerCase();
-      let vImg = (v.imageUrl && !v.imageUrl.includes('logo.svg')) ? v.imageUrl : String(photo);
-      if (isSam) {
-        if (vLower.includes('top handle')) {
-          vImg = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789683571/IMG_2393.jpg';
-        } else if (vLower.includes('pouch') || vLower.includes('no handle')) {
-          vImg = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg';
-        } else if (vLower.includes('standard')) {
-          vImg = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265013/IMG_2331.jpg';
-        }
-      } else if (isChelsea && (vLower === 'chelsea' || vLower === 'chelsea regular' || vLower === 'regular')) {
-        vImg = CHELSEA_BEIGE_MASTER;
+  const rawVariants = Array.isArray(r.yarnVariants) && r.yarnVariants.length > 0
+    ? r.yarnVariants
+    : (Array.isArray(r.variants) && r.variants.length > 0 ? r.variants : []);
+
+  if (isChelsea) {
+    const regVar = rawVariants.find((v: any) => {
+      const vn = String(v.name || '').toLowerCase().trim();
+      return vn === 'regular' || vn === 'chelsea' || vn === 'the chelsea' || vn.includes('regular');
+    });
+    const miniVar = rawVariants.find((v: any) => String(v.name || '').toLowerCase().includes('mini'));
+    const doubleVar = rawVariants.find((v: any) => String(v.name || '').toLowerCase().includes('double'));
+
+    variants = [
+      {
+        id: regVar?.id || 'var_chelsea_regular',
+        name: 'Regular',
+        retailPrice: 80,
+        imageUrl: regVar?.imageUrl || String(photo),
+        yarnQuantity: regVar?.yarnQuantity,
+        description: regVar?.description ? String(regVar.description).trim() : undefined,
+        badge: regVar?.badge ? String(regVar.badge).trim() : undefined,
+        isDefault: true
+      },
+      {
+        id: miniVar?.id || 'var_chelsea_mini',
+        name: 'Mini',
+        retailPrice: 60,
+        imageUrl: miniVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
+        yarnQuantity: miniVar?.yarnQuantity,
+        description: miniVar?.description ? String(miniVar.description).trim() : undefined,
+        badge: miniVar?.badge ? String(miniVar.badge).trim() : undefined,
+        isDefault: false
+      },
+      {
+        id: doubleVar?.id || 'var_chelsea_double',
+        name: 'Double',
+        retailPrice: 180,
+        imageUrl: doubleVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
+        yarnQuantity: doubleVar?.yarnQuantity,
+        description: doubleVar?.description ? String(doubleVar.description).trim() : undefined,
+        badge: doubleVar?.badge ? String(doubleVar.badge).trim() : undefined,
+        isDefault: false
       }
+    ];
+  } else if (rawVariants.length > 0) {
+    variants = rawVariants.map((v: any) => {
+      const vName = String(v.name || '').trim().replace(/^The\s+/i, '');
+      const vImg = v.imageUrl || String(photo);
       return {
         id: v.id || `var_${vName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
-        name: vName, // Exact name from recipe list
+        name: vName,
         retailPrice: Number(v.retailPrice) || Number(r.retailPrice) || 80,
         imageUrl: vImg,
         yarnQuantity: v.yarnQuantity,
@@ -716,7 +688,12 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
 
   // Fallback to BASE_SILHOUETTES variants if recipe variants were not defined
   if (!variants || variants.length === 0) {
-    const baseMatch = BASE_SILHOUETTES.find(b => b.id === r.id || b.name.toLowerCase() === lower);
+    const baseMatch = BASE_SILHOUETTES.find(b =>
+      b.id === r.id ||
+      b.name.toLowerCase() === lower ||
+      (isChelsea && b.id === 'chelsea') ||
+      (isSam && b.id === 'sam-clutch')
+    );
     if (baseMatch?.variants) {
       variants = baseMatch.variants;
     }
@@ -754,13 +731,13 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
 
   return {
     id: r.id,
-    name: rName, // Exact name from recipe list (e.g. The Chelsea, The Sam Clutch)
+    name: rName, // Exact name from recipe list (e.g. Chelsea, Sam Clutch)
     badge: r.collection || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
     price: parseFloat(String(r.retailPrice)) || 80,
     specs: r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
     description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
     image: String(photo),
-    fallbackImage: rName.toLowerCase().includes('chelsea') ? '/chelsea_leopard_bag.jpg' : FALLBACK_BAG_IMAGE,
+    fallbackImage: FALLBACK_BAG_IMAGE,
     galleryImages: gallery,
     variants,
     variationPhotos
@@ -770,32 +747,6 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
 function buildSilhouettesFromLiveRecipes(recipes: any[]): BaseSilhouette[] {
   const live = recipes.filter(isLiveBagRecipe);
   const silhouettes = live.map(convertRecipeToSilhouette);
-
-  // Ensure Chelsea Mini (from $60) and Chelsea Double (from $180) are available choices next to Chelsea ($80)
-  const miniModel = BASE_SILHOUETTES.find(s => s.id === 'chelsea-mini');
-  const doubleModel = BASE_SILHOUETTES.find(s => s.id === 'chelsea-double');
-
-  const hasMini = silhouettes.some(s => s.name.toLowerCase().includes('chelsea mini') || s.id === 'chelsea-mini');
-  const hasDouble = silhouettes.some(s => s.name.toLowerCase().includes('chelsea double') || s.id === 'chelsea-double');
-  const chelseaIndex = silhouettes.findIndex(s => s.name.toLowerCase().includes('chelsea') && !s.name.toLowerCase().includes('mini') && !s.name.toLowerCase().includes('double'));
-
-  if (!hasMini && miniModel) {
-    if (chelseaIndex !== -1) {
-      silhouettes.splice(chelseaIndex + 1, 0, miniModel);
-    } else {
-      silhouettes.push(miniModel);
-    }
-  }
-  if (!hasDouble && doubleModel) {
-    const insertIdx = silhouettes.findIndex(s => s.id === 'chelsea-mini' || s.name.toLowerCase().includes('chelsea mini'));
-    if (insertIdx !== -1) {
-      silhouettes.splice(insertIdx + 1, 0, doubleModel);
-    } else if (chelseaIndex !== -1) {
-      silhouettes.splice(chelseaIndex + 1, 0, doubleModel);
-    } else {
-      silhouettes.push(doubleModel);
-    }
-  }
 
   // Ensure Ella B is always available as a custom style in the commission builder
   const ellaModel = BASE_SILHOUETTES.find(s => s.id === 'ella-b' || s.name.toLowerCase().includes('ella'));
@@ -826,6 +777,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     }
     return BASE_SILHOUETTES;
   });
+
+  const [shippingPrice, setShippingPrice] = useState<number>(13);
 
   // Dynamically synchronize live recipes from the atelier recipe list
   useEffect(() => {
@@ -866,6 +819,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     fetch(`/api/public/catalog?_t=${Date.now()}`, { cache: "no-store" })
       .then(res => res.json())
       .then(data => {
+        if (data?.data?.shippingFee !== undefined || data?.data?.shippingPrice !== undefined) {
+          const fee = Number(data.data.shippingFee ?? data.data.shippingPrice);
+          if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+        }
         const adminPrices = data.data?.pricing || data.data?.startingPricing;
         if (data.success && Array.isArray(data.data?.silhouettes) && data.data.silhouettes.length > 0) {
           handleRecipeList(data.data.silhouettes);
@@ -889,7 +846,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               else if (vLow.includes('double')) vp = Number(adminPrices.chelseaDouble) || v.retailPrice;
               else if (vLow.includes('ella') || low.includes('ella')) vp = Number(adminPrices.ellaB) || v.retailPrice;
               else if (vLow.includes('clutch') || vLow === 'standard' || vLow.includes('pouch')) vp = Number(adminPrices.samClutch) || v.retailPrice;
-              else if (vLow.includes('chelsea')) vp = Number(adminPrices.chelsea) || v.retailPrice;
+              else if (vLow.includes('chelsea') || vLow === 'regular') vp = Number(adminPrices.chelsea) || v.retailPrice;
               return { ...v, retailPrice: vp };
             }) : s.variants;
 
@@ -910,11 +867,20 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       }
     };
 
+    const handleSettingsUpdated = (e: any) => {
+      if (e?.detail?.standardShippingFee !== undefined) {
+        const fee = Number(e.detail.standardShippingFee);
+        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+      }
+    };
+
     window.addEventListener("hc_recipes_updated", onStorageOrCustomEvent);
     window.addEventListener("storage", onStorageOrCustomEvent);
+    window.addEventListener("hc_settings_updated", handleSettingsUpdated);
     return () => {
       window.removeEventListener("hc_recipes_updated", onStorageOrCustomEvent);
       window.removeEventListener("storage", onStorageOrCustomEvent);
+      window.removeEventListener("hc_settings_updated", handleSettingsUpdated);
     };
   }, []);
 
@@ -1088,7 +1054,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             if (isTargetRegular) return isCurRegular;
 
             // Universal Chelsea step target (applies to all Chelsea variations)
-            return t === 'chelsea' || t === 'the chelsea' || t.includes('chelsea');
+            return t === 'chelsea' || t.includes('chelsea');
           }
 
           // 3. Custom standalone silhouettes (e.g. Ella B)
@@ -1261,14 +1227,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     }
 
     // 5. Default to primary recipe image (or fallback)
-    const mName = selectedModel.name.toLowerCase();
-    const isSam = selectedModel.id === 'sam-clutch' || mName.includes('clutch') || mName.includes('sam');
-    const isChelsea = selectedModel.id === 'chelsea' || mName.includes('chelsea');
-
     if (!neutralPhoto) {
-      if (isSam) neutralPhoto = SAM_BEIGE_MASTER;
-      else if (isChelsea) neutralPhoto = CHELSEA_BEIGE_MASTER;
-      else neutralPhoto = selectedModel.image || selectedModel.fallbackImage;
+      neutralPhoto = selectedModel.image || selectedModel.fallbackImage;
     }
 
     return {
@@ -1385,7 +1345,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     };
 
     // Primary Meta Tags with Local Dallas Targeting
-    const commissionDesc = 'Design your made-to-order handcrafted crochet bag, bespoke clutch, or tote in Dallas, TX 75219. Handcrafted in 5–7 business days with local Dallas pickup or insured shipping.';
+    const commissionDesc = `Design your made-to-order handcrafted crochet bag, bespoke clutch, or tote in Dallas, TX 75219. Handcrafted in 5–7 business days with $${shippingPrice.toFixed(0)} shipping or Dallas studio pickup.`;
     setMetaTag('name', 'description', commissionDesc);
     setMetaTag(
       'name',
@@ -1623,13 +1583,55 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return { totalSurcharge: sum, selectedBreakdown: breakdown };
   }, [activeSteps, stepSelections]);
 
-  const effectiveBasePrice = (selectedModel.variants && selectedModel.variants.length > 0 && selectedVariant)
+  const localBasePrice = (selectedModel.variants && selectedModel.variants.length > 0 && selectedVariant)
     ? selectedVariant.retailPrice
     : (parseFloat(String(selectedModel.price)) || 80);
 
-  const yarnSurcharge = selectedYarn ? selectedYarn.surcharge : 0;
-  const totalInvestment = effectiveBasePrice + totalSurcharge + yarnSurcharge;
-  const depositAmount = totalInvestment * 0.5;
+  const localYarnSurcharge = selectedYarn ? selectedYarn.surcharge : 0;
+  const localTotalInvestment = localBasePrice + totalSurcharge + localYarnSurcharge;
+  const localDepositAmount = Math.round(localTotalInvestment * 0.5 * 100) / 100;
+
+  const [serverTotals, setServerTotals] = useState<{
+    basePrice: number;
+    yarnSurcharge: number;
+    addonsSurcharge: number;
+    totalPieceInvestment: number;
+    finalOrderTotal: number;
+    depositRequired: number;
+    remainingBalance: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let isCancelled = false;
+    fetch('/api/commission/calculate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: selectedModel.name,
+        baseModel: selectedModel.name,
+        variation: selectedVariant?.name || '',
+        yarnId: selectedYarn?.id || '',
+        selectedColor,
+        yarnSurcharge: localYarnSurcharge,
+        selectedBreakdown
+      })
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!isCancelled && json?.success && json?.data) {
+          setServerTotals(json.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedModel.name, selectedVariant?.name, selectedYarn?.id, selectedColor, localYarnSurcharge, selectedBreakdown]);
+
+  const effectiveBasePrice = serverTotals ? serverTotals.basePrice : localBasePrice;
+  const yarnSurcharge = serverTotals ? serverTotals.yarnSurcharge : localYarnSurcharge;
+  const totalInvestment = serverTotals ? serverTotals.totalPieceInvestment : localTotalInvestment;
+  const depositAmount = serverTotals ? serverTotals.depositRequired : localDepositAmount;
 
   // Memoized angle thumbnails gallery to prevent DOM thrashing when selecting options
   const getAngleDescriptor = (index: number) => {
@@ -1686,7 +1688,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
     const frontImage = (activeColorFilterConfig.type === 'image' && activeColorFilterConfig.src)
       ? activeColorFilterConfig.src
-      : ((variantImageOverride || selectedVariant?.imageUrl) || (selectedModel.name.toLowerCase().includes('chelsea') ? CHELSEA_BEIGE_MASTER : (selectedModel.image || SAM_BEIGE_MASTER)));
+      : ((variantImageOverride || selectedVariant?.imageUrl) || selectedModel.image || selectedModel.fallbackImage);
 
     const handleAngleNav = (direction: 'prev' | 'next') => {
       const nextIdx = direction === 'prev' 
@@ -1875,7 +1877,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   {/* Non-colliding Title and Price Badge */}
                   <div className="flex items-start justify-between gap-3 mb-2">
                     <h3 className="font-serif text-xl sm:text-2xl font-light text-[#1C1917] leading-tight">
-                      {variant.name}
+                      {variant.name}{typeof variant.retailPrice === 'number' && variant.retailPrice > 0 ? ` ($${variant.retailPrice})` : ''}
                     </h3>
                     {typeof variant.retailPrice === 'number' && variant.retailPrice > 0 ? (
                       <span className="font-mono text-sm font-semibold text-[#1C1917] bg-[#FAF8F5] px-2.5 py-1 rounded-lg border border-[#1C1917]/15 shrink-0 whitespace-nowrap">
@@ -2303,6 +2305,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         },
         customSelections: stepSelections,
         customizations: selectedBreakdown,
+        selectedBreakdown,
         customNotes: detailedNotes,
         notes: detailedNotes,
         origin: 'Commission_Builder',
@@ -2397,6 +2400,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         },
         customSelections: stepSelections,
         customizations: selectedBreakdown,
+        selectedBreakdown,
         customNotes: detailedNotes,
         notes: detailedNotes,
         origin: 'Commission_Builder',
@@ -2505,7 +2509,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <p className="text-xs font-serif font-medium text-[#1C1917] truncate">{selectedModel.name}</p>
+                <p className="text-xs font-serif font-medium text-[#1C1917] truncate">
+                  {selectedModel.name}{selectedVariant ? ` — ${selectedVariant.name}` : ''}
+                </p>
                 <span className="text-xs font-mono text-[#1C1917]/75 font-medium whitespace-nowrap">({selectedColor})</span>
               </div>
               <p className="text-xs font-mono text-[#008080] font-bold whitespace-nowrap">
@@ -2612,7 +2618,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         src={optimizeCloudinaryUrl(
                           (activeColorFilterConfig.type === 'image' && activeColorFilterConfig.src)
                             ? activeColorFilterConfig.src
-                            : ((variantImageOverride || selectedVariant?.imageUrl) || (selectedModel.name.toLowerCase().includes('chelsea') ? CHELSEA_BEIGE_MASTER : (selectedModel.image || SAM_BEIGE_MASTER))),
+                            : ((variantImageOverride || selectedVariant?.imageUrl) || selectedModel.image || selectedModel.fallbackImage),
                           'f_auto,q_auto,w_120'
                         )}
                         alt="Front Master Silhouette"
@@ -2668,7 +2674,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             <div className="bg-white p-3.5 rounded-xl border border-[#1C1917]/15 space-y-2 text-xs">
               <div className="flex justify-between items-center font-medium text-[#1C1917]">
                 <span className="text-[#1C1917]/80">Silhouette:</span>
-                <span className="font-semibold text-right truncate pl-2">{selectedModel.name}</span>
+                <span className="font-semibold text-right truncate pl-2">
+                  {selectedModel.name}{selectedVariant ? ` (${selectedVariant.name})` : ''}
+                </span>
               </div>
               <div className="flex justify-between items-center text-[#1C1917]">
                 <span className="text-[#1C1917]/80">Colorway:</span>
@@ -2779,7 +2787,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     className="font-serif text-xl sm:text-2xl font-medium text-[#1C1917] truncate"
                     style={{ color: '#1C1917' }}
                   >
-                    {selectedModel.name}
+                    {selectedModel.name}{selectedVariant ? ` — ${selectedVariant.name}` : ''}
                   </h2>
                   <span className="font-mono text-sm font-semibold text-[#1C1917] shrink-0 whitespace-nowrap" style={{ color: '#1C1917' }}>${totalInvestment.toFixed(2)}</span>
                 </div>
@@ -2805,7 +2813,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   <div className="flex justify-between items-center text-xs gap-2">
                     <span className="text-[#1C1917]/80 font-medium shrink-0">Style:</span>
                     <span className="font-semibold text-[#1C1917] truncate text-right">
-                      {selectedModel.name} {selectedVariant ? `• ${selectedVariant.name}` : ''}
+                      {selectedModel.name} {selectedVariant ? `• ${selectedVariant.name} ($${effectiveBasePrice.toFixed(0)})` : ''}
                     </span>
                   </div>
 
@@ -2911,7 +2919,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <span className="font-mono text-sm font-bold shrink-0 whitespace-nowrap">${depositAmount.toFixed(2)}</span>
                     </div>
                     <p className="text-[11px] text-[#1C1917]/75 font-normal leading-snug">
-                      Pay 50% now to start your bag; the rest is due when it's ready.
+                      Pay 50% now to start your bag; the rest is due when it's ready. ${shippingPrice.toFixed(0)} shipping or Dallas studio pickup.
                     </p>
                   </div>
                 </div>
@@ -2948,21 +2956,21 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             ) : (
               <div className="space-y-6">
                 
-                {/* Step Progress Tracker: Wraps and scrolls on mobile so all 5 steps can be reached and labels are never cut off */}
+                {/* Step Progress Tracker: Wraps on mobile so all steps (including Fiber and Review) can be reached on a phone */}
                 <nav
                   aria-label="Commission Progress"
-                  className="flex flex-wrap items-center gap-x-2 gap-y-2 pb-2.5 border-b border-[#1C1917]/15 text-xs uppercase tracking-[0.12em] text-[#1C1917]/75 font-medium"
+                  className="flex flex-wrap items-center gap-2 sm:gap-2.5 pb-3 border-b border-[#1C1917]/15 text-xs uppercase tracking-[0.12em] text-[#1C1917]/75 font-medium"
                 >
                   {stepList.map((st, idx) => (
                     <React.Fragment key={st.stepIndex}>
-                      {idx > 0 && <span className="hidden sm:inline shrink-0 text-[#1C1917]/30 select-none">&bull;</span>}
+                      {idx > 0 && <span className="hidden md:inline text-[#1C1917]/30 select-none">&bull;</span>}
                       <button
                         type="button"
                         onClick={() => setCurrentStepIndex(st.stepIndex)}
-                        className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg sm:rounded-none sm:px-1 sm:py-1 text-xs transition-all cursor-pointer shrink-0 min-h-[44px] sm:min-h-[44px] whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg sm:rounded-none sm:p-0 sm:pb-0.5 text-xs transition-all cursor-pointer min-h-[40px] sm:min-h-0 ${
                           currentStepIndex === st.stepIndex
                             ? 'bg-[#1C1917] text-white sm:bg-transparent sm:text-[#1C1917] font-bold sm:border-b-2 sm:border-[#1C1917] shadow-2xs sm:shadow-none'
-                            : 'bg-stone-100 sm:bg-transparent text-[#1C1917]/75 hover:text-[#1C1917] hover:bg-stone-200 sm:hover:bg-transparent'
+                            : 'bg-stone-100 sm:bg-transparent text-[#1C1917]/80 hover:text-[#1C1917] hover:bg-stone-200 sm:hover:bg-transparent'
                         }`}
                         aria-current={currentStepIndex === st.stepIndex ? 'step' : undefined}
                       >
@@ -3493,8 +3501,40 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         Review &amp; Details
                       </h2>
                       <p className="text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed mt-2">
-                        Pay 50% now to start your bag; the rest is due when it's ready. (Initial deposit: ${depositAmount.toFixed(2)})
+                        Pay 50% now to start your bag; the rest is due when it's ready. (Initial deposit: ${depositAmount.toFixed(2)}) &bull; ${shippingPrice.toFixed(0)} shipping or Dallas studio pickup.
                       </p>
+                    </div>
+
+                    {/* Order Summary on Checkout Step */}
+                    <div className="bg-white border border-[#1C1917]/15 p-5 sm:p-6 rounded-2xl shadow-2xs space-y-3 text-xs">
+                      <div className="flex items-center justify-between pb-2 border-b border-[#1C1917]/15">
+                        <span className="font-semibold uppercase tracking-[0.2em] text-[#1C1917]/80">Order Summary</span>
+                        <span className="font-mono text-[#008080] font-semibold">Server-Verified Total</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="font-medium text-[#1C1917]">
+                          {selectedModel.name}{selectedVariant ? ` — ${selectedVariant.name}` : ''}
+                        </span>
+                        <span className="font-mono font-semibold text-[#1C1917]">${effectiveBasePrice.toFixed(2)}</span>
+                      </div>
+                      {selectedBreakdown.map((item, idx) => (
+                        <div key={idx} className="flex justify-between items-center text-[#1C1917]/85">
+                          <span>{item.title}: {item.name}</span>
+                          <span className="font-mono font-medium">{item.price > 0 ? `+$${item.price.toFixed(2)}` : 'Included'}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between items-center text-[#1C1917]/85">
+                        <span>Fiber Colorway: {selectedColor}</span>
+                        <span className="font-mono font-medium">{yarnSurcharge > 0 ? `+$${yarnSurcharge.toFixed(2)}` : 'Included'}</span>
+                      </div>
+                      <div className="pt-2 border-t border-[#1C1917]/15 flex justify-between items-baseline">
+                        <span className="font-serif italic text-base text-[#1C1917] font-medium">Checkout Total</span>
+                        <span className="font-mono text-lg font-bold text-[#1C1917]">${totalInvestment.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-[#008080] font-semibold">
+                        <span>50% Deposit Due Today</span>
+                        <span className="font-mono text-sm font-bold">${depositAmount.toFixed(2)}</span>
+                      </div>
                     </div>
 
                     <form onSubmit={handleLivePayment} className="space-y-6 bg-white border border-[#1C1917]/15 p-6 sm:p-8 rounded-2xl shadow-xs">

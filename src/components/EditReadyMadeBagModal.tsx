@@ -50,7 +50,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         baseModel: bag.baseModel || (bag.name?.includes('Chelsea') ? 'Chelsea' : 'Sam Clutch'),
         handleStyle: bag.handleStyle || 'Standard',
         colorway: bag.colorway || bag.color || '',
-        photoUrl: bag.photoUrl || bag.imageUrl || bag.galleryImages?.[0] || '',
+        photoUrl: bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || bag.galleryImages?.[0] || '',
         notes: bag.notes || bag.description || '',
         isPhasedOut: Boolean(bag.isPhasedOut || bag.status === 'phased-out' || bag.status === 'archived')
       });
@@ -158,6 +158,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                     if (!img.dataset.fallback) {
                       img.dataset.fallback = 'true';
                       img.src = FALLBACK_BAG_IMAGE;
+                      img.className = 'w-full h-full object-contain p-3 opacity-40 bg-stone-100';
                     }
                   }}
                 />
@@ -191,7 +192,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               required
               value={formData.name}
               onChange={e => setFormData({ ...formData, name: e.target.value })}
-              placeholder="e.g. The Sam Clutch - Denim Blue"
+              placeholder="e.g. Sam Clutch - Denim Blue"
               className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-serif font-bold text-stone-900 focus:outline-none focus:border-[#008080]"
             />
           </div>
@@ -207,9 +208,9 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 onChange={e => setFormData({ ...formData, baseModel: e.target.value })}
                 className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-medium"
               >
-                <option value="Sam Clutch">The Sam Clutch</option>
-                <option value="Chelsea">The Chelsea</option>
-                <option value="Chelsea Double">The Chelsea Double</option>
+                <option value="Sam Clutch">Sam Clutch</option>
+                <option value="Chelsea">Chelsea</option>
+                <option value="Chelsea Double">Chelsea Double</option>
                 <option value="Custom Silhouette">Custom Silhouette</option>
               </select>
             </div>

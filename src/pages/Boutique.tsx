@@ -21,7 +21,6 @@ import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
-import { resolveReadyMadeRetailPrice } from '../lib/readyMadeCatalog';
 
 export default function Boutique() {
   const navigate = useNavigate();
@@ -65,12 +64,12 @@ export default function Boutique() {
   const [shippingPrice, setShippingPrice] = useState<number>(13);
 
   // Dynamic Socials Profile
-  const [socials, setSocials] = useState<{ instagram?: string; handle?: string }>(() => {
+  const [socials, setSocials] = useState<{ instagram?: string; tiktok?: string; etsy?: string; handle?: string }>(() => {
     try {
       const cached = localStorage.getItem("hc_studio_socials");
       if (cached) return JSON.parse(cached);
     } catch (_) {}
-    return { instagram: "https://instagram.com/hookandchain", handle: "@hookandchain" };
+    return { instagram: "https://instagram.com/hook_an_chain", tiktok: "https://www.tiktok.com/@hookandchain2", etsy: "https://www.etsy.com/shop/HookandChainStudio", handle: "@hook_an_chain" };
   });
 
   useEffect(() => {
@@ -130,7 +129,14 @@ export default function Boutique() {
       .then(json => {
         const publicBags = json?.data?.readyMadeBags;
         if (Array.isArray(publicBags)) {
-          setBags(publicBags.filter((b: any) => !isBagDonated(b)));
+          setBags(
+            publicBags
+              .filter((b: any) => !isBagDonated(b))
+              .map((b: any) => ({
+                ...b,
+                name: String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '')
+              }))
+          );
         }
         if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
           const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
@@ -148,6 +154,14 @@ export default function Boutique() {
 
   useEffect(() => {
     loadBoutiqueCatalog();
+    const handleSettingsUpdated = (e: any) => {
+      if (e?.detail?.standardShippingFee !== undefined) {
+        const fee = Number(e.detail.standardShippingFee);
+        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+      }
+    };
+    window.addEventListener('hc_settings_updated', handleSettingsUpdated);
+    return () => window.removeEventListener('hc_settings_updated', handleSettingsUpdated);
   }, [loadBoutiqueCatalog]);
 
   // Helper to identify donated bags (strictly hidden from public boutique)
@@ -157,7 +171,25 @@ export default function Boutique() {
     return Boolean(bag.isDonated === true || s === 'donated' || s.includes('donat'));
   };
 
-  const getBagPrice = (bag: ReadyMadeBag): number => resolveReadyMadeRetailPrice(bag);
+  // Helper to extract numeric price from admin price fields (supports $105, $110, $113, etc.) - NO hardcoded fallbacks
+  const getBagPrice = (bag: ReadyMadeBag): number => {
+    if (!bag) return 0;
+    const candidates = [
+      (bag as any).retailPrice,
+      bag.price,
+      (bag as any).salePrice,
+      (bag as any).sale_price,
+      (bag as any).retail_price,
+      (bag as any).retailSurcharge
+    ];
+    for (const c of candidates) {
+      if (c !== undefined && c !== null && c !== '') {
+        const num = Number(c);
+        if (!isNaN(num) && num > 0) return num;
+      }
+    }
+    return 0;
+  };
 
   // Helper to extract numeric stock exactly as admin uses
   const getBagStock = (bag: ReadyMadeBag): number => {
@@ -168,7 +200,6 @@ export default function Boutique() {
   // Phased Out, Donated, Archived, Sold, missing price, or quantity 0 means it isn't for sale.
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
     if (!bag) return false;
-    if (bag.isBuyable === false) return false;
     if (isBagDonated(bag)) return false;
     const stock = getBagStock(bag);
     if (stock < 1) return false;
@@ -290,7 +321,7 @@ export default function Boutique() {
     canonicalEl.setAttribute('href', 'https://hookandchain.co/boutique');
 
     // In-Stock Inventory Product Schema (Schema.org ItemList with nested Product elements)
-    const inStockBags = bags.filter((b) => isBagAvailable(b));
+    const inStockBags = bags.filter((b) => getBagStock(b) > 0);
     const primaryImage = inStockBags.find((b) => b.imageUrl)?.imageUrl || 'https://hookandchain.co/ICON.jpg';
     const formattedPrimaryImage = primaryImage.startsWith('http') 
       ? primaryImage 
@@ -770,7 +801,7 @@ export default function Boutique() {
     }
   };
 
-  // Handle Free Atelier Reservation for Local Studio Pickup (Dallas, TX 75219)
+  // Handle Atelier Reservation for Dallas Studio Pickup (Dallas, TX 75219)
   const handleReserveBag = async () => {
     if (!selectedBag) return;
 
@@ -812,12 +843,12 @@ export default function Boutique() {
 
   // Product Schema.org JSON-LD for Search Engine Rich Snippets (Prices & InStock availability)
   const productSchemaJson = useMemo(() => {
-    const inStockBags = bags.filter((b) => isBagAvailable(b));
-    const activeList = inStockBags;
+    const inStockBags = bags.filter((b) => getBagStock(b) > 0);
+    const activeList = inStockBags.length > 0 ? inStockBags : bags;
 
     const items = activeList.map((bag, index) => {
       const bagPrice = getBagPrice(bag);
-      const isAvailable = isBagAvailable(bag);
+      const isAvailable = getBagStock(bag) > 0;
       const bagImage = bag.imageUrl
         ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
         : 'https://hookandchain.co/ICON.jpg';
@@ -924,7 +955,7 @@ export default function Boutique() {
               </p>
               <div className="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 text-xs text-[#1C1917] font-mono font-medium shadow-2xs">
                 <Truck size={13} className="text-[#008080]" />
-                <span>Insured shipping ${shippingPrice.toFixed(0)} · Free Dallas studio pickup · Ships in 1–2 business days.</span>
+                <span>${shippingPrice.toFixed(0)} shipping or Dallas studio pickup · Ships in 1–2 business days.</span>
               </div>
             </div>
 
@@ -1022,7 +1053,7 @@ export default function Boutique() {
                 View Studio Archive
               </Link>
               <Link
-                to="/commission?model=The%20Sam%20Clutch"
+                to="/commission?model=Sam%20Clutch"
                 className="bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1917]/90 transition-all shadow-2xs inline-flex items-center justify-center min-h-[44px]"
               >
                 Commission Bespoke Bag &rarr;
@@ -1036,6 +1067,7 @@ export default function Boutique() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
             {visibleBags.map((bag) => {
               const price = getBagPrice(bag);
+              const stock = getBagStock(bag);
               const isSoldOut = !isBagAvailable(bag);
 
               return (
@@ -1051,7 +1083,10 @@ export default function Boutique() {
                   {/* Bag Image Presentation Container */}
                   <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden">
                     <img
-                      src={optimizeCloudinaryUrl(bag.imageUrl || FALLBACK_BAG_IMAGE, 'f_auto,q_auto,w_800')}
+                      src={optimizeCloudinaryUrl(
+                        (bag as any).photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || FALLBACK_BAG_IMAGE,
+                        'f_auto,q_auto,w_800'
+                      )}
                       alt={bag.name}
                       className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102 ${
                         isSoldOut ? 'filter grayscale-25 opacity-80' : ''
@@ -1063,6 +1098,7 @@ export default function Boutique() {
                         if (!img.dataset.fallback) {
                           img.dataset.fallback = 'true';
                           img.src = FALLBACK_BAG_IMAGE;
+                          img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
                         }
                       }}
                     />
@@ -1157,7 +1193,7 @@ export default function Boutique() {
 
                     <div className="mt-3.5 pt-2.5 border-t border-[#1C1917]/10 flex items-center gap-1.5 text-[11px] font-mono text-[#1C1917]/70">
                       <Truck size={12} className="text-[#008080] shrink-0" />
-                      <span>Insured shipping ${shippingPrice.toFixed(0)} · Free Dallas studio pickup · Ships in 1–2 business days.</span>
+                      <span>${shippingPrice.toFixed(0)} shipping or Dallas studio pickup · Ships in 1–2 business days.</span>
                     </div>
                   </div>
                 </article>
@@ -1180,7 +1216,7 @@ export default function Boutique() {
             </p>
             <div className="mt-6 flex flex-wrap gap-4">
               <Link
-                to="/commission?model=The%20Sam%20Clutch"
+                to="/commission?model=Sam%20Clutch"
                 className="bg-[#1C1917] hover:bg-[#1C1917]/90 text-white px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all shadow-xs"
               >
                 Open Commission Builder &rarr;
@@ -1308,11 +1344,22 @@ export default function Boutique() {
                   {/* Selected Bag Preview */}
                   <div className="flex gap-4 p-3.5 bg-white border border-[#1C1917]/10 rounded-xl">
                     <img
-                      src={optimizeCloudinaryUrl(selectedBag.imageUrl || FALLBACK_BAG_IMAGE, 'f_auto,q_auto,w_300')}
+                      src={optimizeCloudinaryUrl(
+                        (selectedBag as any).photoUrl || selectedBag.imageUrl || (Array.isArray(selectedBag.photos) ? selectedBag.photos[0] : '') || FALLBACK_BAG_IMAGE,
+                        'f_auto,q_auto,w_300'
+                      )}
                       alt={selectedBag.name}
                       loading="lazy"
                       decoding="async"
                       className="w-16 h-20 object-cover rounded-lg bg-stone-100 shrink-0"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (!img.dataset.fallback) {
+                          img.dataset.fallback = 'true';
+                          img.src = FALLBACK_BAG_IMAGE;
+                          img.className = 'w-16 h-20 object-contain p-3 opacity-40 rounded-lg bg-stone-100 shrink-0';
+                        }
+                      }}
                     />
                     <div className="flex-1 flex flex-col justify-between">
                       <div>
@@ -1364,8 +1411,7 @@ export default function Boutique() {
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-medium">Studio Pickup</span>
-                          <span className="text-xs font-mono font-bold text-emerald-800">FREE</span>
+                          <span className="text-xs font-medium">Dallas Studio Pickup</span>
                         </div>
                         <p className="text-xs text-[#1C1917]/80">Dallas Atelier (75219)</p>
                       </button>
@@ -1503,7 +1549,7 @@ export default function Boutique() {
                     <div className="flex justify-between text-[#1C1917]/85 font-medium">
                       <span>Shipping</span>
                       <span className="font-mono">
-                        {deliveryMethod === 'shipping' ? `$${shippingPrice.toFixed(2)}` : 'FREE'}
+                        {deliveryMethod === 'shipping' ? `$${shippingPrice.toFixed(2)}` : '$0.00'}
                       </span>
                     </div>
                     <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1917]">
@@ -1531,7 +1577,7 @@ export default function Boutique() {
                       <span className="font-bold text-[#1C1917]">Total Due</span>
                       <span className="text-xs text-[#1C1917]/50">•</span>
                       <span className="text-xs text-[#008080] font-bold">
-                        {deliveryMethod === 'shipping' ? `$${shippingPrice.toFixed(0)} Insured Shipping` : 'Free Studio Pickup'}
+                        {deliveryMethod === 'shipping' ? `$${shippingPrice.toFixed(0)} Insured Shipping` : 'Dallas Studio Pickup'}
                       </span>
                     </div>
                     <span className="font-mono font-bold text-base text-[#1C1917]">
@@ -1576,7 +1622,7 @@ export default function Boutique() {
                       disabled={isProcessingCheckout || isSquareInitializing || isReserving}
                       className="uppercase tracking-widest text-[#1C1917]/80 hover:text-[#008080] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-40 font-semibold"
                     >
-                      {isReserving ? 'Reserving Heirloom...' : 'Reserve for Studio Pickup (Free)'}
+                      {isReserving ? 'Reserving Heirloom...' : 'Reserve for Studio Pickup'}
                     </button>
                     <div className="flex items-center gap-1.5 text-[#1C1917]/70 uppercase tracking-widest text-xs font-semibold">
                       <ShieldCheck size={13} className="text-[#008080]" />

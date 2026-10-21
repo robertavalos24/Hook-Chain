@@ -18,8 +18,8 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
   const namesakeSilhouettes = [
     {
       id: "clutch",
-      modelName: "The Sam Clutch",
-      title: "The Sam Clutch",
+      modelName: "Sam Clutch",
+      title: "Sam Clutch",
       category: "Signature Evening Envelope",
       badge: "Foundational Heirloom",
       startingPrice: 80,
@@ -31,8 +31,8 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
     },
     {
       id: "chelsea",
-      modelName: "The Chelsea",
-      title: "The Chelsea",
+      modelName: "Chelsea",
+      title: "Chelsea",
       category: "Flagship Structured Tote",
       badge: "Patron Favorite",
       startingPrice: 80,
@@ -40,7 +40,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
       description:
         "The quintessential slow-fashion everyday companion. Handcrafted with an ergonomic shoulder drape, balanced ribbing tension, and configurable proportion variations.",
       image: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg",
-      fallbackImage: "/chelsea_leopard_bag.jpg",
+      fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE,
     },
   ];
 
@@ -90,7 +90,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
             <div className="pt-2 flex flex-wrap gap-3.5">
               <button
                 type="button"
-                onClick={() => handleCommissionClick("clutch", "The Sam Clutch")}
+                onClick={() => handleCommissionClick("clutch", "Sam Clutch")}
                 className="inline-flex items-center justify-center border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#1C1917]/90 transition-all duration-500 cursor-pointer shadow-sm"
               >
                 Begin Your Commission &rarr;

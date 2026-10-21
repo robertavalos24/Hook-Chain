@@ -47,10 +47,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       const cached = localStorage.getItem("hc_hero_showcase");
       if (cached) {
         const p = JSON.parse(cached);
-        if (p?.title) return p.title;
+        if (p?.title) return String(p.title).replace(/^The\s+/i, "");
       }
     } catch (_) {}
-    return "The Sam Clutch in Natural Linen";
+    return "Sam Clutch in Natural Linen";
   });
   const [heroBadge, setHeroBadge] = useState<string>(() => {
     try {
@@ -89,11 +89,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   const [taxRate, setTaxRate] = useState(0.00);
 
   // Social Media & Atelier Handles
-  const [socialInstagram, setSocialInstagram] = useState<string>("https://instagram.com/hookandchain");
-  const [socialTiktok, setSocialTiktok] = useState<string>("");
+  const [socialInstagram, setSocialInstagram] = useState<string>("https://instagram.com/hook_an_chain");
+  const [socialTiktok, setSocialTiktok] = useState<string>("https://www.tiktok.com/@hookandchain2");
+  const [socialEtsy, setSocialEtsy] = useState<string>("https://www.etsy.com/shop/HookandChainStudio");
   const [socialPinterest, setSocialPinterest] = useState<string>("");
   const [socialFacebook, setSocialFacebook] = useState<string>("");
-  const [socialHandle, setSocialHandle] = useState<string>("@hookandchain");
+  const [socialHandle, setSocialHandle] = useState<string>("@hook_an_chain");
 
   // Commission Customizer Steps & Dynamic Ordering Stages
   interface CommissionOptionItem {
@@ -178,9 +179,9 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       body: `Hi {customer_name},\n\nYour package is packed with care and shipped! Here are your shipping details:\n\n• Carrier: {carrier}\n• Tracking Number: {tracking_number}\n• Direct Tracking Link: {tracking_link}\n\nPlease allow 24-48 hours for the postal carrier to scan and update transit progress.\n\nWarmly,\nHook & Chain Studio`
     },
     hc_email_pickup: {
-      description: "Sent for local studio pickup orders when item is ready.",
-      subject: "📍 Hook & Chain - Ready for Local Pickup (#{order_number})",
-      body: `Hi {customer_name},\n\nYour handcrafted item is boxed up and ready for studio pickup!\n\nPickup Address & Hours:\n• Studio: Hook & Chain Handcrafted Studio\n• Reference: Order #{order_number}\n\nPlease reply to this email to coordinate your preferred pickup window.\n\nWarmly,\nHook & Chain Studio`
+      description: "Sent for Dallas studio pickup orders when item is ready.",
+      subject: "📍 Hook & Chain - Ready for Dallas Studio Pickup (#{order_number})",
+      body: `Hi {customer_name},\n\nYour handcrafted item is boxed up and ready for Dallas studio pickup!\n\nPickup Address & Hours:\n• Studio: Hook & Chain Handcrafted Studio\n• Reference: Order #{order_number}\n\nPlease reply to this email to coordinate your preferred pickup window.\n\nWarmly,\nHook & Chain Studio`
     },
     hc_email_review: {
       description: "Follow-up survey and photo request sent after confirmed delivery.",
@@ -318,10 +319,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   // Available Base Bag Models - Dynamically enriched from the Recipe Master List
   const baseBagModels = useMemo(() => {
     const defaultModels = [
-      { id: "Chelsea Regular", name: "The Chelsea (Regular)", price: "$80", desc: "Flagship everyday tote - original silhouette" },
+      { id: "Chelsea Regular", name: "Chelsea (Regular)", price: "$80", desc: "Flagship everyday tote - original silhouette" },
       { id: "Chelsea Mini", name: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder bag for essentials" },
       { id: "Chelsea Double", name: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market tote for heavy duty" },
-      { id: "Sam Clutch", name: "The Sam Clutch", price: "$80", desc: "Handheld evening clutch with top or inlay handle" },
+      { id: "Sam Clutch", name: "Sam Clutch", price: "$80", desc: "Handheld evening clutch with top or inlay handle" },
       { id: "Ella B", name: "Ella B", price: "$80", desc: "Artisan Studio bespoke shoulder silhouette" },
       { id: "Custom Bag", name: "Custom Silhouette", price: "$85+", desc: "Bespoke one-off pattern customized per client request" }
     ];
@@ -350,7 +351,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         m.id.toLowerCase() === r.id.toLowerCase() ||
         m.name.toLowerCase() === rLower ||
         (rLower.includes("clutch") && m.id === "Sam Clutch") ||
-        (rLower === "the chelsea" && m.id === "Chelsea Regular") ||
+        ((rLower === "the chelsea" || rLower === "chelsea") && m.id === "Chelsea Regular") ||
         (rLower.includes("chelsea mini") && m.id === "Chelsea Mini") ||
         (rLower.includes("chelsea double") && m.id === "Chelsea Double")
       );
@@ -388,9 +389,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
           if (resData.success && typeof resData.data?.standardShippingFee === "number") {
             setStandardShippingFee(resData.data.standardShippingFee);
           }
-          if (resData.success && typeof resData.data?.freeShippingThreshold === "number") {
-            setFreeShippingThreshold(resData.data.freeShippingThreshold);
-          }
+          setFreeShippingThreshold(0);
         })
         .catch(() => {});
       const storedCarrier = localStorage.getItem("hc_preferred_carrier");
@@ -482,6 +481,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         if (d.success && d.data) {
           if (d.data.instagram !== undefined) setSocialInstagram(d.data.instagram);
           if (d.data.tiktok !== undefined) setSocialTiktok(d.data.tiktok);
+          if (d.data.etsy !== undefined) setSocialEtsy(d.data.etsy || "https://www.etsy.com/shop/HookandChainStudio");
           if (d.data.pinterest !== undefined) setSocialPinterest(d.data.pinterest);
           if (d.data.facebook !== undefined) setSocialFacebook(d.data.facebook);
           if (d.data.handle !== undefined) setSocialHandle(d.data.handle);
@@ -495,6 +495,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
             const parsed = JSON.parse(cached);
             if (parsed.instagram) setSocialInstagram(parsed.instagram);
             if (parsed.tiktok) setSocialTiktok(parsed.tiktok);
+            if (parsed.etsy) setSocialEtsy(parsed.etsy);
             if (parsed.pinterest) setSocialPinterest(parsed.pinterest);
             if (parsed.facebook) setSocialFacebook(parsed.facebook);
             if (parsed.handle) setSocialHandle(parsed.handle);
@@ -816,46 +817,46 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     const list = [
       {
         id: "sam-clutch-linen",
-        name: "The Sam Clutch — Natural Linen (Top Handle)",
+        name: "Sam Clutch — Natural Linen (Top Handle)",
         category: "Foundational Heirloom",
         badge: "Heirloom #01",
-        title: "The Sam Clutch in Natural Linen",
+        title: "Sam Clutch in Natural Linen",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
         fallback: FALLBACK_BAG_IMAGE
       },
       {
         id: "sam-clutch-sand",
-        name: "The Sam Clutch — Soft Sand (Envelope Pouch)",
+        name: "Sam Clutch — Soft Sand (Envelope Pouch)",
         category: "Signature Evening Envelope",
         badge: "Foundational Heirloom",
-        title: "The Sam Clutch in Soft Sand",
+        title: "Sam Clutch in Soft Sand",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg",
         fallback: FALLBACK_BAG_IMAGE
       },
       {
         id: "chelsea-beige",
-        name: "The Chelsea — Natural Linen Structured Tote",
+        name: "Chelsea — Natural Linen Structured Tote",
         category: "Flagship Structured Tote",
         badge: "Patron Favorite",
-        title: "The Chelsea in Natural Linen",
+        title: "Chelsea in Natural Linen",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg",
-        fallback: "/chelsea_leopard_bag.jpg"
+        fallback: FALLBACK_BAG_IMAGE
       },
       {
         id: "chelsea-leopard",
-        name: "The Chelsea — Leopard Jacquard Edition",
+        name: "Chelsea — Leopard Jacquard Edition",
         category: "Patron Favorite Edition",
         badge: "Studio Showcase",
-        title: "The Chelsea in Leopard Edition",
+        title: "Chelsea in Leopard Edition",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg",
-        fallback: "/chelsea_leopard_bag.jpg"
+        fallback: FALLBACK_BAG_IMAGE
       },
       {
         id: "sam-clutch-minimal",
-        name: "The Sam Clutch — Pure Ribbing (No Handle)",
+        name: "Sam Clutch — Pure Ribbing (No Handle)",
         category: "Handheld Evening Envelope",
         badge: "Artisan Heirloom",
-        title: "The Sam Clutch in Raw Texture",
+        title: "Sam Clutch in Raw Texture",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg",
         fallback: FALLBACK_BAG_IMAGE
       }
@@ -994,6 +995,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       const socialData = {
         instagram: socialInstagram.trim(),
         tiktok: socialTiktok.trim(),
+        etsy: socialEtsy.trim() || "https://www.etsy.com/shop/HookandChainStudio",
         pinterest: socialPinterest.trim(),
         facebook: socialFacebook.trim(),
         handle: socialHandle.trim()
@@ -1024,7 +1026,6 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       }).catch(err => console.warn("Notice: Failed to sync hero photo config to server:", err));
 
       // Shipping & Fulfillment rules (shipping fee saved directly to server / Firestore)
-      localStorage.setItem("hc_free_shipping_threshold", freeShippingThreshold.toString());
       localStorage.setItem("hc_preferred_carrier", preferredCarrier);
       localStorage.setItem("hc_studio_website_url", studioWebsiteUrl);
       localStorage.setItem("hc_auto_send_shipped_email", autoSendShippedEmail.toString());
@@ -1048,11 +1049,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         if ((window as any).__appContext.setMaxCommissionSlots) (window as any).__appContext.setMaxCommissionSlots(maxCommissionSlots);
         if ((window as any).__appContext.setAcceptingCommissions) (window as any).__appContext.setAcceptingCommissions(acceptingCommissions);
         if ((window as any).__appContext.setStandardShippingFee) (window as any).__appContext.setStandardShippingFee(standardShippingFee);
-        if ((window as any).__appContext.setFreeShippingThreshold) (window as any).__appContext.setFreeShippingThreshold(freeShippingThreshold);
+        if ((window as any).__appContext.setFreeShippingThreshold) (window as any).__appContext.setFreeShippingThreshold(0);
       }
 
       window.dispatchEvent(new CustomEvent("hc_default_base_bag_changed", { detail: defaultBaseBag }));
-      window.dispatchEvent(new CustomEvent("hc_settings_updated", { detail: { standardShippingFee, freeShippingThreshold, preferredCarrier, defaultBaseBag } }));
+      window.dispatchEvent(new CustomEvent("hc_settings_updated", { detail: { standardShippingFee, freeShippingThreshold: 0, preferredCarrier, defaultBaseBag } }));
 
       // Save App Version to Backend
       fetch("/api/config/version", {
@@ -1073,7 +1074,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         headers: authHeaders,
         body: JSON.stringify({
           standardShippingFee: Number(standardShippingFee),
-          freeShippingThreshold: Number(freeShippingThreshold)
+          freeShippingThreshold: 0
         })
       }).catch(console.warn);
 
@@ -1153,7 +1154,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         
         if (data.shipping) {
           if (data.shipping.standardShippingFee !== undefined) setStandardShippingFee(Number(data.shipping.standardShippingFee));
-          if (data.shipping.freeShippingThreshold !== undefined) setFreeShippingThreshold(Number(data.shipping.freeShippingThreshold));
+          setFreeShippingThreshold(0);
           if (data.shipping.preferredCarrier) setPreferredCarrier(data.shipping.preferredCarrier);
           if (data.shipping.studioWebsiteUrl) setStudioWebsiteUrl(data.shipping.studioWebsiteUrl);
           if (data.shipping.autoSendShippedEmail !== undefined) setAutoSendShippedEmail(Boolean(data.shipping.autoSendShippedEmail));
@@ -1363,7 +1364,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               type="text" 
                               value={socialInstagram} 
                               onChange={(e) => setSocialInstagram(e.target.value)} 
-                              placeholder="e.g. https://instagram.com/hookandchain or @hookandchain" 
+                              placeholder="e.g. https://instagram.com/hook_an_chain or @hook_an_chain" 
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
                             />
                           </div>
@@ -1380,7 +1381,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             type="text" 
                             value={socialHandle} 
                             onChange={(e) => setSocialHandle(e.target.value)} 
-                            placeholder="e.g. @hookandchain" 
+                            placeholder="e.g. @hook_an_chain" 
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
                           />
                           <p className="text-[10px] text-stone-500 mt-1">
@@ -1396,7 +1397,20 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             type="text" 
                             value={socialTiktok} 
                             onChange={(e) => setSocialTiktok(e.target.value)} 
-                            placeholder="e.g. https://www.tiktok.com/@hookandchain" 
+                            placeholder="e.g. https://www.tiktok.com/@hookandchain2" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-stone-700 uppercase mb-1">
+                            Etsy URL (Optional)
+                          </label>
+                          <input 
+                            type="text" 
+                            value={socialEtsy} 
+                            onChange={(e) => setSocialEtsy(e.target.value)} 
+                            placeholder="e.g. https://www.etsy.com/shop/HookandChainStudio" 
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
                           />
                         </div>
@@ -1508,7 +1522,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           </div>
                           <div className="min-w-0">
                             <h5 className="text-xs font-bold text-stone-900 truncate">
-                              {heroTitle || 'The Sam Clutch in Natural Linen'}
+                              {heroTitle || 'Sam Clutch in Natural Linen'}
                             </h5>
                             <p className="text-[10px] text-stone-500 truncate mt-0.5 font-mono">
                               {heroImageUrl}
@@ -1666,7 +1680,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               type="text"
                               value={heroTitle}
                               onChange={(e) => setHeroTitle(e.target.value)}
-                              placeholder="e.g. The Sam Clutch in Natural Linen"
+                              placeholder="e.g. Sam Clutch in Natural Linen"
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
                             />
                             <p className="text-[10px] text-stone-400 mt-1">Appears in serif italic type over the image.</p>
@@ -2706,7 +2720,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           Shipping & Fulfillment Parameters
                         </h3>
                         <p className="text-xs text-stone-500 mt-0.5">
-                          Configure flat rates, free shipping thresholds, carrier detection, tracking links, and auto-fulfillment rules.
+                          Configure flat rate shipping, carrier detection, tracking links, and Dallas studio pickup rules.
                         </p>
                       </div>
                       <span className="bg-sky-500/10 text-sky-700 text-xs px-2.5 py-1 rounded-full font-bold border border-sky-500/20">
@@ -2733,28 +2747,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             />
                           </div>
                           <p className="text-[11px] text-stone-500 mt-1">
-                            Applied to customer orders when "Shipping" delivery is selected. Enter 0 for free shipping by default.
-                          </p>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                            Free Shipping Minimum Order ($)
-                          </label>
-                          <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">$</span>
-                            <input 
-                              type="number" 
-                              min="0" 
-                              step="5.00" 
-                              value={freeShippingThreshold} 
-                              onChange={(e) => setFreeShippingThreshold(Math.max(0, parseFloat(e.target.value) || 0))} 
-                              placeholder="0.00" 
-                              className="w-full py-2 pl-8 pr-3 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" 
-                            />
-                          </div>
-                          <p className="text-[11px] text-stone-500 mt-1">
-                            Orders exceeding this amount receive automatic free shipping. Enter 0 to disable free shipping.
+                            Applied to customer orders when insured shipping is selected.
                           </p>
                         </div>
                       </div>

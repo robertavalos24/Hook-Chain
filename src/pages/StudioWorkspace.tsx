@@ -37,7 +37,6 @@ import {
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
-import { resolveReadyMadePhoto, resolveReadyMadeRetailPrice } from '../lib/readyMadeCatalog';
 import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
 import { ReadyMadeBuilderModal } from '../ReadyMadeBuilderModal';
 import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
@@ -269,7 +268,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     customerPhone: '',
     deliveryMethod: 'pickup',
     shippingAddress: '',
-    recipeName: 'The Chelsea',
+    recipeName: 'Chelsea',
     variationName: 'Regular',
     yarnMaterialId: '',
     yarnColorName: '',
@@ -794,7 +793,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   const handleOpenManualOrderModal = () => {
     const defaultRecipe = recipes.find(r => r.isProductionReady) || recipes[0];
-    const defaultRecipeName = defaultRecipe?.name || 'The Chelsea';
+    const defaultRecipeName = (defaultRecipe?.name || 'Chelsea').replace(/^The\s+/i, '');
     const defaultVariant = defaultRecipe?.yarnVariants?.[0]?.name || (defaultRecipe?.variationPhotos ? Object.keys(defaultRecipe.variationPhotos)[0] : 'Regular') || 'Regular';
     const defaultPrice = defaultRecipe?.retailPrice || defaultRecipe?.yarnVariants?.[0]?.retailPrice || 80;
 
@@ -1134,7 +1133,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     // 2. Direct Firestore update
     try {
       await updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock);
-      await syncServerEntity('materials', bag.id, { ...bag, ...updates });
+      await syncServerEntity('materials', bag.id, updates);
       await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -1143,7 +1142,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       showToast(willPhaseOut ? `Piece "${bag.name}" moved to Phased Out / Vault Archive.` : `Piece "${bag.name}" reactivated in Atelier Catalog.`);
     } catch (err: any) {
       console.error('Error updating bag phase status:', err);
-      await syncServerEntity('materials', bag.id, { ...bag, ...updates });
+      await syncServerEntity('materials', bag.id, updates);
       showToast(`Piece status updated via server fallback.`);
     }
   };
@@ -1168,7 +1167,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     try {
       await updateFirestoreMaterialStock(bag.id, newStock);
       await updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock);
-      await syncServerEntity('materials', bag.id, { ...bag, ...updates });
+      await syncServerEntity('materials', bag.id, updates);
       await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -1177,7 +1176,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       showToast(`Updated "${bag.name}" stock to ${newStock}.`);
     } catch (err: any) {
       console.error('Error updating bag stock:', err);
-      await syncServerEntity('materials', bag.id, { ...bag, ...updates });
+      await syncServerEntity('materials', bag.id, updates);
       showToast(`Stock updated via fallback.`);
     }
   };
@@ -1191,17 +1190,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       // 1. Direct Firestore updateDoc single source of truth
       await updateFirestoreMaterialStock(id, safeStock);
 
-      // 2. Sync server database
-      const target = materials.find(m => m.id === id);
-      if (target) {
-        await syncServerEntity('materials', id, { ...target, stock: safeStock, Current_Stock: safeStock });
-      }
+      // 2. Sync server database (only stock fields, never overwrite existing image fields)
+      await syncServerEntity('materials', id, { stock: safeStock, Current_Stock: safeStock });
     } catch (err: any) {
       console.error('Failed to update material stock in Firestore:', err);
-      const target = materials.find(m => m.id === id);
-      if (target) {
-        await syncServerEntity('materials', id, { ...target, stock: safeStock, Current_Stock: safeStock });
-      }
+      await syncServerEntity('materials', id, { stock: safeStock, Current_Stock: safeStock });
       showToast(`Stock updated; sync notice: ${err?.message || 'Warning'}`);
     }
   };
@@ -1728,13 +1721,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
     const modelLookup: Record<string, string> = {
       'r1789075804432': 'Sam Clutch',
-      'r1787629928760': 'The Chelsea',
+      'r1787629928760': 'Chelsea',
       'r1787630005249': 'Chelsea Double',
       'r1787639130670': 'Chelsea Mini',
       'recipe-custom-1789791904605': 'Ella B',
-      'r1787629292060': 'The Chelsea',
-      'r1787630717232': 'The Chelsea',
-      'r1787629183219': 'The Chelsea',
+      'r1787629292060': 'Chelsea',
+      'r1787630717232': 'Chelsea',
+      'r1787629183219': 'Chelsea',
       'r1787629226507': 'Chelsea Mini',
       'r1787632058688': 'Sam Clutch',
       'test-bag-123': 'Sam Clutch'
@@ -1747,7 +1740,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (text.includes('sam clutch')) return 'Sam Clutch';
     if (text.includes('chelsea double')) return 'Chelsea Double';
     if (text.includes('chelsea mini')) return 'Chelsea Mini';
-    if (text.includes('chelsea')) return 'The Chelsea';
+    if (text.includes('chelsea')) return 'Chelsea';
     if (text.includes('ella b')) return 'Ella B';
 
     return 'Bespoke Clutch';
@@ -3024,7 +3017,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   filteredReadyMadeBags.map((bag) => {
                     const isPhased = isBagPhasedOut(bag);
                     const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
-                    const photoSrc = resolveReadyMadePhoto(bag) || bag.photoUrl || bag.imageUrl || bag.galleryImages?.[0];
+                    const photoSrc = bag.photoUrl || bag.imageUrl || (Array.isArray((bag as any).photos) ? (bag as any).photos[0] : undefined) || bag.galleryImages?.[0];
 
                     return (
                       <div
@@ -3050,6 +3043,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   if (!img.dataset.fallback) {
                                     img.dataset.fallback = 'true';
                                     img.src = FALLBACK_BAG_IMAGE;
+                                    img.className = 'w-full h-full object-contain p-8 opacity-40 bg-stone-100';
                                   }
                                 }}
                               />
@@ -3135,7 +3129,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       {isDonated ? 'FMV / Retail: ' : 'Retail: '}
                                     </span>
                                     <span className="font-serif font-bold text-lg text-stone-900">
-                                      ${Number(resolveReadyMadeRetailPrice(bag) || donInfo?.amount || 0).toFixed(2)}
+                                      ${Number(bag.retailPrice || bag.price || donInfo?.amount || 0).toFixed(2)}
                                     </span>
                                     {isDonated && (
                                       <span className="block text-[10px] font-mono text-amber-800 font-semibold">

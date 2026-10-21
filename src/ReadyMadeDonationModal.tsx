@@ -47,7 +47,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
   const onHandStock = Number(bag?.stock ?? bag?.Current_Stock ?? 0);
   const isOutOfStock = onHandStock <= 0;
   const maxAvailable = isOutOfStock ? 99 : Math.max(1, onHandStock);
-  const retailUnitPrice = Number(bag?.retailPrice ?? bag?.price ?? bag?.salePrice ?? 110);
+  const retailUnitPrice = Number(bag?.retailPrice ?? bag?.price ?? bag?.salePrice ?? 0);
   const totalDonationValue = retailUnitPrice * quantity;
 
   // Reset form when modal opens or bag changes
