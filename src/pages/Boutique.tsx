@@ -60,8 +60,8 @@ export default function Boutique() {
     }
   });
 
-  // Dynamic Shipping Fee (Synced with Admin Settings via Public Catalog, default fallback 13, no localStorage)
-  const [shippingPrice, setShippingPrice] = useState<number>(13);
+  // Dynamic Shipping Fee (Synced with Admin Settings via Public Catalog, default fallback 0, no localStorage)
+  const [shippingPrice, setShippingPrice] = useState<number>(0);
 
   // Dynamic Socials Profile
   const [socials, setSocials] = useState<{ instagram?: string; tiktok?: string; etsy?: string; handle?: string }>(() => {
@@ -955,7 +955,7 @@ export default function Boutique() {
               </p>
               <div className="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 text-xs text-[#1C1917] font-mono font-medium shadow-2xs">
                 <Truck size={13} className="text-[#008080]" />
-                <span>${shippingPrice.toFixed(0)} shipping or Dallas studio pickup · Ships in 1–2 business days.</span>
+                <span>Free shipping or Dallas studio pickup · Ships in 3–5 business days</span>
               </div>
             </div>
 
@@ -1193,7 +1193,7 @@ export default function Boutique() {
 
                     <div className="mt-3.5 pt-2.5 border-t border-[#1C1917]/10 flex items-center gap-1.5 text-[11px] font-mono text-[#1C1917]/70">
                       <Truck size={12} className="text-[#008080] shrink-0" />
-                      <span>${shippingPrice.toFixed(0)} shipping or Dallas studio pickup · Ships in 1–2 business days.</span>
+                      <span>Free shipping or Dallas studio pickup · Ships in 3–5 business days</span>
                     </div>
                   </div>
                 </article>
@@ -1395,10 +1395,10 @@ export default function Boutique() {
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-medium">Insured Shipping</span>
+                          <span className="text-xs font-medium">Free Shipping</span>
                           <span className="text-xs font-mono font-bold">${shippingPrice.toFixed(2)}</span>
                         </div>
-                        <p className="text-xs text-[#1C1917]/80">Prompt courier delivery</p>
+                        <p className="text-xs text-[#1C1917]/80">Ships in 3–5 business days</p>
                       </button>
 
                       <button
@@ -1577,7 +1577,7 @@ export default function Boutique() {
                       <span className="font-bold text-[#1C1917]">Total Due</span>
                       <span className="text-xs text-[#1C1917]/50">•</span>
                       <span className="text-xs text-[#008080] font-bold">
-                        {deliveryMethod === 'shipping' ? `$${shippingPrice.toFixed(0)} Insured Shipping` : 'Dallas Studio Pickup'}
+                        {deliveryMethod === 'shipping' ? 'Free Shipping' : 'Dallas Studio Pickup'}
                       </span>
                     </div>
                     <span className="font-mono font-bold text-base text-[#1C1917]">

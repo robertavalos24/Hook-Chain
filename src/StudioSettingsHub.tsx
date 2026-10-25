@@ -76,7 +76,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   const [newHandleImage, setNewHandleImage] = useState("");
 
   // Shipping & Fulfillment Parameters
-  const [standardShippingFee, setStandardShippingFee] = useState<number>(13.00);
+  const [standardShippingFee, setStandardShippingFee] = useState<number>(0.00);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState<number>(0.00);
   const [preferredCarrier, setPreferredCarrier] = useState<string>("Auto-Detect");
   const [studioWebsiteUrl, setStudioWebsiteUrl] = useState<string>("https://hookandchain.co");
@@ -2742,7 +2742,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               step="0.50" 
                               value={standardShippingFee} 
                               onChange={(e) => setStandardShippingFee(Math.max(0, parseFloat(e.target.value) || 0))} 
-                              placeholder="13.00" 
+                              placeholder="0.00" 
                               className="w-full py-2 pl-8 pr-3 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" 
                             />
                           </div>

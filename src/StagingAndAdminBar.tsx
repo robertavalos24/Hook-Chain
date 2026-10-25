@@ -67,28 +67,39 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
     hideLockButtons();
     const interval = setInterval(hideLockButtons, 2000);
 
-    // B. Primary: 3-Click Logo Trigger (Strictly header logo element)
-    let logoClicks = 0;
-    let logoTimer: any = null;
-    const handleDocumentClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (!target) return;
-      const logoEl = target.closest('[data-studio-logo="true"], header a[href="/home"], header a[href="/"]');
+    // B. Primary: 3-Click Logo Trigger (Strictly header logo element, pointerup with 1.5s window)
+    const handleDocumentPointerUp = (e: PointerEvent) => {
+      if ((e as any).__hcLogoHandled) return;
+      const target = e.target as HTMLElement | null;
+      if (!target || typeof target.closest !== "function") return;
+      const logoEl = target.closest('[data-studio-logo="true"]');
       if (logoEl) {
-        logoClicks++;
-        clearTimeout(logoTimer);
-        logoTimer = setTimeout(() => {
-          logoClicks = 0;
-        }, 1200);
+        (e as any).__hcLogoHandled = true;
+        const nextCount = ((window as any).__hcLogoTapCount || 0) + 1;
+        (window as any).__hcLogoTapCount = nextCount;
+        if ((window as any).__hcLogoTapTimer) {
+          clearTimeout((window as any).__hcLogoTapTimer);
+          (window as any).__hcLogoTapTimer = null;
+        }
 
-        if (logoClicks >= 3) {
-          logoClicks = 0;
+        if (nextCount >= 3) {
+          (window as any).__hcLogoTapCount = 0;
           if ((window as any).__triggerAdminLogin) {
             (window as any).__triggerAdminLogin();
           } else {
             window.location.hash = "#admin";
           }
+          return;
         }
+
+        (window as any).__hcLogoTapTimer = setTimeout(() => {
+          const finalCount = (window as any).__hcLogoTapCount || 0;
+          (window as any).__hcLogoTapCount = 0;
+          (window as any).__hcLogoTapTimer = null;
+          if (finalCount === 1 && (window as any).__hcNavigate) {
+            (window as any).__hcNavigate("/");
+          }
+        }, 1500);
       }
     };
 
@@ -111,14 +122,14 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
       }
     };
 
-    document.addEventListener("click", handleDocumentClick);
+    document.addEventListener("pointerup", handleDocumentPointerUp, true);
     window.addEventListener("hashchange", handleHashCheck);
 
     handleHashCheck();
 
     return () => {
       clearInterval(interval);
-      document.removeEventListener("click", handleDocumentClick);
+      document.removeEventListener("pointerup", handleDocumentPointerUp, true);
       window.removeEventListener("hashchange", handleHashCheck);
     };
   }, []);

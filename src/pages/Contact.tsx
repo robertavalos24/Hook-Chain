@@ -38,7 +38,7 @@ export const Contact: React.FC = () => {
     handle: '@hook_an_chain'
   });
 
-  const [shippingPrice, setShippingPrice] = useState<number>(13);
+  const [shippingPrice, setShippingPrice] = useState<number>(0);
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formMessage, setFormMessage] = useState('');
@@ -245,7 +245,7 @@ export const Contact: React.FC = () => {
                 Dallas, Texas 75219
               </p>
               <p className="text-xs text-[#1C1917]/75 font-normal leading-relaxed">
-                ${shippingPrice.toFixed(0)} shipping or Dallas studio pickup is available for all custom commissions and ready-made bags upon order completion.
+                Free shipping or Dallas studio pickup · Ships in 3–5 business days
               </p>
               <div className="flex items-center gap-2 text-xs font-mono text-[#1C1917]/80 pt-2">
                 <Clock size={14} className="text-[#008080]" />

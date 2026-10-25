@@ -127,7 +127,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     return NAMESAKE_SILHOUETTES;
   });
 
-  const [shippingPrice, setShippingPrice] = useState<number>(13);
+  const [shippingPrice, setShippingPrice] = useState<number>(0);
 
   useEffect(() => {
     const handleRecipeList = (recipesList: any[]) => {
@@ -444,7 +444,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                 </div>
               </div>
               <p className="text-xs font-mono text-[#1C1917]/75">
-                ${shippingPrice.toFixed(0)} shipping or Dallas studio pickup
+                Free shipping or Dallas studio pickup · Ships in 3–5 business days
               </p>
             </div>
 

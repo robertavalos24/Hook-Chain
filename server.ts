@@ -382,7 +382,7 @@ async function getLiveAdminPricing(): Promise<{ samClutch: number; chelsea: numb
 }
 
 async function getLiveAdminShippingFee(): Promise<number> {
-  let fee = 13;
+  let fee = 0;
   const clientDb = getClientFirestoreInstance();
   if (clientDb) {
     try {
@@ -701,8 +701,8 @@ async function getStoredDatabase() {
   inMemoryStore = {};
   if (!inMemoryStore.appSettings) inMemoryStore.appSettings = {};
   if (!inMemoryStore.appSettings.shipping) inMemoryStore.appSettings.shipping = {};
-  inMemoryStore.appSettings.shipping.standardShippingFee = 13;
-  inMemoryStore.appSettings.standardShippingFee = 13;
+  inMemoryStore.appSettings.shipping.standardShippingFee = 0;
+  inMemoryStore.appSettings.standardShippingFee = 0;
   return inMemoryStore;
 }
 
@@ -1359,7 +1359,7 @@ app.get("/api/public/catalog", async (req, res) => {
 
     const localDb = await getStoredDatabase();
     const appSettings = localDb.appSettings || {};
-    const shippingFee = await getLiveAdminShippingFee();
+    const shippingFee = 0;
     const freeShippingThreshold = 0;
     const makerPhotoUrl = String(appSettings.makerPhotoUrl || appSettings.makerPhoto || "");
     const testimonials = Array.isArray(appSettings.testimonials) ? appSettings.testimonials : [];
@@ -1423,7 +1423,7 @@ app.get("/api/public/catalog", async (req, res) => {
         shippingFee,
         shippingPrice: shippingFee,
         freeShippingThreshold,
-        shippingNotice: `$${shippingFee.toFixed(0)} shipping or Dallas studio pickup · Ships in 1–2 business days.`,
+        shippingNotice: "Free shipping or Dallas studio pickup · Ships in 3–5 business days",
         makerPhotoUrl,
         testimonials,
         socialProfiles
@@ -1809,7 +1809,7 @@ app.post("/api/config/story", requireAdminAuth, async (req, res) => {
 // Shipping Parameters Configuration
 app.get("/api/config/shipping", async (req, res) => {
   try {
-    const standardShippingFee = await getLiveAdminShippingFee();
+    const standardShippingFee = 0;
     const freeShippingThreshold = 0;
     res.json({
       success: true,
@@ -1823,7 +1823,7 @@ app.get("/api/config/shipping", async (req, res) => {
 app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
   try {
     const { standardShippingFee } = req.body || {};
-    const feeNum = typeof standardShippingFee === "number" ? Math.max(0, standardShippingFee) : 13;
+    const feeNum = typeof standardShippingFee === "number" ? Math.max(0, standardShippingFee) : 0;
     const threshNum = 0;
 
     const db = getFirestoreInstance();
@@ -5439,8 +5439,8 @@ app.post('/api/square/create-checkout-link', async (req, res) => {
     const resolvedBagId = bagId || firstItem.bagId || firstItem.id || '';
     const resolvedBagName = bagName || firstItem.name || 'Hook & Chain Handcrafted Bag';
     const resolvedUnitPrice = Number(unitPrice ?? firstItem.unitPrice ?? firstItem.price ?? 80);
-    const adminShippingFee = await getLiveAdminShippingFee();
-    const resolvedShippingFee = deliveryMethod === 'shipping' ? adminShippingFee : 0;
+    const adminShippingFee = 0;
+    const resolvedShippingFee = 0;
     const resolvedAmountInCents = Math.round(resolvedUnitPrice * 100);
 
     const idempotencyKey = `hc_sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -5983,8 +5983,8 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
     addonsSurcharge = Number(commissionOrder.customizations.addonsSurcharge);
   }
 
-  const liveShippingFee = await getLiveAdminShippingFee();
-  const shippingCost = commissionOrder?.fulfillmentType === "shipping" ? liveShippingFee : 0;
+  const liveShippingFee = 0;
+  const shippingCost = 0;
   const totalPieceInvestment = basePrice + yarnSurcharge + addonsSurcharge;
   const finalOrderTotal = totalPieceInvestment + shippingCost;
   const depositRequired = commissionOrder?.payFull
@@ -6324,7 +6324,7 @@ app.post("/api/ready-made/checkout", async (req, res) => {
     }
 
     const isShipping = deliveryMethod !== 'pickup';
-    const verifiedShippingFee = isShipping ? await getLiveAdminShippingFee() : 0;
+    const verifiedShippingFee = 0;
     const verifiedTotalAmount = verifiedBagPrice + verifiedShippingFee;
     const amountInCents = Math.round(verifiedTotalAmount * 100);
     const idempotencyKey = `rm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -6485,7 +6485,7 @@ app.post("/api/ready-made/reserve", async (req, res) => {
     const holdDays = typeof holdDurationDays === "number" && holdDurationDays > 0 ? holdDurationDays : 5;
     const expiresAtDate = new Date(now.getTime() + holdDays * 24 * 60 * 60 * 1000);
     const expiresAt = expiresAtDate.toISOString();
-    const pickupWindow = `Ready within 1–2 business days. Held for ${holdDays} days (until ${expiresAtDate.toLocaleDateString()}).`;
+    const pickupWindow = `Ready within 3–5 business days. Held for ${holdDays} days (until ${expiresAtDate.toLocaleDateString()}).`;
 
     // Atomic Inventory Reservation inside runTransaction
     await runTransaction(db, async (transaction) => {

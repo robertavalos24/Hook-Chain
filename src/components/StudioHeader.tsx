@@ -1,6 +1,84 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X, Sparkles } from 'lucide-react';
+
+const LOGO_TAP_WINDOW_MS = 1500;
+let moduleLogoTapCount = 0;
+let moduleLogoTapTimer: ReturnType<typeof setTimeout> | null = null;
+
+function getLogoTapCount(): number {
+  if (typeof window !== 'undefined' && typeof (window as any).__hcLogoTapCount === 'number') {
+    return (window as any).__hcLogoTapCount;
+  }
+  return moduleLogoTapCount;
+}
+
+function setLogoTapCount(count: number): void {
+  moduleLogoTapCount = count;
+  if (typeof window !== 'undefined') {
+    (window as any).__hcLogoTapCount = count;
+  }
+}
+
+function clearLogoTapTimer(): void {
+  if (moduleLogoTapTimer) {
+    clearTimeout(moduleLogoTapTimer);
+    moduleLogoTapTimer = null;
+  }
+  if (typeof window !== 'undefined' && (window as any).__hcLogoTapTimer) {
+    clearTimeout((window as any).__hcLogoTapTimer);
+    (window as any).__hcLogoTapTimer = null;
+  }
+}
+
+export function handleStudioLogoPointerUp(
+  navigate: (path: string) => void,
+  nativeEvent?: PointerEvent | Event
+): void {
+  if (nativeEvent) {
+    if ((nativeEvent as any).__hcLogoHandled) return;
+    if (
+      'button' in nativeEvent &&
+      (nativeEvent as PointerEvent).pointerType === 'mouse' &&
+      (nativeEvent as PointerEvent).button !== 0
+    ) {
+      return;
+    }
+    (nativeEvent as any).__hcLogoHandled = true;
+  }
+
+  const activeNavigate =
+    (typeof window !== 'undefined' && (window as any).__hcNavigate) || navigate;
+
+  const nextCount = getLogoTapCount() + 1;
+  setLogoTapCount(nextCount);
+  clearLogoTapTimer();
+
+  if (nextCount >= 3) {
+    setLogoTapCount(0);
+    activeNavigate('/admin');
+    return;
+  }
+
+  const timer = setTimeout(() => {
+    const finalCount = getLogoTapCount();
+    setLogoTapCount(0);
+    moduleLogoTapTimer = null;
+    if (typeof window !== 'undefined') {
+      (window as any).__hcLogoTapTimer = null;
+    }
+    if (finalCount === 1) {
+      const nav =
+        (typeof window !== 'undefined' && (window as any).__hcNavigate) || activeNavigate;
+      nav('/');
+    }
+  }, LOGO_TAP_WINDOW_MS);
+
+  moduleLogoTapTimer = timer;
+  if (typeof window !== 'undefined') {
+    (window as any).__hcLogoTapTimer = timer;
+  }
+}
 
 export interface StudioHeaderProps {
   currentPath?: string;
@@ -9,6 +87,7 @@ export interface StudioHeaderProps {
 
 export const StudioHeader: React.FC<StudioHeaderProps> = ({ cartCount = 0 }) => {
   const location = useLocation();
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Close mobile drawer on route transition
@@ -41,7 +120,13 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ cartCount = 0 }) => 
           to="/"
           data-studio-logo="true"
           title="Hook & Chain Studio"
-          className="flex items-center gap-3 group cursor-pointer select-none min-h-[44px] min-w-[44px] items-center"
+          onClick={(e) => {
+            e.preventDefault();
+          }}
+          onPointerUp={(e) => {
+            handleStudioLogoPointerUp(navigate, e.nativeEvent);
+          }}
+          className="flex items-center gap-3 group cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px] items-center"
         >
           <img
             src="/icon.svg"

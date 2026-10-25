@@ -10,6 +10,11 @@
   }
 }
 
+[data-studio-logo="true"],
+[data-studio-logo="true"] * {
+  touch-action: manipulation;
+}
+
 /* Square Web Payments & Tap to Pay Slow-Fashion Artisan Styling */
 .sq-tap-to-pay-button {
   background-color: #1C1917;

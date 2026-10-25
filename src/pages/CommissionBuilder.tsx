@@ -778,7 +778,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return BASE_SILHOUETTES;
   });
 
-  const [shippingPrice, setShippingPrice] = useState<number>(13);
+  const [shippingPrice, setShippingPrice] = useState<number>(0);
 
   // Dynamically synchronize live recipes from the atelier recipe list
   useEffect(() => {
@@ -1345,7 +1345,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     };
 
     // Primary Meta Tags with Local Dallas Targeting
-    const commissionDesc = `Design your made-to-order handcrafted crochet bag, bespoke clutch, or tote in Dallas, TX 75219. Handcrafted in 5–7 business days with $${shippingPrice.toFixed(0)} shipping or Dallas studio pickup.`;
+    const commissionDesc = `Design your made-to-order handcrafted crochet bag, bespoke clutch, or tote in Dallas, TX 75219. Handcrafted in 5–7 business days with Free shipping or Dallas studio pickup · Ships in 3–5 business days.`;
     setMetaTag('name', 'description', commissionDesc);
     setMetaTag(
       'name',
@@ -2919,7 +2919,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <span className="font-mono text-sm font-bold shrink-0 whitespace-nowrap">${depositAmount.toFixed(2)}</span>
                     </div>
                     <p className="text-[11px] text-[#1C1917]/75 font-normal leading-snug">
-                      Pay 50% now to start your bag; the rest is due when it's ready. ${shippingPrice.toFixed(0)} shipping or Dallas studio pickup.
+                      Pay 50% now to start your bag; the rest is due when it's ready. Free shipping or Dallas studio pickup · Ships in 3–5 business days
                     </p>
                   </div>
                 </div>
@@ -3501,7 +3501,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         Review &amp; Details
                       </h2>
                       <p className="text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed mt-2">
-                        Pay 50% now to start your bag; the rest is due when it's ready. (Initial deposit: ${depositAmount.toFixed(2)}) &bull; ${shippingPrice.toFixed(0)} shipping or Dallas studio pickup.
+                        Pay 50% now to start your bag; the rest is due when it's ready. (Initial deposit: ${depositAmount.toFixed(2)}) &bull; Free shipping or Dallas studio pickup · Ships in 3–5 business days
                       </p>
                     </div>
 

@@ -11,11 +11,14 @@ import Contact from './pages/Contact';
 import PosRegisterPage from './pages/PosRegisterPage';
 import NotFound from './pages/NotFound';
 
+import { handleStudioLogoPointerUp } from './components/StudioHeader';
+
 function GlobalNavigationHandler() {
   const navigate = useNavigate();
-  const location = useLocation();
 
   useEffect(() => {
+    (window as any).__hcNavigate = navigate;
+
     // 1. Hash change detection for #admin or #admin/*
     const checkHash = () => {
       if (typeof window !== 'undefined' && window.location.hash.startsWith('#admin')) {
@@ -30,37 +33,32 @@ function GlobalNavigationHandler() {
       navigate('/admin');
     };
 
-    // 3. Document 3-click logo gesture detector
-    let logoClicks = 0;
-    let clickTimeout: any = null;
+    // 3. Document 3-click/tap logo gesture detector (pointerup + 1.5s window)
+    const isHeaderLogoTarget = (target: HTMLElement | null): boolean => {
+      if (!target || typeof target.closest !== 'function') return false;
+      return Boolean(target.closest('header [data-studio-logo="true"], [data-studio-logo="true"]'));
+    };
 
-    const handleDocumentClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (!target) return;
-
-      const isLogo =
-        Boolean(target.closest('[data-studio-logo="true"]')) ||
-        Boolean(target.closest('header a[href="/home"]')) ||
-        Boolean(target.closest('header a[href="/"]'));
-
-      if (isLogo) {
-        logoClicks++;
-        if (clickTimeout) clearTimeout(clickTimeout);
-        clickTimeout = setTimeout(() => {
-          logoClicks = 0;
-        }, 1200);
-
-        if (logoClicks >= 3) {
-          logoClicks = 0;
-          navigate('/admin');
-        }
+    const handleDocumentPointerUp = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (isHeaderLogoTarget(target)) {
+        handleStudioLogoPointerUp(navigate, e);
       }
     };
 
+    const handleDocumentClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (isHeaderLogoTarget(target)) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('pointerup', handleDocumentPointerUp, true);
     document.addEventListener('click', handleDocumentClick, true);
 
     return () => {
       window.removeEventListener('hashchange', checkHash);
+      document.removeEventListener('pointerup', handleDocumentPointerUp, true);
       document.removeEventListener('click', handleDocumentClick, true);
       delete (window as any).__triggerAdminLogin;
     };

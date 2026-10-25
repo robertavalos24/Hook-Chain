@@ -214,7 +214,7 @@ function generateReceiptHtml(order: OrderRecord): string {
               <div style="background-color: #FAF8F5; border-left: 3px solid #008080; padding: 14px 16px; border-radius: 0 8px 8px 0;">
                 <div style="font-family: 'Playfair Display', Georgia, serif; font-size: 14px; font-weight: 600; color: #1C1917; margin-bottom: 4px;">Production Timeline &amp; Turnaround</div>
                 <div style="font-size: 12px; color: #57534E; line-height: 1.6;">
-                  For bespoke and made-to-order commissions, we uphold a deliberate <strong>~5–7 business days production turnaround</strong> from initial stitch casting to final tension calibration and blocking. Ready-made pieces ship or prepare for Dallas studio pickup within 1–2 business days.
+                  For bespoke and made-to-order commissions, we uphold a deliberate <strong>~5–7 business days production turnaround</strong> from initial stitch casting to final tension calibration and blocking. Ready-made pieces include free shipping or Dallas studio pickup and ship within 3–5 business days.
                 </div>
               </div>
             </td>

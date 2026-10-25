@@ -244,7 +244,7 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
                   Production Timeline &amp; Turnaround
                 </div>
                 <div style="font-size: 12px; color: #57534E; line-height: 1.6;">
-                  For bespoke and made-to-order commissions, we uphold a deliberate <strong>~5–7 business days production turnaround</strong> from initial stitch casting to final tension calibration and blocking. Ready-made pieces ship or become ready for Dallas studio pickup within 1–2 business days.
+                  For bespoke and made-to-order commissions, we uphold a deliberate <strong>~5–7 business days production turnaround</strong> from initial stitch casting to final tension calibration and blocking. Ready-made pieces include free shipping or Dallas studio pickup and ship within 3–5 business days.
                 </div>
               </div>
             </td>
@@ -315,7 +315,7 @@ Piece: ${String(order.bagName || order.recipeName || 'Handcrafted Artisan Bag').
 Colorway: ${order.yarnColorName || order.yarnColor || 'Bespoke Palette'}
 
 PRODUCTION TIMELINE:
-For bespoke and made-to-order commissions, we uphold a deliberate ~5–7 business days production turnaround. Ready-made pieces ship or prepare for studio pickup within 1–2 business days.
+For bespoke and made-to-order commissions, we uphold a deliberate ~5–7 business days production turnaround. Ready-made pieces include free shipping or Dallas studio pickup and ship within 3–5 business days.
 
 FIBER & CARE GUIDELINES:
 To ensure the longevity of your handcrafted piece, we recommend gentle spot-cleaning, air-drying flat, and manual re-shaping.

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 
 export default function Policies() {
-  const [shippingPrice, setShippingPrice] = useState<number>(13);
+  const [shippingPrice, setShippingPrice] = useState<number>(0);
 
   useEffect(() => {
     fetch('/api/config/shipping')
@@ -247,7 +247,7 @@ export default function Policies() {
               2. Production Queues &amp; Atelier Timelines
             </h3>
             <p>
-              Production lead times begin once your non-refundable deposit or full checkout has cleared. Standard production takes <strong>5–7 business days, depending on when our T-shirt yarn is delivered</strong>. Ready-made boutique pieces dispatch within <strong>1&ndash;2 business days</strong>.
+              Production lead times begin once your non-refundable deposit or full checkout has cleared. Standard production takes <strong>5–7 business days, depending on when our T-shirt yarn is delivered</strong>. Ready-made boutique pieces dispatch within <strong>3&ndash;5 business days</strong>.
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
@@ -261,10 +261,10 @@ export default function Policies() {
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
-              4. Nationwide Insured Shipping &amp; Dallas Studio Pickup Protocol
+              4. Free Shipping &amp; Dallas Studio Pickup Protocol
             </h3>
             <p>
-              Patrons may select between <strong>${shippingPrice.toFixed(0)} Insured Shipping</strong> nationwide (with prompt courier tracking) or Dallas studio pickup in Dallas, TX (75219). Patrons selecting Dallas studio pickup will receive an email confirmation when their order has been packaged. Items are held for a maximum of <strong>14 calendar days</strong> unless an extended courtesy hold is agreed upon in writing.
+              <strong>Free shipping or Dallas studio pickup · Ships in 3–5 business days.</strong> Patrons may select between <strong>Free Shipping</strong> nationwide (with prompt courier tracking) or Dallas studio pickup in Dallas, TX (75219). Patrons selecting Dallas studio pickup will receive an email confirmation when their order has been packaged. Items are held for a maximum of <strong>14 calendar days</strong> unless an extended courtesy hold is agreed upon in writing.
             </p>
           </div>
         </article>
