@@ -11,6 +11,14 @@ import {
 import { subscribeToWaitlists, WaitlistRecord } from "./lib/firebase";
 import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl, validateDirectImageUrl } from "./utils/cloudinary";
 import { FALLBACK_BAG_IMAGE, DEFAULT_SAM_CLUTCH_IMAGE } from "./constants/images";
+import {
+  PriceBuilderConfig,
+  PriceBuilderBagStyle,
+  PriceBuilderAddOn,
+  DEFAULT_PRICE_BUILDER_CONFIG,
+  normalizePriceBuilderConfig,
+} from "./lib/priceBuilder";
+import { getAdminAuthHeaders } from "./components/OrderPaymentActions";
 
 export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [activeTab, setActiveTab] = useState("general");
@@ -30,6 +38,52 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
   // Default Base Bag Selection ("Chelsea Regular", "Chelsea Mini", "Chelsea Double", "Sam Clutch", "Custom Bag")
   const [defaultBaseBag, setDefaultBaseBag] = useState<string>("Chelsea Regular");
+
+  // Custom-Item Price Builder Settings (Saved in Firestore settings/priceBuilder)
+  const [priceBuilderConfig, setPriceBuilderConfig] = useState<PriceBuilderConfig>(
+    DEFAULT_PRICE_BUILDER_CONFIG
+  );
+  const [newBuilderStyleName, setNewBuilderStyleName] = useState<string>("");
+  const [newBuilderStylePrice, setNewBuilderStylePrice] = useState<string>("");
+  const [newBuilderAddOnName, setNewBuilderAddOnName] = useState<string>("");
+  const [newBuilderAddOnPrice, setNewBuilderAddOnPrice] = useState<string>("");
+  const [newBuilderAddOnType, setNewBuilderAddOnType] = useState<"flat" | "percent">("flat");
+  const [isSavingPriceBuilder, setIsSavingPriceBuilder] = useState<boolean>(false);
+
+  useEffect(() => {
+    fetch("/api/config/price-builder")
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.data) {
+          setPriceBuilderConfig(normalizePriceBuilderConfig(res.data));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSavePriceBuilderConfig = async (cfgToSave?: PriceBuilderConfig) => {
+    const payload = cfgToSave || priceBuilderConfig;
+    setIsSavingPriceBuilder(true);
+    try {
+      const res = await fetch("/api/config/price-builder", {
+        method: "POST",
+        headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data?.data) {
+        setPriceBuilderConfig(data.data);
+        setToast("✓ Custom-Item Pricing & Add-Ons saved to Firestore!");
+      } else {
+        setToast("Error saving pricing settings: " + (data?.error || "Unknown error"));
+      }
+    } catch (err: any) {
+      setToast("Error saving pricing settings: " + (err.message || "Network error"));
+    } finally {
+      setIsSavingPriceBuilder(false);
+      setTimeout(() => setToast(null), 3000);
+    }
+  };
 
   // Storefront First Photo & Hero Lookbook State
   const [heroImageUrl, setHeroImageUrl] = useState<string>(() => {
@@ -1119,6 +1173,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         })
       }).catch(console.warn);
 
+      fetch("/api/config/price-builder", {
+        method: "POST",
+        headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(priceBuilderConfig)
+      }).catch(console.warn);
+
       setIsSaving(false);
       setToast("All settings & fulfillment rules saved successfully!");
       setTimeout(() => setToast(null), 3000);
@@ -1215,6 +1275,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
   const tabs = [
     { id: "general", label: "General", icon: <Settings size={16} /> },
+    { id: "price_builder", label: "Pricing & Add-Ons", icon: <Layers size={16} /> },
     { id: "hero", label: "Storefront First Photo", icon: <Eye size={16} /> },
     { id: "story", label: "Our Story & Reviews", icon: <Heart size={16} /> },
     { id: "commission_steps", label: "Commission Steps", icon: <Sliders size={16} /> },
@@ -1313,6 +1374,363 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
             <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="max-w-3xl mx-auto space-y-6">
                 
+                {/* 0. PRICING & ADD-ONS TAB (Saved in Firestore settings/priceBuilder) */}
+                {activeTab === "price_builder" && (
+                  <div className="space-y-6 animate-fadeIn" data-testid="settings-pricing-section">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-lg font-black text-stone-900">
+                          Pricing Settings (Bag Styles, Add-Ons & Studio Fees)
+                        </h3>
+                        <p className="text-xs text-stone-500">
+                          Saved directly to Firestore (<code className="font-mono">settings/priceBuilder</code>). Powers the Custom-Item Price Builder & Quotes.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isSavingPriceBuilder}
+                        onClick={() => handleSavePriceBuilderConfig()}
+                        data-testid="save-pricing-settings-btn"
+                        className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-400 text-xs font-bold uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                      >
+                        <Check size={14} />
+                        <span>{isSavingPriceBuilder ? "Saving..." : "Save Pricing Settings"}</span>
+                      </button>
+                    </div>
+
+                    {/* 1. Base Price for Each Bag Style */}
+                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
+                      <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                        <div>
+                          <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                            1. Bag Style Base Prices
+                          </h4>
+                          <p className="text-xs text-stone-500">
+                            Sam Clutch ($80), Ella B ($80), Chelsea, Chelsea Double, and catalog styles.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {priceBuilderConfig.bagStyles.map((style, idx) => (
+                          <div
+                            key={style.id}
+                            className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-lg bg-stone-50 border border-stone-200"
+                          >
+                            <input
+                              type="text"
+                              value={style.name}
+                              onChange={(e) => {
+                                const updated = [...priceBuilderConfig.bagStyles];
+                                updated[idx] = { ...style, name: e.target.value };
+                                setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
+                              }}
+                              className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-semibold text-stone-900"
+                              placeholder="Style Name"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-mono text-stone-500">$</span>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={style.basePrice !== null && style.basePrice !== undefined ? style.basePrice : ""}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const parsed = raw.trim() === "" ? null : Number(raw);
+                                  const updated = [...priceBuilderConfig.bagStyles];
+                                  updated[idx] = {
+                                    ...style,
+                                    basePrice: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                                  };
+                                  setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
+                                }}
+                                placeholder="Blank"
+                                className="w-28 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = priceBuilderConfig.bagStyles.filter((_, i) => i !== idx);
+                                setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
+                              }}
+                              className="p-2 text-stone-400 hover:text-red-600 rounded-lg"
+                              title="Remove style"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Add New Bag Style */}
+                      <div className="pt-2 border-t border-stone-100 flex flex-wrap sm:flex-nowrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={newBuilderStyleName}
+                          onChange={(e) => setNewBuilderStyleName(e.target.value)}
+                          placeholder="New bag style name (e.g., Mini Tote)"
+                          data-testid="new-bag-style-name"
+                          className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={newBuilderStylePrice}
+                          onChange={(e) => setNewBuilderStylePrice(e.target.value)}
+                          placeholder="Base price ($)"
+                          data-testid="new-bag-style-price"
+                          className="w-32 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!newBuilderStyleName.trim()) return;
+                            const parsedPrice =
+                              newBuilderStylePrice.trim() === ""
+                                ? null
+                                : Number(newBuilderStylePrice);
+                            const newStyle: PriceBuilderBagStyle = {
+                              id: `style_${newBuilderStyleName
+                                .toLowerCase()
+                                .replace(/[^a-z0-9]+/g, "_")}_${Date.now()}`,
+                              name: newBuilderStyleName.trim(),
+                              basePrice:
+                                parsedPrice !== null && Number.isFinite(parsedPrice)
+                                  ? parsedPrice
+                                  : null,
+                            };
+                            setPriceBuilderConfig({
+                              ...priceBuilderConfig,
+                              bagStyles: [...priceBuilderConfig.bagStyles, newStyle],
+                            });
+                            setNewBuilderStyleName("");
+                            setNewBuilderStylePrice("");
+                          }}
+                          data-testid="add-bag-style-btn"
+                          className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus size={14} />
+                          <span>Add Style</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 2. Editable Add-Ons List */}
+                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
+                      <div className="border-b border-stone-100 pb-3">
+                        <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                          2. Custom Add-Ons List
+                        </h4>
+                        <p className="text-xs text-stone-500">
+                          Each add-on has a name, a price (leave blank if not set yet), and whether it is a flat $ amount or % of the base price.
+                        </p>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {priceBuilderConfig.addOns.map((addon, idx) => (
+                          <div
+                            key={addon.id}
+                            className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-lg bg-stone-50 border border-stone-200"
+                          >
+                            <input
+                              type="text"
+                              value={addon.name}
+                              onChange={(e) => {
+                                const updated = [...priceBuilderConfig.addOns];
+                                updated[idx] = { ...addon, name: e.target.value };
+                                setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
+                              }}
+                              className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-stone-900"
+                              placeholder="Add-on name"
+                            />
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={addon.price !== null && addon.price !== undefined ? addon.price : ""}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const parsed = raw.trim() === "" ? null : Number(raw);
+                                const updated = [...priceBuilderConfig.addOns];
+                                updated[idx] = {
+                                  ...addon,
+                                  price: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                                };
+                                setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
+                              }}
+                              placeholder="Blank"
+                              className="w-28 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
+                            />
+                            <select
+                              value={addon.type}
+                              onChange={(e) => {
+                                const updated = [...priceBuilderConfig.addOns];
+                                updated[idx] = {
+                                  ...addon,
+                                  type: e.target.value === "percent" ? "percent" : "flat",
+                                };
+                                setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
+                              }}
+                              className="px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-semibold text-stone-700"
+                            >
+                              <option value="flat">Flat ($)</option>
+                              <option value="percent">% of Base</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = priceBuilderConfig.addOns.filter((_, i) => i !== idx);
+                                setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
+                              }}
+                              className="p-2 text-stone-400 hover:text-red-600 rounded-lg"
+                              title="Remove add-on"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Add New Add-On */}
+                      <div className="pt-2 border-t border-stone-100 flex flex-wrap sm:flex-nowrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={newBuilderAddOnName}
+                          onChange={(e) => setNewBuilderAddOnName(e.target.value)}
+                          placeholder="New add-on name (e.g., tassel charm)"
+                          data-testid="new-addon-name"
+                          className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
+                        />
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={newBuilderAddOnPrice}
+                          onChange={(e) => setNewBuilderAddOnPrice(e.target.value)}
+                          placeholder="Price (or blank)"
+                          data-testid="new-addon-price"
+                          className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                        />
+                        <select
+                          value={newBuilderAddOnType}
+                          onChange={(e) =>
+                            setNewBuilderAddOnType(
+                              e.target.value === "percent" ? "percent" : "flat"
+                            )
+                          }
+                          className="px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-semibold"
+                        >
+                          <option value="flat">Flat ($)</option>
+                          <option value="percent">% of Base</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!newBuilderAddOnName.trim()) return;
+                            const parsed =
+                              newBuilderAddOnPrice.trim() === ""
+                                ? null
+                                : Number(newBuilderAddOnPrice);
+                            const newAddOn: PriceBuilderAddOn = {
+                              id: `addon_${newBuilderAddOnName
+                                .toLowerCase()
+                                .replace(/[^a-z0-9]+/g, "_")}_${Date.now()}`,
+                              name: newBuilderAddOnName.trim(),
+                              price:
+                                parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                              type: newBuilderAddOnType,
+                            };
+                            setPriceBuilderConfig({
+                              ...priceBuilderConfig,
+                              addOns: [...priceBuilderConfig.addOns, newAddOn],
+                            });
+                            setNewBuilderAddOnName("");
+                            setNewBuilderAddOnPrice("");
+                          }}
+                          data-testid="add-addon-btn"
+                          className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus size={14} />
+                          <span>Add Add-On</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3. Optional Rush Fee & Custom-Design Fee */}
+                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
+                      <div className="border-b border-stone-100 pb-3">
+                        <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                          3. Optional Studio Service Fees
+                        </h4>
+                        <p className="text-xs text-stone-500">
+                          Optional Rush Fee and Custom-Design Fee available to toggle in the Price Builder. Leave blank if not set.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                            Rush Fee ($)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={
+                              priceBuilderConfig.rushFee !== null &&
+                              priceBuilderConfig.rushFee !== undefined
+                                ? priceBuilderConfig.rushFee
+                                : ""
+                            }
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed = raw.trim() === "" ? null : Number(raw);
+                              setPriceBuilderConfig({
+                                ...priceBuilderConfig,
+                                rushFee:
+                                  parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                              });
+                            }}
+                            placeholder="Blank (not set)"
+                            data-testid="settings-rush-fee-input"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                            Custom-Design Fee ($)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={
+                              priceBuilderConfig.customDesignFee !== null &&
+                              priceBuilderConfig.customDesignFee !== undefined
+                                ? priceBuilderConfig.customDesignFee
+                                : ""
+                            }
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed = raw.trim() === "" ? null : Number(raw);
+                              setPriceBuilderConfig({
+                                ...priceBuilderConfig,
+                                customDesignFee:
+                                  parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                              });
+                            }}
+                            placeholder="Blank (not set)"
+                            data-testid="settings-custom-design-fee-input"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* 1. GENERAL TAB */}
                 {activeTab === "general" && (
                   <div className="space-y-6 animate-fadeIn">

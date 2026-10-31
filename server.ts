@@ -46,6 +46,14 @@ import {
   normalizeOrderActivityLog,
   createActivityLogEntry
 } from "./src/lib/orderPayments";
+import {
+  normalizePriceBuilderConfig,
+  calculatePriceBuilderBreakdown,
+  DEFAULT_PRICE_BUILDER_CONFIG,
+  StudioQuote,
+  QuoteStatus,
+  PriceBuilderBreakdown
+} from "./src/lib/priceBuilder";
 
 // Suppress internal Firestore client stream disconnect notices in server runtime
 try {
@@ -3387,26 +3395,72 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
 
     const initialNorm = normalizeOrderPayments(orderData);
     const existingLog = normalizeOrderActivityLog(orderData);
+    const creationChanges: OrderActivityChange[] = [
+      {
+        field: "Order Status",
+        oldValue: "None",
+        newValue: String(orderData.status || "Placed")
+      },
+      {
+        field: "Order Total",
+        oldValue: "$0.00",
+        newValue: `$${initialNorm.total.toFixed(2)}`
+      }
+    ];
+    if (orderData.itemizedBreakdown && typeof orderData.itemizedBreakdown === "object") {
+      const bd = orderData.itemizedBreakdown;
+      const addOnNames = Array.isArray(bd.addOns) && bd.addOns.length > 0
+        ? bd.addOns.map((a: any) => `${a.name} (+$${Number(a.amount ?? a.price ?? 0).toFixed(2)})`).join(", ")
+        : "None";
+      creationChanges.push({
+        field: "Price Builder Breakdown",
+        oldValue: "None",
+        newValue: `Base $${Number(bd.basePrice || 0).toFixed(2)} · Add-ons: ${addOnNames}`
+      });
+    }
     const creationLogEntry = createActivityLogEntry({
       action: "order_created",
       actor: "Studio Admin",
       timestamp,
-      summary: `Manual order created for ${orderData.customerName}`,
-      oldValue: "None",
+      summary: orderData.quoteId
+        ? `Order created from Quote #${String(orderData.quoteId).slice(-6)} for ${orderData.customerName}`
+        : `Manual order created for ${orderData.customerName}`,
+      oldValue: orderData.quoteId ? `Quote #${orderData.quoteId}` : "None",
       newValue: `Total $${initialNorm.total.toFixed(2)} · Paid $${initialNorm.amountPaid.toFixed(2)} · Balance $${initialNorm.balanceDue.toFixed(2)}`,
-      changes: [
-        {
-          field: "Order Status",
-          oldValue: "None",
-          newValue: String(orderData.status || "Placed")
-        },
-        {
-          field: "Order Total",
-          oldValue: "$0.00",
-          newValue: `$${initialNorm.total.toFixed(2)}`
-        }
-      ]
+      changes: creationChanges
     });
+
+    const extraPriceLogs: OrderActivityLogEntry[] = [];
+    const ovPrice = orderData.overridePrice ?? orderData.itemizedBreakdown?.overridePrice;
+    const ovReason = orderData.overrideReason ?? orderData.itemizedBreakdown?.overrideReason;
+    if (ovPrice !== undefined && ovPrice !== null && String(ovPrice).trim() !== "") {
+      const calcSub = roundCurrency(
+        Number(orderData.itemizedBreakdown?.calculatedSubtotal ?? initialNorm.total)
+      );
+      const finalOv = roundCurrency(Number(ovPrice));
+      extraPriceLogs.push(
+        createActivityLogEntry({
+          action: "details_edited",
+          actor: "Studio Admin",
+          timestamp,
+          summary: `Price overridden from $${calcSub.toFixed(2)} to $${finalOv.toFixed(2)} (${String(ovReason || "Studio adjustment")})`,
+          oldValue: `$${calcSub.toFixed(2)} (Itemized Subtotal)`,
+          newValue: `$${finalOv.toFixed(2)} — Reason: ${String(ovReason || "Studio adjustment")}`,
+          changes: [
+            {
+              field: "Price Override",
+              oldValue: `$${calcSub.toFixed(2)}`,
+              newValue: `$${finalOv.toFixed(2)}`
+            },
+            {
+              field: "Override Reason",
+              oldValue: "Standard Pricing",
+              newValue: String(ovReason || "Studio adjustment")
+            }
+          ]
+        })
+      );
+    }
 
     const fullOrder = applyOrderPaymentFields({
       ...orderData,
@@ -3416,7 +3470,7 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
       updatedAt: timestamp,
       status: orderData.status || "Placed",
       source: orderData.source || "manual_studio",
-      activityLog: [...existingLog, creationLogEntry]
+      activityLog: [...existingLog, creationLogEntry, ...extraPriceLogs]
     });
 
     // 1. Update in-memory / state
@@ -3613,7 +3667,8 @@ function buildOrderDiffActivityEntries(
     { key: "trackingNumber", label: "Tracking Number" },
     { key: "recipeName", label: "Bag Model" },
     { key: "yarnColorName", label: "Colorway / Yarn" },
-    { key: "notes", label: "Atelier Notes" }
+    { key: "notes", label: "Atelier Notes" },
+    { key: "overrideReason", label: "Price Override Reason" }
   ];
 
   for (const { key, label } of stringFieldDefs) {
@@ -3627,6 +3682,27 @@ function buildOrderDiffActivityEntries(
           newValue: nextVal || "None"
         });
       }
+    }
+  }
+
+  if (
+    incomingOrder.overridePrice !== undefined &&
+    incomingOrder.overridePrice !== existingOrder.overridePrice
+  ) {
+    const oldOv =
+      existingOrder.overridePrice !== null && existingOrder.overridePrice !== undefined
+        ? `$${roundCurrency(Number(existingOrder.overridePrice)).toFixed(2)}`
+        : "None";
+    const newOv =
+      incomingOrder.overridePrice !== null && incomingOrder.overridePrice !== undefined
+        ? `$${roundCurrency(Number(incomingOrder.overridePrice)).toFixed(2)}`
+        : "None";
+    if (oldOv !== newOv) {
+      detailChanges.push({
+        field: "Price Override",
+        oldValue: oldOv,
+        newValue: `${newOv}${incomingOrder.overrideReason ? ` (${incomingOrder.overrideReason})` : ""}`
+      });
     }
   }
 
@@ -4372,6 +4448,479 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
   } catch (err: any) {
     console.error("Error generating Square balance link:", err);
     return res.status(500).json({ error: err.message || "Failed to generate Square balance link." });
+  }
+});
+
+// ==========================================
+// Custom-Item Price Builder Settings & Quotes Endpoints
+// ==========================================
+async function loadStudioPriceBuilderConfig() {
+  const db = getFirestoreInstance();
+  const localDb = await getStoredDatabase();
+  let catalogRecipes: any[] = Array.isArray(localDb.recipes) ? [...localDb.recipes] : [];
+  let rawSavedConfig: any = localDb.appSettings?.priceBuilderConfig || null;
+
+  if (db) {
+    try {
+      const snap = await getDoc(doc(db, "settings", "priceBuilder"));
+      if (snap.exists()) {
+        rawSavedConfig = snap.data();
+      }
+    } catch (err: any) {
+      console.warn("[PriceBuilder Config] Firestore read notice:", err.message);
+    }
+    try {
+      const recSnap = await getDocs(collection(db, "recipes"));
+      recSnap.forEach((d: any) => {
+        catalogRecipes.push({ id: d.id, ...d.data() });
+      });
+    } catch (_) {}
+  }
+
+  return normalizePriceBuilderConfig(rawSavedConfig || DEFAULT_PRICE_BUILDER_CONFIG, catalogRecipes);
+}
+
+app.get("/api/config/price-builder", async (req, res) => {
+  try {
+    const config = await loadStudioPriceBuilderConfig();
+    const depositPercent = await getLiveDepositPercent();
+    return res.json({
+      success: true,
+      data: config,
+      depositPercent
+    });
+  } catch (err: any) {
+    console.error("Error loading price builder config:", err);
+    return res.status(500).json({ error: err.message || "Failed to load pricing settings" });
+  }
+});
+
+app.post("/api/config/price-builder", requireAdminAuth, async (req, res) => {
+  try {
+    const incoming = req.body || {};
+    const localDb = await getStoredDatabase();
+    const catalogRecipes = Array.isArray(localDb.recipes) ? localDb.recipes : [];
+    const normalized = normalizePriceBuilderConfig(incoming, catalogRecipes);
+
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        await setDoc(doc(db, "settings", "priceBuilder"), sanitizeForFirestore(normalized), { merge: true });
+      } catch (err: any) {
+        console.warn("[PriceBuilder Config] Firestore write notice:", err.message);
+      }
+    }
+
+    const clientDb = getClientFirestoreInstance();
+    if (clientDb) {
+      try {
+        await clientSetDoc(clientDoc(clientDb, "settings", "priceBuilder"), sanitizeForFirestore(normalized), { merge: true });
+      } catch (_) {}
+    }
+
+    localDb.appSettings = localDb.appSettings || {};
+    localDb.appSettings.priceBuilderConfig = normalized;
+    await saveStoredDatabase(localDb);
+
+    return res.json({
+      success: true,
+      data: normalized
+    });
+  } catch (err: any) {
+    console.error("Error saving price builder config:", err);
+    return res.status(500).json({ error: err.message || "Failed to save pricing settings" });
+  }
+});
+
+async function loadAllStudioQuotes(): Promise<StudioQuote[]> {
+  const quoteMap = new Map<string, StudioQuote>();
+  const localDb = await getStoredDatabase();
+  if (Array.isArray((localDb as any).quotes)) {
+    for (const q of (localDb as any).quotes) {
+      if (q && q.id) quoteMap.set(String(q.id), q);
+    }
+  }
+
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await getDocs(collection(db, "quotes"));
+      snap.forEach((d: any) => {
+        const data = d.data();
+        const id = String(d.id || data.id);
+        quoteMap.set(id, { ...data, id } as StudioQuote);
+      });
+    } catch (err: any) {
+      console.warn("[Quotes] Firestore read notice:", err.message);
+    }
+  }
+
+  return Array.from(quoteMap.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+}
+
+async function saveStudioQuoteRecord(quote: StudioQuote): Promise<StudioQuote> {
+  const cleanQuote = sanitizeForFirestore(quote) as StudioQuote;
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      await setDoc(doc(db, "quotes", String(cleanQuote.id)), cleanQuote, { merge: true });
+    } catch (err: any) {
+      console.warn("[Quotes] Firestore save notice:", err.message);
+    }
+  }
+
+  const localDb = await getStoredDatabase();
+  if (!Array.isArray((localDb as any).quotes)) {
+    (localDb as any).quotes = [];
+  }
+  const idx = (localDb as any).quotes.findIndex((q: any) => String(q.id) === String(cleanQuote.id));
+  if (idx >= 0) {
+    (localDb as any).quotes[idx] = cleanQuote;
+  } else {
+    (localDb as any).quotes.unshift(cleanQuote);
+  }
+  await saveStoredDatabase(localDb);
+  return cleanQuote;
+}
+
+app.get("/api/quotes", requireAdminAuth, async (req, res) => {
+  try {
+    const quotes = await loadAllStudioQuotes();
+    return res.json({ success: true, quotes });
+  } catch (err: any) {
+    console.error("Error fetching quotes:", err);
+    return res.status(500).json({ error: err.message || "Failed to fetch quotes" });
+  }
+});
+
+app.post("/api/quotes", requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const config = await loadStudioPriceBuilderConfig();
+    const defaultDepositPct = await getLiveDepositPercent();
+    const nowIso = new Date().toISOString();
+    const quoteId = body.id ? String(body.id) : `hc_quote_${Date.now()}`;
+
+    const breakdown: PriceBuilderBreakdown =
+      body.breakdown && typeof body.breakdown === "object" && Number.isFinite(Number(body.breakdown.finalTotal))
+        ? body.breakdown
+        : calculatePriceBuilderBreakdown({
+            config,
+            styleIdOrName: String(body.styleId || body.styleName || "Sam Clutch"),
+            selectedAddOnIds: Array.isArray(body.selectedAddOnIds) ? body.selectedAddOnIds : [],
+            yarnColorName: String(body.yarnColorName || "Natural Linen"),
+            isPremiumYarn: Boolean(body.isPremiumYarn),
+            includeRushFee: Boolean(body.includeRushFee),
+            includeCustomDesignFee: Boolean(body.includeCustomDesignFee),
+            overridePrice: body.overridePrice,
+            overrideReason: body.overrideReason,
+            depositPercent: Number(body.depositPercent ?? defaultDepositPct),
+            customDepositAmount: body.customDepositAmount ?? body.depositDue
+          });
+
+    const validStatuses: QuoteStatus[] = ["draft", "sent", "accepted", "expired"];
+    const status: QuoteStatus = validStatuses.includes(body.status) ? body.status : "draft";
+
+    const newQuote: StudioQuote = {
+      id: quoteId,
+      customerName: String(body.customerName || "Atelier Patron").trim(),
+      customerEmail: String(body.customerEmail || "").trim(),
+      customerPhone: String(body.customerPhone || "").trim(),
+      status,
+      styleId: breakdown.styleId,
+      styleName: breakdown.styleName,
+      yarnColorName: breakdown.yarnColorName,
+      isPremiumYarn: breakdown.isPremiumYarn,
+      yarnDisplayLabel: breakdown.yarnDisplayLabel,
+      selectedAddOnIds: Array.isArray(body.selectedAddOnIds)
+        ? body.selectedAddOnIds.map(String)
+        : breakdown.addOns.map((a) => a.id),
+      includeRushFee: breakdown.fees.some((f) => f.id === "rush_fee"),
+      includeCustomDesignFee: breakdown.fees.some((f) => f.id === "custom_design_fee"),
+      notes: String(body.notes || "").trim(),
+      breakdown,
+      createdAt: body.createdAt || nowIso,
+      updatedAt: nowIso
+    };
+
+    const saved = await saveStudioQuoteRecord(newQuote);
+    return res.json({ success: true, quote: saved });
+  } catch (err: any) {
+    console.error("Error creating quote:", err);
+    return res.status(500).json({ error: err.message || "Failed to save quote" });
+  }
+});
+
+app.put("/api/quotes/:id", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const updates = req.body || {};
+    const quotes = await loadAllStudioQuotes();
+    const existing = quotes.find((q) => String(q.id) === String(targetId));
+    if (!existing) {
+      return res.status(404).json({ error: `Quote ${targetId} not found.` });
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedQuote: StudioQuote = {
+      ...existing,
+      ...updates,
+      id: existing.id,
+      breakdown: updates.breakdown || existing.breakdown,
+      updatedAt: nowIso
+    };
+
+    const saved = await saveStudioQuoteRecord(updatedQuote);
+    return res.json({ success: true, quote: saved });
+  } catch (err: any) {
+    console.error("Error updating quote:", err);
+    return res.status(500).json({ error: err.message || "Failed to update quote" });
+  }
+});
+
+app.delete("/api/quotes/:id", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        await deleteDoc(doc(db, "quotes", String(targetId)));
+      } catch (_) {}
+    }
+    const localDb = await getStoredDatabase();
+    if (Array.isArray((localDb as any).quotes)) {
+      (localDb as any).quotes = (localDb as any).quotes.filter((q: any) => String(q.id) !== String(targetId));
+      await saveStoredDatabase(localDb);
+    }
+    return res.json({ success: true, deletedId: targetId });
+  } catch (err: any) {
+    console.error("Error deleting quote:", err);
+    return res.status(500).json({ error: err.message || "Failed to delete quote" });
+  }
+});
+
+app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const quotes = await loadAllStudioQuotes();
+    const existingQuote = quotes.find((q) => String(q.id) === String(targetId));
+    if (!existingQuote) {
+      return res.status(404).json({ error: `Quote ${targetId} not found.` });
+    }
+
+    const nowIso = new Date().toISOString();
+    const orderId = req.body?.orderId || `hc_order_${Date.now()}`;
+    const bd = existingQuote.breakdown;
+    const total = roundCurrency(Number(bd?.finalTotal ?? 0));
+    const depositOwed = roundCurrency(
+      Number(req.body?.depositDue ?? bd?.depositDue ?? Math.round(total * 0.5))
+    );
+
+    // Prepare deposit link (live Square payment link if configured, or direct studio checkout link)
+    let depositLinkUrl = "";
+    let depositLinkId = "";
+    let squareOrderId = "";
+    const linkAmount = depositOwed > 0 && depositOwed <= total ? depositOwed : total;
+
+    try {
+      const sqConfig = await getSquareConfig();
+      if (sqConfig.isConfigured && sqConfig.accessToken && sqConfig.locationId && linkAmount > 0) {
+        const amountInCents = Math.round(linkAmount * 100);
+        const idempotencyKey = `qconv_${orderId}_${Date.now()}`.substring(0, 45);
+        const isDepositLink = linkAmount < total;
+        const sqRes = await fetch(`${sqConfig.baseUrl}/v2/online-checkout/payment-links`, {
+          method: "POST",
+          headers: {
+            "Square-Version": "2024-05-15",
+            Authorization: `Bearer ${sqConfig.accessToken}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            idempotency_key: idempotencyKey,
+            order: {
+              location_id: sqConfig.locationId,
+              reference_id: orderId,
+              line_items: [
+                {
+                  name: `${isDepositLink ? "Commission Deposit" : "Custom Order"} — ${existingQuote.styleName} (#${orderId.slice(-6)})`,
+                  quantity: "1",
+                  base_price_money: {
+                    amount: amountInCents,
+                    currency: "USD"
+                  },
+                  note: `Converted from Quote #${existingQuote.id}`
+                }
+              ],
+              metadata: {
+                orderId,
+                firebaseOrderId: orderId,
+                quoteId: existingQuote.id,
+                paymentType: isDepositLink ? "deposit" : "balance",
+                customerName: String(existingQuote.customerName || "Patron").substring(0, 100)
+              }
+            },
+            checkout_options: {
+              allow_tipping: false,
+              ask_for_shipping_address: false
+            }
+          })
+        });
+        const sqData = await sqRes.json();
+        if (sqRes.ok && sqData?.payment_link?.url) {
+          depositLinkUrl = sqData.payment_link.url;
+          depositLinkId = sqData.payment_link.id || "";
+          squareOrderId = sqData.payment_link.order_id || "";
+        }
+      }
+    } catch (sqErr: any) {
+      console.warn("[Quote Convert] Square deposit link notice:", sqErr.message);
+    }
+
+    if (!depositLinkUrl) {
+      const origin = req.headers.origin || "https://hookandchain.co";
+      depositLinkUrl = `${origin}/?commission_order=${encodeURIComponent(orderId)}&deposit=${linkAmount.toFixed(2)}`;
+    }
+
+    const addOnSummary =
+      Array.isArray(bd?.addOns) && bd.addOns.length > 0
+        ? bd.addOns.map((a) => `${a.name} (+$${Number(a.amount).toFixed(2)})`).join(", ")
+        : "None";
+
+    const logEntries: OrderActivityLogEntry[] = [
+      createActivityLogEntry({
+        action: "order_created",
+        actor: "Studio Admin",
+        timestamp: nowIso,
+        summary: `Converted accepted Quote #${existingQuote.id.slice(-6)} into Order #${orderId.slice(-6)}`,
+        oldValue: `Quote #${existingQuote.id} (${existingQuote.status})`,
+        newValue: `Order #${orderId} · Total $${total.toFixed(2)} · Deposit Due $${depositOwed.toFixed(2)}`,
+        changes: [
+          {
+            field: "Converted Quote",
+            oldValue: `Quote #${existingQuote.id}`,
+            newValue: `Order #${orderId}`
+          },
+          {
+            field: "Itemized Price",
+            oldValue: `$${Number(bd?.basePrice || total).toFixed(2)} Base`,
+            newValue: `${existingQuote.styleName} · Add-ons: ${addOnSummary} · Total $${total.toFixed(2)}`
+          },
+          {
+            field: "Deposit Owed",
+            oldValue: "$0.00",
+            newValue: `$${depositOwed.toFixed(2)}`
+          }
+        ]
+      })
+    ];
+
+    if (bd?.overridePrice !== null && bd?.overridePrice !== undefined) {
+      logEntries.push(
+        createActivityLogEntry({
+          action: "details_edited",
+          actor: "Studio Admin",
+          timestamp: nowIso,
+          summary: `Price override applied from Quote: $${Number(bd.overridePrice).toFixed(2)} (${bd.overrideReason || "Studio adjustment"})`,
+          oldValue: `$${Number(bd.calculatedSubtotal || bd.basePrice).toFixed(2)} (Calculated Subtotal)`,
+          newValue: `$${Number(bd.overridePrice).toFixed(2)} — Reason: ${bd.overrideReason || "Studio adjustment"}`,
+          changes: [
+            {
+              field: "Price Override",
+              oldValue: `$${Number(bd.calculatedSubtotal || bd.basePrice).toFixed(2)}`,
+              newValue: `$${Number(bd.overridePrice).toFixed(2)}`
+            },
+            {
+              field: "Override Reason",
+              oldValue: "Standard Pricing",
+              newValue: String(bd.overrideReason || "Studio adjustment")
+            }
+          ]
+        })
+      );
+    }
+
+    logEntries.push(
+      createActivityLogEntry({
+        action: "balance_link_sent",
+        actor: "Studio Admin",
+        timestamp: nowIso,
+        summary: `Deposit payment link ready for $${linkAmount.toFixed(2)}`,
+        oldValue: "No active link",
+        newValue: `$${linkAmount.toFixed(2)} Deposit Link (${depositLinkUrl})`,
+        changes: [
+          {
+            field: "Deposit Link Ready",
+            oldValue: "None",
+            newValue: `${depositLinkUrl} ($${linkAmount.toFixed(2)})`
+          }
+        ]
+      })
+    );
+
+    const newOrder = applyOrderPaymentFields({
+      id: orderId,
+      orderId,
+      quoteId: existingQuote.id,
+      customerName: existingQuote.customerName || "Atelier Patron",
+      customerEmail: existingQuote.customerEmail || "",
+      customerPhone: existingQuote.customerPhone || "",
+      customerContact: existingQuote.customerEmail || existingQuote.customerPhone || "",
+      recipeId: existingQuote.styleId,
+      recipeName: existingQuote.styleName,
+      bagName: existingQuote.styleName,
+      yarnColorName: existingQuote.yarnDisplayLabel || existingQuote.yarnColorName,
+      isPremiumYarn: existingQuote.isPremiumYarn,
+      selectedOptions: (bd?.addOns || []).map((a) => ({
+        stepTitle: "Add-On",
+        optionName: a.name,
+        surcharge: a.amount
+      })),
+      itemizedBreakdown: bd,
+      overridePrice: bd?.overridePrice ?? null,
+      overrideReason: bd?.overrideReason ?? "",
+      total,
+      customPrice: total,
+      totalPrice: total,
+      depositOwed,
+      payments: [],
+      amountPaid: 0,
+      balanceDue: total,
+      paymentStatus: "unpaid",
+      depositPaymentLinkUrl: depositLinkUrl,
+      balancePaymentLinkUrl: depositLinkUrl,
+      balancePaymentLinkId: depositLinkId,
+      balanceSquareOrderId: squareOrderId,
+      status: "Placed",
+      source: "quote_conversion",
+      deliveryMethod: "shipping",
+      notes: existingQuote.notes || "",
+      activityLog: logEntries,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+
+    await saveUpdatedStudioOrder(newOrder);
+
+    const updatedQuote: StudioQuote = {
+      ...existingQuote,
+      status: "accepted",
+      convertedOrderId: orderId,
+      depositLinkUrl,
+      updatedAt: nowIso
+    };
+    await saveStudioQuoteRecord(updatedQuote);
+
+    return res.json({
+      success: true,
+      order: newOrder,
+      quote: updatedQuote,
+      depositLinkUrl
+    });
+  } catch (err: any) {
+    console.error("Error converting quote to order:", err);
+    return res.status(500).json({ error: err.message || "Failed to convert quote to order" });
   }
 });
 

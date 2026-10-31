@@ -85,6 +85,34 @@ export function buildPrintableOrderInvoiceData(
   const variation = order?.variationName ? ` (${order.variationName})` : '';
 
   const addOns: string[] = [];
+  const breakdown = order?.itemizedBreakdown;
+  if (breakdown && typeof breakdown === 'object') {
+    if (Array.isArray(breakdown.addOns)) {
+      breakdown.addOns.forEach((a: any) => {
+        if (a && a.name) {
+          const amt = Number(a.amount ?? a.price ?? 0);
+          const pctLabel =
+            a.type === 'percent' && Number(a.rate) > 0 ? ` (${Number(a.rate)}%)` : '';
+          const label = `${a.name}${pctLabel}${amt > 0 ? ` (+$${amt.toFixed(2)})` : ' (Included)'}`;
+          if (!addOns.includes(label)) addOns.push(label);
+        }
+      });
+    }
+    if (Array.isArray(breakdown.fees)) {
+      breakdown.fees.forEach((f: any) => {
+        if (f && f.name && Number(f.amount) > 0) {
+          const label = `${f.name} (+$${Number(f.amount).toFixed(2)})`;
+          if (!addOns.includes(label)) addOns.push(label);
+        }
+      });
+    }
+    if (breakdown.overridePrice !== null && breakdown.overridePrice !== undefined) {
+      const ovLabel = `Custom Price Override: $${Number(breakdown.overridePrice).toFixed(2)}${
+        breakdown.overrideReason ? ` (${breakdown.overrideReason})` : ''
+      }`;
+      if (!addOns.includes(ovLabel)) addOns.push(ovLabel);
+    }
+  }
   if (order?.hardwareColor && String(order.hardwareColor) !== 'None') {
     addOns.push(`Hardware: ${order.hardwareColor}`);
   }
@@ -97,11 +125,10 @@ export function buildPrintableOrderInvoiceData(
   if (Array.isArray(order?.selectedOptions)) {
     order.selectedOptions.forEach((opt: any) => {
       if (opt && (opt.optionName || opt.name)) {
-        addOns.push(
-          `${opt.stepTitle ? `${opt.stepTitle}: ` : ''}${opt.optionName || opt.name}${
-            Number(opt.surcharge) > 0 ? ` (+$${Number(opt.surcharge).toFixed(2)})` : ''
-          }`
-        );
+        const label = `${opt.stepTitle ? `${opt.stepTitle}: ` : ''}${opt.optionName || opt.name}${
+          Number(opt.surcharge) > 0 ? ` (+$${Number(opt.surcharge).toFixed(2)})` : ''
+        }`;
+        if (!addOns.includes(label)) addOns.push(label);
       }
     });
   }
@@ -123,24 +150,76 @@ export function buildPrintableOrderInvoiceData(
     addOns.push('Standard Atelier Finish (No extra add-ons)');
   }
 
-  const items: InvoiceLineItem[] =
-    Array.isArray(order?.items) && order.items.length > 0
-      ? order.items.map((it: any) => ({
-          name: String(it.name || bagModel),
-          details: `Colorway: ${colorway}${
-            addOns.length > 0 ? ` · ${addOns.join(', ')}` : ''
-          }`,
-          quantity: Number(it.quantity) || 1,
-          amount: roundCurrency(Number(it.price ?? norm.total)),
-        }))
-      : [
-          {
-            name: `${bagModel}${variation}`,
-            details: `Colorway: ${colorway}`,
+  let items: InvoiceLineItem[] = [];
+  if (breakdown && typeof breakdown === 'object' && Number(breakdown.basePrice) > 0) {
+    items.push({
+      name: `${String(breakdown.styleName || bagModel)}${variation} (Base Style)`,
+      details: `Colorway: ${String(breakdown.yarnDisplayLabel || colorway)}`,
+      quantity: 1,
+      amount: roundCurrency(Number(breakdown.basePrice)),
+    });
+    if (Array.isArray(breakdown.addOns)) {
+      breakdown.addOns.forEach((a: any) => {
+        if (a && a.name) {
+          const amt = roundCurrency(Number(a.amount ?? a.price ?? 0));
+          items.push({
+            name: `Add-On: ${a.name}`,
+            details:
+              a.type === 'percent' && Number(a.rate) > 0
+                ? `${Number(a.rate)}% of base price`
+                : 'Custom atelier add-on',
             quantity: 1,
-            amount: norm.total,
-          },
-        ];
+            amount: amt,
+          });
+        }
+      });
+    }
+    if (Array.isArray(breakdown.fees)) {
+      breakdown.fees.forEach((f: any) => {
+        if (f && f.name && Number(f.amount) > 0) {
+          items.push({
+            name: String(f.name),
+            details: 'Atelier service fee',
+            quantity: 1,
+            amount: roundCurrency(Number(f.amount)),
+          });
+        }
+      });
+    }
+    if (
+      breakdown.overridePrice !== null &&
+      breakdown.overridePrice !== undefined &&
+      Number.isFinite(Number(breakdown.overridePrice))
+    ) {
+      const calcSub = roundCurrency(Number(breakdown.calculatedSubtotal ?? breakdown.basePrice));
+      const finalOv = roundCurrency(Number(breakdown.overridePrice));
+      const diff = roundCurrency(finalOv - calcSub);
+      items.push({
+        name: `Final Price Override (${String(breakdown.overrideReason || 'Studio adjustment')})`,
+        details: `Adjusted from itemized subtotal $${calcSub.toFixed(2)} to $${finalOv.toFixed(2)}`,
+        quantity: 1,
+        amount: diff,
+      });
+    }
+  } else if (Array.isArray(order?.items) && order.items.length > 0) {
+    items = order.items.map((it: any) => ({
+      name: String(it.name || bagModel),
+      details: `Colorway: ${colorway}${
+        addOns.length > 0 ? ` · ${addOns.join(', ')}` : ''
+      }`,
+      quantity: Number(it.quantity) || 1,
+      amount: roundCurrency(Number(it.price ?? norm.total)),
+    }));
+  } else {
+    items = [
+      {
+        name: `${bagModel}${variation}`,
+        details: `Colorway: ${colorway}`,
+        quantity: 1,
+        amount: norm.total,
+      },
+    ];
+  }
 
   const formattedPayments = norm.payments.map((p: OrderPaymentEntry, idx) => {
     const d = p.date ? new Date(p.date) : null;

@@ -35,7 +35,9 @@ import {
   Store,
   DollarSign,
   Printer,
-  Link2
+  Link2,
+  Calculator,
+  FileText
 } from 'lucide-react';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
@@ -101,9 +103,10 @@ import {
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
+import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 
 interface StudioWorkspaceProps {
-  initialTab?: 'dashboard' | 'money' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings';
+  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings';
 }
 
 export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {}) {
@@ -172,12 +175,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, []);
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const tabParam = urlParams.get('tab') as any;
-      if (['dashboard', 'money', 'orders', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
+      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
         return tabParam;
       }
     }
@@ -2139,6 +2142,26 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </button>
 
           <button
+            onClick={() => setActiveTab('quotes')}
+            data-testid="sidebar-quotes-tab"
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'quotes'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <Calculator size={16} />
+              <span>Quotes &amp; Price Builder</span>
+            </div>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+              activeTab === 'quotes' ? 'bg-[#008080] text-white' : 'bg-teal-50 text-[#0D5C63] border border-teal-200'
+            }`}>
+              Quote
+            </span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('kanban')}
             className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
               activeTab === 'kanban'
@@ -2314,6 +2337,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {activeTab === 'dashboard' && 'Studio Overview'}
               {activeTab === 'money' && 'Money Dashboard & Payments Ledger'}
               {activeTab === 'orders' && 'Orders Management & Stages'}
+              {activeTab === 'quotes' && 'Custom-Item Price Builder & Quotes'}
               {activeTab === 'kanban' && 'Artisan Production Kanban Board'}
               {activeTab === 'materials' && 'Raw Materials & Hardware Catalog'}
               {activeTab === 'recipes' && 'Master Silhouette Recipes & Margins'}
@@ -2524,6 +2548,54 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
         )}
 
+        {/* Tab: QUOTES & CUSTOM-ITEM PRICE BUILDER */}
+        {activeTab === 'quotes' && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+            <CustomPriceBuilder
+              mode="standalone"
+              recipes={recipes}
+              materials={materials}
+              defaultDepositPercent={Number(appSettings?.depositPercent) || 50}
+              onOrderCreated={(createdOrder) => {
+                const norm = applyOrderPaymentFields(createdOrder);
+                setOrders((prev) => [
+                  norm,
+                  ...prev.filter((o) => String(o.id) !== String(norm.id)),
+                ]);
+                fetchStudioState();
+                showToast(
+                  `✅ Created Order #${String(norm.id).slice(-6)} ($${Number(
+                    norm.total
+                  ).toFixed(2)})`
+                );
+              }}
+              onQuoteSaved={(savedQuote) => {
+                showToast(
+                  `✅ Saved Quote #${String(savedQuote.id).slice(-6)} for ${
+                    savedQuote.customerName
+                  }`
+                );
+              }}
+            />
+
+            <QuotesManagerPanel
+              onOrderConverted={(convertedOrder) => {
+                const norm = applyOrderPaymentFields(convertedOrder);
+                setOrders((prev) => [
+                  norm,
+                  ...prev.filter((o) => String(o.id) !== String(norm.id)),
+                ]);
+                fetchStudioState();
+                showToast(
+                  `✅ Converted Quote to Order #${String(norm.id).slice(
+                    -6
+                  )} — Deposit link ready!`
+                );
+              }}
+            />
+          </div>
+        )}
+
         {/* Tab 2: ORDERS MANAGEMENT QUEUE */}
         {activeTab === 'orders' && (
           <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
@@ -2540,7 +2612,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     className="px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
                   >
                     <Plus size={14} />
-                    <span>+ New Manual Order</span>
+                    <span>+ New Manual Order / Price Builder</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('quotes')}
+                    className="px-4 py-2 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] border border-stone-300 rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Calculator size={14} className="text-[#0D5C63]" />
+                    <span>Open Quote Tool</span>
                   </button>
                   <button
                     onClick={() => setActiveTab('kanban')}
@@ -4562,7 +4641,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {/* Manual / Bespoke Order Creation Modal */}
       {isManualOrderModalOpen && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 sm:p-7 shadow-2xl border border-stone-200 animate-fadeIn max-h-[92vh] overflow-y-auto font-sans">
+          <div className="bg-white rounded-2xl max-w-4xl w-full p-6 sm:p-7 shadow-2xl border border-stone-200 animate-fadeIn max-h-[92vh] overflow-y-auto font-sans">
             <div className="flex items-center justify-between pb-3.5 border-b border-stone-100">
               <div className="flex items-center gap-2.5 text-stone-900">
                 <div className="p-2 rounded-xl bg-teal-50 text-[#008080] border border-teal-100">
@@ -4570,9 +4649,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
                 <div>
                   <h3 className="font-serif font-bold text-lg text-stone-900">
-                    Log Bespoke Client Order
+                    Log Bespoke Client Order &amp; Custom-Item Price Builder
                   </h3>
-                  <p className="text-[11px] text-stone-500">Record a custom atelier commission, phone order, or direct bespoke sale.</p>
+                  <p className="text-[11px] text-stone-500">Build an itemized custom bag price, save as a quote, or log a bespoke commission order.</p>
                 </div>
               </div>
               <button
@@ -4584,6 +4663,42 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </button>
             </div>
 
+            {/* Integrated Custom-Item Price Builder inside Manual Order Modal */}
+            <div className="pt-4 pb-6 border-b border-stone-200 mb-4">
+              <CustomPriceBuilder
+                mode="manual-order"
+                recipes={recipes}
+                materials={materials}
+                defaultDepositPercent={Number(appSettings?.depositPercent) || 50}
+                onOrderCreated={(createdOrder) => {
+                  const norm = applyOrderPaymentFields(createdOrder);
+                  setOrders((prev) => [
+                    norm,
+                    ...prev.filter((o) => String(o.id) !== String(norm.id)),
+                  ]);
+                  fetchStudioState();
+                  showToast(
+                    `✅ Order #${String(norm.id).slice(-6)} created ($${Number(
+                      norm.total
+                    ).toFixed(2)})`
+                  );
+                }}
+                onQuoteSaved={(savedQuote) => {
+                  showToast(
+                    `✅ Quote #${String(savedQuote.id).slice(-6)} saved ($${Number(
+                      savedQuote.breakdown?.finalTotal || 0
+                    ).toFixed(2)})`
+                  );
+                }}
+                onCloseModal={() => setIsManualOrderModalOpen(false)}
+              />
+            </div>
+
+            <details className="group">
+              <summary className="cursor-pointer text-xs font-mono uppercase tracking-wider text-stone-500 hover:text-stone-800 py-2 flex items-center justify-between">
+                <span>Classic Manual Order Form (Direct Material Inventory Link)</span>
+                <span className="text-[11px] underline">Expand / Collapse</span>
+              </summary>
             <form onSubmit={handleCreateManualOrder} className="py-4 space-y-4 text-xs">
               {/* Section 1: Customer Contact */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
@@ -4914,6 +5029,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </button>
               </div>
             </form>
+            </details>
           </div>
         </div>
       )}

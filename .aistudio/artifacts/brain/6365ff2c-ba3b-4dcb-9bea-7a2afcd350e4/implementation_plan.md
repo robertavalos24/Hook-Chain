@@ -1,51 +1,26 @@
-# Implementation Plan: Ready-Made Catalog Bag Selector for Donations
+# Implementation & Verification Plan: Custom-Item Price Builder & Quotes
 
-## User Requirements & Clarifications
-1. **Searchable Visual Selector**: In the "Log Charitable Bag Donation" modal, replace the static generic pills with an interactive, searchable visual catalog of all 18+ actual Ready-Made pieces from the atelier (displaying bag photo thumbnails, model name, color, on-hand stock, and retail value).
-2. **Automatic Inventory Decrement**: When donating an active ready-made bag, automatically decrement its stock count in the atelier's Ready-Made inventory and Firestore `materials` collection by the donated quantity, while also supporting zero-stock pieces as historical tax logs.
+## 1. Architecture & Impact Plan
+1. **Pricing Settings (`settings/priceBuilder` in Firestore & `StudioSettingsHub.tsx`)**
+   - Create `/src/lib/priceBuilder.ts` defining `PriceBuilderConfig`, `PriceBuilderBagStyle`, `PriceBuilderAddOn`, `PriceBuilderBreakdown`, and `StudioQuote`, along with pure calculation helpers (`calculatePriceBuilderBreakdown`, `formatQuoteShareText`).
+   - Seed default bag styles (`Sam Clutch` $80, `Ella B` $80, `Chelsea` $80, `Chelsea Mini` $60, `Chelsea Double` $180, plus any catalog styles) and the starter add-ons list (`braided handle` +$15 flat, and blank prices for `premium yarn`, `gold hardware`, `hard bottom`, `leatherette bottom`, `fringe`, `strap`), plus optional `rushFee` and `customDesignFee`.
+   - Add `GET /api/config/price-builder` and admin-protected `POST /api/config/price-builder` in `/server.ts` persisted to Firestore (`settings/priceBuilder`).
+   - Add a **Pricing & Add-Ons** tab in `/src/StudioSettingsHub.tsx` so the admin can edit base prices, add new bag styles, edit add-ons (name, price or blank, flat `$` vs `% of base`), and set optional rush and custom-design fees.
 
----
+2. **Custom-Item Price Builder (`/src/components/CustomPriceBuilder.tsx`, Manual Order Form & Quotes Tab)**
+   - Build a reusable `CustomPriceBuilder` component used both inside the **Manual Order Form** (`StudioWorkspace.tsx`) and as its own **Quotes & Price Builder** admin tab.
+   - Supports picking a bag style, checking add-ons, picking yarn/color (automatically formatting as `"premium <color> yarn"` when `premium yarn` is checked or a premium yarn is selected), toggling rush/custom-design fees, and adding notes.
+   - Displays a live itemized breakdown (base price, each add-on, fees, and total), an optional **Final Price Override** with a **required reason**, and **Deposit Due** computed from `"Default Deposit (%)"` (editable per order/quote).
+   - Provides **"Create order"** (saves order with itemized price, deposit due, initial payments list, and activity log entries) and **"Save as quote"** buttons.
 
-## Proposed Architecture & Changes
+3. **Quotes Management, Conversion, Invoice & Activity Log**
+   - Add admin-only endpoints in `/server.ts`: `GET /api/quotes`, `POST /api/quotes`, `PUT /api/quotes/:id`, `DELETE /api/quotes/:id`, and `POST /api/quotes/:id/convert-to-order` backed by Firestore collection `quotes`.
+   - Quotes list supports statuses `draft`, `sent`, `accepted`, and `expired`, **"Copy quote"** (clean text and shareable link, never emailing automatically), and **"Convert to order"** (turns an accepted quote into an order in Firestore with `depositOwed` set and the Square deposit payment link ready).
+   - Update `PrintableOrderInvoiceModal.tsx` (`buildPrintableOrderInvoiceData` and `generateOrderInvoicePdfBytes`) so invoices and receipts render the itemized base price, add-ons, fees, and any price override.
+   - Log quote conversions and price overrides in the order's immutable `activityLog`.
 
-### 1. `src/components/BookkeepingLedger.tsx`
-- **Ready-Made Bags Integration**: Filter `materials` using `isReadyMadeBag` to extract authentic ready-made pieces.
-- **Searchable Visual Bag Selector Component**:
-  - Add search bar (`Search ready-made bags by name, model, or color...`).
-  - Render an atelier grid of bag cards showing:
-    - High-res bag thumbnail photo (or slow-fashion atelier gift icon if no photo).
-    - Bag name and model (e.g., *The Sam Clutch - Light Pink*, *Chelsea Purse - Blue*).
-    - Real-time stock status badge: Emerald `In Stock: X` for available pieces, or Amber `0 in stock (Historical Log)` for past creations.
-    - Fair Market Price tag (e.g. `$110.00`).
-  - Option to switch to "Custom / Uncataloged Piece" if donating a unique artisan bag not currently in the Ready-Made catalog.
-- **Auto-Fill & Quantity Clamping**: Selecting a bag automatically populates:
-  - Bag/Piece Name
-  - Fair Market Valuation ($)
-  - Selected Bag ID reference
-  - Max available quantity guidance (with safety warning if selecting more than on-hand stock).
-
-### 2. `src/pages/StudioWorkspace.tsx` & Backend Inventory Sync
-- **Stock Decrement Pipeline**:
-  - Pass a handler or callback `onDonateReadyMadeBag(bagId: string, quantity: number, eventName: string, retailValue: number)` to `BookkeepingLedger`.
-  - When a ready-made bag is selected and saved:
-    - Atomically call `/api/donate-ready-made` or update the bag document in Firestore `materials` (`stock = Math.max(0, stock - quantity)`).
-    - Decrement local `materials` state so the **Ready-To-Ship** tab and boutique inventory immediately reflect the reduction.
-    - Save the bookkeeping record under `category: 'donation'` with reference to the ready-made item ID.
-
----
-
-## Verification & Test Plan
-1. **Visual Catalog Test**:
-   - Open Bookkeeping Ledger -> Donations tab -> Click **"+ Log Bag Donation"**.
-   - Verify the searchable visual selector renders all ready-made bags with thumbnail images, stock badges, and prices.
-   - Search for specific bags (e.g. "Purple", "Chelsea", "Leopard") and verify instant search filtering.
-2. **Auto-Fill & Custom Toggle**:
-   - Click a bag card; confirm the name, retail price ($110 / $125), and valuation are automatically populated.
-   - Test toggling to "Custom / Uncataloged Piece" to verify manual write-ins still work seamlessly.
-3. **Inventory Decrement & Ledger Persistence Test**:
-   - Record a donation of 1x piece for an in-stock bag (e.g. "Sam Clutch - Purple" which currently has 1 in stock).
-   - Verify the donation entry appears immediately in the **Donations** tab.
-   - Switch to the **Ready-Made Items** tab and verify the bag's stock is decremented from 1 to 0.
-   - Verify no negative inventory crashes occur for historical 0-stock pieces.
-4. **Build & Lint Verification**:
-   - Run `lint_applet` and `compile_applet` to ensure zero type errors.
+## 2. Verification & Test Plan
+- Build a **Sam Clutch** ($80 base) with a **braided handle** (+$15) and verify the live itemized total is **$95.00**.
+- Test overriding the final price (with a required reason) and saving as a quote.
+- Convert the accepted quote into an order via `POST /api/quotes/:id/convert-to-order` with a live Square sandbox deposit payment link ready.
+- Confirm the order's deposit due, `amountPaid`, `balanceDue`, printable invoice (showing itemized add-ons), and `activityLog` entries (quote conversion + price override) are accurate, then clean up temporary test records.
