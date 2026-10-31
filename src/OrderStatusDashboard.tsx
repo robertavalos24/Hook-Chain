@@ -7,6 +7,7 @@ import {
   RecordPaymentModal,
   SendBalanceLinkModal,
 } from "./components/OrderPaymentActions";
+import { PrintableOrderInvoiceModal } from "./components/PrintableOrderInvoiceModal";
 
 export interface OrderItem {
   id: string;
@@ -51,6 +52,7 @@ export function OrderStatusDashboard({
   const [selectedStage, setSelectedStage] = useState<string | null>(null);
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
+  const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
   useEffect(() => {
@@ -440,6 +442,7 @@ export function OrderStatusDashboard({
                       compact
                       onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                       onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                      onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
                     />
                   </div>
                 );
@@ -481,6 +484,12 @@ export function OrderStatusDashboard({
             onOrderPaymentUpdated(updatedOrder);
           }
         }}
+      />
+
+      {/* Printable Invoice / Receipt Modal */}
+      <PrintableOrderInvoiceModal
+        order={printInvoiceOrder}
+        onClose={() => setPrintInvoiceOrder(null)}
       />
     </div>
   );

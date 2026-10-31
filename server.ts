@@ -35,7 +35,17 @@ import {
   setLogLevel as setClientFirestoreLogLevel
 } from "firebase/firestore";
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
-import { applyOrderPaymentFields, normalizeOrderPayments, roundCurrency, OrderPaymentEntry, OrderPaymentStatus } from "./src/lib/orderPayments";
+import {
+  applyOrderPaymentFields,
+  normalizeOrderPayments,
+  roundCurrency,
+  OrderPaymentEntry,
+  OrderPaymentStatus,
+  OrderActivityLogEntry,
+  OrderActivityChange,
+  normalizeOrderActivityLog,
+  createActivityLogEntry
+} from "./src/lib/orderPayments";
 
 // Suppress internal Firestore client stream disconnect notices in server runtime
 try {
@@ -2721,14 +2731,39 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
             try { await deleteDoc(doc(db, "Donations", String(id))); } catch (_) {}
           }
         } else if (data) {
-          const normalizedPayload =
-            colName === "orders" ? applyOrderPaymentFields(data) : data;
-          const cleanData = sanitizeForFirestore(normalizedPayload);
-          await setDoc(doc(db, colName, String(id || data.id)), {
-            ...cleanData,
-            id: String(id || data.id),
-            updatedAt: new Date().toISOString()
-          }, { merge: true });
+          if (colName === "orders") {
+            const targetOrderId = String(id || data.id);
+            const existingOrder = await findStudioOrderById(targetOrderId);
+            const existingLog = existingOrder ? normalizeOrderActivityLog(existingOrder) : [];
+            const diffEntries = existingOrder
+              ? buildOrderDiffActivityEntries(existingOrder, data, "Studio Admin")
+              : [
+                  createActivityLogEntry({
+                    action: "order_created",
+                    actor: "Studio Admin",
+                    summary: `Order created for ${data.customerName || "Patron"}`,
+                    oldValue: "None",
+                    newValue: `Status: ${data.status || "Placed"} · Total: $${roundCurrency(Number(data.total ?? data.customPrice ?? 0)).toFixed(2)}`
+                  })
+                ];
+            const normalizedPayload = applyOrderPaymentFields({
+              ...(existingOrder || {}),
+              ...data,
+              id: targetOrderId,
+              activityLog: [...existingLog, ...diffEntries],
+              updatedAt: new Date().toISOString()
+            });
+            const cleanData = sanitizeForFirestore(normalizedPayload);
+            await setDoc(doc(db, colName, targetOrderId), cleanData, { merge: true });
+            data.activityLog = normalizedPayload.activityLog;
+          } else {
+            const cleanData = sanitizeForFirestore(data);
+            await setDoc(doc(db, colName, String(id || data.id)), {
+              ...cleanData,
+              id: String(id || data.id),
+              updatedAt: new Date().toISOString()
+            }, { merge: true });
+          }
         }
       }
     } catch (fsErr: any) {
@@ -2736,6 +2771,7 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
     }
 
     // 2. Local persistence update
+    let syncedOrderRecord: any = null;
     if (colName === "settings" || colName === "appSettings") {
       current.appSettings = { ...current.appSettings, ...(data || {}) };
     } else {
@@ -2753,15 +2789,33 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
       } else if (data) {
         const idx = current[colName].findIndex((item: any) => String(item.id) === String(id || data.id));
         if (idx >= 0) {
-          current[colName][idx] = { ...current[colName][idx], ...data };
+          const existingItem = current[colName][idx];
+          if (colName === "orders" && !Array.isArray(data.activityLog)) {
+            const existingLog = normalizeOrderActivityLog(existingItem);
+            const diffEntries = buildOrderDiffActivityEntries(existingItem, data, "Studio Admin");
+            data.activityLog = [...existingLog, ...diffEntries];
+          }
+          const mergedItem = colName === "orders"
+            ? applyOrderPaymentFields({ ...existingItem, ...data })
+            : { ...existingItem, ...data };
+          current[colName][idx] = mergedItem;
+          if (colName === "orders") syncedOrderRecord = mergedItem;
         } else {
-          current[colName].unshift({ ...data, id: id || data.id });
+          const createdItem = colName === "orders"
+            ? applyOrderPaymentFields({ ...data, id: id || data.id })
+            : { ...data, id: id || data.id };
+          current[colName].unshift(createdItem);
+          if (colName === "orders") syncedOrderRecord = createdItem;
         }
       }
     }
 
     await saveStoredDatabase(current);
-    res.json({ success: true, count: Array.isArray(current[colName]) ? current[colName].length : 1 });
+    res.json({
+      success: true,
+      count: Array.isArray(current[colName]) ? current[colName].length : 1,
+      ...(syncedOrderRecord ? { order: syncedOrderRecord } : {})
+    });
   } catch (err: any) {
     console.error("Error in /api/db/sync:", err);
     res.status(500).json({ error: err.message || "Failed to sync" });
@@ -3331,6 +3385,29 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
     const orderId = orderData.id || `hc_order_${Date.now()}`;
     const timestamp = orderData.createdAt || new Date().toISOString();
 
+    const initialNorm = normalizeOrderPayments(orderData);
+    const existingLog = normalizeOrderActivityLog(orderData);
+    const creationLogEntry = createActivityLogEntry({
+      action: "order_created",
+      actor: "Studio Admin",
+      timestamp,
+      summary: `Manual order created for ${orderData.customerName}`,
+      oldValue: "None",
+      newValue: `Total $${initialNorm.total.toFixed(2)} · Paid $${initialNorm.amountPaid.toFixed(2)} · Balance $${initialNorm.balanceDue.toFixed(2)}`,
+      changes: [
+        {
+          field: "Order Status",
+          oldValue: "None",
+          newValue: String(orderData.status || "Placed")
+        },
+        {
+          field: "Order Total",
+          oldValue: "$0.00",
+          newValue: `$${initialNorm.total.toFixed(2)}`
+        }
+      ]
+    });
+
     const fullOrder = applyOrderPaymentFields({
       ...orderData,
       id: orderId,
@@ -3338,7 +3415,8 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
       createdAt: timestamp,
       updatedAt: timestamp,
       status: orderData.status || "Placed",
-      source: orderData.source || "manual_studio"
+      source: orderData.source || "manual_studio",
+      activityLog: [...existingLog, creationLogEntry]
     });
 
     // 1. Update in-memory / state
@@ -3470,8 +3548,112 @@ async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
   return syncStudioOrderLocalCache(normalizedOrder);
 }
 
-// Executes a payment mutation inside a single atomic Firestore transaction so amountPaid, balanceDue, and paymentStatus
-// are always worked out from the payments list and written to Firestore in the same transaction.
+// Helper to compute immutable activityLog entries when an order's status or details are edited
+function buildOrderDiffActivityEntries(
+  existingOrder: any,
+  incomingOrder: any,
+  actor = "Studio Admin"
+): OrderActivityLogEntry[] {
+  if (!existingOrder || !incomingOrder) return [];
+  const entries: OrderActivityLogEntry[] = [];
+  const nowIso = new Date().toISOString();
+
+  // 1. Check status move
+  const oldStatus = String(existingOrder.status || "Placed").trim();
+  const newStatus =
+    incomingOrder.status !== undefined
+      ? String(incomingOrder.status || "Placed").trim()
+      : oldStatus;
+
+  if (oldStatus !== newStatus) {
+    entries.push(
+      createActivityLogEntry({
+        action: "status_change",
+        actor,
+        timestamp: nowIso,
+        summary: `Order status moved from "${oldStatus}" to "${newStatus}"`,
+        oldValue: oldStatus,
+        newValue: newStatus,
+        changes: [
+          {
+            field: "Order Status",
+            oldValue: oldStatus,
+            newValue: newStatus
+          }
+        ]
+      })
+    );
+  }
+
+  // 2. Check detail edits
+  const detailChanges: OrderActivityChange[] = [];
+
+  const oldTotal = roundCurrency(normalizeOrderPayments(existingOrder).total);
+  const newTotal =
+    incomingOrder.total !== undefined || incomingOrder.customPrice !== undefined
+      ? roundCurrency(
+          Number(incomingOrder.total ?? incomingOrder.customPrice ?? oldTotal)
+        )
+      : oldTotal;
+
+  if (Math.abs(oldTotal - newTotal) > 0.009) {
+    detailChanges.push({
+      field: "Order Total",
+      oldValue: `$${oldTotal.toFixed(2)}`,
+      newValue: `$${newTotal.toFixed(2)}`
+    });
+  }
+
+  const stringFieldDefs: Array<{ key: string; label: string }> = [
+    { key: "customerName", label: "Customer Name" },
+    { key: "customerEmail", label: "Customer Email" },
+    { key: "customerPhone", label: "Customer Phone" },
+    { key: "deliveryMethod", label: "Delivery Method" },
+    { key: "shippingAddress", label: "Shipping Address" },
+    { key: "trackingNumber", label: "Tracking Number" },
+    { key: "recipeName", label: "Bag Model" },
+    { key: "yarnColorName", label: "Colorway / Yarn" },
+    { key: "notes", label: "Atelier Notes" }
+  ];
+
+  for (const { key, label } of stringFieldDefs) {
+    if (incomingOrder[key] !== undefined) {
+      const prevVal = String(existingOrder[key] ?? "").trim();
+      const nextVal = String(incomingOrder[key] ?? "").trim();
+      if (prevVal !== nextVal) {
+        detailChanges.push({
+          field: label,
+          oldValue: prevVal || "None",
+          newValue: nextVal || "None"
+        });
+      }
+    }
+  }
+
+  if (detailChanges.length > 0) {
+    const first = detailChanges[0];
+    const summaryLabel =
+      detailChanges.length === 1
+        ? `Updated ${first.field}`
+        : `Updated ${detailChanges.map((c) => c.field).join(", ")}`;
+    entries.push(
+      createActivityLogEntry({
+        action: "details_edited",
+        actor,
+        timestamp: nowIso,
+        summary: summaryLabel,
+        oldValue: detailChanges.map((c) => `${c.field}: ${c.oldValue}`).join(" · "),
+        newValue: detailChanges.map((c) => `${c.field}: ${c.newValue}`).join(" · "),
+        changes: detailChanges
+      })
+    );
+  }
+
+  return entries;
+}
+
+// Executes a payment or order mutation inside a single atomic Firestore transaction so amountPaid, balanceDue,
+// paymentStatus, and activityLog are always worked out from the payments list and written in the same transaction.
 async function runStudioOrderPaymentTransaction(
   targetId: string,
   mutateFn: (
@@ -3507,6 +3689,7 @@ async function runStudioOrderPaymentTransaction(
         orderId: currentOrder.orderId || resolvedDocId,
       });
 
+      const previousStatus = String(currentOrder.status || "Placed");
       const currentStatusLow = String(finalOrder.status || "").toLowerCase();
       const isFulfillmentComplete =
         currentStatusLow === "shipped" ||
@@ -3533,6 +3716,31 @@ async function runStudioOrderPaymentTransaction(
         ) {
           finalOrder.status = "Placed";
         }
+      }
+
+      // If the payment transaction automatically moved the order status, record a status_change entry
+      if (
+        String(finalOrder.status || "") !== previousStatus &&
+        String(updatedOrder.status || previousStatus) === previousStatus
+      ) {
+        const statusEntry = createActivityLogEntry({
+          action: "status_change",
+          actor: "Studio System",
+          summary: `Order status automatically updated from "${previousStatus}" to "${finalOrder.status}"`,
+          oldValue: previousStatus,
+          newValue: String(finalOrder.status),
+          changes: [
+            {
+              field: "Order Status",
+              oldValue: previousStatus,
+              newValue: String(finalOrder.status)
+            }
+          ]
+        });
+        finalOrder.activityLog = [
+          ...normalizeOrderActivityLog(finalOrder),
+          statusEntry
+        ];
       }
 
       tx.set(orderDocRef, sanitizeForFirestore(finalOrder), { merge: true });
@@ -3575,9 +3783,10 @@ app.post("/api/orders/:id/payments", requireAdminAuth, async (req, res) => {
     const { order: updatedOrder, extra } = await runStudioOrderPaymentTransaction(
       targetId,
       (existingOrder, norm) => {
+        const nowIso = new Date().toISOString();
         const paymentDateIso = date
           ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
-          : new Date().toISOString();
+          : nowIso;
 
         const resolvedType: "deposit" | "balance" | "other" =
           type === "deposit" || type === "balance" || type === "other"
@@ -3588,22 +3797,55 @@ app.post("/api/orders/:id/payments", requireAdminAuth, async (req, res) => {
             ? "deposit"
             : "other";
 
+        const cleanMethod = String(method || "cash").trim();
         const newPayment: OrderPaymentEntry = {
           id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
           amount: parsedAmount,
           date: paymentDateIso,
-          method: String(method || "cash").trim(),
+          method: cleanMethod,
           squarePaymentId: null,
           type: resolvedType,
           ...(note && String(note).trim() ? { note: String(note).trim() } : {})
         };
 
         const nextPayments = [...norm.payments, newPayment];
+        const newAmountPaid = roundCurrency(
+          nextPayments.reduce((sum, p) => sum + roundCurrency(Number(p.amount)), 0)
+        );
+        const newBalanceDue = Math.max(0, roundCurrency(norm.total - newAmountPaid));
+
+        const logEntry = createActivityLogEntry({
+          action: "payment_added",
+          actor: "Studio Admin",
+          timestamp: nowIso,
+          summary: `Recorded $${parsedAmount.toFixed(2)} ${cleanMethod} payment (${resolvedType})`,
+          oldValue: `Paid $${norm.amountPaid.toFixed(2)} · Balance $${norm.balanceDue.toFixed(2)}`,
+          newValue: `Paid $${newAmountPaid.toFixed(2)} · Balance $${newBalanceDue.toFixed(2)} (+$${parsedAmount.toFixed(2)} ${cleanMethod})`,
+          changes: [
+            {
+              field: "Payment Added",
+              oldValue: "$0.00",
+              newValue: `$${parsedAmount.toFixed(2)} (${cleanMethod})`
+            },
+            {
+              field: "Total Paid",
+              oldValue: `$${norm.amountPaid.toFixed(2)}`,
+              newValue: `$${newAmountPaid.toFixed(2)}`
+            },
+            {
+              field: "Balance Due",
+              oldValue: `$${norm.balanceDue.toFixed(2)}`,
+              newValue: `$${newBalanceDue.toFixed(2)}`
+            }
+          ]
+        });
+
         const nextOrder = applyOrderPaymentFields({
           ...existingOrder,
           total: norm.total,
           payments: nextPayments,
-          updatedAt: new Date().toISOString()
+          activityLog: [...norm.activityLog, logEntry],
+          updatedAt: nowIso
         });
 
         return { updatedOrder: nextOrder, extra: { payment: newPayment } };
@@ -3658,12 +3900,13 @@ app.put("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, res
 
         const oldAmount = roundCurrency(Number(currentPayment.amount));
         const nowIso = new Date().toISOString();
+        const actorName = String(changedBy || "Studio Admin").trim();
         const paymentDateIso = date
           ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
           : currentPayment.date || nowIso;
 
         const historyEntry = {
-          changedBy: String(changedBy || "Studio Admin").trim(),
+          changedBy: actorName,
           changedAt: nowIso,
           oldAmount,
           newAmount: parsedAmount
@@ -3688,10 +3931,53 @@ app.put("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, res
         const nextPayments = [...norm.payments];
         nextPayments[paymentIndex] = updatedPayment;
 
+        const newAmountPaid = roundCurrency(
+          nextPayments.reduce((sum, p) => sum + roundCurrency(Number(p.amount)), 0)
+        );
+        const newBalanceDue = Math.max(0, roundCurrency(norm.total - newAmountPaid));
+
+        const editChanges: OrderActivityChange[] = [
+          {
+            field: "Payment Amount",
+            oldValue: `$${oldAmount.toFixed(2)}`,
+            newValue: `$${parsedAmount.toFixed(2)}`
+          }
+        ];
+        if (String(currentPayment.method || "") !== String(updatedPayment.method || "")) {
+          editChanges.push({
+            field: "Payment Method",
+            oldValue: String(currentPayment.method || "cash"),
+            newValue: String(updatedPayment.method || "cash")
+          });
+        }
+        editChanges.push(
+          {
+            field: "Total Paid",
+            oldValue: `$${norm.amountPaid.toFixed(2)}`,
+            newValue: `$${newAmountPaid.toFixed(2)}`
+          },
+          {
+            field: "Balance Due",
+            oldValue: `$${norm.balanceDue.toFixed(2)}`,
+            newValue: `$${newBalanceDue.toFixed(2)}`
+          }
+        );
+
+        const logEntry = createActivityLogEntry({
+          action: "payment_edited",
+          actor: actorName,
+          timestamp: nowIso,
+          summary: `Edited ${updatedPayment.method} payment from $${oldAmount.toFixed(2)} to $${parsedAmount.toFixed(2)}`,
+          oldValue: `$${oldAmount.toFixed(2)} (${currentPayment.method})`,
+          newValue: `$${parsedAmount.toFixed(2)} (${updatedPayment.method})`,
+          changes: editChanges
+        });
+
         const nextOrder = applyOrderPaymentFields({
           ...existingOrder,
           total: norm.total,
           payments: nextPayments,
+          activityLog: [...norm.activityLog, logEntry],
           updatedAt: nowIso
         });
 
@@ -3740,9 +4026,41 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
           throw roErr;
         }
 
+        const nowIso = new Date().toISOString();
+        const deletedAmount = roundCurrency(Number(currentPayment.amount));
         const nextPayments = norm.payments.filter(
           (p) => String(p.id) !== String(paymentId)
         );
+        const newAmountPaid = roundCurrency(
+          nextPayments.reduce((sum, p) => sum + roundCurrency(Number(p.amount)), 0)
+        );
+        const newBalanceDue = Math.max(0, roundCurrency(norm.total - newAmountPaid));
+
+        const logEntry = createActivityLogEntry({
+          action: "payment_deleted",
+          actor: "Studio Admin",
+          timestamp: nowIso,
+          summary: `Deleted $${deletedAmount.toFixed(2)} ${currentPayment.method} payment`,
+          oldValue: `$${deletedAmount.toFixed(2)} (${currentPayment.method})`,
+          newValue: `Deleted ($0.00)`,
+          changes: [
+            {
+              field: "Deleted Payment",
+              oldValue: `$${deletedAmount.toFixed(2)} (${currentPayment.method})`,
+              newValue: "Removed"
+            },
+            {
+              field: "Total Paid",
+              oldValue: `$${norm.amountPaid.toFixed(2)}`,
+              newValue: `$${newAmountPaid.toFixed(2)}`
+            },
+            {
+              field: "Balance Due",
+              oldValue: `$${norm.balanceDue.toFixed(2)}`,
+              newValue: `$${newBalanceDue.toFixed(2)}`
+            }
+          ]
+        });
 
         const nextOrder = applyOrderPaymentFields({
           ...existingOrder,
@@ -3750,7 +4068,8 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
           payments: nextPayments,
           depositOwed: 0,
           depositAmount: 0,
-          updatedAt: new Date().toISOString()
+          activityLog: [...norm.activityLog, logEntry],
+          updatedAt: nowIso
         });
 
         return { updatedOrder: nextOrder, extra: { deletedPaymentId: paymentId } };
@@ -3801,6 +4120,24 @@ app.put("/api/orders/:id/deposit", requireAdminAuth, async (req, res) => {
           throw maxErr;
         }
 
+        const nowIso = new Date().toISOString();
+        const prevDepositOwed = roundCurrency(Number(norm.depositOwed || 0));
+        const logEntry = createActivityLogEntry({
+          action: "details_edited",
+          actor: "Studio Admin",
+          timestamp: nowIso,
+          summary: `Changed deposit owed on unpaid order from $${prevDepositOwed.toFixed(2)} to $${parsedDeposit.toFixed(2)}`,
+          oldValue: `$${prevDepositOwed.toFixed(2)}`,
+          newValue: `$${parsedDeposit.toFixed(2)}`,
+          changes: [
+            {
+              field: "Deposit Owed",
+              oldValue: `$${prevDepositOwed.toFixed(2)}`,
+              newValue: `$${parsedDeposit.toFixed(2)}`
+            }
+          ]
+        });
+
         const nextOrder = applyOrderPaymentFields({
           ...existingOrder,
           total: norm.total,
@@ -3810,7 +4147,8 @@ app.put("/api/orders/:id/deposit", requireAdminAuth, async (req, res) => {
           depositPaid: false,
           depositAmount: 0,
           depositOwed: parsedDeposit,
-          updatedAt: new Date().toISOString()
+          activityLog: [...norm.activityLog, logEntry],
+          updatedAt: nowIso
         });
 
         return { updatedOrder: nextOrder };
@@ -3826,6 +4164,55 @@ app.put("/api/orders/:id/deposit", requireAdminAuth, async (req, res) => {
     console.error("Error updating unpaid order deposit amount:", err);
     const status = err?.statusCode || 500;
     return res.status(status).json({ error: err.message || "Failed to update deposit amount." });
+  }
+});
+
+// Update an order's status or details with atomic Firestore persistence and immutable activityLog recording (Admin-only)
+app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const incomingUpdates = req.body || {};
+    if (!targetId) {
+      return res.status(400).json({ error: "Missing order ID." });
+    }
+
+    const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
+      targetId,
+      (existingOrder, norm) => {
+        const diffEntries = buildOrderDiffActivityEntries(
+          existingOrder,
+          incomingUpdates,
+          "Studio Admin"
+        );
+        const nextTotal =
+          incomingUpdates.total !== undefined || incomingUpdates.customPrice !== undefined
+            ? roundCurrency(Number(incomingUpdates.total ?? incomingUpdates.customPrice ?? norm.total))
+            : norm.total;
+
+        // Strip any client-supplied activityLog so only the server writes log entries
+        const { activityLog: _ignoredClientLog, ...safeIncoming } = incomingUpdates;
+
+        const nextOrder = applyOrderPaymentFields({
+          ...existingOrder,
+          ...safeIncoming,
+          total: nextTotal,
+          payments: norm.payments,
+          activityLog: [...norm.activityLog, ...diffEntries],
+          updatedAt: new Date().toISOString()
+        });
+
+        return { updatedOrder: nextOrder };
+      }
+    );
+
+    return res.json({
+      success: true,
+      order: updatedOrder
+    });
+  } catch (err: any) {
+    console.error("Error updating order:", err);
+    const status = err?.statusCode || 500;
+    return res.status(status).json({ error: err.message || "Failed to update order." });
   }
 });
 
@@ -3935,15 +4322,41 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
       console.warn("QR Code generation notice for balance link:", qrErr);
     }
 
-    const updatedOrder = applyOrderPaymentFields({
-      ...normalizedOrder,
-      balancePaymentLinkUrl: checkoutUrl,
-      balancePaymentLinkId: paymentLinkId,
-      balanceSquareOrderId: squareOrderId,
-      updatedAt: new Date().toISOString()
-    });
+    const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
+      canonicalOrderId,
+      (currentOrd, norm) => {
+        const nowIso = new Date().toISOString();
+        const prevLink = String(currentOrd.balancePaymentLinkUrl || "").trim();
+        const linkLogEntry = createActivityLogEntry({
+          action: "balance_link_sent",
+          actor: "Studio Admin",
+          timestamp: nowIso,
+          summary: `Generated Square ${isDepositLink ? "deposit" : "balance"} link for $${linkAmount.toFixed(2)}`,
+          oldValue: prevLink || "No active link",
+          newValue: `$${linkAmount.toFixed(2)} Square link (${checkoutUrl})`,
+          changes: [
+            {
+              field: isDepositLink ? "Square Deposit Link" : "Square Balance Link",
+              oldValue: prevLink || "None",
+              newValue: `${checkoutUrl} ($${linkAmount.toFixed(2)})`
+            }
+          ]
+        });
 
-    await saveUpdatedStudioOrder(updatedOrder);
+        const nextOrder = applyOrderPaymentFields({
+          ...currentOrd,
+          total: norm.total,
+          payments: norm.payments,
+          balancePaymentLinkUrl: checkoutUrl,
+          balancePaymentLinkId: paymentLinkId,
+          balanceSquareOrderId: squareOrderId,
+          activityLog: [...norm.activityLog, linkLogEntry],
+          updatedAt: nowIso
+        });
+
+        return { updatedOrder: nextOrder };
+      }
+    );
 
     return res.json({
       success: true,
@@ -6564,11 +6977,49 @@ app.post('/api/square/webhook', async (req, res) => {
                 }
               ];
 
+          const nowIso = new Date().toISOString();
+          const newAmountPaid = roundCurrency(
+            nextPayments.reduce((sum, p) => sum + roundCurrency(Number(p.amount)), 0)
+          );
+          const newBalanceDue = Math.max(0, roundCurrency(norm.total - newAmountPaid));
+
+          const nextActivityLog = alreadyRecorded
+            ? norm.activityLog
+            : [
+                ...norm.activityLog,
+                createActivityLogEntry({
+                  action: "payment_added",
+                  actor: "Square Webhook",
+                  timestamp: nowIso,
+                  summary: `Square payment received ($${effectivePaidAmount.toFixed(2)})`,
+                  oldValue: `Paid $${norm.amountPaid.toFixed(2)} · Balance $${norm.balanceDue.toFixed(2)}`,
+                  newValue: `Paid $${newAmountPaid.toFixed(2)} · Balance $${newBalanceDue.toFixed(2)} (Square #${transactionId.slice(-6)})`,
+                  changes: [
+                    {
+                      field: "Square Payment",
+                      oldValue: "$0.00",
+                      newValue: `$${effectivePaidAmount.toFixed(2)} (${paymentType})`
+                    },
+                    {
+                      field: "Total Paid",
+                      oldValue: `$${norm.amountPaid.toFixed(2)}`,
+                      newValue: `$${newAmountPaid.toFixed(2)}`
+                    },
+                    {
+                      field: "Balance Due",
+                      oldValue: `$${norm.balanceDue.toFixed(2)}`,
+                      newValue: `$${newBalanceDue.toFixed(2)}`
+                    }
+                  ]
+                })
+              ];
+
           const nextOrder = applyOrderPaymentFields({
             ...existingOrder,
             total: norm.total,
             payments: nextPayments,
-            updatedAt: new Date().toISOString()
+            activityLog: nextActivityLog,
+            updatedAt: nowIso
           });
 
           return { updatedOrder: nextOrder };

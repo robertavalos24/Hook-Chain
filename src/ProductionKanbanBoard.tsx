@@ -27,6 +27,7 @@ import {
   RecordPaymentModal,
   SendBalanceLinkModal,
 } from './components/OrderPaymentActions';
+import { PrintableOrderInvoiceModal } from './components/PrintableOrderInvoiceModal';
 
 export type KanbanColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
 
@@ -121,6 +122,7 @@ export function ProductionKanbanBoard({
   const [dragOverCol, setDragOverCol] = useState<KanbanColumnId | null>(null);
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
+  const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
   useEffect(() => {
@@ -206,9 +208,10 @@ export function ProductionKanbanBoard({
     if (updatingOrderId) return;
     setUpdatingOrderId(order.id);
     try {
-      await updateOrderFirestoreStatus(order.id, targetStatus);
       if (onOrderUpdated) {
-        onOrderUpdated(order.id, targetStatus);
+        await onOrderUpdated(order.id, targetStatus);
+      } else {
+        await updateOrderFirestoreStatus(order.id, targetStatus);
       }
     } catch (err) {
       console.error('Failed to advance order status:', err);
@@ -468,6 +471,7 @@ export function ProductionKanbanBoard({
                             order={order}
                             onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                             onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                            onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
                           />
                         </div>
 
@@ -565,6 +569,12 @@ export function ProductionKanbanBoard({
             onOrderPaymentUpdated(updatedOrder);
           }
         }}
+      />
+
+      {/* Printable Invoice / Receipt Modal */}
+      <PrintableOrderInvoiceModal
+        order={printInvoiceOrder}
+        onClose={() => setPrintInvoiceOrder(null)}
       />
     </div>
   );

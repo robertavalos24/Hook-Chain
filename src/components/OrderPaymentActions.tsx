@@ -13,6 +13,7 @@ import {
   Pencil,
   Trash2,
   Lock,
+  Printer,
 } from 'lucide-react';
 import {
   applyOrderPaymentFields,
@@ -34,6 +35,7 @@ interface OrderPaymentSummaryProps {
   order: any;
   onOpenRecordPayment?: (order: any) => void;
   onOpenBalanceLink?: (order: any) => void;
+  onOpenPrintInvoice?: (order: any) => void;
   compact?: boolean;
 }
 
@@ -41,6 +43,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
   order,
   onOpenRecordPayment,
   onOpenBalanceLink,
+  onOpenPrintInvoice,
   compact = false,
 }) => {
   const isDonation =
@@ -238,8 +241,8 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
         </div>
       )}
 
-      {/* Action Buttons: Record payment & Send balance link */}
-      {(onOpenRecordPayment || onOpenBalanceLink) && (
+      {/* Action Buttons: Record payment, Send balance link & Print invoice */}
+      {(onOpenRecordPayment || onOpenBalanceLink || onOpenPrintInvoice) && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {onOpenRecordPayment && (
             <button
@@ -269,6 +272,21 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
             >
               <Link2 size={11} />
               <span>Send balance link</span>
+            </button>
+          )}
+
+          {onOpenPrintInvoice && (
+            <button
+              type="button"
+              data-testid="print-invoice-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenPrintInvoice(order);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
+            >
+              <Printer size={11} />
+              <span>Print invoice</span>
             </button>
           )}
         </div>

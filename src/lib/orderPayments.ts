@@ -1,6 +1,32 @@
 export type OrderPaymentType = 'deposit' | 'balance' | 'other';
 export type OrderPaymentStatus = 'unpaid' | 'deposit_paid' | 'paid_in_full';
 
+export type OrderActivityAction =
+  | 'status_change'
+  | 'payment_added'
+  | 'payment_edited'
+  | 'payment_deleted'
+  | 'balance_link_sent'
+  | 'details_edited'
+  | 'order_created';
+
+export interface OrderActivityChange {
+  field: string;
+  oldValue: string;
+  newValue: string;
+}
+
+export interface OrderActivityLogEntry {
+  id: string;
+  timestamp: string;
+  actor: string;
+  action: OrderActivityAction;
+  summary: string;
+  oldValue?: string;
+  newValue?: string;
+  changes?: OrderActivityChange[];
+}
+
 export interface OrderPaymentEditHistoryEntry {
   changedBy: string;
   changedAt: string;
@@ -27,12 +53,64 @@ export interface NormalizedOrderPayments {
   paymentStatus: OrderPaymentStatus;
   depositDisplayAmount: number;
   depositOwed: number;
+  activityLog: OrderActivityLogEntry[];
 }
 
 export function roundCurrency(val: number): number {
   const num = Number(val);
   if (!Number.isFinite(num)) return 0;
   return Math.round(num * 100) / 100;
+}
+
+export function normalizeOrderActivityLog(rawLogOrOrder: any): OrderActivityLogEntry[] {
+  const rawLog = Array.isArray(rawLogOrOrder)
+    ? rawLogOrOrder
+    : Array.isArray(rawLogOrOrder?.activityLog)
+    ? rawLogOrOrder.activityLog
+    : null;
+  if (!rawLog) return [];
+  return rawLog
+    .filter((entry) => entry && typeof entry === 'object')
+    .map((entry: any, idx: number): OrderActivityLogEntry => ({
+      id: String(entry.id || `act_${idx + 1}`),
+      timestamp: String(entry.timestamp || entry.changedAt || new Date().toISOString()),
+      actor: String(entry.actor || entry.changedBy || 'Studio Admin'),
+      action: (entry.action as OrderActivityAction) || 'details_edited',
+      summary: String(entry.summary || 'Order updated'),
+      ...(entry.oldValue !== undefined ? { oldValue: String(entry.oldValue) } : {}),
+      ...(entry.newValue !== undefined ? { newValue: String(entry.newValue) } : {}),
+      ...(Array.isArray(entry.changes)
+        ? {
+            changes: entry.changes.map((c: any) => ({
+              field: String(c?.field || 'field'),
+              oldValue: String(c?.oldValue ?? ''),
+              newValue: String(c?.newValue ?? ''),
+            })),
+          }
+        : {}),
+    }));
+}
+
+export function createActivityLogEntry(params: {
+  actor?: string;
+  action: OrderActivityAction;
+  summary: string;
+  oldValue?: string;
+  newValue?: string;
+  changes?: OrderActivityChange[];
+  timestamp?: string;
+}): OrderActivityLogEntry {
+  const ts = params.timestamp || new Date().toISOString();
+  return {
+    id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    timestamp: ts,
+    actor: String(params.actor || 'Studio Admin').trim(),
+    action: params.action,
+    summary: params.summary,
+    ...(params.oldValue !== undefined ? { oldValue: String(params.oldValue) } : {}),
+    ...(params.newValue !== undefined ? { newValue: String(params.newValue) } : {}),
+    ...(params.changes && params.changes.length > 0 ? { changes: params.changes } : {}),
+  };
 }
 
 /**
@@ -56,6 +134,7 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
       paymentStatus: 'unpaid',
       depositDisplayAmount: 0,
       depositOwed: 0,
+      activityLog: [],
     };
   }
 
@@ -226,6 +305,8 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
       ? roundCurrency(rawDepositOwed)
       : balanceDue;
 
+  const activityLog = normalizeOrderActivityLog(order.activityLog);
+
   return {
     total,
     payments,
@@ -234,6 +315,7 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
     paymentStatus,
     depositDisplayAmount,
     depositOwed,
+    activityLog,
   };
 }
 
@@ -250,6 +332,7 @@ export function applyOrderPaymentFields<T extends Record<string, any>>(order: T)
     amountPaid: normalized.amountPaid,
     balanceDue: normalized.balanceDue,
     paymentStatus: normalized.paymentStatus,
+    activityLog: normalized.activityLog,
     // Keep legacy fields synchronized with the computed values so no screen ever reads a stale stored number
     totalPrice: order.totalPrice ?? normalized.total,
     totalAmount: order.totalAmount ?? normalized.total,

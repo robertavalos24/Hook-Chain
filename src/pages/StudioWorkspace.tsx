@@ -32,7 +32,10 @@ import {
   RotateCcw,
   Minus,
   Compass,
-  Store
+  Store,
+  DollarSign,
+  Printer,
+  Link2
 } from 'lucide-react';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
@@ -93,10 +96,14 @@ import {
   OrderPaymentSummary,
   RecordPaymentModal,
   SendBalanceLinkModal,
+  getAdminAuthHeaders,
 } from '../components/OrderPaymentActions';
+import { MoneyDashboard } from '../components/MoneyDashboard';
+import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
+import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 
 interface StudioWorkspaceProps {
-  initialTab?: 'dashboard' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings';
+  initialTab?: 'dashboard' | 'money' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings';
 }
 
 export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {}) {
@@ -165,12 +172,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, []);
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const tabParam = urlParams.get('tab') as any;
-      if (['dashboard', 'orders', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
+      if (['dashboard', 'money', 'orders', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
         return tabParam;
       }
     }
@@ -240,7 +247,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   });
 
   // 4. Orders Filter State
-  const [ordersFilter, setOrdersFilter] = useState<'all' | 'active' | 'completed' | 'delayed' | 'donations'>('all');
+  const [ordersFilter, setOrdersFilter] = useState<'all' | 'active' | 'owed' | 'completed' | 'delayed' | 'donations'>('all');
   const [ordersSearch, setOrdersSearch] = useState('');
   const [orderToDelete, setOrderToDelete] = useState<any | null>(null);
   const [isDeletingOrder, setIsDeletingOrder] = useState(false);
@@ -276,6 +283,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [isCreatingManualOrder, setIsCreatingManualOrder] = useState(false);
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
+  const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
   const [manualOrderForm, setManualOrderForm] = useState<{
     customerName: string;
     customerEmail: string;
@@ -612,14 +620,40 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Orders Management Helpers
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
     // 1. Optimistic local state update
-    const updatedOrders = orders.map(o => (o.id === orderId ? { ...o, status: newStatus } : o));
-    setOrders(updatedOrders);
-    const target = updatedOrders.find(o => o.id === orderId);
+    setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId ? { ...o, status: newStatus } : o)));
 
-    // 2. Direct Firestore synchronization
+    // 2. Server-side atomic update FIRST so activityLog records oldStatus -> newStatus in Firestore
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+        method: 'PUT',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ status: newStatus })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.order) {
+        const savedOrder = applyOrderPaymentFields(data.order);
+        setOrders(prev =>
+          prev.map(o =>
+            o.id === orderId || o.orderId === orderId
+              ? applyOrderPaymentFields({ ...o, ...savedOrder })
+              : o
+          )
+        );
+        setEditingOrder((prev: any) =>
+          prev && (String(prev.id || prev.orderId) === String(orderId))
+            ? applyOrderPaymentFields({ ...prev, ...savedOrder })
+            : prev
+        );
+        showToast(`Order status updated to "${newStatus}"`);
+        return;
+      }
+    } catch (err) {
+      console.warn('Server PUT /api/orders/:id notice, falling back to direct sync:', err);
+    }
+
+    // 3. Fallback direct Firestore + sync
     await updateOrderFirestoreStatus(orderId, newStatus);
-
-    // 3. Fallback server state sync
+    const target = orders.find(o => o.id === orderId || o.orderId === orderId);
     if (target) {
       await syncServerEntity('orders', orderId, { ...target, status: newStatus });
     }
@@ -781,15 +815,31 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         updatedAt: new Date().toISOString()
       });
 
-      // 1. Direct updateDoc against Firestore single source of truth
-      const orderDocRef = doc(db, 'orders', orderId);
-      await updateDoc(orderDocRef, updates);
+      // 1. Server atomic update FIRST so server compares previous Firestore state and appends activityLog entry
+      let savedOrder = updates;
+      try {
+        const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+          method: 'PUT',
+          headers: getAdminAuthHeaders(),
+          body: JSON.stringify(updates)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.order) {
+          savedOrder = applyOrderPaymentFields(data.order);
+        } else {
+          const orderDocRef = doc(db, 'orders', orderId);
+          await updateDoc(orderDocRef, updates);
+          await syncServerEntity('orders', orderId, updates);
+        }
+      } catch (_) {
+        const orderDocRef = doc(db, 'orders', orderId);
+        await updateDoc(orderDocRef, updates);
+        await syncServerEntity('orders', orderId, updates);
+      }
 
-      // 2. Synchronize with server database
-      await syncServerEntity('orders', orderId, updates);
-
-      // 3. Update client state immediately
-      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? updates : o));
+      // 2. Update client state immediately
+      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? savedOrder : o));
+      setEditingOrder(savedOrder);
 
       showToast(`Order #${orderId} successfully updated in Firestore.`);
       setIsEditOrderModalOpen(false);
@@ -1723,34 +1773,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     });
   }, [orders]);
 
-  // Filtered Orders for Queue Tab
-  const filteredOrders = useMemo(() => {
-    return orders.filter(o => {
-      const s = (o.status || '').toLowerCase();
-      if (ordersFilter === 'active') {
-        if (isOrderDonation(o)) return false;
-        if (s === 'paid & complete' || s === 'completed' || s === 'fulfilled') return false;
-      } else if (ordersFilter === 'completed') {
-        if (s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled' && s !== 'unpaid & complete') return false;
-      } else if (ordersFilter === 'delayed') {
-        if (!s.includes('delay') && !s.includes('hold')) return false;
-      } else if (ordersFilter === 'donations') {
-        if (!isOrderDonation(o)) return false;
-      }
-
-      if (ordersSearch.trim()) {
-        const q = ordersSearch.toLowerCase();
-        const matchName = (o.customerName || '').toLowerCase().includes(q);
-        const matchEmail = (o.customerEmail || o.customerContact || '').toLowerCase().includes(q);
-        const matchId = (o.id || '').toLowerCase().includes(q);
-        const matchRecipe = (o.recipeName || o.recipeId || '').toLowerCase().includes(q);
-        const matchColor = (o.yarnColorName || '').toLowerCase().includes(q);
-        if (!matchName && !matchEmail && !matchId && !matchRecipe && !matchColor) return false;
-      }
-      return true;
-    });
-  }, [orders, ordersFilter, ordersSearch]);
-
   // Order Timestamp & Formatting Helpers
   const getOrderTimestamp = useCallback((order: any): number => {
     if (order.createdAt) {
@@ -1773,6 +1795,60 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
     return 0;
   }, []);
+
+  const getDaysSinceOrder = useCallback((order: any): number => {
+    const ts = getOrderTimestamp(order);
+    if (!ts || ts <= 0) return 0;
+    const diffMs = Math.max(0, Date.now() - ts);
+    return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  }, [getOrderTimestamp]);
+
+  // Orders with a balance due (balanceDue > 0), sorted oldest first
+  const owedOrders = useMemo(() => {
+    return orders
+      .filter((o) => {
+        if (isOrderDonation(o)) return false;
+        const norm = normalizeOrderPayments(o);
+        return norm.balanceDue > 0.009;
+      })
+      .sort((a, b) => {
+        const tA = getOrderTimestamp(a);
+        const tB = getOrderTimestamp(b);
+        return tA - tB;
+      });
+  }, [orders, isOrderDonation, getOrderTimestamp]);
+
+  // Filtered Orders for Queue Tab
+  const filteredOrders = useMemo(() => {
+    const baseList = ordersFilter === 'owed' ? owedOrders : orders;
+    return baseList.filter(o => {
+      const s = (o.status || '').toLowerCase();
+      if (ordersFilter === 'active') {
+        if (isOrderDonation(o)) return false;
+        if (s === 'paid & complete' || s === 'completed' || s === 'fulfilled') return false;
+      } else if (ordersFilter === 'owed') {
+        if (isOrderDonation(o)) return false;
+        if (normalizeOrderPayments(o).balanceDue <= 0.009) return false;
+      } else if (ordersFilter === 'completed') {
+        if (s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled' && s !== 'unpaid & complete') return false;
+      } else if (ordersFilter === 'delayed') {
+        if (!s.includes('delay') && !s.includes('hold')) return false;
+      } else if (ordersFilter === 'donations') {
+        if (!isOrderDonation(o)) return false;
+      }
+
+      if (ordersSearch.trim()) {
+        const q = ordersSearch.toLowerCase();
+        const matchName = (o.customerName || '').toLowerCase().includes(q);
+        const matchEmail = (o.customerEmail || o.customerContact || '').toLowerCase().includes(q);
+        const matchId = (o.id || '').toLowerCase().includes(q);
+        const matchRecipe = (o.recipeName || o.recipeId || o.bagName || '').toLowerCase().includes(q);
+        const matchColor = (o.yarnColorName || '').toLowerCase().includes(q);
+        if (!matchName && !matchEmail && !matchId && !matchRecipe && !matchColor) return false;
+      }
+      return true;
+    });
+  }, [orders, owedOrders, ordersFilter, ordersSearch, isOrderDonation]);
 
   const formatOrderDate = useCallback((order: any): string => {
     const ts = getOrderTimestamp(order);
@@ -2020,6 +2096,28 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </button>
 
           <button
+            data-testid="nav-money-dashboard"
+            onClick={() => setActiveTab('money')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+              activeTab === 'money'
+                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
+                : 'text-stone-600 hover:bg-stone-100'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <DollarSign size={16} />
+              <span>Money Dashboard</span>
+            </div>
+            {owedOrders.length > 0 && (
+              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+                activeTab === 'money' ? 'bg-[#008080] text-white' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+              }`}>
+                {owedOrders.length} owed
+              </span>
+            )}
+          </button>
+
+          <button
             onClick={() => setActiveTab('orders')}
             className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
               activeTab === 'orders'
@@ -2214,7 +2312,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </span>
             <h2 className="text-xl font-serif font-bold text-[#1C1917] capitalize">
               {activeTab === 'dashboard' && 'Studio Overview'}
+              {activeTab === 'money' && 'Money Dashboard & Payments Ledger'}
               {activeTab === 'orders' && 'Orders Management & Stages'}
+              {activeTab === 'kanban' && 'Artisan Production Kanban Board'}
               {activeTab === 'materials' && 'Raw Materials & Hardware Catalog'}
               {activeTab === 'recipes' && 'Master Silhouette Recipes & Margins'}
               {activeTab === 'ready-made' && 'Ready-To-Ship Bags & Inventory'}
@@ -2408,6 +2508,22 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
         )}
 
+        {/* Tab: MONEY DASHBOARD (Live Firestore Deposits, Balances Owed, Weekly/Monthly & Chart) */}
+        {activeTab === 'money' && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+            <MoneyDashboard
+              orders={orders}
+              onNavigateToOwed={() => {
+                setOrdersFilter('owed');
+                setActiveTab('orders');
+              }}
+              onOpenSendBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+              onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+              onSelectOrder={(ord) => handleOpenEditOrderModal(ord)}
+            />
+          </div>
+        )}
+
         {/* Tab 2: ORDERS MANAGEMENT QUEUE */}
         {activeTab === 'orders' && (
           <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
@@ -2487,6 +2603,28 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     Active Crafting ({activeOrders.length})
                   </button>
                   <button
+                    type="button"
+                    data-testid="owed-filter-btn"
+                    onClick={() => setOrdersFilter('owed')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                      ordersFilter === 'owed'
+                        ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                        : 'bg-rose-50 text-rose-900 hover:bg-rose-100 border border-rose-200'
+                    }`}
+                  >
+                    <span>Owed</span>
+                    <span
+                      data-testid="owed-filter-count-badge"
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                        ordersFilter === 'owed'
+                          ? 'bg-amber-400 text-stone-950'
+                          : 'bg-rose-200/80 text-rose-950'
+                      }`}
+                    >
+                      {owedOrders.length}
+                    </span>
+                  </button>
+                  <button
                     onClick={() => setOrdersFilter('completed')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                       ordersFilter === 'completed'
@@ -2539,199 +2677,338 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
-              {/* Orders Table */}
-              <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
-                <table className="w-full min-w-[960px] text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-stone-200 text-xs font-mono uppercase tracking-wider text-stone-700 font-semibold bg-stone-50/50">
-                      <th className="py-3 px-4 w-[110px] whitespace-nowrap">Order / Date</th>
-                      <th className="py-3 px-4 min-w-[170px] max-w-[210px]">Customer</th>
-                      <th className="py-3 px-4 min-w-[160px] max-w-[200px]">Model &amp; Palette</th>
-                      <th className="py-3 px-4 w-[100px] whitespace-nowrap">Total</th>
-                      <th className="py-3 px-4 w-[120px] whitespace-nowrap">Delivery</th>
-                      <th className="py-3 px-4 w-[150px] whitespace-nowrap">Current Status</th>
-                      <th className="py-3 px-4 w-[220px] text-right whitespace-nowrap">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100 text-xs">
-                    {filteredOrders.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-8 text-center text-stone-600 font-serif font-medium">
-                          No orders matching &quot;{ordersFilter}&quot; filter criteria.
-                        </td>
+              {/* Orders Table (Dedicated Oldest-First Owed View when ordersFilter === 'owed', or Standard View) */}
+              {ordersFilter === 'owed' ? (
+                <div
+                  data-testid="owed-orders-table-container"
+                  className="overflow-x-auto rounded-2xl border border-stone-200 bg-white"
+                >
+                  <table className="w-full min-w-[960px] text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-xs font-mono uppercase tracking-wider text-stone-700 font-semibold bg-amber-50/60">
+                        <th className="py-3 px-4">Customer</th>
+                        <th className="py-3 px-4">Bag</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Total</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Paid</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Balance Due</th>
+                        <th className="py-3 px-4 whitespace-nowrap">Days Since Order</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
                       </tr>
-                    ) : (
-                      filteredOrders.map((o) => {
-                        const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
-                        const baseModel = resolveOrderModel(o);
-                        const paletteColor = resolveOrderColor(o);
-                        const orderDate = formatOrderDate(o);
+                    </thead>
+                    <tbody className="divide-y divide-stone-100 text-xs">
+                      {filteredOrders.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-stone-600 font-serif font-medium">
+                            No orders currently have a remaining balance due.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredOrders.map((o) => {
+                          const paymentNorm = normalizeOrderPayments(o);
+                          const baseModel = resolveOrderModel(o);
+                          const paletteColor = resolveOrderColor(o);
+                          const daysSince = getDaysSinceOrder(o);
+                          const orderDate = formatOrderDate(o);
 
-                        return (
-                          <tr key={o.id} className="hover:bg-stone-50/80 transition-colors">
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <div className="font-mono font-bold text-sm text-stone-900 tracking-tight" title={`ID: ${o.id || o.orderId}`}>
-                                #{seqNumber}
-                              </div>
-                              <div className="text-[11px] text-stone-500 font-sans font-normal mt-0.5">
-                                {orderDate}
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-4 min-w-[170px] max-w-[210px] break-words">
-                              <div className="font-medium text-stone-900 break-words">{o.customerName || 'Anonymous Collector'}</div>
-                              <div className="text-xs text-stone-700 font-mono font-medium truncate max-w-[190px]" title={o.customerEmail || o.customerContact || ''}>
-                                {o.customerEmail || o.customerContact || 'No contact email'}
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-4 min-w-[160px] max-w-[200px] break-words">
-                              <div className="font-semibold text-stone-900 break-words">{baseModel}</div>
-                              <div className="text-[11px] text-[#008080] font-medium font-sans mt-0.5 break-words">
-                                {paletteColor}
-                                {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
-                              </div>
-                            </td>
-                            {/* Order Total / Deposit & Balance Summary / Donation FMV */}
-                            <td className="py-3.5 px-4 font-mono text-stone-900">
-                              {(() => {
-                                const isOrderDonation =
-                                  String(o.status || '').toLowerCase().includes('donat') ||
-                                  String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
-                                  String(o.notes || '').toLowerCase().includes('donation') ||
-                                  String(o.notes || '').toLowerCase().includes('tax write-off') ||
-                                  String(o.customerName || '').toLowerCase().includes('(donation)');
+                          return (
+                            <tr
+                              key={o.id}
+                              data-testid={`owed-order-row-${o.id}`}
+                              className="hover:bg-stone-50/80 transition-colors"
+                            >
+                              <td className="py-3.5 px-4">
+                                <div className="font-semibold text-stone-900">
+                                  {o.customerName || 'Anonymous Collector'}
+                                </div>
+                                <div className="text-[11px] text-stone-500 font-mono">
+                                  {o.customerEmail || o.customerContact || `#${o.id}`}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="font-semibold text-stone-900">{baseModel}</div>
+                                <div className="text-[11px] text-[#008080] font-medium">
+                                  {paletteColor}
+                                </div>
+                              </td>
+                              <td
+                                data-testid="owed-row-total"
+                                className="py-3.5 px-4 font-mono font-bold text-stone-900 whitespace-nowrap"
+                              >
+                                ${paymentNorm.total.toFixed(2)}
+                              </td>
+                              <td
+                                data-testid="owed-row-paid"
+                                className="py-3.5 px-4 font-mono font-semibold text-emerald-800 whitespace-nowrap"
+                              >
+                                ${paymentNorm.amountPaid.toFixed(2)}
+                              </td>
+                              <td
+                                data-testid="owed-row-balance-due"
+                                className="py-3.5 px-4 font-mono font-bold text-amber-900 whitespace-nowrap"
+                              >
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300">
+                                  ${paymentNorm.balanceDue.toFixed(2)}
+                                </span>
+                              </td>
+                              <td
+                                data-testid="owed-row-days-since"
+                                className="py-3.5 px-4 font-mono text-stone-700 whitespace-nowrap"
+                              >
+                                <span className="font-bold text-stone-900">
+                                  {daysSince} {daysSince === 1 ? 'day' : 'days'}
+                                </span>
+                                <span className="block text-[10px] text-stone-400">
+                                  ({orderDate})
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5 justify-end flex-wrap">
+                                  <button
+                                    type="button"
+                                    data-testid="owed-row-send-balance-link-btn"
+                                    onClick={() => setBalanceLinkOrder(o)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#008080] hover:bg-[#006666] text-white font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                                  >
+                                    <Link2 size={12} />
+                                    <span>Send balance link</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setRecordPaymentOrder(o)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-[#008080] text-white font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                                  >
+                                    <DollarSign size={12} />
+                                    <span>Record payment</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPrintInvoiceOrder(o)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                                  >
+                                    <Printer size={12} />
+                                    <span>Print invoice</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditOrderModal(o)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-xl transition-colors cursor-pointer border border-stone-200"
+                                  >
+                                    <Edit3 size={12} />
+                                    <span>Edit</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+                  <table className="w-full min-w-[960px] text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-stone-200 text-xs font-mono uppercase tracking-wider text-stone-700 font-semibold bg-stone-50/50">
+                        <th className="py-3 px-4 w-[110px] whitespace-nowrap">Order / Date</th>
+                        <th className="py-3 px-4 min-w-[170px] max-w-[210px]">Customer</th>
+                        <th className="py-3 px-4 min-w-[160px] max-w-[200px]">Model &amp; Palette</th>
+                        <th className="py-3 px-4 w-[100px] whitespace-nowrap">Total</th>
+                        <th className="py-3 px-4 w-[120px] whitespace-nowrap">Delivery</th>
+                        <th className="py-3 px-4 w-[150px] whitespace-nowrap">Current Status</th>
+                        <th className="py-3 px-4 w-[240px] text-right whitespace-nowrap">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-100 text-xs">
+                      {filteredOrders.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-stone-600 font-serif font-medium">
+                            No orders matching &quot;{ordersFilter}&quot; filter criteria.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredOrders.map((o) => {
+                          const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
+                          const baseModel = resolveOrderModel(o);
+                          const paletteColor = resolveOrderColor(o);
+                          const orderDate = formatOrderDate(o);
 
-                                const fmvMatch = String(o.notes || '').match(/fmv:\s*\$?([0-9.]+)/i);
-                                const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
-                                const donationFmv = Number(o.retailValue) || parsedFmv || 80;
+                          return (
+                            <tr key={o.id} className="hover:bg-stone-50/80 transition-colors">
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <div className="font-mono font-bold text-sm text-stone-900 tracking-tight" title={`ID: ${o.id || o.orderId}`}>
+                                  #{seqNumber}
+                                </div>
+                                <div className="text-[11px] text-stone-500 font-sans font-normal mt-0.5">
+                                  {orderDate}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 min-w-[170px] max-w-[210px] break-words">
+                                <div className="font-medium text-stone-900 break-words">{o.customerName || 'Anonymous Collector'}</div>
+                                <div className="text-xs text-stone-700 font-mono font-medium truncate max-w-[190px]" title={o.customerEmail || o.customerContact || ''}>
+                                  {o.customerEmail || o.customerContact || 'No contact email'}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 min-w-[160px] max-w-[200px] break-words">
+                                <div className="font-semibold text-stone-900 break-words">{baseModel}</div>
+                                <div className="text-[11px] text-[#008080] font-medium font-sans mt-0.5 break-words">
+                                  {paletteColor}
+                                  {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
+                                </div>
+                              </td>
+                              {/* Order Total / Deposit & Balance Summary / Donation FMV */}
+                              <td className="py-3.5 px-4 font-mono text-stone-900">
+                                {(() => {
+                                  const isOrderDonation =
+                                    String(o.status || '').toLowerCase().includes('donat') ||
+                                    String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
+                                    String(o.notes || '').toLowerCase().includes('donation') ||
+                                    String(o.notes || '').toLowerCase().includes('tax write-off') ||
+                                    String(o.customerName || '').toLowerCase().includes('(donation)');
 
-                                if (isOrderDonation) {
+                                  const fmvMatch = String(o.notes || '').match(/fmv:\s*\$?([0-9.]+)/i);
+                                  const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
+                                  const donationFmv = Number(o.retailValue) || parsedFmv || 80;
+
+                                  if (isOrderDonation) {
+                                    return (
+                                      <div>
+                                        <span className="text-stone-400 text-xs">$0.00</span>
+                                        <span className="block text-[10px] font-mono font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5" title="Charitable Tax Deduction Fair Market Value">
+                                          ${donationFmv.toFixed(2)} FMV
+                                        </span>
+                                      </div>
+                                    );
+                                  }
+                                  const paymentNorm = normalizeOrderPayments(o);
                                   return (
-                                    <div>
-                                      <span className="text-stone-400 text-xs">$0.00</span>
-                                      <span className="block text-[10px] font-mono font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5" title="Charitable Tax Deduction Fair Market Value">
-                                        ${donationFmv.toFixed(2)} FMV
+                                    <div className="min-w-[200px]">
+                                      <div className="font-bold text-stone-900">
+                                        ${paymentNorm.total.toFixed(2)}
+                                      </div>
+                                      <OrderPaymentSummary
+                                        order={o}
+                                        compact
+                                        onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                                        onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                                        onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                                      />
+                                    </div>
+                                  );
+                                })()}
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1 font-mono text-[11px] capitalize text-stone-600">
+                                  {o.deliveryMethod === 'shipping' ? <Truck size={12} /> : <Clock size={12} />}
+                                  {o.deliveryMethod || 'Studio Pickup'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                {(() => {
+                                  const isOrderDonation =
+                                    String(o.status || '').toLowerCase().includes('donat') ||
+                                    String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
+                                    String(o.notes || '').toLowerCase().includes('donation') ||
+                                    String(o.notes || '').toLowerCase().includes('tax write-off') ||
+                                    String(o.customerName || '').toLowerCase().includes('(donation)');
+
+                                  if (isOrderDonation) {
+                                    return (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
+                                        <Gift size={11} className="text-amber-700" />
+                                        <span>Donated (Charity)</span>
                                       </span>
-                                    </div>
-                                  );
-                                }
-                                const paymentNorm = normalizeOrderPayments(o);
-                                return (
-                                  <div className="min-w-[200px]">
-                                    <div className="font-bold text-stone-900">
-                                      ${paymentNorm.total.toFixed(2)}
-                                    </div>
-                                    <OrderPaymentSummary
-                                      order={o}
-                                      compact
-                                      onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
-                                      onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
-                                    />
-                                  </div>
-                                );
-                              })()}
-                            </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              <span className="inline-flex items-center gap-1 font-mono text-[11px] capitalize text-stone-600">
-                                {o.deliveryMethod === 'shipping' ? <Truck size={12} /> : <Clock size={12} />}
-                                {o.deliveryMethod || 'Studio Pickup'}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4 whitespace-nowrap">
-                              {(() => {
-                                const isOrderDonation =
-                                  String(o.status || '').toLowerCase().includes('donat') ||
-                                  String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
-                                  String(o.notes || '').toLowerCase().includes('donation') ||
-                                  String(o.notes || '').toLowerCase().includes('tax write-off') ||
-                                  String(o.customerName || '').toLowerCase().includes('(donation)');
+                                    );
+                                  }
 
-                                if (isOrderDonation) {
                                   return (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
-                                      <Gift size={11} className="text-amber-700" />
-                                      <span>Donated (Charity)</span>
-                                    </span>
-                                  );
-                                }
-
-                                return (
-                                  <select
-                                    value={o.status || 'Placed'}
-                                    onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                    className={`px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080] cursor-pointer ${
-                                      o.status === 'Completed' || o.status === 'Paid & Complete'
-                                        ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
-                                        : 'bg-stone-100 text-stone-800 border-stone-200'
-                                    }`}
-                                  >
-                                    <option value="Placed">Placed</option>
-                                    <option value="Crocheting">Crocheting</option>
-                                    <option value="Delayed">Delayed / Hold</option>
-                                    <option value="Shipped">Shipped</option>
-                                    <option value="Pickup">Ready for Pickup</option>
-                                    <option value="Completed">Completed &amp; Paid</option>
-                                    <option value="Donated">Donated (Charity)</option>
-                                  </select>
-                                );
-                              })()}
-                            </td>
-                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5 justify-end flex-nowrap">
-                                {o.customerEmail && (
-                                  <a
-                                    href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
-                                    className="inline-flex items-center gap-1 p-2 text-stone-400 hover:text-stone-800 hover:bg-stone-200/60 rounded-xl transition-colors min-w-[36px] min-h-[36px] justify-center"
-                                    title="Email Customer"
-                                  >
-                                    <Mail size={15} />
-                                  </a>
-                                )}
-                                {/* Move to Bookkeeping / In Bookkeeping Status */}
-                                {(o.status === 'Completed' || o.status === 'Paid & Complete') && (
-                                  o.archivedToBookkeeping ? (
-                                    <span className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono font-medium text-emerald-800 bg-emerald-50 rounded-xl border border-emerald-200" title="Order is finalized in Bookkeeping">
-                                      <CheckCircle2 size={12} className="text-emerald-600" />
-                                      <span className="hidden sm:inline">In Bookkeeping</span>
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleMoveOrderToBookkeeping(o.id)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-600 hover:text-white rounded-xl transition-colors cursor-pointer border border-emerald-200 hover:border-emerald-600 shadow-2xs"
-                                      title="Move this completed order to Bookkeeping Ledger"
+                                    <select
+                                      value={o.status || 'Placed'}
+                                      onChange={(e) => updateOrderStatus(o.id, e.target.value)}
+                                      className={`px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080] cursor-pointer ${
+                                        o.status === 'Completed' || o.status === 'Paid & Complete'
+                                          ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
+                                          : 'bg-stone-100 text-stone-800 border-stone-200'
+                                      }`}
                                     >
-                                      <Receipt size={12} />
-                                      <span>To Ledger</span>
-                                    </button>
-                                  )
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditOrderModal(o)}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-xl transition-colors cursor-pointer border border-stone-200 hover:border-[#008080] shadow-2xs"
-                                  title="Edit Order Details in Firestore"
-                                >
-                                  <Edit3 size={13} />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setOrderToDelete(o)}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-rose-700 bg-rose-50 hover:bg-rose-600 hover:text-white rounded-xl transition-colors cursor-pointer border border-rose-200 hover:border-rose-600 shadow-2xs"
-                                  title="Permanently Delete Order from Firestore"
-                                >
-                                  <Trash2 size={13} />
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                                      <option value="Placed">Placed</option>
+                                      <option value="Crocheting">Crocheting</option>
+                                      <option value="Delayed">Delayed / Hold</option>
+                                      <option value="Shipped">Shipped</option>
+                                      <option value="Pickup">Ready for Pickup</option>
+                                      <option value="Completed">Completed &amp; Paid</option>
+                                      <option value="Donated">Donated (Charity)</option>
+                                    </select>
+                                  );
+                                })()}
+                              </td>
+                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5 justify-end flex-nowrap">
+                                  {o.customerEmail && (
+                                    <a
+                                      href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
+                                      className="inline-flex items-center gap-1 p-2 text-stone-400 hover:text-stone-800 hover:bg-stone-200/60 rounded-xl transition-colors min-w-[36px] min-h-[36px] justify-center"
+                                      title="Email Customer"
+                                    >
+                                      <Mail size={15} />
+                                    </a>
+                                  )}
+                                  {/* Move to Bookkeeping / In Bookkeeping Status */}
+                                  {(o.status === 'Completed' || o.status === 'Paid & Complete') && (
+                                    o.archivedToBookkeeping ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono font-medium text-emerald-800 bg-emerald-50 rounded-xl border border-emerald-200" title="Order is finalized in Bookkeeping">
+                                        <CheckCircle2 size={12} className="text-emerald-600" />
+                                        <span className="hidden sm:inline">In Bookkeeping</span>
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMoveOrderToBookkeeping(o.id)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-600 hover:text-white rounded-xl transition-colors cursor-pointer border border-emerald-200 hover:border-emerald-600 shadow-2xs"
+                                        title="Move this completed order to Bookkeeping Ledger"
+                                      >
+                                        <Receipt size={12} />
+                                        <span>To Ledger</span>
+                                      </button>
+                                    )
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setPrintInvoiceOrder(o)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-xl transition-colors cursor-pointer border border-stone-200 shadow-2xs"
+                                    title="Print Invoice / Download PDF"
+                                  >
+                                    <Printer size={13} />
+                                    <span>Print invoice</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditOrderModal(o)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-xl transition-colors cursor-pointer border border-stone-200 hover:border-[#008080] shadow-2xs"
+                                    title="Edit Order Details in Firestore"
+                                  >
+                                    <Edit3 size={13} />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setOrderToDelete(o)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-rose-700 bg-rose-50 hover:bg-rose-600 hover:text-white rounded-xl transition-colors cursor-pointer border border-rose-200 hover:border-rose-600 shadow-2xs"
+                                    title="Permanently Delete Order from Firestore"
+                                  >
+                                    <Trash2 size={13} />
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -4227,6 +4504,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       order={{ ...liveEditingOrder, total: liveTotal }}
                       onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                       onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                      onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
                     />
                   </div>
                 );
@@ -4245,6 +4523,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
                 />
               </div>
+
+              {/* Admin-Only Read-Only Activity Log Timeline */}
+              <OrderActivityTimeline
+                order={
+                  orders.find(
+                    (o) =>
+                      String(o.id || o.orderId) ===
+                      String(editingOrder.id || editingOrder.orderId)
+                  ) || editingOrder
+                }
+              />
 
               <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
                 <button
@@ -4684,6 +4973,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             fetchStudioState();
           }
         }}
+      />
+
+      {/* Printable Invoice / Receipt Modal */}
+      <PrintableOrderInvoiceModal
+        order={printInvoiceOrder}
+        onClose={() => setPrintInvoiceOrder(null)}
       />
     </div>
   );

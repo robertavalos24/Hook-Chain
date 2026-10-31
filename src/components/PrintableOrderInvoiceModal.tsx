@@ -1,0 +1,655 @@
+import React from 'react';
+import { Printer, Download, X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import {
+  normalizeOrderPayments,
+  roundCurrency,
+  OrderPaymentEntry,
+} from '../lib/orderPayments';
+
+export const INVOICE_FOOTER_TEXT =
+  'Free shipping or Dallas studio pickup · Ships in 3–5 business days';
+
+export interface InvoiceLineItem {
+  name: string;
+  details: string;
+  quantity: number;
+  amount: number;
+}
+
+export interface PrintableOrderInvoiceData {
+  orderId: string;
+  orderDate: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  deliveryMethodLabel: string;
+  shippingAddress: string;
+  items: InvoiceLineItem[];
+  addOns: string[];
+  total: number;
+  payments: Array<{
+    id: string;
+    date: string;
+    method: string;
+    type: string;
+    amount: number;
+    note?: string;
+  }>;
+  amountPaid: number;
+  balanceDue: number;
+  isPaidInFull: boolean;
+  statusHeadline: string;
+  footer: string;
+}
+
+export function buildPrintableOrderInvoiceData(
+  order: any
+): PrintableOrderInvoiceData {
+  const norm = normalizeOrderPayments(order);
+  const orderId = String(order?.id || order?.orderId || 'HC-ORDER');
+  const rawDate = order?.createdAt || order?.date || new Date().toISOString();
+  const parsedDate = new Date(rawDate);
+  const orderDate = Number.isNaN(parsedDate.getTime())
+    ? String(rawDate)
+    : parsedDate.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+
+  const customerName = String(order?.customerName || 'Atelier Patron');
+  const customerEmail = String(
+    order?.customerEmail || order?.customerContact || ''
+  );
+  const customerPhone = String(order?.customerPhone || '');
+
+  const isPickup =
+    String(order?.deliveryMethod || '').toLowerCase() === 'pickup';
+  const deliveryMethodLabel = isPickup
+    ? 'Dallas Studio Pickup (75219) — $0.00'
+    : 'Free Insured Shipping — $0.00';
+  const shippingAddress = isPickup
+    ? 'Dallas Atelier Studio (Oak Lawn, 75219)'
+    : String(order?.shippingAddress || 'Standard Carrier Delivery');
+
+  const bagModel = String(
+    order?.recipeName ||
+      order?.bagName ||
+      order?.model ||
+      order?.baseModel ||
+      'Handcrafted Artisan Bag'
+  );
+  const colorway = String(
+    order?.yarnColorName || order?.selectedColor || order?.color || 'Signature Colorway'
+  );
+  const variation = order?.variationName ? ` (${order.variationName})` : '';
+
+  const addOns: string[] = [];
+  if (order?.hardwareColor && String(order.hardwareColor) !== 'None') {
+    addOns.push(`Hardware: ${order.hardwareColor}`);
+  }
+  if (order?.liningColor && String(order.liningColor) !== 'None') {
+    addOns.push(`Lining: ${order.liningColor}`);
+  }
+  if (order?.strapStyle) {
+    addOns.push(`Strap: ${order.strapStyle}`);
+  }
+  if (Array.isArray(order?.selectedOptions)) {
+    order.selectedOptions.forEach((opt: any) => {
+      if (opt && (opt.optionName || opt.name)) {
+        addOns.push(
+          `${opt.stepTitle ? `${opt.stepTitle}: ` : ''}${opt.optionName || opt.name}${
+            Number(opt.surcharge) > 0 ? ` (+$${Number(opt.surcharge).toFixed(2)})` : ''
+          }`
+        );
+      }
+    });
+  }
+  if (Array.isArray(order?.actualMaterials)) {
+    order.actualMaterials.forEach((mat: any) => {
+      if (
+        mat &&
+        mat.name &&
+        String(mat.category || '').toLowerCase() !== 'yarn'
+      ) {
+        const label = `Add-on / Hardware: ${mat.name}`;
+        if (!addOns.includes(label)) {
+          addOns.push(label);
+        }
+      }
+    });
+  }
+  if (addOns.length === 0) {
+    addOns.push('Standard Atelier Finish (No extra add-ons)');
+  }
+
+  const items: InvoiceLineItem[] =
+    Array.isArray(order?.items) && order.items.length > 0
+      ? order.items.map((it: any) => ({
+          name: String(it.name || bagModel),
+          details: `Colorway: ${colorway}${
+            addOns.length > 0 ? ` · ${addOns.join(', ')}` : ''
+          }`,
+          quantity: Number(it.quantity) || 1,
+          amount: roundCurrency(Number(it.price ?? norm.total)),
+        }))
+      : [
+          {
+            name: `${bagModel}${variation}`,
+            details: `Colorway: ${colorway}`,
+            quantity: 1,
+            amount: norm.total,
+          },
+        ];
+
+  const formattedPayments = norm.payments.map((p: OrderPaymentEntry, idx) => {
+    const d = p.date ? new Date(p.date) : null;
+    const dateLabel =
+      d && !Number.isNaN(d.getTime())
+        ? d.toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          })
+        : String(p.date || '').slice(0, 10) || orderDate;
+    return {
+      id: String(p.id || `pay_${idx + 1}`),
+      date: dateLabel,
+      method: String(p.method || 'cash'),
+      type: String(p.type || 'deposit'),
+      amount: roundCurrency(Number(p.amount)),
+      ...(p.note ? { note: String(p.note) } : {}),
+    };
+  });
+
+  const isPaidInFull =
+    norm.paymentStatus === 'paid_in_full' ||
+    (norm.total > 0 && norm.balanceDue <= 0.009 && norm.amountPaid > 0);
+
+  return {
+    orderId,
+    orderDate,
+    customerName,
+    customerEmail,
+    customerPhone,
+    deliveryMethodLabel,
+    shippingAddress,
+    items,
+    addOns,
+    total: norm.total,
+    payments: formattedPayments,
+    amountPaid: norm.amountPaid,
+    balanceDue: norm.balanceDue,
+    isPaidInFull,
+    statusHeadline: isPaidInFull
+      ? 'PAID IN FULL'
+      : `BALANCE DUE: $${norm.balanceDue.toFixed(2)}`,
+    footer: INVOICE_FOOTER_TEXT,
+  };
+}
+
+function escapePdfText(input: string): string {
+  return String(input || '')
+    .replace(/·/g, '-')
+    .replace(/–|—/g, '-')
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+}
+
+/**
+ * Generates a valid standalone PDF 1.4 document containing all invoice fields
+ * so "Download PDF" works reliably without external dependencies or popups.
+ */
+export function generateOrderInvoicePdfBytes(order: any): Uint8Array {
+  const inv = buildPrintableOrderInvoiceData(order);
+  const lines: Array<{ text: string; bold?: boolean; size?: number; yGap?: number }> = [
+    { text: 'HOOK & CHAIN STUDIO ATELIER', bold: true, size: 16, yGap: 22 },
+    { text: 'Handcrafted Slow-Fashion Bags - Dallas, TX 75219 (hookandchain.co)', size: 10, yGap: 18 },
+    { text: '--------------------------------------------------------------------------', size: 10, yGap: 16 },
+    { text: `INVOICE / RECEIPT - ORDER #${inv.orderId}`, bold: true, size: 13, yGap: 18 },
+    { text: `Date: ${inv.orderDate}`, size: 10, yGap: 14 },
+    { text: `Customer: ${inv.customerName}${inv.customerEmail ? ` (${inv.customerEmail})` : ''}`, size: 10, yGap: 14 },
+    { text: `Fulfillment: ${inv.deliveryMethodLabel}`, size: 10, yGap: 18 },
+    { text: 'ITEMS & ADD-ONS:', bold: true, size: 11, yGap: 15 },
+  ];
+
+  inv.items.forEach((item) => {
+    lines.push({
+      text: `${item.quantity}x ${item.name} - $${item.amount.toFixed(2)}`,
+      bold: true,
+      size: 10,
+      yGap: 14,
+    });
+    lines.push({
+      text: `   ${item.details}`,
+      size: 9,
+      yGap: 13,
+    });
+  });
+
+  inv.addOns.forEach((addon) => {
+    lines.push({
+      text: `   + ${addon}`,
+      size: 9,
+      yGap: 13,
+    });
+  });
+
+  lines.push({
+    text: '--------------------------------------------------------------------------',
+    size: 10,
+    yGap: 16,
+  });
+  lines.push({
+    text: `ORDER TOTAL: $${inv.total.toFixed(2)}`,
+    bold: true,
+    size: 12,
+    yGap: 18,
+  });
+
+  lines.push({
+    text: `PAYMENTS RECORDED (${inv.payments.length}):`,
+    bold: true,
+    size: 11,
+    yGap: 15,
+  });
+
+  if (inv.payments.length === 0) {
+    lines.push({
+      text: '   No payments recorded yet ($0.00)',
+      size: 10,
+      yGap: 14,
+    });
+  } else {
+    inv.payments.forEach((p) => {
+      lines.push({
+        text: `   - ${p.date} | ${p.method.toUpperCase()} (${p.type}): $${p.amount.toFixed(2)}${p.note ? ` [${p.note}]` : ''}`,
+        size: 10,
+        yGap: 14,
+      });
+    });
+  }
+
+  lines.push({
+    text: '--------------------------------------------------------------------------',
+    size: 10,
+    yGap: 16,
+  });
+  lines.push({
+    text: `TOTAL PAID: $${inv.amountPaid.toFixed(2)}`,
+    bold: true,
+    size: 11,
+    yGap: 16,
+  });
+  lines.push({
+    text: inv.isPaidInFull
+      ? 'PAYMENT STATUS: PAID IN FULL ($0.00 Balance Due)'
+      : `BALANCE DUE: $${inv.balanceDue.toFixed(2)}`,
+    bold: true,
+    size: 13,
+    yGap: 24,
+  });
+  lines.push({
+    text: inv.footer,
+    bold: true,
+    size: 10,
+    yGap: 16,
+  });
+
+  let y = 750;
+  const contentOps: string[] = ['BT'];
+  lines.forEach((line) => {
+    const fontKey = line.bold ? '/F2' : '/F1';
+    const fontSize = line.size || 10;
+    contentOps.push(`${fontKey} ${fontSize} Tf`);
+    contentOps.push(`1 0 0 1 48 ${y} Tm`);
+    contentOps.push(`(${escapePdfText(line.text)}) Tj`);
+    y -= line.yGap || 14;
+  });
+  contentOps.push('ET');
+  const streamContent = contentOps.join('\n');
+
+  const objects: string[] = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n',
+    `4 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  objects.forEach((obj) => {
+    offsets.push(pdf.length);
+    pdf += obj;
+  });
+
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+
+  return new TextEncoder().encode(pdf);
+}
+
+interface PrintableOrderInvoiceModalProps {
+  order: any | null;
+  onClose: () => void;
+}
+
+export const PrintableOrderInvoiceModal: React.FC<
+  PrintableOrderInvoiceModalProps
+> = ({ order, onClose }) => {
+  if (!order) return null;
+
+  const invoice = buildPrintableOrderInvoiceData(order);
+
+  const handlePrint = () => {
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.print();
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    const pdfBytes = generateOrderInvoicePdfBytes(order);
+    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `HookAndChain-Invoice-${invoice.orderId}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  return (
+    <div
+      data-testid="printable-invoice-modal"
+      className="fixed inset-0 z-50 bg-stone-900/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-auto animate-fadeIn print:shadow-none print:border-none print:max-w-none print:rounded-none"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Action Bar (Hidden when printing) */}
+        <div className="px-6 py-4 bg-[#FAF8F5] border-b border-stone-200 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="flex items-center gap-2">
+            <Printer size={17} className="text-[#008080]" />
+            <span className="font-serif font-bold text-base text-[#1C1917]">
+              Printable Invoice &amp; Receipt
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="invoice-download-pdf-btn"
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+            >
+              <Download size={14} />
+              <span>Download PDF</span>
+            </button>
+            <button
+              type="button"
+              data-testid="invoice-print-btn"
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1C1917] hover:bg-[#008080] text-white font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+            >
+              <Printer size={14} />
+              <span>Print invoice</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 text-stone-400 hover:text-stone-700 rounded-lg hover:bg-stone-200/60 transition-colors cursor-pointer"
+              title="Close Invoice"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Invoice Body */}
+        <div
+          data-testid="printable-invoice-document"
+          className="p-6 sm:p-8 space-y-6 text-[#1C1917] bg-white max-h-[82vh] overflow-y-auto print:max-h-none print:overflow-visible"
+        >
+          {/* Studio Header with Hook & Chain Logo */}
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b border-stone-200">
+            <div className="flex items-center gap-3.5">
+              <img
+                src="/logo.svg"
+                alt="Hook & Chain Logo"
+                data-testid="invoice-studio-logo"
+                className="h-12 w-auto object-contain"
+              />
+              <div>
+                <h2 className="font-serif font-bold text-xl tracking-tight text-[#1C1917]">
+                  Hook &amp; Chain Studio
+                </h2>
+                <p className="text-xs text-stone-500 font-mono">
+                  Slow-Fashion Handcrafted Atelier &middot; Dallas, TX 75219
+                </p>
+              </div>
+            </div>
+
+            <div className="sm:text-right font-mono">
+              <span className="text-[10px] uppercase tracking-widest text-stone-400 block">
+                Official Order Invoice
+              </span>
+              <div
+                data-testid="invoice-order-id"
+                className="text-sm font-bold text-[#1C1917] mt-0.5"
+              >
+                Order #{invoice.orderId}
+              </div>
+              <div
+                data-testid="invoice-order-date"
+                className="text-xs text-stone-500 mt-0.5"
+              >
+                Date: {invoice.orderDate}
+              </div>
+            </div>
+          </div>
+
+          {/* Customer & Fulfillment Info */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#FAF8F5] p-4 rounded-xl border border-stone-200 text-xs">
+            <div>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400 font-bold block mb-1">
+                Billed To (Customer)
+              </span>
+              <div
+                data-testid="invoice-customer-name"
+                className="font-serif font-bold text-sm text-[#1C1917]"
+              >
+                {invoice.customerName}
+              </div>
+              {invoice.customerEmail && (
+                <div className="font-mono text-stone-600 mt-0.5">
+                  {invoice.customerEmail}
+                </div>
+              )}
+              {invoice.customerPhone && (
+                <div className="font-mono text-stone-600 mt-0.5">
+                  {invoice.customerPhone}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400 font-bold block mb-1">
+                Fulfillment &amp; Delivery
+              </span>
+              <div className="font-semibold text-stone-900">
+                {invoice.deliveryMethodLabel}
+              </div>
+              <div className="text-stone-600 mt-0.5">
+                {invoice.shippingAddress}
+              </div>
+            </div>
+          </div>
+
+          {/* Items & Add-ons Table */}
+          <div>
+            <h3 className="text-[11px] font-mono uppercase tracking-wider text-stone-500 font-bold mb-2">
+              Commissioned Items &amp; Add-Ons
+            </h3>
+            <div className="rounded-xl border border-stone-200 overflow-hidden">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-stone-50 border-b border-stone-200 font-mono text-[10.5px] uppercase tracking-wider text-stone-500">
+                    <th className="py-2.5 px-4">Item &amp; Specifications</th>
+                    <th className="py-2.5 px-3 text-center w-16">Qty</th>
+                    <th className="py-2.5 px-4 text-right w-28">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {invoice.items.map((item, idx) => (
+                    <tr key={idx}>
+                      <td className="py-3 px-4">
+                        <div
+                          data-testid="invoice-item-name"
+                          className="font-serif font-bold text-sm text-[#1C1917]"
+                        >
+                          {item.name}
+                        </div>
+                        <div className="text-stone-600 text-xs mt-0.5">
+                          {item.details}
+                        </div>
+                        {invoice.addOns.length > 0 && (
+                          <ul className="mt-1.5 space-y-0.5 text-[11px] text-stone-500 font-mono">
+                            {invoice.addOns.map((addon, aIdx) => (
+                              <li key={aIdx}>&bull; {addon}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono text-stone-700">
+                        {item.quantity}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-stone-900">
+                        ${item.amount.toFixed(2)}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="bg-stone-50/60">
+                    <td className="py-2.5 px-4 text-stone-600 font-mono text-[11px]">
+                      Shipping / Dallas Studio Pickup
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-mono text-stone-500">
+                      1
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono font-semibold text-emerald-800">
+                      $0.00 (Free)
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Payments Ledger & Balance Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+            {/* Every Payment with Date and Method */}
+            <div className="rounded-xl border border-stone-200 p-4 bg-stone-50/50 space-y-2">
+              <span className="text-[10.5px] font-mono uppercase tracking-wider text-stone-500 font-bold block">
+                Payments Recorded ({invoice.payments.length})
+              </span>
+              {invoice.payments.length === 0 ? (
+                <p className="text-xs text-stone-500 font-mono py-2">
+                  No payments recorded yet ($0.00).
+                </p>
+              ) : (
+                <div
+                  data-testid="invoice-payments-list"
+                  className="divide-y divide-stone-200/70 text-xs"
+                >
+                  {invoice.payments.map((p) => (
+                    <div
+                      key={p.id}
+                      className="py-2 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <div className="font-mono font-semibold text-stone-800 capitalize">
+                          {p.method} ({p.type})
+                        </div>
+                        <div className="text-[10.5px] font-mono text-stone-500">
+                          {p.date}
+                          {p.note ? ` · ${p.note}` : ''}
+                        </div>
+                      </div>
+                      <div className="font-mono font-bold text-emerald-800">
+                        ${p.amount.toFixed(2)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Totals & Balance Due / PAID IN FULL */}
+            <div className="rounded-xl border border-stone-200 p-4 bg-[#FAF8F5] space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-stone-600">Order Total:</span>
+                <span
+                  data-testid="invoice-total-amount"
+                  className="font-mono font-bold text-sm text-[#1C1917]"
+                >
+                  ${invoice.total.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-stone-600">Total Paid:</span>
+                <span
+                  data-testid="invoice-amount-paid"
+                  className="font-mono font-bold text-emerald-800"
+                >
+                  ${invoice.amountPaid.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="pt-2.5 border-t border-stone-200 flex items-center justify-between">
+                <span className="font-serif font-bold text-sm text-[#1C1917]">
+                  {invoice.isPaidInFull ? 'Payment Status:' : 'Balance Due:'}
+                </span>
+                {invoice.isPaidInFull ? (
+                  <span
+                    data-testid="invoice-paid-in-full-badge"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono text-xs font-bold"
+                  >
+                    <CheckCircle2 size={13} className="text-emerald-700" />
+                    <span>PAID IN FULL</span>
+                  </span>
+                ) : (
+                  <span
+                    data-testid="invoice-balance-due-amount"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-100 text-amber-950 border border-amber-300 font-mono text-sm font-bold"
+                  >
+                    <AlertTriangle size={13} className="text-amber-800" />
+                    <span>${invoice.balanceDue.toFixed(2)}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Mandatory Shipping / Pickup Footer */}
+          <div
+            data-testid="invoice-footer"
+            className="pt-4 border-t border-stone-200 text-center font-mono text-xs font-semibold text-stone-700"
+          >
+            {INVOICE_FOOTER_TEXT}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
