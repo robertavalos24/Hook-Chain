@@ -14,9 +14,13 @@ export interface ReceiptOrderData {
   totalAmount?: number;
   customPrice?: number;
   amount?: number;
+  total?: number;
   amountPaid?: number;
+  depositAmount?: number;
   depositPaid?: number | boolean;
   balanceDue?: number;
+  remainingBalance?: number;
+  paymentStatus?: string;
   deliveryMethod?: string;
   shippingAddress?: string;
   shippingFee?: number;
@@ -40,8 +44,19 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
       })
     : new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
-  // Calculate total paid
-  const total = Number(order.totalPrice ?? order.totalAmount ?? order.customPrice ?? order.amount ?? 0);
+  // Calculate total, deposit paid, and remaining balance
+  const total = Number(order.total ?? order.totalPrice ?? order.totalAmount ?? order.customPrice ?? order.amount ?? 0);
+  const depositPaidAmount = Number(
+    order.amountPaid ??
+    (typeof order.depositPaid === 'number' ? order.depositPaid : undefined) ??
+    order.depositAmount ??
+    total
+  );
+  const remainingBalanceAmount = Math.max(
+    0,
+    Number(order.balanceDue ?? order.remainingBalance ?? Math.max(0, total - depositPaidAmount))
+  );
+  const hasBalanceDue = remainingBalanceAmount > 0.009;
   const shippingFee = Number(order.shippingFee ?? 0);
   const deliveryMethod = (order.deliveryMethod || 'Studio Pickup (Dallas, TX 75219)').toLowerCase();
   const isShipping = deliveryMethod.includes('ship') || deliveryMethod.includes('courier');
@@ -172,8 +187,8 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
                     <div style="font-family: 'Space Grotesk', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #78716C;">
                       Payment Status
                     </div>
-                    <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 600; color: #008080; margin-top: 2px;">
-                      Paid In Full
+                    <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 13px; font-weight: 600; color: ${hasBalanceDue ? '#B45309' : '#008080'}; margin-top: 2px;">
+                      ${hasBalanceDue ? `Deposit Paid ($${depositPaidAmount.toFixed(2)})` : 'Paid In Full'}
                     </div>
                   </td>
                 </tr>
@@ -226,12 +241,30 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
                 }
                 <tr>
                   <td style="padding: 10px 0 0 0; font-family: 'Playfair Display', Georgia, serif; font-size: 18px; font-weight: 600; color: #1C1917; border-top: 1px solid #1C1917;">
-                    Total Paid
+                    ${hasBalanceDue ? 'Order Total' : 'Total Paid'}
                   </td>
                   <td align="right" style="padding: 10px 0 0 0; font-family: 'Space Grotesk', monospace; font-size: 20px; font-weight: 700; color: #008080; border-top: 1px solid #1C1917;">
                     $${total.toFixed(2)}
                   </td>
                 </tr>
+                ${
+                  hasBalanceDue
+                    ? `
+                  <tr>
+                    <td style="padding: 6px 0 2px 0; font-size: 13px; font-weight: 600; color: #008080;">Deposit Paid</td>
+                    <td align="right" style="padding: 6px 0 2px 0; font-family: 'Space Grotesk', monospace; font-size: 14px; font-weight: 700; color: #008080;">
+                      $${depositPaidAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 2px 0 0 0; font-size: 13px; font-weight: 600; color: #B45309;">Remaining Balance Due</td>
+                    <td align="right" style="padding: 2px 0 0 0; font-family: 'Space Grotesk', monospace; font-size: 14px; font-weight: 700; color: #B45309;">
+                      $${remainingBalanceAmount.toFixed(2)}
+                    </td>
+                  </tr>
+                `
+                    : ''
+                }
               </table>
             </td>
           </tr>
@@ -296,7 +329,18 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
 export function generatePatronReceiptPlainText(order: ReceiptOrderData): string {
   const displayId = order.orderNumber || order.orderId || order.id || 'N/A';
   const customerName = order.customerName || 'Valued Patron';
-  const total = Number(order.totalPrice ?? order.totalAmount ?? order.customPrice ?? order.amount ?? 0);
+  const total = Number(order.total ?? order.totalPrice ?? order.totalAmount ?? order.customPrice ?? order.amount ?? 0);
+  const depositPaidAmount = Number(
+    order.amountPaid ??
+    (typeof order.depositPaid === 'number' ? order.depositPaid : undefined) ??
+    order.depositAmount ??
+    total
+  );
+  const remainingBalanceAmount = Math.max(
+    0,
+    Number(order.balanceDue ?? order.remainingBalance ?? Math.max(0, total - depositPaidAmount))
+  );
+  const hasBalanceDue = remainingBalanceAmount > 0.009;
   const deliveryMethod = order.deliveryMethod || 'Dallas Studio Pickup (75219)';
 
   return `
@@ -309,7 +353,8 @@ OFFICIAL PATRON RECEIPT - PAYMENT CONFIRMED
 Order Reference: #${displayId}
 Customer: ${customerName}
 Delivery Method: ${deliveryMethod}
-Total Paid: $${total.toFixed(2)}
+Order Total: $${total.toFixed(2)}
+Deposit Paid: $${depositPaidAmount.toFixed(2)}${hasBalanceDue ? `\nRemaining Balance: $${remainingBalanceAmount.toFixed(2)}` : ''}
 
 Piece: ${String(order.bagName || order.recipeName || 'Handcrafted Artisan Bag').replace(/^The\s+/i, '')}
 Colorway: ${order.yarnColorName || order.yarnColor || 'Bespoke Palette'}

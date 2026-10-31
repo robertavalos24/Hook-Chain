@@ -82,6 +82,18 @@ import {
   updateFirestoreReadyMadeStatus
 } from '../lib/firebase';
 import { Kanban } from 'lucide-react';
+import {
+  normalizeOrderPayments,
+  applyOrderPaymentFields,
+  roundCurrency,
+  OrderPaymentEntry,
+  OrderPaymentStatus,
+} from '../lib/orderPayments';
+import {
+  OrderPaymentSummary,
+  RecordPaymentModal,
+  SendBalanceLinkModal,
+} from '../components/OrderPaymentActions';
 
 interface StudioWorkspaceProps {
   initialTab?: 'dashboard' | 'orders' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings';
@@ -262,7 +274,25 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Manual Order Creation Modal State
   const [isManualOrderModalOpen, setIsManualOrderModalOpen] = useState(false);
   const [isCreatingManualOrder, setIsCreatingManualOrder] = useState(false);
-  const [manualOrderForm, setManualOrderForm] = useState({
+  const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
+  const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
+  const [manualOrderForm, setManualOrderForm] = useState<{
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    deliveryMethod: string;
+    shippingAddress: string;
+    recipeName: string;
+    variationName: string;
+    yarnMaterialId: string;
+    yarnColorName: string;
+    hardwareMaterialId: string;
+    hardwareColor: string;
+    customPrice: number;
+    depositAmount: string | number;
+    status: string;
+    notes: string;
+  }>({
     customerName: '',
     customerEmail: '',
     customerPhone: '',
@@ -275,7 +305,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     hardwareMaterialId: 'none',
     hardwareColor: 'None',
     customPrice: 80,
-    depositAmount: 80,
+    depositAmount: '',
     status: 'Placed',
     notes: ''
   });
@@ -707,6 +737,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setIsSavingOrderEdit(true);
 
     try {
+      const newTotal = roundCurrency(Number(editOrderForm.customPrice) || 0);
+      const currentNorm = normalizeOrderPayments({ ...editingOrder, total: newTotal });
+      const newBalanceDue = Math.max(0, roundCurrency(newTotal - currentNorm.amountPaid));
+      const newPaymentStatus: OrderPaymentStatus =
+        newTotal > 0 && newBalanceDue <= 0.009 && currentNorm.amountPaid > 0
+          ? 'paid_in_full'
+          : currentNorm.amountPaid > 0
+          ? 'deposit_paid'
+          : 'unpaid';
+
       const updates = {
         status: editOrderForm.status,
         deliveryMethod: editOrderForm.deliveryMethod,
@@ -718,8 +758,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         customerContact: editOrderForm.customerEmail.trim(),
         customerPhone: editOrderForm.customerPhone.trim(),
         notes: editOrderForm.notes.trim(),
-        customPrice: Number(editOrderForm.customPrice) || 0,
-        totalAmount: Number(editOrderForm.customPrice) || 0,
+        total: newTotal,
+        customPrice: newTotal,
+        totalAmount: newTotal,
+        totalPrice: newTotal,
+        payments: currentNorm.payments,
+        amountPaid: currentNorm.amountPaid,
+        balanceDue: newBalanceDue,
+        remainingBalance: newBalanceDue,
+        paymentStatus: newPaymentStatus,
         yarnColorName: editOrderForm.yarnColorName.trim(),
         recipeName: editOrderForm.recipeName.trim(),
         updatedAt: new Date().toISOString()
@@ -815,7 +862,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       hardwareMaterialId: 'none',
       hardwareColor: firstHw,
       customPrice: defaultPrice,
-      depositAmount: defaultPrice,
+      depositAmount: '',
       status: 'Placed',
       notes: ''
     });
@@ -867,6 +914,38 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       ? matchedHw.name
       : manualOrderForm.hardwareColor;
 
+    // A blank "Deposit Paid ($)" strictly means $0 paid (never fills in the full price)
+    const totalOrderPrice = roundCurrency(Number(manualOrderForm.customPrice) || 0);
+    const rawDepositStr = String(manualOrderForm.depositAmount ?? '').trim();
+    const depositPaidAmount =
+      rawDepositStr === '' ? 0 : Math.max(0, roundCurrency(Number(rawDepositStr) || 0));
+
+    const initialPayments: OrderPaymentEntry[] =
+      depositPaidAmount > 0
+        ? [
+            {
+              id: `pay_${Date.now()}`,
+              amount: depositPaidAmount,
+              date: orderTimestamp,
+              method: 'cash',
+              squarePaymentId: null,
+              type: depositPaidAmount >= totalOrderPrice && totalOrderPrice > 0 ? 'other' : 'deposit',
+              note: 'Initial payment recorded on manual order creation',
+            },
+          ]
+        : [];
+
+    const amountPaid = roundCurrency(
+      initialPayments.reduce((sum, p) => sum + p.amount, 0)
+    );
+    const balanceDue = Math.max(0, roundCurrency(totalOrderPrice - amountPaid));
+    const paymentStatus: OrderPaymentStatus =
+      totalOrderPrice > 0 && balanceDue <= 0.009 && amountPaid > 0
+        ? 'paid_in_full'
+        : amountPaid > 0
+        ? 'deposit_paid'
+        : 'unpaid';
+
     const newOrderPayload = {
       id: generatedId,
       orderId: generatedId,
@@ -885,9 +964,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       hardwareMaterialId: (matchedHw && matchedHw.id !== 'none') ? matchedHw.id : undefined,
       hardwareColor: resolvedHardware,
       actualMaterials: actualMaterials.length > 0 ? actualMaterials : undefined,
-      customPrice: Number(manualOrderForm.customPrice) || 0,
-      totalAmount: Number(manualOrderForm.customPrice) || 0,
-      depositAmount: Number(manualOrderForm.depositAmount) || Number(manualOrderForm.customPrice) || 0,
+      total: totalOrderPrice,
+      payments: initialPayments,
+      amountPaid,
+      balanceDue,
+      paymentStatus,
+      customPrice: totalOrderPrice,
+      totalAmount: totalOrderPrice,
+      totalPrice: totalOrderPrice,
+      depositAmount: depositPaidAmount,
+      depositPaid: depositPaidAmount > 0,
+      remainingBalance: balanceDue,
       status: manualOrderForm.status || 'Placed',
       notes: manualOrderForm.notes.trim(),
       source: 'manual_studio',
@@ -2333,7 +2420,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               {/* Order Status Dashboard Analytics */}
               <div className="mb-6">
-                <OrderStatusDashboard orders={orders} />
+                <OrderStatusDashboard
+                  orders={orders}
+                  onOrderPaymentUpdated={(updated) => {
+                    if (updated && updated.id) {
+                      setOrders((prev) =>
+                        prev.map((o) =>
+                          o.id === updated.id || o.orderId === updated.id
+                            ? { ...o, ...updated }
+                            : o
+                        )
+                      );
+                    }
+                  }}
+                />
               </div>
 
               {/* Order Filtering & Search Controls */}
@@ -2463,8 +2563,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
                               </div>
                             </td>
-                            {/* Order Total / Donation FMV */}
-                            <td className="py-3.5 px-4 font-mono font-bold text-stone-900 whitespace-nowrap">
+                            {/* Order Total / Deposit & Balance Summary / Donation FMV */}
+                            <td className="py-3.5 px-4 font-mono text-stone-900">
                               {(() => {
                                 const isOrderDonation =
                                   String(o.status || '').toLowerCase().includes('donat') ||
@@ -2487,7 +2587,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     </div>
                                   );
                                 }
-                                return `$${Number(o.customPrice || o.totalAmount || o.retailPrice || 0).toFixed(2)}`;
+                                const paymentNorm = normalizeOrderPayments(o);
+                                return (
+                                  <div className="min-w-[200px]">
+                                    <div className="font-bold text-stone-900">
+                                      ${paymentNorm.total.toFixed(2)}
+                                    </div>
+                                    <OrderPaymentSummary
+                                      order={o}
+                                      compact
+                                      onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                                      onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                                    />
+                                  </div>
+                                );
                               })()}
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
@@ -2603,6 +2716,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               orders={orders}
               onOrderUpdated={(orderId, newStatus) => {
                 updateOrderStatus(orderId, newStatus);
+              }}
+              onOrderPaymentUpdated={(updated) => {
+                if (updated && updated.id) {
+                  setOrders((prev) =>
+                    prev.map((o) =>
+                      o.id === updated.id || o.orderId === updated.id
+                        ? { ...o, ...updated }
+                        : o
+                    )
+                  );
+                }
               }}
             />
           </div>
@@ -4167,7 +4291,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           ...prev,
                           recipeName: sel,
                           customPrice: basePrice,
-                          depositAmount: basePrice,
                           variationName: defVar
                         }));
                       }}
@@ -4196,8 +4319,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         setManualOrderForm(prev => ({
                           ...prev,
                           variationName: varName,
-                          customPrice: price,
-                          depositAmount: price
+                          customPrice: price
                         }));
                       }}
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
@@ -4337,8 +4459,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="number"
                       step="any"
                       min="0"
+                      placeholder="0.00 (blank = $0)"
                       value={manualOrderForm.depositAmount}
-                      onChange={(e) => setManualOrderForm({ ...manualOrderForm, depositAmount: parseFloat(e.target.value) || 0 })}
+                      onChange={(e) => setManualOrderForm({ ...manualOrderForm, depositAmount: e.target.value })}
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-[#008080]"
                     />
                   </div>
@@ -4405,6 +4528,45 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
         </div>
       )}
+
+      {/* Record Payment Modal */}
+      <RecordPaymentModal
+        order={recordPaymentOrder}
+        onClose={() => setRecordPaymentOrder(null)}
+        onPaymentRecorded={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === updatedOrder.id || o.orderId === updatedOrder.id
+                  ? { ...o, ...updatedOrder }
+                  : o
+              )
+            );
+            showToast(
+              `✅ Payment recorded for Order #${updatedOrder.id}. Balance due: $${Number(
+                updatedOrder.balanceDue || 0
+              ).toFixed(2)}`
+            );
+          }
+        }}
+      />
+
+      {/* Send Balance Link Modal */}
+      <SendBalanceLinkModal
+        order={balanceLinkOrder}
+        onClose={() => setBalanceLinkOrder(null)}
+        onLinkCreated={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === updatedOrder.id || o.orderId === updatedOrder.id
+                  ? { ...o, ...updatedOrder }
+                  : o
+              )
+            );
+          }
+        }}
+      />
     </div>
   );
 }

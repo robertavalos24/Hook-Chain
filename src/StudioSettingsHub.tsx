@@ -474,6 +474,20 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       })
       .catch(console.warn);
 
+    // Fetch live general settings (including Default Deposit %) from server
+    fetch("/api/config/general")
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && d.data) {
+          if (typeof d.data.depositPercent === "number" && d.data.depositPercent > 0 && d.data.depositPercent <= 100) {
+            setDepositPercent(d.data.depositPercent);
+            localStorage.setItem("hc_commission_deposit_percent", String(d.data.depositPercent));
+          }
+          if (d.data.storeName) setStoreName(d.data.storeName);
+        }
+      })
+      .catch(console.warn);
+
     // Fetch live social media profiles from server
     fetch("/api/config/socials")
       .then(r => r.json())
@@ -989,7 +1003,25 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
       // Default base bag
       localStorage.setItem("hc_default_base_bag", defaultBaseBag);
-    localStorage.setItem("hc_material_categories", JSON.stringify(materialCategories));
+      localStorage.setItem("hc_material_categories", JSON.stringify(materialCategories));
+
+      const token = sessionStorage.getItem("hc_admin_token");
+      fetch("/api/config/general", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          storeName,
+          depositPercent: Number(depositPercent) || 50,
+          laborRate: Number(laborRate) || 20,
+          maxCommissionSlots: Number(maxCommissionSlots) || 5,
+          acceptingCommissions,
+          defaultBaseBag
+        })
+      }).catch(err => console.warn("Notice: Failed to sync general settings to server:", err));
+      window.dispatchEvent(new CustomEvent("hc_deposit_percent_updated", { detail: Number(depositPercent) || 50 }));
 
       // Social Media Profiles
       const socialData = {

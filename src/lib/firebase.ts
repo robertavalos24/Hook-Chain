@@ -2,6 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, signInWithCustomToken, signOut, onAuthStateChanged } from 'firebase/auth';
 import appletConfig from '../../firebase-applet-config.json';
 import { DEFAULT_SAM_CLUTCH_IMAGE } from './constants';
+import { applyOrderPaymentFields } from './orderPayments';
 import { 
   initializeFirestore, 
   getFirestore, 
@@ -380,12 +381,13 @@ export function subscribeToOrders(
         const items: FirestoreOrderRecord[] = [];
         snapshot.forEach((docSnap) => {
           const data = docSnap.data();
-          items.push({
+          const rawOrder = {
             id: docSnap.id,
             orderId: data.orderId || docSnap.id,
             status: data.status || 'Placed',
             ...data
-          });
+          };
+          items.push(applyOrderPaymentFields(rawOrder));
         });
         onUpdate(items);
       },

@@ -21,6 +21,12 @@ import {
   MoreVertical
 } from 'lucide-react';
 import { FirestoreOrderRecord, updateOrderFirestoreStatus } from './lib/firebase';
+import { normalizeOrderPayments } from './lib/orderPayments';
+import {
+  OrderPaymentSummary,
+  RecordPaymentModal,
+  SendBalanceLinkModal,
+} from './components/OrderPaymentActions';
 
 export type KanbanColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
 
@@ -99,18 +105,27 @@ const KANBAN_COLUMNS: KanbanColumnConfig[] = [
 export interface ProductionKanbanBoardProps {
   orders: FirestoreOrderRecord[];
   onOrderUpdated?: (orderId: string, newStatus: string) => void;
+  onOrderPaymentUpdated?: (updatedOrder: any) => void;
   onSelectOrder?: (order: FirestoreOrderRecord) => void;
 }
 
 export function ProductionKanbanBoard({
   orders,
   onOrderUpdated,
+  onOrderPaymentUpdated,
   onSelectOrder
 }: ProductionKanbanBoardProps) {
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [filterQuery, setFilterQuery] = useState('');
   const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<KanbanColumnId | null>(null);
+  const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
+  const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
+  const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
+
+  const mergedOrders = orders.map((o) =>
+    localOrderOverrides[o.id] ? { ...o, ...localOrderOverrides[o.id] } : o
+  );
 
   // Helper to categorize orders into columns
   const mapOrderToColumn = (order: FirestoreOrderRecord): KanbanColumnId => {
@@ -152,7 +167,7 @@ export function ProductionKanbanBoard({
   };
 
   // Group filtered orders
-  const filteredOrders = orders.filter((o) => {
+  const filteredOrders = mergedOrders.filter((o) => {
     if (!filterQuery.trim()) return true;
     const q = filterQuery.toLowerCase();
     return (
@@ -337,16 +352,8 @@ export function ProductionKanbanBoard({
                 ) : (
                   colOrders.map((order) => {
                     const isUpdating = updatingOrderId === order.id;
-                    const price =
-                      typeof order.customPrice === 'number'
-                        ? order.customPrice
-                        : typeof order.totalPrice === 'number'
-                        ? order.totalPrice
-                        : typeof order.amountPaid === 'number'
-                        ? order.amountPaid
-                        : typeof order.totalAmount === 'number'
-                        ? order.totalAmount
-                        : 0;
+                    const paymentSummary = normalizeOrderPayments(order);
+                    const price = paymentSummary.total;
 
                     const title =
                       order.recipeName ||
@@ -449,6 +456,15 @@ export function ProductionKanbanBoard({
                           </p>
                         )}
 
+                        {/* Unified Order Payment Status, Balance Warning & Actions */}
+                        <div className="mb-3">
+                          <OrderPaymentSummary
+                            order={order}
+                            onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                            onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                          />
+                        </div>
+
                         {/* Interactive Action Bar */}
                         <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
                           {/* Backward Action */}
@@ -510,6 +526,40 @@ export function ProductionKanbanBoard({
           );
         })}
       </div>
+
+      {/* Record Payment Modal */}
+      <RecordPaymentModal
+        order={recordPaymentOrder}
+        onClose={() => setRecordPaymentOrder(null)}
+        onPaymentRecorded={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            setLocalOrderOverrides((prev) => ({
+              ...prev,
+              [updatedOrder.id]: updatedOrder,
+            }));
+          }
+          if (onOrderPaymentUpdated) {
+            onOrderPaymentUpdated(updatedOrder);
+          }
+        }}
+      />
+
+      {/* Send Balance Link Modal */}
+      <SendBalanceLinkModal
+        order={balanceLinkOrder}
+        onClose={() => setBalanceLinkOrder(null)}
+        onLinkCreated={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            setLocalOrderOverrides((prev) => ({
+              ...prev,
+              [updatedOrder.id]: updatedOrder,
+            }));
+          }
+          if (onOrderPaymentUpdated) {
+            onOrderPaymentUpdated(updatedOrder);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -20,8 +20,22 @@ import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase
 import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { initializeApp as initClientApp, getApps as getClientApps } from "firebase/app";
-import { getFirestore as getClientFirestore, initializeFirestore as initClientFirestore, collection as clientCollection, getDocs as clientGetDocs, doc as clientDoc, getDoc as clientGetDoc, setLogLevel as setClientFirestoreLogLevel } from "firebase/firestore";
+import {
+  getFirestore as getClientFirestore,
+  initializeFirestore as initClientFirestore,
+  collection as clientCollection,
+  getDocs as clientGetDocs,
+  doc as clientDoc,
+  getDoc as clientGetDoc,
+  setDoc as clientSetDoc,
+  addDoc as clientAddDoc,
+  updateDoc as clientUpdateDoc,
+  deleteDoc as clientDeleteDoc,
+  runTransaction as clientRunTransaction,
+  setLogLevel as setClientFirestoreLogLevel
+} from "firebase/firestore";
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
+import { applyOrderPaymentFields, normalizeOrderPayments, roundCurrency, OrderPaymentEntry, OrderPaymentStatus } from "./src/lib/orderPayments";
 
 // Suppress internal Firestore client stream disconnect notices in server runtime
 try {
@@ -134,6 +148,19 @@ async function getDocs(queryOrCol: any) {
     };
   } catch (err: any) {
     if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      const cdb = getClientFirestoreInstance();
+      const colPath = queryOrCol?.path || queryOrCol?._queryOptions?.collectionId;
+      if (cdb && colPath) {
+        try {
+          const cSnap = await clientGetDocs(clientCollection(cdb, colPath));
+          return {
+            empty: cSnap.empty,
+            size: cSnap.size,
+            docs: cSnap.docs,
+            forEach: (cb: (doc: any) => void) => cSnap.forEach((d: any) => cb(d))
+          };
+        } catch (_) {}
+      }
       return { empty: true, size: 0, forEach: () => {}, docs: [] };
     }
     throw err;
@@ -149,6 +176,12 @@ async function getDoc(docRef: any) {
     return wrapSnap(snap);
   } catch (err: any) {
     if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      const cdb = getClientFirestoreInstance();
+      if (cdb && docRef?.path) {
+        try {
+          return await clientGetDoc(clientDoc(cdb, docRef.path));
+        } catch (_) {}
+      }
       return wrapSnap({ exists: false, data: () => undefined, id: "" });
     }
     throw err;
@@ -161,6 +194,12 @@ async function setDoc(docRef: any, data: any, options?: any) {
     return await docRef.set(data, options || {});
   } catch (err: any) {
     if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      const cdb = getClientFirestoreInstance();
+      if (cdb && docRef?.path) {
+        try {
+          return await clientSetDoc(clientDoc(cdb, docRef.path), sanitizeForFirestore(data), options || {});
+        } catch (_) {}
+      }
       return;
     }
     throw err;
@@ -173,6 +212,13 @@ async function addDoc(colRef: any, data: any) {
     return await colRef.add(data);
   } catch (err: any) {
     if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      const cdb = getClientFirestoreInstance();
+      const colPath = colRef?.path || colRef?.id;
+      if (cdb && colPath) {
+        try {
+          return await clientAddDoc(clientCollection(cdb, colPath), sanitizeForFirestore(data));
+        } catch (_) {}
+      }
       return null;
     }
     throw err;
@@ -185,6 +231,16 @@ async function updateDoc(docRef: any, data: any) {
     return await docRef.update(data);
   } catch (err: any) {
     if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      const cdb = getClientFirestoreInstance();
+      if (cdb && docRef?.path) {
+        try {
+          return await clientUpdateDoc(clientDoc(cdb, docRef.path), sanitizeForFirestore(data));
+        } catch (_) {
+          try {
+            return await clientSetDoc(clientDoc(cdb, docRef.path), sanitizeForFirestore(data), { merge: true });
+          } catch (_) {}
+        }
+      }
       return;
     }
     throw err;
@@ -197,6 +253,12 @@ async function deleteDoc(docRef: any) {
     return await docRef.delete();
   } catch (err: any) {
     if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      const cdb = getClientFirestoreInstance();
+      if (cdb && docRef?.path) {
+        try {
+          return await clientDeleteDoc(clientDoc(cdb, docRef.path));
+        } catch (_) {}
+      }
       return;
     }
     throw err;
@@ -207,18 +269,37 @@ async function runTransaction(db: any, updateFunction: (transaction: any) => Pro
   if (!db || typeof db.runTransaction !== 'function') {
     throw new Error("Firestore instance unavailable for transaction");
   }
-  return db.runTransaction(async (adminTx: any) => {
-    const wrappedTx = {
-      get: async (docRef: any) => {
-        const snap = await adminTx.get(docRef);
-        return wrapSnap(snap);
-      },
-      set: (docRef: any, data: any, options?: any) => adminTx.set(docRef, data, options || {}),
-      update: (docRef: any, data: any) => adminTx.update(docRef, data),
-      delete: (docRef: any) => adminTx.delete(docRef)
-    };
-    return updateFunction(wrappedTx);
-  });
+  try {
+    return await db.runTransaction(async (adminTx: any) => {
+      const wrappedTx = {
+        get: async (docRef: any) => {
+          const snap = await adminTx.get(docRef);
+          return wrapSnap(snap);
+        },
+        set: (docRef: any, data: any, options?: any) => adminTx.set(docRef, data, options || {}),
+        update: (docRef: any, data: any) => adminTx.update(docRef, data),
+        delete: (docRef: any) => adminTx.delete(docRef)
+      };
+      return updateFunction(wrappedTx);
+    });
+  } catch (err: any) {
+    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
+      const cdb = getClientFirestoreInstance();
+      if (cdb) {
+        return await clientRunTransaction(cdb, async (clientTx: any) => {
+          const toClientRef = (ref: any) => (ref?.path ? clientDoc(cdb, ref.path) : ref);
+          const wrappedClientTx = {
+            get: async (docRef: any) => clientTx.get(toClientRef(docRef)),
+            set: (docRef: any, data: any, options?: any) => clientTx.set(toClientRef(docRef), sanitizeForFirestore(data), options || {}),
+            update: (docRef: any, data: any) => clientTx.update(toClientRef(docRef), sanitizeForFirestore(data)),
+            delete: (docRef: any) => clientTx.delete(toClientRef(docRef))
+          };
+          return updateFunction(wrappedClientTx);
+        });
+      }
+    }
+    throw err;
+  }
 }
 
 function getFirestoreInstance() {
@@ -1411,6 +1492,8 @@ app.get("/api/public/catalog", async (req, res) => {
       handle: activeHandle
     };
 
+    const depositPercent = await getLiveDepositPercent();
+
     res.setHeader("Cache-Control", "public, max-age=60, s-maxage=120");
     return res.json({
       success: true,
@@ -1420,6 +1503,7 @@ app.get("/api/public/catalog", async (req, res) => {
         palette,
         pricing: adminPricing,
         startingPricing: adminPricing,
+        depositPercent,
         shippingFee,
         shippingPrice: shippingFee,
         freeShippingThreshold,
@@ -1851,6 +1935,93 @@ app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
   }
 });
 
+// Live Default Deposit (%) and General Studio Settings
+async function getLiveDepositPercent(): Promise<number> {
+  try {
+    const db = getFirestoreInstance();
+    if (db) {
+      const genSnap = await getDoc(doc(db, "settings", "general"));
+      if (genSnap.exists()) {
+        const d = genSnap.data();
+        const val = Number(d?.depositPercent ?? d?.defaultDepositPercent);
+        if (Number.isFinite(val) && val > 0 && val <= 100) {
+          return val;
+        }
+      }
+    }
+    const clientDb = getClientFirestoreInstance();
+    if (clientDb) {
+      const genSnap = await clientGetDoc(clientDoc(clientDb, "settings", "general"));
+      if (genSnap.exists()) {
+        const d = genSnap.data();
+        const val = Number(d?.depositPercent ?? d?.defaultDepositPercent);
+        if (Number.isFinite(val) && val > 0 && val <= 100) {
+          return val;
+        }
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const localDb = await getStoredDatabase();
+    const localVal = Number(localDb?.appSettings?.depositPercent);
+    if (Number.isFinite(localVal) && localVal > 0 && localVal <= 100) {
+      return localVal;
+    }
+  } catch (_) {}
+
+  return 50;
+}
+
+app.get("/api/config/general", async (req, res) => {
+  try {
+    const depositPercent = await getLiveDepositPercent();
+    const localDb = await getStoredDatabase();
+    const general = localDb?.appSettings?.general || {};
+    res.json({
+      success: true,
+      data: {
+        ...general,
+        depositPercent
+      }
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to load general studio settings" });
+  }
+});
+
+app.post("/api/config/general", requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const rawPct = Number(body.depositPercent ?? body.defaultDepositPercent ?? 50);
+    const depositPercent = Number.isFinite(rawPct) && rawPct > 0 && rawPct <= 100 ? Math.round(rawPct) : 50;
+    const payload = {
+      ...body,
+      depositPercent,
+      updatedAt: new Date().toISOString()
+    };
+
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        await setDoc(doc(db, "settings", "general"), payload, { merge: true });
+      } catch (fErr: any) {
+        console.warn("Firestore general config write notice:", fErr.message);
+      }
+    }
+
+    const localDb = await getStoredDatabase();
+    localDb.appSettings = localDb.appSettings || {};
+    localDb.appSettings.depositPercent = depositPercent;
+    localDb.appSettings.general = { ...(localDb.appSettings.general || {}), ...payload };
+    await saveStoredDatabase(localDb);
+
+    res.json({ success: true, data: payload });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to save general studio settings" });
+  }
+});
+
 // Custom Silhouette Base Starting Prices (Flat Rates & Admin Pricing)
 app.get("/api/config/pricing", async (req, res) => {
   try {
@@ -2192,6 +2363,9 @@ app.get("/api/db/state", requireAdminAuth, async (req, res) => {
     }
   } catch (err) {
     console.warn("Notice: /api/db/state Firestore sync:", err);
+  }
+  if (Array.isArray(data.orders)) {
+    data.orders = data.orders.map((o: any) => applyOrderPaymentFields(o));
   }
   res.json({ success: true, data });
 });
@@ -3155,7 +3329,7 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
     const orderId = orderData.id || `hc_order_${Date.now()}`;
     const timestamp = orderData.createdAt || new Date().toISOString();
 
-    const fullOrder = {
+    const fullOrder = applyOrderPaymentFields({
       ...orderData,
       id: orderId,
       orderId: orderId,
@@ -3163,7 +3337,7 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
       updatedAt: timestamp,
       status: orderData.status || "Placed",
       source: orderData.source || "manual_studio"
-    };
+    });
 
     // 1. Update in-memory / state
     const dbData = await getStoredDatabase();
@@ -3212,6 +3386,285 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
   } catch (err: any) {
     console.error("Error creating manual order:", err);
     return res.status(500).json({ error: err.message || "Failed to create order" });
+  }
+});
+
+// Helper to locate an order by ID across Firestore and local database
+async function findStudioOrderById(targetId: string): Promise<any | null> {
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const directSnap = await getDoc(doc(db, "orders", targetId));
+      if (directSnap.exists()) {
+        return { id: directSnap.id, ...directSnap.data() };
+      }
+      const allSnap = await getDocs(collection(db, "orders"));
+      let matched: any = null;
+      allSnap.forEach((d: any) => {
+        const data = d.data();
+        if (String(d.id) === String(targetId) || String(data.orderId) === String(targetId)) {
+          matched = { id: d.id, ...data };
+        }
+      });
+      if (matched) return matched;
+    } catch (err: any) {
+      console.warn(`[Order Lookup] Firestore notice for ${targetId}:`, err.message);
+    }
+  }
+
+  const dbData = await getStoredDatabase();
+  if (Array.isArray(dbData.orders)) {
+    const found = dbData.orders.find((o: any) => String(o.id) === String(targetId) || String(o.orderId) === String(targetId));
+    if (found) return found;
+  }
+  return null;
+}
+
+// Helper to persist an updated order across Firestore and local database
+async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
+  const targetId = String(updatedOrder.id || updatedOrder.orderId);
+  const db = getFirestoreInstance();
+  if (db && targetId) {
+    try {
+      await setDoc(doc(db, "orders", targetId), sanitizeForFirestore(updatedOrder), { merge: true });
+    } catch (err: any) {
+      console.warn(`[Firestore] Order ${targetId} save notice:`, err.message);
+    }
+  }
+
+  const dbData = await getStoredDatabase();
+  if (!Array.isArray(dbData.orders)) dbData.orders = [];
+  const idx = dbData.orders.findIndex((o: any) => String(o.id) === targetId || String(o.orderId) === targetId);
+  if (idx >= 0) {
+    dbData.orders[idx] = updatedOrder;
+  } else {
+    dbData.orders.unshift(updatedOrder);
+  }
+  await saveStoredDatabase(dbData);
+
+  try {
+    const dbPath = path.join(process.cwd(), "data", "database.json");
+    if (fs.existsSync(dbPath)) {
+      const fileData = JSON.parse(fs.readFileSync(dbPath, "utf8"));
+      if (!Array.isArray(fileData.orders)) fileData.orders = [];
+      const fIdx = fileData.orders.findIndex((o: any) => String(o.id) === targetId || String(o.orderId) === targetId);
+      if (fIdx >= 0) {
+        fileData.orders[fIdx] = updatedOrder;
+      } else {
+        fileData.orders.unshift(updatedOrder);
+      }
+      fs.writeFileSync(dbPath, JSON.stringify(fileData, null, 2), "utf8");
+    }
+  } catch (_) {}
+
+  return updatedOrder;
+}
+
+// Record a manual payment (cash, Zelle, card in person, other) on an order (Admin-only)
+app.post("/api/orders/:id/payments", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const { amount, method, date, note, type } = req.body || {};
+    const parsedAmount = roundCurrency(Number(amount));
+
+    if (!targetId) {
+      return res.status(400).json({ error: "Missing order ID." });
+    }
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({ error: "Payment amount must be greater than $0." });
+    }
+
+    const existingOrder = await findStudioOrderById(targetId);
+    if (!existingOrder) {
+      return res.status(404).json({ error: `Order ${targetId} not found.` });
+    }
+
+    const norm = normalizeOrderPayments(existingOrder);
+    const paymentDateIso = date
+      ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
+      : new Date().toISOString();
+
+    const resolvedType: "deposit" | "balance" | "other" =
+      type === "deposit" || type === "balance" || type === "other"
+        ? type
+        : norm.total > 0 && norm.amountPaid + parsedAmount >= norm.total - 0.009
+        ? "balance"
+        : norm.payments.length === 0
+        ? "deposit"
+        : "other";
+
+    const newPayment: OrderPaymentEntry = {
+      id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      amount: parsedAmount,
+      date: paymentDateIso,
+      method: String(method || "cash").trim(),
+      squarePaymentId: null,
+      type: resolvedType,
+      ...(note && String(note).trim() ? { note: String(note).trim() } : {})
+    };
+
+    const nextPayments = [...norm.payments, newPayment];
+    const updatedOrder = applyOrderPaymentFields({
+      ...existingOrder,
+      total: norm.total,
+      payments: nextPayments,
+      updatedAt: new Date().toISOString()
+    });
+
+    // Keep legacy fields synchronized without deleting them
+    updatedOrder.remainingBalance = updatedOrder.balanceDue;
+    if (resolvedType === "deposit" && existingOrder.depositPaid === undefined) {
+      updatedOrder.depositPaid = updatedOrder.amountPaid;
+    }
+
+    const currentStatusLow = String(updatedOrder.status || "").toLowerCase();
+    const isFulfillmentComplete =
+      currentStatusLow === "shipped" ||
+      currentStatusLow === "delivered" ||
+      currentStatusLow === "completed" ||
+      currentStatusLow === "paid & complete";
+
+    if (updatedOrder.paymentStatus === "paid_in_full" && !isFulfillmentComplete) {
+      updatedOrder.status = "Paid In Full";
+    } else if (
+      updatedOrder.paymentStatus === "deposit_paid" &&
+      (currentStatusLow === "placed" || currentStatusLow === "pending_payment" || currentStatusLow === "unpaid")
+    ) {
+      updatedOrder.status = "Deposit Paid";
+    }
+
+    await saveUpdatedStudioOrder(updatedOrder);
+
+    return res.json({
+      success: true,
+      order: updatedOrder,
+      payment: newPayment
+    });
+  } catch (err: any) {
+    console.error("Error recording manual payment:", err);
+    return res.status(500).json({ error: err.message || "Failed to record payment." });
+  }
+});
+
+// Create a Square payment link for the exact remaining balanceDue on an order (Admin-only, no auto-email)
+app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    if (!targetId) {
+      return res.status(400).json({ error: "Missing order ID." });
+    }
+
+    const existingOrder = await findStudioOrderById(targetId);
+    if (!existingOrder) {
+      return res.status(404).json({ error: `Order ${targetId} not found.` });
+    }
+
+    const normalizedOrder = applyOrderPaymentFields(existingOrder);
+    const balanceDue = roundCurrency(normalizedOrder.balanceDue);
+
+    if (balanceDue <= 0) {
+      return res.status(400).json({ error: "This order has no remaining balance due ($0.00)." });
+    }
+
+    const config = await getSquareConfig();
+    if (!config.isConfigured || !config.accessToken) {
+      return res.status(503).json({
+        error: "Square payment gateway is not configured. Please check SQUARE_ACCESS_TOKEN and SQUARE_LOCATION_ID."
+      });
+    }
+
+    const canonicalOrderId = String(existingOrder.id || existingOrder.orderId || targetId);
+    const itemName = String(
+      existingOrder.bagName ||
+      existingOrder.model ||
+      existingOrder.baseModel ||
+      existingOrder.recipeName ||
+      "Handcrafted Piece"
+    ).replace(/^The\s+/i, "");
+
+    const amountInCents = Math.round(balanceDue * 100);
+    const idempotencyKey = `bal_${canonicalOrderId}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`.substring(0, 45);
+
+    const payload = {
+      idempotency_key: idempotencyKey,
+      order: {
+        location_id: config.locationId,
+        reference_id: canonicalOrderId,
+        line_items: [
+          {
+            name: `Remaining Balance — ${itemName} (#${canonicalOrderId.slice(-6)})`,
+            quantity: "1",
+            base_price_money: {
+              amount: amountInCents,
+              currency: "USD"
+            },
+            note: `Order ID: ${canonicalOrderId}`
+          }
+        ],
+        metadata: {
+          orderId: canonicalOrderId,
+          firebaseOrderId: canonicalOrderId,
+          paymentType: "balance",
+          customerName: String(existingOrder.customerName || "Patron").substring(0, 100)
+        }
+      },
+      checkout_options: {
+        allow_tipping: false,
+        ask_for_shipping_address: false
+      },
+      payment_note: `Hook & Chain Balance Payment (#${canonicalOrderId})`
+    };
+
+    const sqResponse = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
+      method: "POST",
+      headers: {
+        "Square-Version": "2024-05-15",
+        "Authorization": `Bearer ${config.accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const sqData = await sqResponse.json();
+    if (!sqResponse.ok || sqData.errors || !sqData.payment_link?.url) {
+      const errMsg = sqData.errors?.[0]?.detail || "Failed to create Square balance payment link.";
+      return res.status(400).json({ error: errMsg, details: sqData });
+    }
+
+    const checkoutUrl = sqData.payment_link.url || sqData.payment_link.long_url;
+    const paymentLinkId = sqData.payment_link.id || "";
+    const squareOrderId = sqData.payment_link.order_id || "";
+
+    let qrCodeDataUrl: string | null = null;
+    try {
+      qrCodeDataUrl = await QRCode.toDataURL(checkoutUrl, { width: 320, margin: 1 });
+    } catch (qrErr) {
+      console.warn("QR Code generation notice for balance link:", qrErr);
+    }
+
+    const updatedOrder = applyOrderPaymentFields({
+      ...normalizedOrder,
+      balancePaymentLinkUrl: checkoutUrl,
+      balancePaymentLinkId: paymentLinkId,
+      balanceSquareOrderId: squareOrderId,
+      updatedAt: new Date().toISOString()
+    });
+
+    await saveUpdatedStudioOrder(updatedOrder);
+
+    return res.json({
+      success: true,
+      url: checkoutUrl,
+      qrCode: qrCodeDataUrl,
+      balanceDue,
+      orderId: canonicalOrderId,
+      squareOrderId,
+      paymentLinkId,
+      order: updatedOrder
+    });
+  } catch (err: any) {
+    console.error("Error generating Square balance link:", err);
+    return res.status(500).json({ error: err.message || "Failed to generate Square balance link." });
   }
 });
 
@@ -5404,8 +5857,8 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
   return { success: true, decremented: true, currentStock: finalStock };
 }
 
-// Create Square Online Checkout Link (Square Orders & Payment Links API)
-app.post('/api/square/create-checkout-link', async (req, res) => {
+// Create Square Online Checkout Link (Square Orders & Payment Links API - Admin Protected)
+app.post('/api/square/create-checkout-link', requireAdminAuth, async (req, res) => {
   try {
     const {
       items,
@@ -5637,6 +6090,8 @@ app.post('/api/square/webhook', async (req, res) => {
     let shippingFee = 0;
     let transactionId = `sq_webhook_${Date.now()}`;
     let orderId = '';
+    let linkedStudioOrderId = '';
+    let paymentTypeMeta = '';
     let bagId = '';
     let note = '';
     let isPaymentCompleted = false;
@@ -5646,11 +6101,20 @@ app.post('/api/square/webhook', async (req, res) => {
       if (payment) {
         transactionId = payment.id || transactionId;
         orderId = payment.order_id || '';
+        if (payment.reference_id) {
+          linkedStudioOrderId = String(payment.reference_id).trim();
+        }
         parsedAmount = (payment.amount_money?.amount || 0) / 100;
         tenderType = payment.source_type || 'CARD';
         buyerEmail = payment.buyer_email_address || '';
         note = payment.note || '';
-        if (note) parsedItemName = note;
+        if (note) {
+          parsedItemName = note;
+          const matchOrderNote = note.match(/\(#([A-Za-z0-9_-]+)\)/);
+          if (matchOrderNote && matchOrderNote[1] && !linkedStudioOrderId) {
+            linkedStudioOrderId = matchOrderNote[1];
+          }
+        }
         // Check if payment was successfully completed
         if (payment.status === 'COMPLETED' || payment.status === 'APPROVED') {
           isPaymentCompleted = true;
@@ -5661,6 +6125,15 @@ app.post('/api/square/webhook', async (req, res) => {
       if (order) {
         orderId = order.id || '';
         transactionId = order.id || transactionId;
+        if (order.reference_id) {
+          linkedStudioOrderId = String(order.reference_id).trim();
+        }
+        if (order.metadata?.orderId || order.metadata?.firebaseOrderId) {
+          linkedStudioOrderId = String(order.metadata.orderId || order.metadata.firebaseOrderId).trim();
+        }
+        if (order.metadata?.paymentType) {
+          paymentTypeMeta = String(order.metadata.paymentType).trim();
+        }
         parsedAmount = (order.total_money?.amount || 0) / 100;
         isPaymentCompleted = true;
         const lineItem = order.line_items?.[0];
@@ -5688,6 +6161,15 @@ app.post('/api/square/webhook', async (req, res) => {
           const orderData = await orderResp.json();
           const ord = orderData.order;
           if (ord) {
+            if (ord.reference_id && !linkedStudioOrderId) {
+              linkedStudioOrderId = String(ord.reference_id).trim();
+            }
+            if (ord.metadata?.orderId || ord.metadata?.firebaseOrderId) {
+              linkedStudioOrderId = String(ord.metadata.orderId || ord.metadata.firebaseOrderId).trim();
+            }
+            if (ord.metadata?.paymentType) {
+              paymentTypeMeta = String(ord.metadata.paymentType).trim();
+            }
             if (ord.metadata?.bagId) bagId = ord.metadata.bagId;
             if (ord.metadata?.bagName) parsedItemName = ord.metadata.bagName;
             if (ord.metadata?.customerName) buyerName = ord.metadata.customerName;
@@ -5699,6 +6181,9 @@ app.post('/api/square/webhook', async (req, res) => {
             if (ord.line_items?.[0]?.name && !ord.metadata?.bagName) {
               parsedItemName = ord.line_items[0].name;
             }
+            if (!parsedAmount && ord.total_money?.amount) {
+              parsedAmount = ord.total_money.amount / 100;
+            }
           }
         }
       } catch (fetchErr: any) {
@@ -5706,15 +6191,41 @@ app.post('/api/square/webhook', async (req, res) => {
       }
     }
 
-    // If bagId is still not found, search local database materials by matching name
-    if (!bagId && parsedItemName) {
-      const storedDb = await getStoredDatabase();
-      const cleanName = parsedItemName.replace(/Hook & Chain\s*-\s*/i, '').trim().toLowerCase();
-      const matchedMaterial = storedDb.materials?.find((m: any) => 
-        m.name && (m.name.toLowerCase() === cleanName || cleanName.includes(m.name.toLowerCase()))
-      );
-      if (matchedMaterial) {
-        bagId = matchedMaterial.id;
+    // If linkedStudioOrderId is still not resolved, check if any studio order has balanceSquareOrderId === orderId
+    let matchedStudioOrder: any = null;
+    if (linkedStudioOrderId) {
+      matchedStudioOrder = await findStudioOrderById(linkedStudioOrderId);
+    }
+    if (!matchedStudioOrder && orderId) {
+      const db = getFirestoreInstance();
+      if (db) {
+        try {
+          const allSnap = await getDocs(collection(db, "orders"));
+          allSnap.forEach((d: any) => {
+            const data = d.data();
+            if (
+              String(data.balanceSquareOrderId || "") === String(orderId) ||
+              String(data.squareOrderId || "") === String(orderId)
+            ) {
+              matchedStudioOrder = { id: d.id, ...data };
+              linkedStudioOrderId = d.id;
+            }
+          });
+        } catch (_) {}
+      }
+      if (!matchedStudioOrder) {
+        const storedDb = await getStoredDatabase();
+        if (Array.isArray(storedDb.orders)) {
+          const found = storedDb.orders.find(
+            (o: any) =>
+              String(o.balanceSquareOrderId || "") === String(orderId) ||
+              String(o.squareOrderId || "") === String(orderId)
+          );
+          if (found) {
+            matchedStudioOrder = found;
+            linkedStudioOrderId = String(found.id || found.orderId);
+          }
+        }
       }
     }
 
@@ -5725,37 +6236,109 @@ app.post('/api/square/webhook', async (req, res) => {
       return res.json({ success: true, processed: false, message: 'Duplicate transaction ignored' });
     }
 
-    // Only decrement inventory if payment was completed/confirmed
-    let decrementResult: { success: boolean; decremented: boolean; currentStock?: number; error?: string } = { success: true, decremented: false, currentStock: -1 };
-    if (isPaymentCompleted) {
-      console.log(`[Square Webhook] Confirmed payment for transaction ${transactionId}. Initiating atomic inventory lock on bag ${bagId}...`);
-      decrementResult = await atomicDecrementBagStock(bagId, transactionId, {
-        id: `sq_order_${Date.now()}`,
-        bagName: parsedItemName,
-        amount: parsedAmount,
-        customerName: buyerName || 'Square Customer',
-        customerEmail: buyerEmail,
-        customerPhone: buyerPhone,
-        shippingAddress: shippingAddress,
-        deliveryMethod: deliveryMethod,
-        shippingFee: shippingFee
+    // If payment belongs to an existing studio order (e.g. balance payment link or remote invoice), append payment & update paymentStatus
+    let updatedStudioOrder: any = null;
+    if (isPaymentCompleted && matchedStudioOrder) {
+      const norm = normalizeOrderPayments(matchedStudioOrder);
+      const alreadyRecorded = norm.payments.some(
+        (p) => p.squarePaymentId && String(p.squarePaymentId) === String(transactionId)
+      );
+      const effectivePaidAmount = roundCurrency(parsedAmount > 0 ? parsedAmount : norm.balanceDue);
+      const paymentType: "deposit" | "balance" | "other" =
+        paymentTypeMeta === "balance" ||
+        (norm.total > 0 && norm.amountPaid + effectivePaidAmount >= norm.total - 0.009)
+          ? "balance"
+          : norm.payments.length === 0
+          ? "deposit"
+          : "other";
+
+      const nextPayments: OrderPaymentEntry[] = alreadyRecorded
+        ? norm.payments
+        : [
+            ...norm.payments,
+            {
+              id: `pay_${transactionId}`,
+              amount: effectivePaidAmount,
+              date: new Date().toISOString(),
+              method: "square",
+              squarePaymentId: transactionId,
+              type: paymentType,
+              note: "Square Payment Link"
+            }
+          ];
+
+      updatedStudioOrder = applyOrderPaymentFields({
+        ...matchedStudioOrder,
+        total: norm.total,
+        payments: nextPayments,
+        updatedAt: new Date().toISOString()
       });
 
-      // Dispatch automated patron receipt if valid customer email is present
-      if (buyerEmail && buyerEmail.includes('@')) {
-        dispatchPatronReceiptEmail({
+      updatedStudioOrder.remainingBalance = updatedStudioOrder.balanceDue;
+      if (updatedStudioOrder.balanceDue <= 0.009) {
+        updatedStudioOrder.balanceDue = 0;
+        updatedStudioOrder.remainingBalance = 0;
+        updatedStudioOrder.paymentStatus = "paid_in_full";
+        const curStatusLow = String(updatedStudioOrder.status || "").toLowerCase();
+        if (curStatusLow !== "shipped" && curStatusLow !== "delivered") {
+          updatedStudioOrder.status = "Paid In Full";
+        }
+      } else if (updatedStudioOrder.amountPaid > 0) {
+        updatedStudioOrder.paymentStatus = "deposit_paid";
+      }
+
+      await saveUpdatedStudioOrder(updatedStudioOrder);
+      console.log(
+        `[Square Webhook] Updated order ${updatedStudioOrder.id}: amountPaid=$${updatedStudioOrder.amountPaid}, balanceDue=$${updatedStudioOrder.balanceDue}, paymentStatus=${updatedStudioOrder.paymentStatus}`
+      );
+    }
+
+    // If bagId is still not found and this is NOT an existing order balance payment, search local database materials by matching name
+    if (!bagId && !matchedStudioOrder && parsedItemName) {
+      const storedDb = await getStoredDatabase();
+      const cleanName = parsedItemName.replace(/Hook & Chain\s*-\s*/i, '').trim().toLowerCase();
+      const matchedMaterial = storedDb.materials?.find((m: any) => 
+        m.name && (m.name.toLowerCase() === cleanName || cleanName.includes(m.name.toLowerCase()))
+      );
+      if (matchedMaterial) {
+        bagId = matchedMaterial.id;
+      }
+    }
+
+    // Only decrement inventory if payment was completed/confirmed AND not a balance payment on an already-created order
+    let decrementResult: { success: boolean; decremented: boolean; currentStock?: number; error?: string } = { success: true, decremented: false, currentStock: -1 };
+    if (isPaymentCompleted) {
+      if (!matchedStudioOrder && bagId) {
+        console.log(`[Square Webhook] Confirmed payment for transaction ${transactionId}. Initiating atomic inventory lock on bag ${bagId}...`);
+        decrementResult = await atomicDecrementBagStock(bagId, transactionId, {
           id: `sq_order_${Date.now()}`,
-          orderNumber: transactionId.slice(-8).toUpperCase(),
           bagName: parsedItemName,
           amount: parsedAmount,
-          totalAmount: parsedAmount,
-          customerName: buyerName || 'Valued Patron',
+          customerName: buyerName || 'Square Customer',
           customerEmail: buyerEmail,
           customerPhone: buyerPhone,
           shippingAddress: shippingAddress,
-          deliveryMethod: deliveryMethod || 'shipping',
+          deliveryMethod: deliveryMethod,
+          shippingFee: shippingFee
+        });
+      }
+
+      // Dispatch automated patron receipt if valid customer email is present
+      const targetEmail = buyerEmail || matchedStudioOrder?.customerEmail || '';
+      if (targetEmail && targetEmail.includes('@')) {
+        dispatchPatronReceiptEmail({
+          id: updatedStudioOrder?.id || `sq_order_${Date.now()}`,
+          orderNumber: (updatedStudioOrder?.id || transactionId).slice(-8).toUpperCase(),
+          bagName: parsedItemName,
+          amount: parsedAmount,
+          totalAmount: updatedStudioOrder?.total || parsedAmount,
+          customerName: buyerName || matchedStudioOrder?.customerName || 'Valued Patron',
+          customerEmail: targetEmail,
+          customerPhone: buyerPhone || matchedStudioOrder?.customerPhone || '',
+          shippingAddress: shippingAddress || matchedStudioOrder?.shippingAddress || '',
+          deliveryMethod: deliveryMethod || matchedStudioOrder?.deliveryMethod || 'shipping',
           shippingFee: shippingFee || 0,
-          status: 'Paid & Complete',
+          status: updatedStudioOrder?.paymentStatus === 'paid_in_full' ? 'Paid In Full' : 'Paid & Complete',
           createdAt: new Date().toISOString()
         }).catch(err => console.warn('[Square Checkout Receipt Notice]', err));
       }
@@ -5770,8 +6353,8 @@ app.post('/api/square/webhook', async (req, res) => {
       amount: parsedAmount || 95,
       quantity: 1,
       tenderType,
-      customerEmail: buyerEmail,
-      customerName: buyerName || 'Square Customer',
+      customerEmail: buyerEmail || matchedStudioOrder?.customerEmail || '',
+      customerName: buyerName || matchedStudioOrder?.customerName || 'Square Customer',
       note: note || `Square Checkout Transaction: ${transactionId}`,
       inventoryDeducted: decrementResult.decremented,
       syncedToClient: false
@@ -5783,6 +6366,10 @@ app.post('/api/square/webhook', async (req, res) => {
     res.json({
       success: true,
       processed: true,
+      orderId: updatedStudioOrder?.id || linkedStudioOrderId || undefined,
+      orderPaymentStatus: updatedStudioOrder?.paymentStatus || undefined,
+      orderBalanceDue: updatedStudioOrder?.balanceDue ?? undefined,
+      order: updatedStudioOrder || undefined,
       inventoryDecremented: decrementResult.decremented,
       currentStock: decrementResult.currentStock,
       message: `Square transaction processed. Inventory status: ${decrementResult.decremented ? 'Decremented atomically' : 'Unchanged'}.`,
@@ -5987,9 +6574,11 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
   const shippingCost = 0;
   const totalPieceInvestment = basePrice + yarnSurcharge + addonsSurcharge;
   const finalOrderTotal = totalPieceInvestment + shippingCost;
+  const liveDepositPercent = await getLiveDepositPercent();
+  const depositRatio = Math.min(100, Math.max(1, Number(liveDepositPercent) || 50)) / 100;
   const depositRequired = commissionOrder?.payFull
     ? finalOrderTotal
-    : Math.round((totalPieceInvestment * 0.5 + shippingCost) * 100) / 100;
+    : Math.round((totalPieceInvestment * depositRatio + shippingCost) * 100) / 100;
   const remainingBalance = Math.max(0, Math.round((finalOrderTotal - depositRequired) * 100) / 100);
 
   return {
@@ -5999,6 +6588,7 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
     shippingCost,
     totalPieceInvestment,
     finalOrderTotal,
+    depositPercent: liveDepositPercent,
     depositRequired,
     remainingBalance
   };
@@ -6097,6 +6687,19 @@ app.post("/api/commission/checkout", async (req, res) => {
       }
 
       // Record atomic order receipt in Firestore orders collection
+      const initialPayments: OrderPaymentEntry[] = [
+        {
+          id: `pay_${paymentId}`,
+          amount: verifiedDeposit,
+          date: timestamp,
+          method: "square",
+          squarePaymentId: paymentId,
+          type: commissionOrder.payFull ? "other" : "deposit"
+        }
+      ];
+      const unifiedPaymentStatus: OrderPaymentStatus =
+        verifiedRemainingBalance <= 0.009 ? "paid_in_full" : "deposit_paid";
+
       const orderRef = doc(db, "orders", orderId);
       transaction.set(orderRef, {
         ...commissionOrder,
@@ -6109,9 +6712,14 @@ app.post("/api/commission/checkout", async (req, res) => {
         tenderType: "SQUARE_CARD",
         status: commissionOrder.payFull ? "Paid In Full" : "Deposit Paid",
         basePrice: calculated.basePrice,
+        total: verifiedOrderTotal,
+        payments: initialPayments,
+        amountPaid: verifiedDeposit,
+        balanceDue: verifiedRemainingBalance,
+        paymentStatus: unifiedPaymentStatus,
         totalPrice: verifiedOrderTotal,
         depositAmount: verifiedDeposit,
-        amountPaid: verifiedDeposit,
+        depositPaid: verifiedDeposit,
         remainingBalance: verifiedRemainingBalance,
         createdAt: timestamp,
         updatedAt: timestamp
@@ -6140,9 +6748,23 @@ app.post("/api/commission/checkout", async (req, res) => {
         tenderType: "SQUARE_CARD",
         status: commissionOrder.payFull ? "Paid In Full" : "Deposit Paid",
         basePrice: calculated.basePrice,
+        total: verifiedOrderTotal,
+        payments: [
+          {
+            id: `pay_${paymentId}`,
+            amount: verifiedDeposit,
+            date: timestamp,
+            method: "square",
+            squarePaymentId: paymentId,
+            type: commissionOrder.payFull ? "other" : "deposit"
+          }
+        ],
+        amountPaid: verifiedDeposit,
+        balanceDue: verifiedRemainingBalance,
+        paymentStatus: verifiedRemainingBalance <= 0.009 ? "paid_in_full" : "deposit_paid",
         totalPrice: verifiedOrderTotal,
         depositAmount: verifiedDeposit,
-        amountPaid: verifiedDeposit,
+        depositPaid: verifiedDeposit,
         remainingBalance: verifiedRemainingBalance,
         createdAt: timestamp
       });
@@ -6246,9 +6868,14 @@ app.post("/api/commission/checkout", async (req, res) => {
       paymentId,
       receiptUrl,
       basePrice: calculated.basePrice,
+      depositPercent: calculated.depositPercent,
+      total: verifiedOrderTotal,
       totalPrice: verifiedOrderTotal,
       depositAmount: verifiedDeposit,
+      amountPaid: verifiedDeposit,
+      balanceDue: verifiedRemainingBalance,
       remainingBalance: verifiedRemainingBalance,
+      paymentStatus: verifiedRemainingBalance <= 0.009 ? "paid_in_full" : "deposit_paid",
       message: "Commission order and Square payment completed atomically in Firebase."
     });
   } catch (err: any) {
@@ -6402,8 +7029,22 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         source: "online_boutique",
         bagId,
         bagName: String(bagData.name || bagName || "Handcrafted Heirloom Bag").replace(/^The\s+/i, ""),
-        totalPrice: verifiedTotalAmount,
+        total: verifiedTotalAmount,
+        payments: [
+          {
+            id: `pay_${paymentId}`,
+            amount: verifiedTotalAmount,
+            date: timestamp,
+            method: "square",
+            squarePaymentId: paymentId,
+            type: "other"
+          }
+        ],
         amountPaid: verifiedTotalAmount,
+        balanceDue: 0,
+        paymentStatus: "paid_in_full",
+        totalPrice: verifiedTotalAmount,
+        remainingBalance: 0,
         deliveryMethod: isShipping ? "shipping" : "pickup",
         shippingFee: verifiedShippingFee,
         customerName: customerName ? customerName.trim() : "Boutique Patron",
@@ -6438,9 +7079,25 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         tenderType: "SQUARE_CARD",
         source: "online_boutique",
         bagName: String(bagData.name || bagName || "Handcrafted Heirloom Bag").replace(/^The\s+/i, ""),
+        total: Number(verifiedTotalAmount),
+        payments: [
+          {
+            id: `pay_${paymentId}`,
+            amount: Number(verifiedTotalAmount),
+            date: timestamp,
+            method: "square",
+            squarePaymentId: paymentId,
+            type: "other"
+          }
+        ],
+        amountPaid: Number(verifiedTotalAmount),
+        balanceDue: 0,
+        paymentStatus: "paid_in_full",
         totalPrice: Number(verifiedTotalAmount),
+        remainingBalance: 0,
         customerName,
         customerEmail,
+        status: "Paid In Full",
         createdAt: timestamp
       });
       await saveStoredDatabase(localDb);
@@ -7104,7 +7761,7 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
   }
 };
 
-app.post("/api/square/create-payment-link", handleSquarePaymentLinkCreation);
+app.post("/api/square/create-payment-link", requireAdminAuth, handleSquarePaymentLinkCreation);
 app.all("/api/pos/create-payment-link", requireAdminAuth, handleSquarePaymentLinkCreation);
 
 app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {

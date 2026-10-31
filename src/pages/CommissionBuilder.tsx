@@ -1505,6 +1505,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           if (Array.isArray(json?.data?.readyMadeBags)) {
             setReadyMadeCatalogBags(json.data.readyMadeBags);
           }
+          if (typeof json?.data?.depositPercent === 'number' && json.data.depositPercent > 0 && json.data.depositPercent <= 100) {
+            setDepositPercent(json.data.depositPercent);
+          }
           const publicPalette = json?.data?.palette;
           if (Array.isArray(publicPalette) && publicPalette.length > 0) {
             const filtered = publicPalette.filter((y: any) => {
@@ -1583,13 +1586,47 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return { totalSurcharge: sum, selectedBreakdown: breakdown };
   }, [activeSteps, stepSelections]);
 
+  const [depositPercent, setDepositPercent] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = Number(localStorage.getItem('hc_commission_deposit_percent'));
+      if (Number.isFinite(saved) && saved > 0 && saved <= 100) return saved;
+    }
+    return 50;
+  });
+  const [payFull, setPayFull] = useState<boolean>(false);
+
+  useEffect(() => {
+    fetch('/api/config/general')
+      .then((r) => r.json())
+      .then((d) => {
+        if (
+          d?.success &&
+          typeof d?.data?.depositPercent === 'number' &&
+          d.data.depositPercent > 0 &&
+          d.data.depositPercent <= 100
+        ) {
+          setDepositPercent(d.data.depositPercent);
+        }
+      })
+      .catch(() => {});
+
+    const onDepositUpdated = (e: Event) => {
+      const custom = e as CustomEvent;
+      const nextPct = Number(custom.detail);
+      if (Number.isFinite(nextPct) && nextPct > 0 && nextPct <= 100) {
+        setDepositPercent(nextPct);
+      }
+    };
+    window.addEventListener('hc_deposit_percent_updated', onDepositUpdated);
+    return () => window.removeEventListener('hc_deposit_percent_updated', onDepositUpdated);
+  }, []);
+
   const localBasePrice = (selectedModel.variants && selectedModel.variants.length > 0 && selectedVariant)
     ? selectedVariant.retailPrice
     : (parseFloat(String(selectedModel.price)) || 80);
 
   const localYarnSurcharge = selectedYarn ? selectedYarn.surcharge : 0;
   const localTotalInvestment = localBasePrice + totalSurcharge + localYarnSurcharge;
-  const localDepositAmount = Math.round(localTotalInvestment * 0.5 * 100) / 100;
 
   const [serverTotals, setServerTotals] = useState<{
     basePrice: number;
@@ -1599,6 +1636,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     finalOrderTotal: number;
     depositRequired: number;
     remainingBalance: number;
+    depositPercent?: number;
   } | null>(null);
 
   useEffect(() => {
@@ -1613,25 +1651,47 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         yarnId: selectedYarn?.id || '',
         selectedColor,
         yarnSurcharge: localYarnSurcharge,
-        selectedBreakdown
+        selectedBreakdown,
+        payFull
       })
     })
       .then((res) => res.json())
       .then((json) => {
         if (!isCancelled && json?.success && json?.data) {
           setServerTotals(json.data);
+          if (
+            typeof json.data.depositPercent === 'number' &&
+            json.data.depositPercent > 0 &&
+            json.data.depositPercent <= 100
+          ) {
+            setDepositPercent(json.data.depositPercent);
+          }
         }
       })
       .catch(() => {});
     return () => {
       isCancelled = true;
     };
-  }, [selectedModel.name, selectedVariant?.name, selectedYarn?.id, selectedColor, localYarnSurcharge, selectedBreakdown]);
+  }, [selectedModel.name, selectedVariant?.name, selectedYarn?.id, selectedColor, localYarnSurcharge, selectedBreakdown, payFull]);
 
+  const effectiveDepositPercent =
+    serverTotals?.depositPercent && serverTotals.depositPercent > 0
+      ? serverTotals.depositPercent
+      : depositPercent;
   const effectiveBasePrice = serverTotals ? serverTotals.basePrice : localBasePrice;
   const yarnSurcharge = serverTotals ? serverTotals.yarnSurcharge : localYarnSurcharge;
   const totalInvestment = serverTotals ? serverTotals.totalPieceInvestment : localTotalInvestment;
-  const depositAmount = serverTotals ? serverTotals.depositRequired : localDepositAmount;
+  const depositOptionAmount = Math.round(totalInvestment * (effectiveDepositPercent / 100) * 100) / 100;
+  const localDepositAmount = payFull ? totalInvestment : depositOptionAmount;
+  const depositAmount = payFull
+    ? totalInvestment
+    : serverTotals
+    ? serverTotals.depositRequired
+    : localDepositAmount;
+  const remainingBalanceAmount = Math.max(
+    0,
+    Math.round((totalInvestment - depositAmount) * 100) / 100
+  );
 
   // Memoized angle thumbnails gallery to prevent DOM thrashing when selecting options
   const getAngleDescriptor = (index: number) => {
@@ -2286,8 +2346,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         bagName: `Custom Commission: ${fullBagName}`,
         basePrice: selectedVariant?.retailPrice || selectedModel.price,
         totalPrice: totalInvestment,
+        total: totalInvestment,
         depositPaid: depositAmount,
-        remainingBalance: totalInvestment - depositAmount,
+        amountPaid: depositAmount,
+        remainingBalance: remainingBalanceAmount,
+        balanceDue: remainingBalanceAmount,
+        depositPercent: effectiveDepositPercent,
         color: selectedColor,
         selectedColor,
         yarnId: selectedYarn?.id || null,
@@ -2309,7 +2373,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         customNotes: detailedNotes,
         notes: detailedNotes,
         origin: 'Commission_Builder',
-        payFull: false,
+        payFull,
         timestamp: new Date().toISOString()
       };
 
@@ -2381,8 +2445,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         bagName: `Custom Commission: ${fullBagName}`,
         basePrice: selectedVariant?.retailPrice || selectedModel.price,
         totalPrice: totalInvestment,
+        total: totalInvestment,
         depositPaid: depositAmount,
-        remainingBalance: totalInvestment - depositAmount,
+        amountPaid: depositAmount,
+        remainingBalance: remainingBalanceAmount,
+        balanceDue: remainingBalanceAmount,
+        depositPercent: effectiveDepositPercent,
         color: selectedColor,
         selectedColor,
         yarnId: selectedYarn?.id || null,
@@ -2405,7 +2473,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         notes: detailedNotes,
         origin: 'Commission_Builder',
         tenderType: walletName.toLowerCase().replace(/\s+/g, '_'),
-        payFull: false,
+        payFull,
         timestamp: new Date().toISOString()
       };
 
@@ -2915,11 +2983,23 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
                   <div className="pt-1 bg-[#F0FDF4] p-3 rounded-xl border border-[#008080]/30 space-y-1">
                     <div className="flex justify-between items-center text-xs text-[#008080] font-semibold gap-2">
-                      <span className="truncate">50% Deposit Due Today</span>
+                      <span className="truncate">
+                        {payFull
+                          ? 'Pay in Full Due Today (100%)'
+                          : `${effectiveDepositPercent}% Deposit Due Today`}
+                      </span>
                       <span className="font-mono text-sm font-bold shrink-0 whitespace-nowrap">${depositAmount.toFixed(2)}</span>
                     </div>
+                    {!payFull && remainingBalanceAmount > 0 && (
+                      <div className="flex justify-between items-center text-[11px] text-[#1C1917]/80 font-mono">
+                        <span>Remaining Balance (due when ready)</span>
+                        <span className="font-semibold">${remainingBalanceAmount.toFixed(2)}</span>
+                      </div>
+                    )}
                     <p className="text-[11px] text-[#1C1917]/75 font-normal leading-snug">
-                      Pay 50% now to start your bag; the rest is due when it's ready. Free shipping or Dallas studio pickup · Ships in 3–5 business days
+                      {payFull
+                        ? 'Paying 100% in full today ($0 balance due upon completion). Free shipping or Dallas studio pickup · Ships in 3–5 business days'
+                        : `Pay ${effectiveDepositPercent}% now to start your bag; the rest is due when it's ready. Free shipping or Dallas studio pickup · Ships in 3–5 business days`}
                     </p>
                   </div>
                 </div>
@@ -3501,8 +3581,60 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         Review &amp; Details
                       </h2>
                       <p className="text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed mt-2">
-                        Pay 50% now to start your bag; the rest is due when it's ready. (Initial deposit: ${depositAmount.toFixed(2)}) &bull; Free shipping or Dallas studio pickup · Ships in 3–5 business days
+                        {payFull
+                          ? `Paying in full today ($${depositAmount.toFixed(2)}).`
+                          : `Pay ${effectiveDepositPercent}% now to start your bag; the rest is due when it's ready. (Initial deposit: $${depositAmount.toFixed(2)})`}{' '}
+                        &bull; Free shipping or Dallas studio pickup · Ships in 3–5 business days
                       </p>
+                    </div>
+
+                    {/* Deposit vs. Pay in Full Selector */}
+                    <div className="bg-white border border-[#1C1917]/15 p-4 sm:p-5 rounded-2xl shadow-2xs space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1917]/80">
+                          Payment Option
+                        </span>
+                        <span className="text-[11px] font-mono text-[#008080] font-semibold">
+                          Square Live Checkout
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setPayFull(false)}
+                          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                            !payFull
+                              ? 'border-[#008080] bg-[#F0FDF4] ring-1 ring-[#008080]'
+                              : 'border-[#1C1917]/15 bg-[#FAF8F5] hover:border-[#1C1917]/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1917]">
+                            <span>Pay {effectiveDepositPercent}% Deposit</span>
+                            <span className="text-[#008080]">${depositOptionAmount.toFixed(2)}</span>
+                          </div>
+                          <p className="text-[11px] text-[#1C1917]/75 mt-1">
+                            Balance of ${Math.max(0, totalInvestment - depositOptionAmount).toFixed(2)} due upon completion
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setPayFull(true)}
+                          className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                            payFull
+                              ? 'border-[#008080] bg-[#F0FDF4] ring-1 ring-[#008080]'
+                              : 'border-[#1C1917]/15 bg-[#FAF8F5] hover:border-[#1C1917]/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1917]">
+                            <span>Pay in Full (100%)</span>
+                            <span className="text-[#008080]">${totalInvestment.toFixed(2)}</span>
+                          </div>
+                          <p className="text-[11px] text-[#1C1917]/75 mt-1">
+                            Settle entire commission today ($0.00 balance due)
+                          </p>
+                        </button>
+                      </div>
                     </div>
 
                     {/* Order Summary on Checkout Step */}
@@ -3532,9 +3664,19 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         <span className="font-mono text-lg font-bold text-[#1C1917]">${totalInvestment.toFixed(2)}</span>
                       </div>
                       <div className="flex justify-between items-center text-[#008080] font-semibold">
-                        <span>50% Deposit Due Today</span>
+                        <span>
+                          {payFull
+                            ? 'Pay in Full Due Today (100%)'
+                            : `${effectiveDepositPercent}% Deposit Due Today`}
+                        </span>
                         <span className="font-mono text-sm font-bold">${depositAmount.toFixed(2)}</span>
                       </div>
+                      {!payFull && remainingBalanceAmount > 0 && (
+                        <div className="flex justify-between items-center text-[#1C1917]/80 font-mono text-[11px]">
+                          <span>Remaining Balance Due Upon Completion</span>
+                          <span className="font-semibold">${remainingBalanceAmount.toFixed(2)}</span>
+                        </div>
+                      )}
                     </div>
 
                     <form onSubmit={handleLivePayment} className="space-y-6 bg-white border border-[#1C1917]/15 p-6 sm:p-8 rounded-2xl shadow-xs">
@@ -3688,7 +3830,11 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                             disabled={isProcessingPayment}
                             className="w-full sm:w-auto border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1917]/90 disabled:opacity-50 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                           >
-                            {isProcessingPayment ? 'Authorizing Deposit...' : `Authorize 50% Deposit ($${depositAmount.toFixed(2)})`}
+                            {isProcessingPayment
+                              ? 'Authorizing Payment...'
+                              : payFull
+                              ? `Authorize Full Payment ($${depositAmount.toFixed(2)})`
+                              : `Authorize ${effectiveDepositPercent}% Deposit ($${depositAmount.toFixed(2)})`}
                           </button>
                         ) : (
                           <div className="px-6 py-3.5 bg-stone-100 rounded-xl text-xs font-mono uppercase tracking-wider text-stone-500 font-semibold border border-stone-200">

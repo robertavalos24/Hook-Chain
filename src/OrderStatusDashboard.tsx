@@ -1,6 +1,12 @@
 import * as React from 'react';
 import { useState, useMemo } from "react";
 import * as ReactDOM from "react-dom/client";
+import { normalizeOrderPayments, OrderPaymentEntry, OrderPaymentStatus } from "./lib/orderPayments";
+import {
+  OrderPaymentSummary,
+  RecordPaymentModal,
+  SendBalanceLinkModal,
+} from "./components/OrderPaymentActions";
 
 export interface OrderItem {
   id: string;
@@ -20,21 +26,39 @@ export interface OrderItem {
   isCheckoutHold?: boolean;
   actualMaterials?: Array<{ materialId: string; quantity: number }>;
   source?: string;
+  total?: number;
+  payments?: OrderPaymentEntry[];
+  amountPaid?: number;
+  balanceDue?: number;
+  paymentStatus?: OrderPaymentStatus;
+  hardwareColor?: string;
+  [key: string]: any;
 }
 
 export interface OrderStatusDashboardProps {
   orders?: OrderItem[];
   onNavigate?: (tab: string) => void;
   onSelectOrder?: (orderId: string) => void;
+  onOrderPaymentUpdated?: (updatedOrder: any) => void;
 }
 
-export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }: OrderStatusDashboardProps) {
+export function OrderStatusDashboard({
+  orders = [],
+  onNavigate,
+  onSelectOrder,
+  onOrderPaymentUpdated,
+}: OrderStatusDashboardProps) {
   const [selectedStage, setSelectedStage] = useState<string | null>(null);
+  const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
+  const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
+  const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
-  // Effective orders strictly from live atelier registry
+  // Effective orders strictly from live atelier registry merged with any immediate payment updates
   const currentOrders = useMemo(() => {
-    return orders || [];
-  }, [orders]);
+    return (orders || []).map((o) =>
+      localOrderOverrides[o.id] ? { ...o, ...localOrderOverrides[o.id] } : o
+    );
+  }, [orders, localOrderOverrides]);
 
   // Categorize order into one of the key studio stages
   const getOrderStage = (order: OrderItem): "Crocheting" | "Shipped" | "Pickup" | "Placed" | "Delayed" => {
@@ -85,8 +109,8 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
       const stage = getOrderStage(order);
       if (stats[stage]) {
         stats[stage].count++;
-        const price = typeof order.customPrice === "number" ? order.customPrice : parseFloat(String(order.customPrice || 0)) || 0;
-        stats[stage].totalValue += price;
+        const paymentNorm = normalizeOrderPayments(order);
+        stats[stage].totalValue += paymentNorm.total;
         stats[stage].orders.push(order);
       }
     });
@@ -327,7 +351,8 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
               {filteredOrders.slice(0, 6).map((order) => {
                 const stage = getOrderStage(order);
                 const stageConfig = chartData.find(c => c.stage === stage);
-                const price = typeof order.customPrice === "number" ? order.customPrice : parseFloat(String(order.customPrice || 0)) || 0;
+                const paymentNorm = normalizeOrderPayments(order);
+                const price = paymentNorm.total;
 
                 return (
                   <div
@@ -336,38 +361,47 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
                       if (onSelectOrder) onSelectOrder(order.id);
                       else if (onNavigate) onNavigate("orders");
                     }}
-                    className="p-3 rounded-xl bg-white border border-stone-200/80 hover:border-stone-300 hover:shadow-xs transition-all flex items-center justify-between gap-3 cursor-pointer"
+                    className="p-3.5 rounded-xl bg-white border border-stone-200/80 hover:border-stone-300 hover:shadow-xs transition-all flex flex-col justify-between gap-2 cursor-pointer"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-semibold text-stone-900 text-xs truncate max-w-[160px]" title={order.customerName || "Customer Order"}>
-                          {order.customerName || "Customer Order"}
-                        </span>
-                        {order.deliveryMethod === "pickup" ? (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            🛍️ Studio Pickup
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-stone-900 text-xs truncate max-w-[160px]" title={order.customerName || "Customer Order"}>
+                            {order.customerName || "Customer Order"}
                           </span>
-                        ) : (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
-                            🚚 Shipping
-                          </span>
-                        )}
+                          {order.deliveryMethod === "pickup" ? (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              🛍️ Studio Pickup
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                              🚚 Shipping
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5 truncate">
+                          {order.yarnColorName && <span>🧶 {order.yarnColorName}</span>}
+                          {order.hardwareColor && order.hardwareColor !== 'None' && <span>• ⚙️ {order.hardwareColor}</span>}
+                          {order.date && <span>• {order.date}</span>}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5 truncate">
-                        {order.yarnColorName && <span>🧶 {order.yarnColorName}</span>}
-                        {order.hardwareColor && order.hardwareColor !== 'None' && <span>• ⚙️ {order.hardwareColor}</span>}
-                        {order.date && <span>• {order.date}</span>}
+
+                      <div className="text-right shrink-0">
+                        <div className="text-xs font-bold font-mono text-stone-900">
+                          ${price.toFixed(2)}
+                        </div>
+                        <span className={`inline-block mt-0.5 px-2 py-0.2 rounded-full text-[10px] font-semibold border ${stageConfig?.badgeClass || "bg-stone-100 text-stone-700"}`}>
+                          {order.status || stage}
+                        </span>
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <div className="text-xs font-bold font-mono text-stone-900">
-                        ${price.toFixed(2)}
-                      </div>
-                      <span className={`inline-block mt-0.5 px-2 py-0.2 rounded-full text-[10px] font-semibold border ${stageConfig?.badgeClass || "bg-stone-100 text-stone-700"}`}>
-                        {order.status || stage}
-                      </span>
-                    </div>
+                    <OrderPaymentSummary
+                      order={order}
+                      compact
+                      onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                      onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                    />
                   </div>
                 );
               })}
@@ -375,6 +409,40 @@ export function OrderStatusDashboard({ orders = [], onNavigate, onSelectOrder }:
           )}
         </div>
       )}
+
+      {/* Record Payment Modal */}
+      <RecordPaymentModal
+        order={recordPaymentOrder}
+        onClose={() => setRecordPaymentOrder(null)}
+        onPaymentRecorded={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            setLocalOrderOverrides((prev) => ({
+              ...prev,
+              [updatedOrder.id]: updatedOrder,
+            }));
+          }
+          if (onOrderPaymentUpdated) {
+            onOrderPaymentUpdated(updatedOrder);
+          }
+        }}
+      />
+
+      {/* Send Balance Link Modal */}
+      <SendBalanceLinkModal
+        order={balanceLinkOrder}
+        onClose={() => setBalanceLinkOrder(null)}
+        onLinkCreated={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            setLocalOrderOverrides((prev) => ({
+              ...prev,
+              [updatedOrder.id]: updatedOrder,
+            }));
+          }
+          if (onOrderPaymentUpdated) {
+            onOrderPaymentUpdated(updatedOrder);
+          }
+        }}
+      />
     </div>
   );
 }
