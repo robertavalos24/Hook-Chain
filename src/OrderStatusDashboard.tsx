@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import * as ReactDOM from "react-dom/client";
-import { normalizeOrderPayments, OrderPaymentEntry, OrderPaymentStatus } from "./lib/orderPayments";
+import { applyOrderPaymentFields, normalizeOrderPayments, OrderPaymentEntry, OrderPaymentStatus, roundCurrency } from "./lib/orderPayments";
 import {
   OrderPaymentSummary,
   RecordPaymentModal,
@@ -53,10 +53,16 @@ export function OrderStatusDashboard({
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
+  useEffect(() => {
+    setLocalOrderOverrides({});
+  }, [orders]);
+
   // Effective orders strictly from live atelier registry merged with any immediate payment updates
   const currentOrders = useMemo(() => {
     return (orders || []).map((o) =>
-      localOrderOverrides[o.id] ? { ...o, ...localOrderOverrides[o.id] } : o
+      applyOrderPaymentFields(
+        localOrderOverrides[o.id] ? { ...o, ...localOrderOverrides[o.id] } : o
+      )
     );
   }, [orders, localOrderOverrides]);
 
@@ -185,6 +191,21 @@ export function OrderStatusDashboard({
   const inProgressCount = stageStats.Crocheting.count + stageStats.Placed.count;
   const fulfilledCount = stageStats.Shipped.count + stageStats.Pickup.count;
 
+  const dashboardPaymentTotals = useMemo(() => {
+    let totalDepositPaid = 0;
+    let totalBalanceDue = 0;
+    currentOrders.forEach((order) => {
+      const isDon =
+        String(order?.status || "").toLowerCase().includes("donat") ||
+        String(order?.orderType || order?.tenderType || "").toUpperCase() === "DONATION";
+      if (isDon) return;
+      const norm = normalizeOrderPayments(order);
+      totalDepositPaid = roundCurrency(totalDepositPaid + norm.amountPaid);
+      totalBalanceDue = roundCurrency(totalBalanceDue + norm.balanceDue);
+    });
+    return { totalDepositPaid, totalBalanceDue };
+  }, [currentOrders]);
+
   // Filtered orders list based on selected stage
   const filteredOrders = useMemo(() => {
     if (!selectedStage) return currentOrders.slice(0, 6);
@@ -227,7 +248,7 @@ export function OrderStatusDashboard({
       </div>
 
       {/* Quick Summary Pill Highlights */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 my-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 my-4">
         <div className="px-3.5 py-2.5 rounded-xl bg-stone-50/80 border border-stone-200/60 flex items-center justify-between">
           <span className="text-xs text-stone-500 font-medium">In Workshop</span>
           <span className="text-sm font-bold font-serif text-amber-800">{inProgressCount} active</span>
@@ -243,6 +264,24 @@ export function OrderStatusDashboard({
         <div className="px-3.5 py-2.5 rounded-xl bg-stone-50/80 border border-stone-200/60 flex items-center justify-between">
           <span className="text-xs text-stone-500 font-medium">Shipped / Pickup</span>
           <span className="text-sm font-bold font-serif text-stone-900">{stageStats.Shipped.count} / {stageStats.Pickup.count}</span>
+        </div>
+        <div
+          data-testid="dashboard-total-deposit-paid"
+          className="px-3.5 py-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between"
+        >
+          <span className="text-xs text-emerald-900 font-medium">Total Deposit Paid</span>
+          <span className="text-sm font-bold font-mono text-emerald-900">
+            ${dashboardPaymentTotals.totalDepositPaid.toFixed(2)}
+          </span>
+        </div>
+        <div
+          data-testid="dashboard-total-balance-due"
+          className="px-3.5 py-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between"
+        >
+          <span className="text-xs text-amber-900 font-medium">Balance Due</span>
+          <span className="text-sm font-bold font-mono text-amber-900">
+            ${dashboardPaymentTotals.totalBalanceDue.toFixed(2)}
+          </span>
         </div>
       </div>
 

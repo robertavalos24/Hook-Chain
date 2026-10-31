@@ -1,6 +1,13 @@
 export type OrderPaymentType = 'deposit' | 'balance' | 'other';
 export type OrderPaymentStatus = 'unpaid' | 'deposit_paid' | 'paid_in_full';
 
+export interface OrderPaymentEditHistoryEntry {
+  changedBy: string;
+  changedAt: string;
+  oldAmount: number;
+  newAmount: number;
+}
+
 export interface OrderPaymentEntry {
   id?: string;
   amount: number;
@@ -9,6 +16,7 @@ export interface OrderPaymentEntry {
   squarePaymentId: string | null;
   type: OrderPaymentType;
   note?: string;
+  editHistory?: OrderPaymentEditHistoryEntry[];
 }
 
 export interface NormalizedOrderPayments {
@@ -18,6 +26,7 @@ export interface NormalizedOrderPayments {
   balanceDue: number;
   paymentStatus: OrderPaymentStatus;
   depositDisplayAmount: number;
+  depositOwed: number;
 }
 
 export function roundCurrency(val: number): number {
@@ -29,13 +38,13 @@ export function roundCurrency(val: number): number {
 /**
  * Normalizes any order object (new or legacy) into the unified payment model:
  * - total
- * - payments (each entry has amount, date, method, squarePaymentId, type: "deposit" | "balance" | "other", note?)
+ * - payments (each entry has amount, date, method, squarePaymentId, type: "deposit" | "balance" | "other", note?, editHistory?)
  * - amountPaid (worked out from payments list)
  * - balanceDue (worked out from total - amountPaid)
  * - paymentStatus: "unpaid" | "deposit_paid" | "paid_in_full"
  *
  * Legacy fields (depositAmount, depositPaid, amountPaid, remainingBalance, status "Deposit Paid" / "Deposit_Paid")
- * are read when `payments` is missing or empty, and are NEVER deleted from the order.
+ * are read when `payments` is missing, and are NEVER deleted from the order.
  */
 export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
   if (!order || typeof order !== 'object') {
@@ -46,6 +55,7 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
       balanceDue: 0,
       paymentStatus: 'unpaid',
       depositDisplayAmount: 0,
+      depositOwed: 0,
     };
   }
 
@@ -76,7 +86,7 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
 
   // 2. Normalize existing payments list if present, otherwise synthesize from legacy fields
   let payments: OrderPaymentEntry[] = [];
-  if (Array.isArray(order.payments) && order.payments.length > 0) {
+  if (Array.isArray(order.payments)) {
     payments = order.payments
       .map((p: any, idx: number): OrderPaymentEntry => {
         const amt = roundCurrency(Number(p?.amount ?? 0));
@@ -87,6 +97,16 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
             : idx === 0
             ? 'deposit'
             : 'other';
+        const editHistory: OrderPaymentEditHistoryEntry[] | undefined = Array.isArray(
+          p?.editHistory
+        )
+          ? p.editHistory.map((h: any) => ({
+              changedBy: String(h?.changedBy || 'Studio Admin'),
+              changedAt: String(h?.changedAt || fallbackDate),
+              oldAmount: roundCurrency(Number(h?.oldAmount ?? 0)),
+              newAmount: roundCurrency(Number(h?.newAmount ?? 0)),
+            }))
+          : undefined;
         return {
           id: p?.id || `pay_${idx + 1}`,
           amount: amt,
@@ -95,11 +115,13 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
           squarePaymentId: p?.squarePaymentId ? String(p.squarePaymentId) : null,
           type,
           ...(p?.note ? { note: String(p.note) } : {}),
+          ...(editHistory && editHistory.length > 0 ? { editHistory } : {}),
         };
       })
       .filter((p: OrderPaymentEntry) => p.amount > 0);
   } else {
-    // Legacy order compatibility: inspect depositPaid, amountPaid, depositAmount, remainingBalance, and status
+    // Legacy order compatibility (only when order.payments is not an array):
+    // inspect depositPaid, amountPaid, depositAmount, remainingBalance, and status
     const rawStatus = String(order.status || order.paymentStatus || '').trim().toLowerCase();
     const isLegacyDepositStatus =
       rawStatus === 'deposit paid' ||
@@ -160,8 +182,7 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
       const inferredMethod = sqId
         ? 'square'
         : String(order.paymentMethod || order.tenderType || 'recorded').toLowerCase();
-      const entryType: OrderPaymentType =
-        resolvedTotal > 0 && legacyPaidAmount < resolvedTotal ? 'deposit' : 'deposit';
+      const entryType: OrderPaymentType = 'deposit';
       payments = [
         {
           id: 'legacy_payment_1',
@@ -175,7 +196,7 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
     }
   }
 
-  // 3. Compute amountPaid and balanceDue strictly from the payments list
+  // 3. Compute amountPaid and balanceDue strictly from the payments list every time
   const amountPaid = roundCurrency(
     payments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
   );
@@ -192,13 +213,18 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
     paymentStatus = 'unpaid';
   }
 
-  // Deposit amount for display ("Deposit $X · Balance due $Y")
-  const depositEntriesSum = roundCurrency(
-    payments
-      .filter((p) => p.type === 'deposit')
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+  // Deposit/paid amount for display ("Deposit $X · Balance due $Y" and "Total deposit paid")
+  // Always worked out from the payments list so adding, editing, or deleting any payment updates immediately
+  const depositDisplayAmount = amountPaid;
+
+  // Deposit owed for unpaid orders (allows admin to customize the deposit amount the customer owes before any payment is made)
+  const rawDepositOwed = Number(
+    order.depositOwed ?? (!Array.isArray(order.payments) ? order.depositAmount : 0) ?? 0
   );
-  const depositDisplayAmount = depositEntriesSum > 0 ? depositEntriesSum : amountPaid;
+  const depositOwed =
+    amountPaid === 0 && Number.isFinite(rawDepositOwed) && rawDepositOwed > 0
+      ? roundCurrency(rawDepositOwed)
+      : balanceDue;
 
   return {
     total,
@@ -207,12 +233,13 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
     balanceDue,
     paymentStatus,
     depositDisplayAmount,
+    depositOwed,
   };
 }
 
 /**
  * Returns an order object enriched with the unified payment fields while preserving
- * all legacy fields intact.
+ * all legacy fields synchronized with the computed totals.
  */
 export function applyOrderPaymentFields<T extends Record<string, any>>(order: T): T & NormalizedOrderPayments {
   const normalized = normalizeOrderPayments(order);
@@ -223,14 +250,15 @@ export function applyOrderPaymentFields<T extends Record<string, any>>(order: T)
     amountPaid: normalized.amountPaid,
     balanceDue: normalized.balanceDue,
     paymentStatus: normalized.paymentStatus,
-    // Keep legacy fields synchronized for old readers without deleting any field
+    // Keep legacy fields synchronized with the computed values so no screen ever reads a stale stored number
     totalPrice: order.totalPrice ?? normalized.total,
     totalAmount: order.totalAmount ?? normalized.total,
     customPrice: order.customPrice ?? normalized.total,
-    depositAmount:
-      order.depositAmount !== undefined ? order.depositAmount : normalized.depositDisplayAmount,
+    depositAmount: normalized.amountPaid,
+    depositOwed: normalized.depositOwed,
     depositPaid: normalized.amountPaid > 0,
     remainingBalance: normalized.balanceDue,
     depositDisplayAmount: normalized.depositDisplayAmount,
   };
 }
+

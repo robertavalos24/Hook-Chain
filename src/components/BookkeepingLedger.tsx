@@ -34,6 +34,7 @@ import {
   updateFirestoreOrder,
   isReadyMadeBag
 } from '../lib/firebase';
+import { normalizeOrderPayments } from '../lib/orderPayments';
 
 export interface UnifiedLedgerItem {
   id: string;
@@ -333,13 +334,14 @@ export function BookkeepingLedger({
 
       const fmvMatch = notesLower.match(/fmv:\s*\$?([0-9.]+)/i);
       const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
+      const normPayment = normalizeOrderPayments(order);
       const rawPrice = isDonationOrder
-        ? (Number(order.retailValue) || parsedFmv || Number(order.totalPrice) || 80)
-        : (Number(order.customPrice) ||
+        ? (Number(order.retailValue) || parsedFmv || normPayment.total || 80)
+        : (normPayment.total ||
+           Number(order.customPrice) ||
            Number(order.totalAmount) ||
            Number(order.totalPrice) ||
            Number(order.retailPrice) ||
-           Number(order.depositAmount) ||
            0);
 
       const itemsCount = Array.isArray(order.items) && order.items.length > 0

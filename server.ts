@@ -2721,7 +2721,9 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
             try { await deleteDoc(doc(db, "Donations", String(id))); } catch (_) {}
           }
         } else if (data) {
-          const cleanData = sanitizeForFirestore(data);
+          const normalizedPayload =
+            colName === "orders" ? applyOrderPaymentFields(data) : data;
+          const cleanData = sanitizeForFirestore(normalizedPayload);
           await setDoc(doc(db, colName, String(id || data.id)), {
             ...cleanData,
             id: String(id || data.id),
@@ -3396,7 +3398,7 @@ async function findStudioOrderById(targetId: string): Promise<any | null> {
     try {
       const directSnap = await getDoc(doc(db, "orders", targetId));
       if (directSnap.exists()) {
-        return { id: directSnap.id, ...directSnap.data() };
+        return applyOrderPaymentFields({ id: directSnap.id, ...directSnap.data() });
       }
       const allSnap = await getDocs(collection(db, "orders"));
       let matched: any = null;
@@ -3406,7 +3408,7 @@ async function findStudioOrderById(targetId: string): Promise<any | null> {
           matched = { id: d.id, ...data };
         }
       });
-      if (matched) return matched;
+      if (matched) return applyOrderPaymentFields(matched);
     } catch (err: any) {
       console.warn(`[Order Lookup] Firestore notice for ${targetId}:`, err.message);
     }
@@ -3415,30 +3417,23 @@ async function findStudioOrderById(targetId: string): Promise<any | null> {
   const dbData = await getStoredDatabase();
   if (Array.isArray(dbData.orders)) {
     const found = dbData.orders.find((o: any) => String(o.id) === String(targetId) || String(o.orderId) === String(targetId));
-    if (found) return found;
+    if (found) return applyOrderPaymentFields(found);
   }
   return null;
 }
 
-// Helper to persist an updated order across Firestore and local database
-async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
-  const targetId = String(updatedOrder.id || updatedOrder.orderId);
-  const db = getFirestoreInstance();
-  if (db && targetId) {
-    try {
-      await setDoc(doc(db, "orders", targetId), sanitizeForFirestore(updatedOrder), { merge: true });
-    } catch (err: any) {
-      console.warn(`[Firestore] Order ${targetId} save notice:`, err.message);
-    }
-  }
+// Synchronizes an updated order into the local database cache after Firestore persistence
+async function syncStudioOrderLocalCache(updatedOrder: any): Promise<any> {
+  const normalizedOrder = applyOrderPaymentFields(updatedOrder);
+  const targetId = String(normalizedOrder.id || normalizedOrder.orderId);
 
   const dbData = await getStoredDatabase();
   if (!Array.isArray(dbData.orders)) dbData.orders = [];
   const idx = dbData.orders.findIndex((o: any) => String(o.id) === targetId || String(o.orderId) === targetId);
   if (idx >= 0) {
-    dbData.orders[idx] = updatedOrder;
+    dbData.orders[idx] = normalizedOrder;
   } else {
-    dbData.orders.unshift(updatedOrder);
+    dbData.orders.unshift(normalizedOrder);
   }
   await saveStoredDatabase(dbData);
 
@@ -3449,15 +3444,118 @@ async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
       if (!Array.isArray(fileData.orders)) fileData.orders = [];
       const fIdx = fileData.orders.findIndex((o: any) => String(o.id) === targetId || String(o.orderId) === targetId);
       if (fIdx >= 0) {
-        fileData.orders[fIdx] = updatedOrder;
+        fileData.orders[fIdx] = normalizedOrder;
       } else {
-        fileData.orders.unshift(updatedOrder);
+        fileData.orders.unshift(normalizedOrder);
       }
       fs.writeFileSync(dbPath, JSON.stringify(fileData, null, 2), "utf8");
     }
   } catch (_) {}
 
-  return updatedOrder;
+  return normalizedOrder;
+}
+
+// Helper to persist an updated order across Firestore and local database
+async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
+  const normalizedOrder = applyOrderPaymentFields(updatedOrder);
+  const targetId = String(normalizedOrder.id || normalizedOrder.orderId);
+  const db = getFirestoreInstance();
+  if (db && targetId) {
+    try {
+      await setDoc(doc(db, "orders", targetId), sanitizeForFirestore(normalizedOrder), { merge: true });
+    } catch (err: any) {
+      console.warn(`[Firestore] Order ${targetId} save notice:`, err.message);
+    }
+  }
+  return syncStudioOrderLocalCache(normalizedOrder);
+}
+
+// Executes a payment mutation inside a single atomic Firestore transaction so amountPaid, balanceDue, and paymentStatus
+// are always worked out from the payments list and written to Firestore in the same transaction.
+async function runStudioOrderPaymentTransaction(
+  targetId: string,
+  mutateFn: (
+    existingOrder: any,
+    norm: ReturnType<typeof normalizeOrderPayments>
+  ) => { updatedOrder: any; extra?: Record<string, any> }
+): Promise<{ order: any; extra: Record<string, any> }> {
+  const db = getFirestoreInstance();
+  const fallbackOrder = await findStudioOrderById(targetId);
+  const resolvedDocId = String(fallbackOrder?.id || targetId);
+
+  if (db) {
+    const orderDocRef = doc(db, "orders", resolvedDocId);
+    const txResult = await runTransaction(db, async (tx: any) => {
+      const snap = await tx.get(orderDocRef);
+      const currentOrder = snap && snap.exists()
+        ? { id: snap.id, ...snap.data() }
+        : fallbackOrder;
+
+      if (!currentOrder) {
+        const notFoundErr: any = new Error(`Order ${targetId} not found.`);
+        notFoundErr.statusCode = 404;
+        throw notFoundErr;
+      }
+
+      const norm = normalizeOrderPayments(currentOrder);
+      const { updatedOrder, extra } = mutateFn(currentOrder, norm);
+
+      // Recompute amountPaid, balanceDue, and paymentStatus strictly from updatedOrder.payments
+      const finalOrder = applyOrderPaymentFields({
+        ...updatedOrder,
+        id: resolvedDocId,
+        orderId: currentOrder.orderId || resolvedDocId,
+      });
+
+      const currentStatusLow = String(finalOrder.status || "").toLowerCase();
+      const isFulfillmentComplete =
+        currentStatusLow === "shipped" ||
+        currentStatusLow === "delivered" ||
+        currentStatusLow === "completed" ||
+        currentStatusLow === "paid & complete";
+
+      if (!isFulfillmentComplete) {
+        if (finalOrder.paymentStatus === "paid_in_full") {
+          finalOrder.status = "Paid In Full";
+        } else if (finalOrder.paymentStatus === "deposit_paid") {
+          if (
+            currentStatusLow === "placed" ||
+            currentStatusLow === "pending_payment" ||
+            currentStatusLow === "unpaid" ||
+            currentStatusLow === "paid in full" ||
+            currentStatusLow === "deposit paid"
+          ) {
+            finalOrder.status = "Deposit Paid";
+          }
+        } else if (
+          currentStatusLow === "deposit paid" ||
+          currentStatusLow === "paid in full"
+        ) {
+          finalOrder.status = "Placed";
+        }
+      }
+
+      tx.set(orderDocRef, sanitizeForFirestore(finalOrder), { merge: true });
+      return { order: finalOrder, extra: extra || {} };
+    });
+
+    await syncStudioOrderLocalCache(txResult.order);
+    return txResult;
+  }
+
+  if (!fallbackOrder) {
+    const notFoundErr: any = new Error(`Order ${targetId} not found.`);
+    notFoundErr.statusCode = 404;
+    throw notFoundErr;
+  }
+  const norm = normalizeOrderPayments(fallbackOrder);
+  const { updatedOrder, extra } = mutateFn(fallbackOrder, norm);
+  const finalOrder = await saveUpdatedStudioOrder({
+    ...updatedOrder,
+    id: resolvedDocId,
+    orderId: fallbackOrder.orderId || resolvedDocId,
+  });
+  return { order: finalOrder, extra: extra || {} };
 }
 
 // Record a manual payment (cash, Zelle, card in person, other) on an order (Admin-only)
@@ -3474,79 +3572,264 @@ app.post("/api/orders/:id/payments", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ error: "Payment amount must be greater than $0." });
     }
 
-    const existingOrder = await findStudioOrderById(targetId);
-    if (!existingOrder) {
-      return res.status(404).json({ error: `Order ${targetId} not found.` });
-    }
+    const { order: updatedOrder, extra } = await runStudioOrderPaymentTransaction(
+      targetId,
+      (existingOrder, norm) => {
+        const paymentDateIso = date
+          ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
+          : new Date().toISOString();
 
-    const norm = normalizeOrderPayments(existingOrder);
-    const paymentDateIso = date
-      ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
-      : new Date().toISOString();
+        const resolvedType: "deposit" | "balance" | "other" =
+          type === "deposit" || type === "balance" || type === "other"
+            ? type
+            : norm.total > 0 && norm.amountPaid + parsedAmount >= norm.total - 0.009
+            ? "balance"
+            : norm.payments.length === 0
+            ? "deposit"
+            : "other";
 
-    const resolvedType: "deposit" | "balance" | "other" =
-      type === "deposit" || type === "balance" || type === "other"
-        ? type
-        : norm.total > 0 && norm.amountPaid + parsedAmount >= norm.total - 0.009
-        ? "balance"
-        : norm.payments.length === 0
-        ? "deposit"
-        : "other";
+        const newPayment: OrderPaymentEntry = {
+          id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          amount: parsedAmount,
+          date: paymentDateIso,
+          method: String(method || "cash").trim(),
+          squarePaymentId: null,
+          type: resolvedType,
+          ...(note && String(note).trim() ? { note: String(note).trim() } : {})
+        };
 
-    const newPayment: OrderPaymentEntry = {
-      id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      amount: parsedAmount,
-      date: paymentDateIso,
-      method: String(method || "cash").trim(),
-      squarePaymentId: null,
-      type: resolvedType,
-      ...(note && String(note).trim() ? { note: String(note).trim() } : {})
-    };
+        const nextPayments = [...norm.payments, newPayment];
+        const nextOrder = applyOrderPaymentFields({
+          ...existingOrder,
+          total: norm.total,
+          payments: nextPayments,
+          updatedAt: new Date().toISOString()
+        });
 
-    const nextPayments = [...norm.payments, newPayment];
-    const updatedOrder = applyOrderPaymentFields({
-      ...existingOrder,
-      total: norm.total,
-      payments: nextPayments,
-      updatedAt: new Date().toISOString()
-    });
-
-    // Keep legacy fields synchronized without deleting them
-    updatedOrder.remainingBalance = updatedOrder.balanceDue;
-    if (resolvedType === "deposit" && existingOrder.depositPaid === undefined) {
-      updatedOrder.depositPaid = updatedOrder.amountPaid;
-    }
-
-    const currentStatusLow = String(updatedOrder.status || "").toLowerCase();
-    const isFulfillmentComplete =
-      currentStatusLow === "shipped" ||
-      currentStatusLow === "delivered" ||
-      currentStatusLow === "completed" ||
-      currentStatusLow === "paid & complete";
-
-    if (updatedOrder.paymentStatus === "paid_in_full" && !isFulfillmentComplete) {
-      updatedOrder.status = "Paid In Full";
-    } else if (
-      updatedOrder.paymentStatus === "deposit_paid" &&
-      (currentStatusLow === "placed" || currentStatusLow === "pending_payment" || currentStatusLow === "unpaid")
-    ) {
-      updatedOrder.status = "Deposit Paid";
-    }
-
-    await saveUpdatedStudioOrder(updatedOrder);
+        return { updatedOrder: nextOrder, extra: { payment: newPayment } };
+      }
+    );
 
     return res.json({
       success: true,
       order: updatedOrder,
-      payment: newPayment
+      payment: extra.payment
     });
   } catch (err: any) {
     console.error("Error recording manual payment:", err);
-    return res.status(500).json({ error: err.message || "Failed to record payment." });
+    const status = err?.statusCode || 500;
+    return res.status(status).json({ error: err.message || "Failed to record payment." });
   }
 });
 
-// Create a Square payment link for the exact remaining balanceDue on an order (Admin-only, no auto-email)
+// Edit an existing manual payment on an order (Admin-only; Square payments are read-only)
+app.put("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const paymentId = req.params.paymentId;
+    const { amount, method, date, note, changedBy } = req.body || {};
+    const parsedAmount = roundCurrency(Number(amount));
+
+    if (!targetId || !paymentId) {
+      return res.status(400).json({ error: "Missing order ID or payment ID." });
+    }
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({ error: "Payment amount must be greater than $0." });
+    }
+
+    const { order: updatedOrder, extra } = await runStudioOrderPaymentTransaction(
+      targetId,
+      (existingOrder, norm) => {
+        const paymentIndex = norm.payments.findIndex(
+          (p) => String(p.id) === String(paymentId)
+        );
+        if (paymentIndex === -1) {
+          const notFoundErr: any = new Error(`Payment ${paymentId} not found on order ${targetId}.`);
+          notFoundErr.statusCode = 404;
+          throw notFoundErr;
+        }
+
+        const currentPayment = norm.payments[paymentIndex];
+        if (currentPayment.squarePaymentId) {
+          const roErr: any = new Error("Square payments are read-only. Change this in Square.");
+          roErr.statusCode = 400;
+          throw roErr;
+        }
+
+        const oldAmount = roundCurrency(Number(currentPayment.amount));
+        const nowIso = new Date().toISOString();
+        const paymentDateIso = date
+          ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
+          : currentPayment.date || nowIso;
+
+        const historyEntry = {
+          changedBy: String(changedBy || "Studio Admin").trim(),
+          changedAt: nowIso,
+          oldAmount,
+          newAmount: parsedAmount
+        };
+
+        const existingHistory = Array.isArray(currentPayment.editHistory)
+          ? currentPayment.editHistory
+          : [];
+
+        const updatedPayment: OrderPaymentEntry = {
+          ...currentPayment,
+          amount: parsedAmount,
+          method: method ? String(method).trim() : currentPayment.method,
+          date: paymentDateIso,
+          note: note !== undefined ? String(note).trim() : currentPayment.note,
+          editHistory: [...existingHistory, historyEntry]
+        };
+        if (!updatedPayment.note) {
+          delete updatedPayment.note;
+        }
+
+        const nextPayments = [...norm.payments];
+        nextPayments[paymentIndex] = updatedPayment;
+
+        const nextOrder = applyOrderPaymentFields({
+          ...existingOrder,
+          total: norm.total,
+          payments: nextPayments,
+          updatedAt: nowIso
+        });
+
+        return { updatedOrder: nextOrder, extra: { payment: updatedPayment } };
+      }
+    );
+
+    return res.json({
+      success: true,
+      order: updatedOrder,
+      payment: extra.payment
+    });
+  } catch (err: any) {
+    console.error("Error editing manual payment:", err);
+    const status = err?.statusCode || 500;
+    return res.status(status).json({ error: err.message || "Failed to update payment." });
+  }
+});
+
+// Delete an existing manual payment from an order (Admin-only; Square payments are read-only)
+app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const paymentId = req.params.paymentId;
+
+    if (!targetId || !paymentId) {
+      return res.status(400).json({ error: "Missing order ID or payment ID." });
+    }
+
+    const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
+      targetId,
+      (existingOrder, norm) => {
+        const paymentIndex = norm.payments.findIndex(
+          (p) => String(p.id) === String(paymentId)
+        );
+        if (paymentIndex === -1) {
+          const notFoundErr: any = new Error(`Payment ${paymentId} not found on order ${targetId}.`);
+          notFoundErr.statusCode = 404;
+          throw notFoundErr;
+        }
+
+        const currentPayment = norm.payments[paymentIndex];
+        if (currentPayment.squarePaymentId) {
+          const roErr: any = new Error("Square payments are read-only. Change this in Square.");
+          roErr.statusCode = 400;
+          throw roErr;
+        }
+
+        const nextPayments = norm.payments.filter(
+          (p) => String(p.id) !== String(paymentId)
+        );
+
+        const nextOrder = applyOrderPaymentFields({
+          ...existingOrder,
+          total: norm.total,
+          payments: nextPayments,
+          depositOwed: 0,
+          depositAmount: 0,
+          updatedAt: new Date().toISOString()
+        });
+
+        return { updatedOrder: nextOrder, extra: { deletedPaymentId: paymentId } };
+      }
+    );
+
+    return res.json({
+      success: true,
+      order: updatedOrder,
+      deletedPaymentId: paymentId
+    });
+  } catch (err: any) {
+    console.error("Error deleting manual payment:", err);
+    const status = err?.statusCode || 500;
+    return res.status(status).json({ error: err.message || "Failed to delete payment." });
+  }
+});
+
+// Change the deposit amount owed on an unpaid order so the Square payment link uses the new amount (Admin-only)
+app.put("/api/orders/:id/deposit", requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const { depositAmount } = req.body || {};
+    const parsedDeposit = roundCurrency(Number(depositAmount));
+
+    if (!targetId) {
+      return res.status(400).json({ error: "Missing order ID." });
+    }
+    if (!Number.isFinite(parsedDeposit) || parsedDeposit <= 0) {
+      return res.status(400).json({ error: "Deposit amount must be greater than $0." });
+    }
+
+    const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
+      targetId,
+      (existingOrder, norm) => {
+        if (norm.amountPaid > 0) {
+          const paidErr: any = new Error(
+            "This order already has recorded payments. Edit the payment in the payments list instead."
+          );
+          paidErr.statusCode = 400;
+          throw paidErr;
+        }
+        if (norm.total > 0 && parsedDeposit > norm.total) {
+          const maxErr: any = new Error(
+            `Deposit amount ($${parsedDeposit.toFixed(2)}) cannot exceed order total ($${norm.total.toFixed(2)}).`
+          );
+          maxErr.statusCode = 400;
+          throw maxErr;
+        }
+
+        const nextOrder = applyOrderPaymentFields({
+          ...existingOrder,
+          total: norm.total,
+          payments: [],
+          amountPaid: 0,
+          paymentStatus: "unpaid",
+          depositPaid: false,
+          depositAmount: 0,
+          depositOwed: parsedDeposit,
+          updatedAt: new Date().toISOString()
+        });
+
+        return { updatedOrder: nextOrder };
+      }
+    );
+
+    return res.json({
+      success: true,
+      order: updatedOrder,
+      depositOwed: parsedDeposit
+    });
+  } catch (err: any) {
+    console.error("Error updating unpaid order deposit amount:", err);
+    const status = err?.statusCode || 500;
+    return res.status(status).json({ error: err.message || "Failed to update deposit amount." });
+  }
+});
+
+// Create a Square payment link for the exact remaining balanceDue (or custom depositOwed on unpaid orders) (Admin-only, no auto-email)
 app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
@@ -3566,6 +3849,15 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ error: "This order has no remaining balance due ($0.00)." });
     }
 
+    const isUnpaidWithCustomDeposit =
+      normalizedOrder.amountPaid === 0 &&
+      normalizedOrder.depositOwed > 0 &&
+      normalizedOrder.depositOwed <= balanceDue;
+
+    const linkAmount = isUnpaidWithCustomDeposit
+      ? roundCurrency(normalizedOrder.depositOwed)
+      : balanceDue;
+
     const config = await getSquareConfig();
     if (!config.isConfigured || !config.accessToken) {
       return res.status(503).json({
@@ -3582,8 +3874,9 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
       "Handcrafted Piece"
     ).replace(/^The\s+/i, "");
 
-    const amountInCents = Math.round(balanceDue * 100);
+    const amountInCents = Math.round(linkAmount * 100);
     const idempotencyKey = `bal_${canonicalOrderId}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`.substring(0, 45);
+    const isDepositLink = normalizedOrder.amountPaid === 0 && linkAmount < normalizedOrder.total;
 
     const payload = {
       idempotency_key: idempotencyKey,
@@ -3592,7 +3885,7 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
         reference_id: canonicalOrderId,
         line_items: [
           {
-            name: `Remaining Balance — ${itemName} (#${canonicalOrderId.slice(-6)})`,
+            name: `${isDepositLink ? "Deposit" : "Remaining Balance"} — ${itemName} (#${canonicalOrderId.slice(-6)})`,
             quantity: "1",
             base_price_money: {
               amount: amountInCents,
@@ -3604,7 +3897,7 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
         metadata: {
           orderId: canonicalOrderId,
           firebaseOrderId: canonicalOrderId,
-          paymentType: "balance",
+          paymentType: isDepositLink ? "deposit" : "balance",
           customerName: String(existingOrder.customerName || "Patron").substring(0, 100)
         }
       },
@@ -3612,7 +3905,7 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
         allow_tipping: false,
         ask_for_shipping_address: false
       },
-      payment_note: `Hook & Chain Balance Payment (#${canonicalOrderId})`
+      payment_note: `Hook & Chain ${isDepositLink ? "Deposit" : "Balance"} Payment (#${canonicalOrderId})`
     };
 
     const sqResponse = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
@@ -3657,6 +3950,7 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
       url: checkoutUrl,
       qrCode: qrCodeDataUrl,
       balanceDue,
+      linkAmount,
       orderId: canonicalOrderId,
       squareOrderId,
       paymentLinkId,
@@ -6236,58 +6530,51 @@ app.post('/api/square/webhook', async (req, res) => {
       return res.json({ success: true, processed: false, message: 'Duplicate transaction ignored' });
     }
 
-    // If payment belongs to an existing studio order (e.g. balance payment link or remote invoice), append payment & update paymentStatus
+    // If payment belongs to an existing studio order (e.g. balance payment link or remote invoice), append payment & update paymentStatus in the same Firestore transaction
     let updatedStudioOrder: any = null;
     if (isPaymentCompleted && matchedStudioOrder) {
-      const norm = normalizeOrderPayments(matchedStudioOrder);
-      const alreadyRecorded = norm.payments.some(
-        (p) => p.squarePaymentId && String(p.squarePaymentId) === String(transactionId)
-      );
-      const effectivePaidAmount = roundCurrency(parsedAmount > 0 ? parsedAmount : norm.balanceDue);
-      const paymentType: "deposit" | "balance" | "other" =
-        paymentTypeMeta === "balance" ||
-        (norm.total > 0 && norm.amountPaid + effectivePaidAmount >= norm.total - 0.009)
-          ? "balance"
-          : norm.payments.length === 0
-          ? "deposit"
-          : "other";
+      const targetOrderId = String(matchedStudioOrder.id || matchedStudioOrder.orderId || linkedStudioOrderId);
+      const { order: txOrder } = await runStudioOrderPaymentTransaction(
+        targetOrderId,
+        (existingOrder, norm) => {
+          const alreadyRecorded = norm.payments.some(
+            (p) => p.squarePaymentId && String(p.squarePaymentId) === String(transactionId)
+          );
+          const effectivePaidAmount = roundCurrency(parsedAmount > 0 ? parsedAmount : norm.balanceDue);
+          const paymentType: "deposit" | "balance" | "other" =
+            paymentTypeMeta === "balance" ||
+            (norm.total > 0 && norm.amountPaid + effectivePaidAmount >= norm.total - 0.009)
+              ? "balance"
+              : norm.payments.length === 0
+              ? "deposit"
+              : "other";
 
-      const nextPayments: OrderPaymentEntry[] = alreadyRecorded
-        ? norm.payments
-        : [
-            ...norm.payments,
-            {
-              id: `pay_${transactionId}`,
-              amount: effectivePaidAmount,
-              date: new Date().toISOString(),
-              method: "square",
-              squarePaymentId: transactionId,
-              type: paymentType,
-              note: "Square Payment Link"
-            }
-          ];
+          const nextPayments: OrderPaymentEntry[] = alreadyRecorded
+            ? norm.payments
+            : [
+                ...norm.payments,
+                {
+                  id: `pay_${transactionId}`,
+                  amount: effectivePaidAmount,
+                  date: new Date().toISOString(),
+                  method: "square",
+                  squarePaymentId: transactionId,
+                  type: paymentType,
+                  note: "Square Payment Link"
+                }
+              ];
 
-      updatedStudioOrder = applyOrderPaymentFields({
-        ...matchedStudioOrder,
-        total: norm.total,
-        payments: nextPayments,
-        updatedAt: new Date().toISOString()
-      });
+          const nextOrder = applyOrderPaymentFields({
+            ...existingOrder,
+            total: norm.total,
+            payments: nextPayments,
+            updatedAt: new Date().toISOString()
+          });
 
-      updatedStudioOrder.remainingBalance = updatedStudioOrder.balanceDue;
-      if (updatedStudioOrder.balanceDue <= 0.009) {
-        updatedStudioOrder.balanceDue = 0;
-        updatedStudioOrder.remainingBalance = 0;
-        updatedStudioOrder.paymentStatus = "paid_in_full";
-        const curStatusLow = String(updatedStudioOrder.status || "").toLowerCase();
-        if (curStatusLow !== "shipped" && curStatusLow !== "delivered") {
-          updatedStudioOrder.status = "Paid In Full";
+          return { updatedOrder: nextOrder };
         }
-      } else if (updatedStudioOrder.amountPaid > 0) {
-        updatedStudioOrder.paymentStatus = "deposit_paid";
-      }
-
-      await saveUpdatedStudioOrder(updatedStudioOrder);
+      );
+      updatedStudioOrder = txOrder;
       console.log(
         `[Square Webhook] Updated order ${updatedStudioOrder.id}: amountPaid=$${updatedStudioOrder.amountPaid}, balanceDue=$${updatedStudioOrder.balanceDue}, paymentStatus=${updatedStudioOrder.paymentStatus}`
       );

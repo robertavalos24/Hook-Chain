@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Clock,
   CheckCircle2,
@@ -21,7 +21,7 @@ import {
   MoreVertical
 } from 'lucide-react';
 import { FirestoreOrderRecord, updateOrderFirestoreStatus } from './lib/firebase';
-import { normalizeOrderPayments } from './lib/orderPayments';
+import { applyOrderPaymentFields, normalizeOrderPayments } from './lib/orderPayments';
 import {
   OrderPaymentSummary,
   RecordPaymentModal,
@@ -123,8 +123,14 @@ export function ProductionKanbanBoard({
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
+  useEffect(() => {
+    setLocalOrderOverrides({});
+  }, [orders]);
+
   const mergedOrders = orders.map((o) =>
-    localOrderOverrides[o.id] ? { ...o, ...localOrderOverrides[o.id] } : o
+    applyOrderPaymentFields(
+      localOrderOverrides[o.id] ? { ...o, ...localOrderOverrides[o.id] } : o
+    )
   );
 
   // Helper to categorize orders into columns

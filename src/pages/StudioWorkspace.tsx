@@ -388,7 +388,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             const incomingOrders = Array.isArray(json.data.orders) ? json.data.orders : [];
             setOrders((prevOrders) => {
-              // Non-destructive merge preserving any existing local/completed orders
+              // Non-destructive merge preserving any existing local/completed orders while trusting incoming Firestore payment fields
               const orderMap = new Map<string, any>();
               prevOrders.forEach((o) => {
                 if (o && (o.id || o.orderId)) orderMap.set(String(o.id || o.orderId), o);
@@ -397,7 +397,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 if (io && (io.id || io.orderId)) {
                   const key = String(io.id || io.orderId);
                   const existing = orderMap.get(key);
-                  orderMap.set(key, existing ? { ...existing, ...io } : io);
+                  orderMap.set(
+                    key,
+                    applyOrderPaymentFields(existing ? { ...existing, ...io } : io)
+                  );
                 }
               });
               return Array.from(orderMap.values());
@@ -437,22 +440,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (isAuthenticated) {
       fetchStudioState();
 
-      // Only start the admin's real-time listeners after that Firebase sign-in succeeds
-      if (!isFirebaseSignedIn) {
-        return;
-      }
-
       // Real-time Firestore listener on the orders collection (100% single source of truth)
       const unsubscribeOrders = subscribeToOrders(
         (firestoreOrders) => {
           if (Array.isArray(firestoreOrders)) {
-            setOrders(firestoreOrders);
+            setOrders(firestoreOrders.map((o) => applyOrderPaymentFields(o)));
           }
         },
         (err) => {
           console.warn('Real-time orders listener notice:', err);
         }
       );
+
+      // Only start additional listeners if Firebase sign-in succeeded
+      if (!isFirebaseSignedIn) {
+        return () => {
+          unsubscribeOrders();
+        };
+      }
 
       // Real-time Firestore listener on the materials collection (100% single source of truth)
       const unsubscribeMaterials = subscribeToMaterials(
@@ -712,20 +717,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // Orders Management Edit Modal Handlers
   const handleOpenEditOrderModal = (order: any) => {
-    setEditingOrder(order);
+    const normalized = applyOrderPaymentFields(order);
+    setEditingOrder(normalized);
     setEditOrderForm({
-      status: order.status || 'Placed',
-      deliveryMethod: order.deliveryMethod || 'shipping',
-      shippingAddress: order.shippingAddress || '',
-      shippingFee: Number(order.shippingFee || 0),
-      trackingNumber: order.trackingNumber || '',
-      customerName: order.customerName || '',
-      customerEmail: order.customerEmail || order.customerContact || '',
-      customerPhone: order.customerPhone || '',
-      notes: order.notes || '',
-      customPrice: Number(order.customPrice || order.totalAmount || order.retailPrice || 0),
-      yarnColorName: order.yarnColorName || '',
-      recipeName: order.recipeName || order.model || ''
+      status: normalized.status || 'Placed',
+      deliveryMethod: normalized.deliveryMethod || 'shipping',
+      shippingAddress: normalized.shippingAddress || '',
+      shippingFee: Number(normalized.shippingFee || 0),
+      trackingNumber: normalized.trackingNumber || '',
+      customerName: normalized.customerName || '',
+      customerEmail: normalized.customerEmail || normalized.customerContact || '',
+      customerPhone: normalized.customerPhone || '',
+      notes: normalized.notes || '',
+      customPrice: normalized.total,
+      yarnColorName: normalized.yarnColorName || '',
+      recipeName: normalized.recipeName || normalized.model || ''
     });
     setIsEditOrderModalOpen(true);
   };
@@ -737,8 +743,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setIsSavingOrderEdit(true);
 
     try {
+      const latestOrder =
+        orders.find((o) => String(o.id || o.orderId) === orderId) || editingOrder;
       const newTotal = roundCurrency(Number(editOrderForm.customPrice) || 0);
-      const currentNorm = normalizeOrderPayments({ ...editingOrder, total: newTotal });
+      const currentNorm = normalizeOrderPayments({ ...latestOrder, total: newTotal });
       const newBalanceDue = Math.max(0, roundCurrency(newTotal - currentNorm.amountPaid));
       const newPaymentStatus: OrderPaymentStatus =
         newTotal > 0 && newBalanceDue <= 0.009 && currentNorm.amountPaid > 0
@@ -747,7 +755,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           ? 'deposit_paid'
           : 'unpaid';
 
-      const updates = {
+      const updates = applyOrderPaymentFields({
+        ...latestOrder,
         status: editOrderForm.status,
         deliveryMethod: editOrderForm.deliveryMethod,
         shippingAddress: editOrderForm.shippingAddress.trim(),
@@ -770,17 +779,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         yarnColorName: editOrderForm.yarnColorName.trim(),
         recipeName: editOrderForm.recipeName.trim(),
         updatedAt: new Date().toISOString()
-      };
+      });
 
       // 1. Direct updateDoc against Firestore single source of truth
       const orderDocRef = doc(db, 'orders', orderId);
       await updateDoc(orderDocRef, updates);
 
       // 2. Synchronize with server database
-      await syncServerEntity('orders', orderId, { ...editingOrder, ...updates });
+      await syncServerEntity('orders', orderId, updates);
 
       // 3. Update client state immediately
-      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, ...updates } : o));
+      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? updates : o));
 
       showToast(`Order #${orderId} successfully updated in Firestore.`);
       setIsEditOrderModalOpen(false);
@@ -2374,11 +2383,27 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <span>Production Kanban Board &rarr;</span>
                 </button>
               </div>
-              <OrderStatusDashboard orders={orders} onNavigate={(tab) => {
-                if (tab === 'materials') setActiveTab('materials');
-                if (tab === 'orders') setActiveTab('orders');
-                if (tab === 'kanban') setActiveTab('kanban');
-              }} />
+              <OrderStatusDashboard
+                orders={orders}
+                onNavigate={(tab) => {
+                  if (tab === 'materials') setActiveTab('materials');
+                  if (tab === 'orders') setActiveTab('orders');
+                  if (tab === 'kanban') setActiveTab('kanban');
+                }}
+                onOrderPaymentUpdated={(updated) => {
+                  if (updated && updated.id) {
+                    const normalizedUpdated = applyOrderPaymentFields(updated);
+                    setOrders((prev) =>
+                      prev.map((o) =>
+                        o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
+                          ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
+                          : o
+                      )
+                    );
+                    fetchStudioState();
+                  }
+                }}
+              />
             </div>
           </div>
         )}
@@ -2424,13 +2449,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   orders={orders}
                   onOrderPaymentUpdated={(updated) => {
                     if (updated && updated.id) {
+                      const normalizedUpdated = applyOrderPaymentFields(updated);
                       setOrders((prev) =>
                         prev.map((o) =>
-                          o.id === updated.id || o.orderId === updated.id
-                            ? { ...o, ...updated }
+                          o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
+                            ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
                             : o
                         )
                       );
+                      fetchStudioState();
                     }
                   }}
                 />
@@ -2719,13 +2746,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               }}
               onOrderPaymentUpdated={(updated) => {
                 if (updated && updated.id) {
+                  const normalizedUpdated = applyOrderPaymentFields(updated);
                   setOrders((prev) =>
                     prev.map((o) =>
-                      o.id === updated.id || o.orderId === updated.id
-                        ? { ...o, ...updated }
+                      o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
+                        ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
                         : o
                     )
                   );
+                  fetchStudioState();
                 }
               }}
             />
@@ -4132,6 +4161,77 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
+              {/* Live Order Payment & Deposit Breakdown (Worked out from payments list) */}
+              {(() => {
+                const liveEditingOrder =
+                  orders.find(
+                    (o) =>
+                      String(o.id || o.orderId) ===
+                      String(editingOrder.id || editingOrder.orderId)
+                  ) || editingOrder;
+                const liveTotal = roundCurrency(
+                  Number(editOrderForm.customPrice) ||
+                    normalizeOrderPayments(liveEditingOrder).total
+                );
+                const liveNorm = normalizeOrderPayments({
+                  ...liveEditingOrder,
+                  total: liveTotal,
+                });
+
+                return (
+                  <div
+                    data-testid="order-detail-payment-summary"
+                    className="bg-[#FAF8F5] p-3.5 rounded-xl border border-stone-200 space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono uppercase tracking-wider text-stone-600 font-bold text-[11px]">
+                        Payment &amp; Deposit Ledger
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-[#008080]">
+                        {liveNorm.paymentStatus === 'paid_in_full'
+                          ? 'Paid in full'
+                          : liveNorm.paymentStatus === 'deposit_paid'
+                          ? 'Deposit paid'
+                          : 'Unpaid'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+                      <div className="bg-white p-2 rounded-lg border border-stone-200/80">
+                        <span className="block text-[10px] text-stone-500">Order Total</span>
+                        <span className="font-mono font-bold text-stone-900">
+                          ${liveNorm.total.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="bg-white p-2 rounded-lg border border-stone-200/80">
+                        <span className="block text-[10px] text-stone-500">Total deposit paid</span>
+                        <span
+                          data-testid="detail-total-deposit-paid"
+                          className="font-mono font-bold text-emerald-800"
+                        >
+                          ${liveNorm.amountPaid.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="bg-white p-2 rounded-lg border border-stone-200/80">
+                        <span className="block text-[10px] text-stone-500">Balance due</span>
+                        <span
+                          data-testid="detail-balance-due"
+                          className="font-mono font-bold text-amber-900"
+                        >
+                          ${liveNorm.balanceDue.toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <OrderPaymentSummary
+                      order={{ ...liveEditingOrder, total: liveTotal }}
+                      onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                      onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                    />
+                  </div>
+                );
+              })()}
+
               {/* Notes */}
               <div>
                 <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
@@ -4535,16 +4635,26 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         onClose={() => setRecordPaymentOrder(null)}
         onPaymentRecorded={(updatedOrder) => {
           if (updatedOrder && updatedOrder.id) {
+            const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
             setOrders((prev) =>
               prev.map((o) =>
-                o.id === updatedOrder.id || o.orderId === updatedOrder.id
-                  ? { ...o, ...updatedOrder }
+                o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
+                  ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
                   : o
               )
             );
+            setEditingOrder((prev: any) =>
+              prev &&
+              (String(prev.id || prev.orderId) === String(normalizedUpdated.id))
+                ? applyOrderPaymentFields({ ...prev, ...normalizedUpdated })
+                : prev
+            );
+            fetchStudioState();
             showToast(
-              `✅ Payment recorded for Order #${updatedOrder.id}. Balance due: $${Number(
-                updatedOrder.balanceDue || 0
+              `✅ Payment updated for Order #${normalizedUpdated.id}. Total deposit paid: $${Number(
+                normalizedUpdated.amountPaid || 0
+              ).toFixed(2)} · Balance due: $${Number(
+                normalizedUpdated.balanceDue || 0
               ).toFixed(2)}`
             );
           }
@@ -4557,13 +4667,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         onClose={() => setBalanceLinkOrder(null)}
         onLinkCreated={(updatedOrder) => {
           if (updatedOrder && updatedOrder.id) {
+            const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
             setOrders((prev) =>
               prev.map((o) =>
-                o.id === updatedOrder.id || o.orderId === updatedOrder.id
-                  ? { ...o, ...updatedOrder }
+                o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
+                  ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
                   : o
               )
             );
+            setEditingOrder((prev: any) =>
+              prev &&
+              (String(prev.id || prev.orderId) === String(normalizedUpdated.id))
+                ? applyOrderPaymentFields({ ...prev, ...normalizedUpdated })
+                : prev
+            );
+            fetchStudioState();
           }
         }}
       />

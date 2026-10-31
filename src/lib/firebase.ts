@@ -370,9 +370,6 @@ export function subscribeToOrders(
   onUpdate: (orders: FirestoreOrderRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  if (!auth?.currentUser) {
-    return () => {};
-  }
   try {
     const ordersCol = collection(db, 'orders');
     const unsubscribe = onSnapshot(

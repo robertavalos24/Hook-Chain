@@ -1,3 +1,5 @@
+import { normalizeOrderPayments } from './orderPayments';
+
 export interface ReceiptOrderData {
   id?: string;
   orderId?: string;
@@ -44,18 +46,12 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
       })
     : new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
-  // Calculate total, deposit paid, and remaining balance
-  const total = Number(order.total ?? order.totalPrice ?? order.totalAmount ?? order.customPrice ?? order.amount ?? 0);
-  const depositPaidAmount = Number(
-    order.amountPaid ??
-    (typeof order.depositPaid === 'number' ? order.depositPaid : undefined) ??
-    order.depositAmount ??
-    total
-  );
-  const remainingBalanceAmount = Math.max(
-    0,
-    Number(order.balanceDue ?? order.remainingBalance ?? Math.max(0, total - depositPaidAmount))
-  );
+  // Calculate total, deposit paid, and remaining balance from unified payment normalization
+  const normalizedPayments = normalizeOrderPayments(order);
+  const total = normalizedPayments.total;
+  const depositPaidAmount = normalizedPayments.amountPaid > 0 ? normalizedPayments.amountPaid : total;
+  const remainingBalanceAmount =
+    normalizedPayments.amountPaid > 0 ? normalizedPayments.balanceDue : 0;
   const hasBalanceDue = remainingBalanceAmount > 0.009;
   const shippingFee = Number(order.shippingFee ?? 0);
   const deliveryMethod = (order.deliveryMethod || 'Studio Pickup (Dallas, TX 75219)').toLowerCase();
@@ -329,17 +325,11 @@ export function generatePatronReceiptHtml(order: ReceiptOrderData): string {
 export function generatePatronReceiptPlainText(order: ReceiptOrderData): string {
   const displayId = order.orderNumber || order.orderId || order.id || 'N/A';
   const customerName = order.customerName || 'Valued Patron';
-  const total = Number(order.total ?? order.totalPrice ?? order.totalAmount ?? order.customPrice ?? order.amount ?? 0);
-  const depositPaidAmount = Number(
-    order.amountPaid ??
-    (typeof order.depositPaid === 'number' ? order.depositPaid : undefined) ??
-    order.depositAmount ??
-    total
-  );
-  const remainingBalanceAmount = Math.max(
-    0,
-    Number(order.balanceDue ?? order.remainingBalance ?? Math.max(0, total - depositPaidAmount))
-  );
+  const normalizedPayments = normalizeOrderPayments(order);
+  const total = normalizedPayments.total;
+  const depositPaidAmount = normalizedPayments.amountPaid > 0 ? normalizedPayments.amountPaid : total;
+  const remainingBalanceAmount =
+    normalizedPayments.amountPaid > 0 ? normalizedPayments.balanceDue : 0;
   const hasBalanceDue = remainingBalanceAmount > 0.009;
   const deliveryMethod = order.deliveryMethod || 'Dallas Studio Pickup (75219)';
 
