@@ -70,17 +70,29 @@ interface BookkeepingLedgerProps {
 }
 
 // Dallas Atelier Production COGS calculation engine
-function calculateOrderProductionCogs(order: any, recipes: any[] = []): { cogs: number; breakdown: string } {
-  // 1. Check for recorded direct materials cost on order
+export function calculateOrderProductionCogs(order: any, recipes: any[] = []): { cogs: number; breakdown: string } {
+  // 1. Check for explicitly entered real materials cost on the order first
+  if (
+    order?.actualMaterialsCost !== undefined &&
+    order?.actualMaterialsCost !== null &&
+    order?.actualMaterialsCost !== '' &&
+    Number.isFinite(Number(order.actualMaterialsCost)) &&
+    Number(order.actualMaterialsCost) >= 0
+  ) {
+    const realAmt = Number(order.actualMaterialsCost);
+    return { cogs: realAmt, breakdown: `Entered real materials cost: $${realAmt.toFixed(2)}` };
+  }
+
+  // 2. Check for recorded direct materials cost on order
   if (Number(order?.totalCOGS || order?.materialsCost || order?.cogs || 0) > 0) {
     const directAmt = Number(order.totalCOGS || order.materialsCost || order.cogs);
     return { cogs: directAmt, breakdown: `Recorded direct material cost: $${directAmt.toFixed(2)}` };
   }
 
   const bag = String(order?.bagName || order?.recipeName || order?.model || '').toLowerCase();
-  const rawPrice = Number(order?.customPrice || order?.totalAmount || order?.totalPrice || order?.retailPrice || 0) || 0;
+  const rawPrice = Number(order?.total || order?.customPrice || order?.totalAmount || order?.totalPrice || order?.retailPrice || 0) || 0;
 
-  // 2. Check matched master recipe in state
+  // 3. Check matched master recipe in state
   const matched = (recipes || []).find((r: any) => {
     const rName = String(r?.name || r?.bagName || '').toLowerCase();
     return rName && (bag.includes(rName) || rName.includes(bag));
@@ -90,7 +102,7 @@ function calculateOrderProductionCogs(order: any, recipes: any[] = []): { cogs: 
     return { cogs: Number(matched.totalCOGS), breakdown: `${matched.name} master recipe direct COGS` };
   }
 
-  // 3. Dallas Slow-Fashion Atelier Benchmarks:
+  // 4. Dallas Slow-Fashion Atelier Benchmarks:
   // Chelsea: 2.8 skeins chunky yarn ($19.60) + $8.50 metal hardware (O-Rings, Snaps, Feet, Clasps)
   if (bag.includes('chelsea')) {
     return { cogs: 28.10, breakdown: 'Chelsea: 2.8 skeins yarn ($19.60) + hardware kit ($8.50)' };
@@ -104,10 +116,10 @@ function calculateOrderProductionCogs(order: any, recipes: any[] = []): { cogs: 
     return { cogs: 20.00, breakdown: 'Ella B: 2.0 skeins yarn ($14.00) + hardware kit ($6.00)' };
   }
 
-  // Bespoke commission material benchmark (raw supplies typically ~25% of handcrafted retail)
+  // Bespoke commission material benchmark (25% default when real materials cost is left blank)
   if (rawPrice > 0) {
-    const est = Math.min(Number((rawPrice * 0.25).toFixed(2)), 25.00);
-    return { cogs: est, breakdown: 'Bespoke direct materials (~25% of retail price)' };
+    const est = Number((rawPrice * 0.25).toFixed(2));
+    return { cogs: est, breakdown: 'Bespoke direct materials (25% default estimate)' };
   }
 
   return { cogs: 0, breakdown: 'Zero direct materials' };

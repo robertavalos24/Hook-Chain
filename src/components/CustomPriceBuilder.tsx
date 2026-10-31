@@ -81,6 +81,13 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
   const [overridePriceInput, setOverridePriceInput] = useState<string>('');
   const [overrideReason, setOverrideReason] = useState<string>('');
 
+  // Labor time fields (prefilled from style hours + checked add-ons hours, editable)
+  const [customEstimatedHoursInput, setCustomEstimatedHoursInput] = useState<string>('');
+  const [isHoursManuallyEdited, setIsHoursManuallyEdited] = useState<boolean>(false);
+  const [customHourlyRateInput, setCustomHourlyRateInput] = useState<string>('');
+  const [isHourlyRateManuallyEdited, setIsHourlyRateManuallyEdited] = useState<boolean>(false);
+  const [includeLaborInPrice, setIncludeLaborInPrice] = useState<boolean>(true);
+
   // Per-order Deposit Due override
   const [customDepositInput, setCustomDepositInput] = useState<string>('');
   const [isDepositManuallyEdited, setIsDepositManuallyEdited] = useState<boolean>(false);
@@ -110,7 +117,9 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       .then((res) => {
         if (!isMounted) return;
         if (res?.data) {
-          setConfig(normalizePriceBuilderConfig(res.data, recipes));
+          const normalized = normalizePriceBuilderConfig(res.data, recipes);
+          setConfig(normalized);
+          setIncludeLaborInPrice(normalized.includeLaborInPrice !== false);
         }
         if (Number(res?.depositPercent) > 0) {
           setLiveDepositPercent(Number(res.depositPercent));
@@ -123,7 +132,8 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       try {
         unsubConfig = onSnapshot(doc(db, 'settings', 'priceBuilder'), (snap) => {
           if (snap.exists() && isMounted) {
-            setConfig(normalizePriceBuilderConfig(snap.data(), recipes));
+            const normalized = normalizePriceBuilderConfig(snap.data(), recipes);
+            setConfig(normalized);
           }
         });
       } catch (_) {}
@@ -140,6 +150,17 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       setLiveDepositPercent(Number(defaultDepositPercent));
     }
   }, [defaultDepositPercent]);
+
+  // Keep hourly rate input synced with settings unless manually edited in builder
+  useEffect(() => {
+    if (!isHourlyRateManuallyEdited) {
+      setCustomHourlyRateInput(
+        config.hourlyRate !== null && config.hourlyRate !== undefined
+          ? String(config.hourlyRate)
+          : ''
+      );
+    }
+  }, [config.hourlyRate, isHourlyRateManuallyEdited]);
 
   // Available yarn colors from materials + defaults
   const yarnColorOptions = useMemo(() => {
@@ -206,6 +227,15 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       isPremiumYarn,
       includeRushFee,
       includeCustomDesignFee,
+      estimatedHours:
+        isHoursManuallyEdited && customEstimatedHoursInput.trim() !== ''
+          ? customEstimatedHoursInput
+          : null,
+      hourlyRate:
+        customHourlyRateInput.trim() !== ''
+          ? customHourlyRateInput
+          : config.hourlyRate,
+      includeLaborInPrice,
       overridePrice: overridePriceInput.trim() !== '' ? overridePriceInput : null,
       overrideReason,
       depositPercent: liveDepositPercent,
@@ -222,12 +252,23 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
     isPremiumYarn,
     includeRushFee,
     includeCustomDesignFee,
+    isHoursManuallyEdited,
+    customEstimatedHoursInput,
+    customHourlyRateInput,
+    includeLaborInPrice,
     overridePriceInput,
     overrideReason,
     liveDepositPercent,
     isDepositManuallyEdited,
     customDepositInput,
   ]);
+
+  // Keep estimated hours prefilled from style hours + checked add-ons hours when not manually edited
+  useEffect(() => {
+    if (!isHoursManuallyEdited) {
+      setCustomEstimatedHoursInput(String(breakdown.defaultEstimatedHours));
+    }
+  }, [breakdown.defaultEstimatedHours, isHoursManuallyEdited]);
 
   // Keep deposit input synced with default deposit % when not manually edited
   useEffect(() => {
@@ -318,8 +359,14 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           surcharge: a.amount,
         })),
         itemizedBreakdown: breakdown,
+        estimatedPrice: breakdown.calculatedSubtotal,
         overridePrice: breakdown.overridePrice,
         overrideReason: breakdown.overrideReason,
+        finalPriceReason: breakdown.overrideReason,
+        estimatedHours: breakdown.estimatedHours,
+        hourlyRate: breakdown.hourlyRate,
+        laborCost: breakdown.laborCost,
+        includeLaborInPrice: breakdown.includeLaborInPrice,
         total: breakdown.finalTotal,
         customPrice: breakdown.finalTotal,
         totalPrice: breakdown.finalTotal,
@@ -387,6 +434,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         selectedAddOnIds,
         includeRushFee,
         includeCustomDesignFee,
+        estimatedHours: breakdown.estimatedHours,
+        hourlyRate: breakdown.hourlyRate,
+        laborCost: breakdown.laborCost,
+        includeLaborInPrice: breakdown.includeLaborInPrice,
+        estimatedMakeTimeLabel: breakdown.estimatedMakeTimeLabel,
         notes: notes.trim(),
         breakdown,
       };
@@ -459,12 +511,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Style, Add-Ons, Yarn, Fees, Patron Details */}
+        {/* Left Column: Style, Add-Ons, Yarn, Labor, Fees, Patron Details */}
         <div className="lg:col-span-7 space-y-5">
           {/* 1. Bag Style Picker */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2.5">
-              1. Bag Silhouette (Base Price)
+              1. Bag Silhouette (Base Price &amp; Default Hours)
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {config.bagStyles.map((style) => {
@@ -483,7 +535,14 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                         : 'bg-[#FAF8F5] border-[#E7E5E4] text-[#44403C] hover:border-[#A8A29E]'
                     }`}
                   >
-                    <span className="text-sm truncate pr-2">{style.name}</span>
+                    <div className="truncate pr-2">
+                      <span className="text-sm block truncate">{style.name}</span>
+                      {style.estimatedHours !== null && style.estimatedHours !== undefined && (
+                        <span className="text-[10px] font-mono text-[#78716C]">
+                          ~{style.estimatedHours} hrs handwork
+                        </span>
+                      )}
+                    </div>
                     <span className="font-mono text-xs font-semibold text-[#0D5C63] shrink-0">
                       {style.basePrice !== null && style.basePrice !== undefined
                         ? `$${Number(style.basePrice).toFixed(2)}`
@@ -570,6 +629,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     ? `+${Number(addOn.price)}% of base`
                     : `+$${Number(addOn.price).toFixed(2)}`
                   : 'Price blank ($0)';
+                const hrsTag =
+                  addOn.estimatedHours !== null &&
+                  addOn.estimatedHours !== undefined &&
+                  Number(addOn.estimatedHours) > 0
+                    ? ` · +${addOn.estimatedHours}h`
+                    : '';
 
                 return (
                   <label
@@ -598,6 +663,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                       }`}
                     >
                       {priceTag}
+                      {hrsTag}
                     </span>
                   </label>
                 );
@@ -605,10 +671,104 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             </div>
           </div>
 
-          {/* 4. Optional Rush & Custom-Design Fees */}
+          {/* 4. Labor Time & Estimated Hours */}
+          <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
+                  4. Labor Time &amp; Make Time Estimate
+                </label>
+                <span className="text-[11px] text-[#78716C]">
+                  Prefilled from style ({breakdown.styleEstimatedHours} hrs) + checked add-ons ({breakdown.addOnsEstimatedHours} hrs).
+                </span>
+              </div>
+              {isHoursManuallyEdited && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsHoursManuallyEdited(false);
+                    setCustomEstimatedHoursInput(String(breakdown.defaultEstimatedHours));
+                  }}
+                  className="text-[11px] text-[#0D5C63] underline cursor-pointer"
+                >
+                  Reset to default ({breakdown.defaultEstimatedHours} hrs)
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label className="block text-[11px] text-[#78716C] mb-1">
+                  Estimated hours
+                </label>
+                <input
+                  type="number"
+                  step="0.25"
+                  min="0"
+                  value={customEstimatedHoursInput}
+                  onChange={(e) => {
+                    setCustomEstimatedHoursInput(e.target.value);
+                    setIsHoursManuallyEdited(true);
+                  }}
+                  placeholder={String(breakdown.defaultEstimatedHours)}
+                  data-testid="builder-estimated-hours-input"
+                  className="w-full px-3 py-2 text-sm font-mono font-bold bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[#78716C] mb-1">
+                  Hourly rate ($/hr)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={customHourlyRateInput}
+                  onChange={(e) => {
+                    setCustomHourlyRateInput(e.target.value);
+                    setIsHourlyRateManuallyEdited(true);
+                  }}
+                  placeholder="Set in Pricing Settings"
+                  data-testid="builder-hourly-rate-input"
+                  className="w-full px-3 py-2 text-sm font-mono bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                />
+              </div>
+
+              <div>
+                <label className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg border border-[#E7E5E4] bg-[#FAF8F5] cursor-pointer min-h-[40px]">
+                  <input
+                    type="checkbox"
+                    checked={includeLaborInPrice}
+                    onChange={(e) => setIncludeLaborInPrice(e.target.checked)}
+                    data-testid="builder-include-labor-toggle"
+                    className="w-4 h-4 accent-[#0D5C63] rounded"
+                  />
+                  <span className="text-xs font-semibold text-[#1C1917]">
+                    Include labor in price
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FAF8F5] border border-[#E7E5E4] text-xs">
+              <span
+                className="font-medium text-[#0D5C63]"
+                data-testid="builder-make-time-label"
+              >
+                {breakdown.estimatedMakeTimeLabel}
+              </span>
+              <span className="font-mono text-[#1C1917] font-semibold">
+                Labor: {breakdown.estimatedHours} hrs &times; ${breakdown.hourlyRate.toFixed(2)}/hr = ${breakdown.laborCost.toFixed(2)}
+                {!breakdown.includeLaborInPrice ? ' (shown separately)' : ''}
+              </span>
+            </div>
+          </div>
+
+          {/* 5. Optional Rush & Custom-Design Fees */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2.5">
-              4. Optional Studio Fees
+              5. Optional Studio Fees
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] cursor-pointer min-h-[44px]">
@@ -649,10 +809,10 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             </div>
           </div>
 
-          {/* 5. Patron & Notes */}
+          {/* 6. Patron & Notes */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
-              5. Patron Details & Commission Notes
+              6. Patron Details & Commission Notes
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -793,6 +953,27 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 </div>
               )}
 
+              {/* Labor Cost Line Item */}
+              <div
+                className="flex items-center justify-between py-1 text-[#44403C]"
+                data-testid="builder-labor-line"
+              >
+                <span>
+                  + Labor ({breakdown.estimatedHours} hrs &times; ${breakdown.hourlyRate.toFixed(2)}/hr)
+                  {!breakdown.includeLaborInPrice ? ' (separate)' : ''}
+                </span>
+                <span
+                  className={`font-mono font-medium ${
+                    breakdown.includeLaborInPrice ? 'text-[#0D5C63]' : 'text-[#78716C]'
+                  }`}
+                  data-testid="builder-labor-cost"
+                >
+                  {breakdown.includeLaborInPrice
+                    ? `+$${breakdown.laborCost.toFixed(2)}`
+                    : `$${breakdown.laborCost.toFixed(2)} (excluded)`}
+                </span>
+              </div>
+
               {breakdown.fees.map((fee) => (
                 <div
                   key={fee.id}
@@ -833,6 +1014,9 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#57534E] block">
                   Final Itemized Total
+                </span>
+                <span className="text-[11px] text-[#0D5C63] font-medium block">
+                  {breakdown.estimatedMakeTimeLabel}
                 </span>
                 <span className="text-[11px] text-[#78716C]">
                   Free shipping or Dallas studio pickup
@@ -1065,6 +1249,29 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
     } catch (_) {}
     setCopiedId(`${quote.id}_${mode}`);
     setTimeout(() => setCopiedId(null), 2500);
+
+    try {
+      const res = await fetch(
+        `/api/quotes/${encodeURIComponent(quote.id)}/messages`,
+        {
+          method: 'POST',
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            type: 'quote',
+            recipient:
+              quote.customerEmail || quote.customerName || 'Atelier Patron',
+            subject: `Custom Commission Quote (${quote.styleName || 'Bespoke Piece'} - $${Number(quote.breakdown?.finalTotal || 0).toFixed(2)})`,
+            status: 'copied by admin',
+          }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.quote) {
+        setQuotes((prev) =>
+          prev.map((q) => (q.id === quote.id ? data.quote : q))
+        );
+      }
+    } catch (_) {}
   };
 
   const handleConvertToOrder = async (quote: StudioQuote) => {
@@ -1188,10 +1395,29 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
               </code>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   navigator.clipboard
                     .writeText(feedbackBanner.depositLinkUrl || '')
                     .catch(() => {});
+                  if (feedbackBanner.orderId) {
+                    try {
+                      await fetch(
+                        `/api/orders/${encodeURIComponent(feedbackBanner.orderId)}/messages`,
+                        {
+                          method: 'POST',
+                          headers: getAdminAuthHeaders({
+                            'Content-Type': 'application/json',
+                          }),
+                          body: JSON.stringify({
+                            type: 'balance_link',
+                            recipient: 'Atelier Patron',
+                            subject: 'Deposit Payment Link',
+                            status: 'copied by admin',
+                          }),
+                        }
+                      );
+                    } catch (_) {}
+                  }
                 }}
                 className="px-3 py-1 rounded-lg bg-[#0D5C63] text-white font-semibold text-[11px] flex items-center gap-1"
               >
@@ -1217,6 +1443,15 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     .map((a) => `${a.name} (+$${Number(a.amount).toFixed(2)})`)
                     .join(', ')
                 : 'No extra add-ons';
+            const estHours = Number(bd?.estimatedHours ?? quote.estimatedHours ?? 0);
+            const hrRate = Number(bd?.hourlyRate ?? quote.hourlyRate ?? 0);
+            const laborAmt = Number(bd?.laborCost ?? quote.laborCost ?? 0);
+            const makeTimeText =
+              bd?.estimatedMakeTimeLabel ||
+              quote.estimatedMakeTimeLabel ||
+              (estHours > 0
+                ? `About ${estHours} ${estHours === 1 ? 'hour' : 'hours'} of handwork · Ships in 1–2 weeks`
+                : '');
 
             return (
               <div
@@ -1261,7 +1496,23 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       {quote.yarnDisplayLabel || quote.yarnColorName}
                     </span>{' '}
                     · Add-ons: {addOnsText}
+                    {estHours > 0 && (
+                      <>
+                        {' '}
+                        · Labor: {estHours} hrs
+                        {hrRate > 0 ? ` × $${hrRate.toFixed(2)}/hr = $${laborAmt.toFixed(2)}` : ''}
+                      </>
+                    )}
                   </p>
+
+                  {makeTimeText && (
+                    <p
+                      className="text-[11px] font-medium text-[#0D5C63]"
+                      data-testid={`quote-make-time-${quote.id}`}
+                    >
+                      {makeTimeText}
+                    </p>
+                  )}
 
                   {bd?.overridePrice !== null && bd?.overridePrice !== undefined && (
                     <p className="text-[11px] text-[#92400E]">
@@ -1345,3 +1596,4 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
     </div>
   );
 };
+

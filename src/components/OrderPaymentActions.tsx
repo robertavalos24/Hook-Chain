@@ -21,13 +21,20 @@ import {
   roundCurrency,
   OrderPaymentEntry,
 } from '../lib/orderPayments';
+import {
+  OrderActivityTimeline,
+  OrderMessagesTimeline,
+} from './OrderActivityTimeline';
 
-export function getAdminAuthHeaders(): Record<string, string> {
+export function getAdminAuthHeaders(
+  extraHeaders?: Record<string, string>
+): Record<string, string> {
   const token =
     typeof window !== 'undefined' ? sessionStorage.getItem('hc_admin_token') : null;
   return {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(extraHeaders || {}),
   };
 }
 
@@ -36,6 +43,7 @@ interface OrderPaymentSummaryProps {
   onOpenRecordPayment?: (order: any) => void;
   onOpenBalanceLink?: (order: any) => void;
   onOpenPrintInvoice?: (order: any) => void;
+  onOpenEditOrder?: (order: any) => void;
   compact?: boolean;
 }
 
@@ -44,6 +52,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
   onOpenRecordPayment,
   onOpenBalanceLink,
   onOpenPrintInvoice,
+  onOpenEditOrder,
   compact = false,
 }) => {
   const isDonation =
@@ -58,13 +67,26 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
     total,
     amountPaid,
     balanceDue,
+    overpaidAmount,
     paymentStatus,
     depositOwed,
+    estimatedPrice,
+    finalPriceReason,
+    balanceLinkOutdated,
+    dueDate,
+    estimatedHours,
+    actualHours,
     payments,
   } = normalizeOrderPayments(order);
 
-  const isPaidInFull = paymentStatus === 'paid_in_full' || (total > 0 && balanceDue <= 0.009);
+  const isPaidInFull =
+    paymentStatus === 'paid_in_full' || (total > 0 && balanceDue <= 0.009 && amountPaid > 0);
   const isUnpaid = amountPaid === 0 && payments.length === 0;
+  const hasPriceAdjustment =
+    estimatedPrice !== null && Math.abs(estimatedPrice - total) > 0.009;
+  const hasExistingBalanceLink = Boolean(
+    String(order?.balancePaymentLinkUrl || order?.depositPaymentLinkUrl || '').trim()
+  );
 
   return (
     <div
@@ -105,6 +127,88 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
           Total deposit paid: ${amountPaid.toFixed(2)}
         </span>
       </div>
+
+      {/* Estimate vs Final Price adjustment badge */}
+      {hasPriceAdjustment && estimatedPrice !== null && (
+        <div
+          data-testid="order-price-adjusted-badge"
+          className="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-lg bg-amber-50/80 border border-amber-200 text-[10.5px] font-mono text-amber-950"
+        >
+          <span>
+            Estimate <span className="line-through text-stone-500">${estimatedPrice.toFixed(2)}</span>{' '}
+            &rarr; <strong>Final ${total.toFixed(2)}</strong>
+          </span>
+          {finalPriceReason && (
+            <span className="italic text-amber-900">({finalPriceReason})</span>
+          )}
+        </div>
+      )}
+
+      {/* Overpaid warning when new price is lower than what's already been paid */}
+      {overpaidAmount > 0 && (
+        <div
+          data-testid="order-overpaid-badge"
+          className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-mono font-bold"
+        >
+          <span className="flex items-center gap-1">
+            <AlertTriangle size={12} className="text-rose-700 shrink-0" />
+            <span>Overpaid by ${overpaidAmount.toFixed(2)}</span>
+          </span>
+          <span className="text-[10px] font-normal text-rose-800">
+            Refund in Square manually
+          </span>
+        </div>
+      )}
+
+      {/* Outdated balance link notice when total/balance changed after a link was made */}
+      {balanceLinkOutdated && hasExistingBalanceLink && balanceDue > 0 && (
+        <div
+          data-testid="balance-link-outdated-badge"
+          className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-950 text-[10.5px] font-mono font-semibold"
+        >
+          <span>Balance link outdated (new balance: ${balanceDue.toFixed(2)})</span>
+          {onOpenBalanceLink && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenBalanceLink(order);
+              }}
+              className="underline font-bold text-[#008080] hover:text-[#006666] cursor-pointer"
+            >
+              Make new link
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Due date & Labor hours comparison (Estimated vs Actual hours & $/hr) */}
+      {(dueDate || estimatedHours !== null || actualHours !== null) && (
+        <div
+          data-testid="order-labor-comparison"
+          className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200/80 text-[10px] font-mono text-stone-700"
+        >
+          {dueDate && (
+            <span>
+              Due: <strong className="text-stone-900">{dueDate}</strong>
+            </span>
+          )}
+          {(estimatedHours !== null || actualHours !== null) && (
+            <span>
+              {estimatedHours !== null ? `Est. ${estimatedHours}h` : 'Est. —'}
+              {actualHours !== null && actualHours > 0 ? (
+                <>
+                  {' '}
+                  &middot; Actual <strong>{actualHours}h</strong> &middot;{' '}
+                  <strong className="text-[#008080]">
+                    ${(total / actualHours).toFixed(2)}/hr
+                  </strong>
+                </>
+              ) : null}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* For unpaid orders: show the deposit amount the customer owes with an Edit button */}
       {isUnpaid && total > 0 && (
@@ -241,9 +345,24 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
         </div>
       )}
 
-      {/* Action Buttons: Record payment, Send balance link & Print invoice */}
-      {(onOpenRecordPayment || onOpenBalanceLink || onOpenPrintInvoice) && (
+      {/* Action Buttons: Edit order, Record payment, Send balance link & Print invoice */}
+      {(onOpenEditOrder || onOpenRecordPayment || onOpenBalanceLink || onOpenPrintInvoice) && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {onOpenEditOrder && (
+            <button
+              type="button"
+              data-testid="edit-order-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenEditOrder(order);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-white hover:bg-stone-100 text-stone-900 border border-stone-300 transition-colors cursor-pointer shadow-2xs"
+            >
+              <Pencil size={11} />
+              <span>Edit order</span>
+            </button>
+          )}
+
           {onOpenRecordPayment && (
             <button
               type="button"
@@ -271,7 +390,11 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-[#008080] hover:bg-[#006666] text-white transition-colors cursor-pointer shadow-2xs"
             >
               <Link2 size={11} />
-              <span>Send balance link</span>
+              <span>
+                {balanceLinkOutdated && hasExistingBalanceLink
+                  ? 'New balance link'
+                  : 'Send balance link'}
+              </span>
             </button>
           )}
 
@@ -410,12 +533,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     try {
       if (editingUnpaidDeposit) {
         const res = await fetch(
-          `/api/orders/${encodeURIComponent(orderId)}/deposit`,
+          `/api/orders/${encodeURIComponent(orderId)}`,
           {
             method: 'PUT',
             headers: getAdminAuthHeaders(),
             body: JSON.stringify({
-              depositAmount: numericAmount,
+              depositOwed: numericAmount,
             }),
           }
         );
@@ -512,15 +635,23 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(
+        const errObj: any = new Error(
           data.error ||
             data.message ||
             `Failed to delete payment (${res.status})`
         );
+        if (data.stack) {
+          errObj.ServerStack = data.stack;
+        }
+        throw errObj;
       }
       onPaymentRecorded(applyOrderPaymentFields(data.order));
       onClose();
     } catch (err: any) {
+      console.error(
+        'Error deleting payment:',
+        err?.ServerStack || err?.stack || err
+      );
       setError(err?.message || 'Unable to delete payment.');
     } finally {
       setIsSubmitting(false);
@@ -987,6 +1118,31 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     }
+    if (orderId) {
+      try {
+        const res = await fetch(
+          `/api/orders/${encodeURIComponent(orderId)}/messages`,
+          {
+            method: 'POST',
+            headers: getAdminAuthHeaders(),
+            body: JSON.stringify({
+              type: 'balance_link',
+              recipient:
+                order.customerEmail ||
+                order.email ||
+                order.customerName ||
+                'Patron',
+              subject: `Square Balance Payment Link ($${displayedLinkAmount.toFixed(2)})`,
+              status: 'copied by admin',
+            }),
+          }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.order && onLinkCreated) {
+          onLinkCreated(data.order);
+        }
+      } catch (_) {}
+    }
   };
 
   return (
@@ -1161,4 +1317,771 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
     </div>
   );
 };
+
+interface EditOrderModalProps {
+  order: any | null;
+  onClose: () => void;
+  onOrderUpdated: (updatedOrder: any) => void;
+}
+
+const DEFAULT_EDIT_BAG_STYLES = [
+  'Sam Clutch',
+  'Ella B',
+  'Chelsea',
+  'Chelsea Mini',
+  'Chelsea Double',
+];
+
+const DEFAULT_EDIT_ADDONS = [
+  'braided handle',
+  'premium yarn',
+  'gold hardware',
+  'hard bottom',
+  'leatherette bottom',
+  'fringe',
+  'strap',
+];
+
+export const EditOrderModal: React.FC<EditOrderModalProps> = ({
+  order,
+  onClose,
+  onOrderUpdated,
+}) => {
+  const normalized = order ? normalizeOrderPayments(order) : null;
+
+  const [customerName, setCustomerName] = useState<string>('');
+  const [customerEmail, setCustomerEmail] = useState<string>('');
+  const [customerPhone, setCustomerPhone] = useState<string>('');
+  const [deliveryMethod, setDeliveryMethod] = useState<'shipping' | 'pickup'>('shipping');
+  const [shippingAddress, setShippingAddress] = useState<string>('');
+  const [bagStyle, setBagStyle] = useState<string>('');
+  const [yarnColorName, setYarnColorName] = useState<string>('');
+  const [isPremiumYarn, setIsPremiumYarn] = useState<boolean>(false);
+  const [selectedAddOns, setSelectedAddOns] = useState<string[]>([]);
+  const [customAddOnInput, setCustomAddOnInput] = useState<string>('');
+  const [dueDate, setDueDate] = useState<string>('');
+  const [notes, setNotes] = useState<string>('');
+
+  // Pricing & Estimate vs Final Price
+  const [estimatedPrice, setEstimatedPrice] = useState<number>(0);
+  const [finalPriceInput, setFinalPriceInput] = useState<string>('');
+  const [finalPriceReason, setFinalPriceReason] = useState<string>('');
+
+  // Labor Hours (Estimated vs Actual once bag is done) & Custom Materials Cost
+  const [estimatedHoursInput, setEstimatedHoursInput] = useState<string>('');
+  const [actualHoursInput, setActualHoursInput] = useState<string>('');
+  const [actualMaterialsCostInput, setActualMaterialsCostInput] = useState<string>('');
+
+  const [availableStyles, setAvailableStyles] = useState<string[]>(DEFAULT_EDIT_BAG_STYLES);
+  const [availableAddOns, setAvailableAddOns] = useState<string[]>(DEFAULT_EDIT_ADDONS);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/config/price-builder')
+      .then((r) => r.json())
+      .then((res) => {
+        if (Array.isArray(res?.data?.bagStyles) && res.data.bagStyles.length > 0) {
+          setAvailableStyles(res.data.bagStyles.map((s: any) => String(s.name)));
+        }
+        if (Array.isArray(res?.data?.addOns) && res.data.addOns.length > 0) {
+          setAvailableAddOns(res.data.addOns.map((a: any) => String(a.name)));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!order) return;
+    const norm = normalizeOrderPayments(order);
+    setCustomerName(String(order.customerName || ''));
+    setCustomerEmail(String(order.customerEmail || order.customerContact || ''));
+    setCustomerPhone(String(order.customerPhone || ''));
+    setDeliveryMethod(
+      String(order.deliveryMethod || '').toLowerCase() === 'pickup'
+        ? 'pickup'
+        : 'shipping'
+    );
+    setShippingAddress(String(order.shippingAddress || ''));
+    setBagStyle(
+      String(
+        order.recipeName ||
+          order.bagName ||
+          order.model ||
+          order.baseModel ||
+          order.itemizedBreakdown?.styleName ||
+          'Sam Clutch'
+      )
+    );
+    const rawYarn = String(
+      order.yarnColorName ||
+        order.selectedColor ||
+        order.itemizedBreakdown?.yarnColorName ||
+        'Natural Linen'
+    );
+    setYarnColorName(rawYarn);
+    setIsPremiumYarn(
+      Boolean(
+        order.isPremiumYarn ||
+          order.itemizedBreakdown?.isPremiumYarn ||
+          /^premium\s+/i.test(rawYarn)
+      )
+    );
+
+    const existingAddOns: string[] = [];
+    if (Array.isArray(order.selectedOptions)) {
+      order.selectedOptions.forEach((opt: any) => {
+        const name = String(opt?.optionName || opt?.name || '').trim();
+        if (name && !existingAddOns.includes(name)) existingAddOns.push(name);
+      });
+    }
+    if (Array.isArray(order.itemizedBreakdown?.addOns)) {
+      order.itemizedBreakdown.addOns.forEach((a: any) => {
+        const name = String(a?.name || '').trim();
+        if (name && !existingAddOns.includes(name)) existingAddOns.push(name);
+      });
+    }
+    if (Array.isArray(order.addOns)) {
+      order.addOns.forEach((a: any) => {
+        const name = typeof a === 'string' ? a.trim() : String(a?.name || '').trim();
+        if (name && !existingAddOns.includes(name)) existingAddOns.push(name);
+      });
+    }
+    setSelectedAddOns(existingAddOns);
+    setDueDate(norm.dueDate || '');
+    setNotes(String(order.notes || ''));
+
+    const baselineEst =
+      norm.estimatedPrice !== null && norm.estimatedPrice > 0
+        ? norm.estimatedPrice
+        : norm.total;
+    setEstimatedPrice(baselineEst);
+    setFinalPriceInput(norm.total.toFixed(2));
+    setFinalPriceReason(norm.finalPriceReason || '');
+
+    setEstimatedHoursInput(
+      norm.estimatedHours !== null ? String(norm.estimatedHours) : ''
+    );
+    setActualHoursInput(
+      norm.actualHours !== null ? String(norm.actualHours) : ''
+    );
+    const rawMatCost =
+      order.actualMaterialsCost !== undefined && order.actualMaterialsCost !== null && order.actualMaterialsCost !== ''
+        ? order.actualMaterialsCost
+        : order.materialsCost !== undefined && order.materialsCost !== null && order.materialsCost !== ''
+        ? order.materialsCost
+        : '';
+    setActualMaterialsCostInput(rawMatCost !== '' ? String(rawMatCost) : '');
+    setError(null);
+  }, [order]);
+
+  if (!order || !normalized) return null;
+
+  const orderId = String(order.id || order.orderId || '');
+  const parsedFinalPrice = roundCurrency(parseFloat(finalPriceInput) || 0);
+  const isPriceChangedFromCurrent =
+    Math.abs(parsedFinalPrice - normalized.total) > 0.009;
+  const isPriceDifferentFromEstimate =
+    estimatedPrice > 0 && Math.abs(parsedFinalPrice - estimatedPrice) > 0.009;
+  const requiresPriceReason =
+    isPriceChangedFromCurrent || isPriceDifferentFromEstimate;
+
+  const previewAmountPaid = normalized.amountPaid;
+  const previewBalanceDue = Math.max(
+    0,
+    roundCurrency(parsedFinalPrice - previewAmountPaid)
+  );
+  const previewOverpaid = Math.max(
+    0,
+    roundCurrency(previewAmountPaid - parsedFinalPrice)
+  );
+  const previewStatus =
+    parsedFinalPrice > 0 && previewBalanceDue <= 0.009 && previewAmountPaid > 0
+      ? 'paid_in_full'
+      : previewAmountPaid > 0
+      ? 'deposit_paid'
+      : 'unpaid';
+
+  const hasExistingBalanceLink = Boolean(
+    String(order.balancePaymentLinkUrl || order.depositPaymentLinkUrl || '').trim()
+  );
+
+  const parsedEstHours =
+    estimatedHoursInput.trim() !== '' && Number.isFinite(Number(estimatedHoursInput))
+      ? Math.max(0, Math.round(Number(estimatedHoursInput) * 100) / 100)
+      : null;
+  const parsedActualHours =
+    actualHoursInput.trim() !== '' && Number.isFinite(Number(actualHoursInput))
+      ? Math.max(0, Math.round(Number(actualHoursInput) * 100) / 100)
+      : null;
+  const parsedMaterialsCost =
+    actualMaterialsCostInput.trim() !== '' && Number.isFinite(Number(actualMaterialsCostInput))
+      ? Math.max(0, roundCurrency(Number(actualMaterialsCostInput)))
+      : null;
+  const defaultEstimatedMaterialsCost = roundCurrency(parsedFinalPrice * 0.25);
+  const effectiveHourlyEarnings =
+    parsedActualHours !== null && parsedActualHours > 0 && parsedFinalPrice > 0
+      ? roundCurrency(parsedFinalPrice / parsedActualHours)
+      : null;
+
+  const toggleAddOnChip = (addonName: string) => {
+    setSelectedAddOns((prev) =>
+      prev.includes(addonName)
+        ? prev.filter((a) => a !== addonName)
+        : [...prev, addonName]
+    );
+  };
+
+  const handleAddCustomAddOn = () => {
+    const clean = customAddOnInput.trim();
+    if (!clean) return;
+    if (!selectedAddOns.includes(clean)) {
+      setSelectedAddOns((prev) => [...prev, clean]);
+    }
+    setCustomAddOnInput('');
+  };
+
+  const handleSaveOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!customerName.trim()) {
+      setError('Customer name is required.');
+      return;
+    }
+    if (!Number.isFinite(parsedFinalPrice) || parsedFinalPrice <= 0) {
+      setError('Please enter a valid final order price greater than $0.00.');
+      return;
+    }
+    if (requiresPriceReason && !finalPriceReason.trim()) {
+      setError(
+        'Please enter a reason for adjusting the final price (for example "extra yarn" or "design change").'
+      );
+      return;
+    }
+
+    const formattedYarn = isPremiumYarn
+      ? `premium ${yarnColorName
+          .replace(/^premium\s+/i, '')
+          .replace(/\s+yarn$/i, '')
+          .trim() || 'Natural Linen'} yarn`
+      : yarnColorName.trim() || 'Natural Linen';
+
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        customerName: customerName.trim(),
+        customerEmail: customerEmail.trim(),
+        customerPhone: customerPhone.trim(),
+        customerContact: customerEmail.trim() || customerPhone.trim(),
+        deliveryMethod,
+        shippingAddress:
+          deliveryMethod === 'pickup'
+            ? 'Dallas Studio Pickup (75219)'
+            : shippingAddress.trim(),
+        recipeName: bagStyle.trim() || 'Sam Clutch',
+        bagName: bagStyle.trim() || 'Sam Clutch',
+        yarnColorName: formattedYarn,
+        selectedColor: formattedYarn,
+        isPremiumYarn,
+        selectedOptions: selectedAddOns.map((name) => {
+          const existingOpt = Array.isArray(order.selectedOptions)
+            ? order.selectedOptions.find(
+                (o: any) =>
+                  String(o?.optionName || o?.name || '').toLowerCase() ===
+                  name.toLowerCase()
+              )
+            : null;
+          return {
+            stepTitle: existingOpt?.stepTitle || 'Add-On',
+            optionName: name,
+            surcharge: Number(existingOpt?.surcharge ?? 0),
+          };
+        }),
+        addOns: selectedAddOns,
+        dueDate: dueDate.trim(),
+        notes: notes.trim(),
+        estimatedPrice,
+        total: parsedFinalPrice,
+        customPrice: parsedFinalPrice,
+        totalPrice: parsedFinalPrice,
+        finalPriceReason: finalPriceReason.trim(),
+        overrideReason: finalPriceReason.trim(),
+        estimatedHours: parsedEstHours,
+        actualHours: parsedActualHours,
+        actualMaterialsCost: parsedMaterialsCost,
+        materialsCost: parsedMaterialsCost,
+      };
+
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+        method: 'PUT',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(
+          data.error || data.message || `Failed to update order (${res.status})`
+        );
+      }
+
+      onOrderUpdated(applyOrderPaymentFields(data.order));
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to save order changes.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        data-testid="edit-order-modal"
+        className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans my-6 max-h-[92vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+          <div className="flex items-center gap-2.5 text-stone-900">
+            <div className="p-2 rounded-xl bg-teal-50 text-[#008080] border border-teal-100">
+              <Pencil size={18} />
+            </div>
+            <div>
+              <h3 className="font-serif font-bold text-lg text-stone-900">
+                Edit Order &amp; Adjust Final Price
+              </h3>
+              <p className="text-[11px] text-stone-500 font-mono">
+                Order #{orderId} &bull; {order.customerName || 'Client'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveOrder} className="space-y-4 pt-4 text-xs">
+          {/* 1. Customer & Fulfillment */}
+          <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
+            <h4 className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold">
+              1. Customer &amp; Delivery Details
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Customer Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  data-testid="edit-order-customer-name"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
+                />
+              </div>
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Email
+                </label>
+                <input
+                  type="email"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
+                />
+              </div>
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Phone
+                </label>
+                <input
+                  type="tel"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Fulfillment
+                </label>
+                <select
+                  value={deliveryMethod}
+                  onChange={(e) =>
+                    setDeliveryMethod(e.target.value as 'shipping' | 'pickup')
+                  }
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
+                >
+                  <option value="shipping">Free Shipping</option>
+                  <option value="pickup">Dallas Studio Pickup (75219)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Due Date
+                </label>
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  data-testid="edit-order-due-date"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg font-mono text-stone-900"
+                />
+              </div>
+            </div>
+
+            {deliveryMethod === 'shipping' && (
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Shipping Address
+                </label>
+                <input
+                  type="text"
+                  value={shippingAddress}
+                  onChange={(e) => setShippingAddress(e.target.value)}
+                  placeholder="Street, City, State, ZIP"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* 2. Bag Style, Colors/Yarn, Add-Ons & Notes */}
+          <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
+            <h4 className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold">
+              2. Bag Style, Colors &amp; Add-Ons
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Bag Style
+                </label>
+                <input
+                  type="text"
+                  list="edit-order-style-list"
+                  value={bagStyle}
+                  onChange={(e) => setBagStyle(e.target.value)}
+                  data-testid="edit-order-bag-style"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900 font-medium"
+                />
+                <datalist id="edit-order-style-list">
+                  {availableStyles.map((st) => (
+                    <option key={st} value={st} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Colors &amp; Yarn
+                </label>
+                <input
+                  type="text"
+                  value={yarnColorName}
+                  onChange={(e) => setYarnColorName(e.target.value)}
+                  data-testid="edit-order-yarn-color"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
+                />
+                <label className="inline-flex items-center gap-1.5 mt-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isPremiumYarn}
+                    onChange={(e) => setIsPremiumYarn(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-[#008080] rounded"
+                  />
+                  <span className="text-[11px] text-stone-600">
+                    Premium yarn (shows as &ldquo;premium{' '}
+                    {yarnColorName
+                      .replace(/^premium\s+/i, '')
+                      .replace(/\s+yarn$/i, '')
+                      .trim() || 'color'}{' '}
+                    yarn&rdquo;)
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-stone-700 font-semibold mb-1.5">
+                Add-Ons
+              </label>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {Array.from(new Set([...availableAddOns, ...selectedAddOns])).map(
+                  (addon) => {
+                    const active = selectedAddOns.includes(addon);
+                    return (
+                      <button
+                        key={addon}
+                        type="button"
+                        onClick={() => toggleAddOnChip(addon)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium capitalize transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#008080] text-white border-[#008080]'
+                            : 'bg-white text-stone-700 border-stone-200 hover:border-stone-400'
+                        }`}
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {addon}
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={customAddOnInput}
+                  onChange={(e) => setCustomAddOnInput(e.target.value)}
+                  placeholder="Add custom add-on..."
+                  className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-stone-900"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomAddOn}
+                  className="px-3 py-1.5 rounded-lg bg-stone-200 hover:bg-stone-300 text-stone-800 font-semibold cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-stone-700 font-semibold mb-1">
+                Atelier Notes
+              </label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                data-testid="edit-order-notes"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
+              />
+            </div>
+          </div>
+
+          {/* 3. Set Final Price & Recalculated Balance Preview */}
+          <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-[11px] font-mono uppercase tracking-wider text-amber-950 font-bold">
+                3. Set Final Price &amp; Balance Adjustment
+              </h4>
+              <span className="text-[11px] font-mono text-stone-600">
+                Initial Estimate:{' '}
+                <strong data-testid="edit-order-estimate-display" className="text-stone-900">
+                  ${estimatedPrice.toFixed(2)}
+                </strong>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-stone-800 font-semibold mb-1">
+                  Set final price ($) * (Estimate: ${estimatedPrice.toFixed(2)})
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  value={finalPriceInput}
+                  onChange={(e) => setFinalPriceInput(e.target.value)}
+                  data-testid="edit-order-final-price-input"
+                  className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-mono font-bold text-sm text-stone-900 focus:outline-none focus:border-[#008080]"
+                />
+              </div>
+              <div>
+                <label className="block text-stone-800 font-semibold mb-1">
+                  Reason for price change {requiresPriceReason ? '* (Required)' : '(Optional)'}
+                </label>
+                <input
+                  type="text"
+                  required={requiresPriceReason}
+                  value={finalPriceReason}
+                  onChange={(e) => setFinalPriceReason(e.target.value)}
+                  placeholder='e.g. "extra yarn" or "design change"'
+                  data-testid="edit-order-price-reason-input"
+                  className={`w-full px-3 py-2 bg-white border rounded-lg text-stone-900 focus:outline-none ${
+                    requiresPriceReason && !finalPriceReason.trim()
+                      ? 'border-rose-400 bg-rose-50/40'
+                      : 'border-stone-300 focus:border-[#008080]'
+                  }`}
+                />
+              </div>
+            </div>
+
+            {/* Live Recalculated Payment Breakdown */}
+            <div className="p-3 rounded-xl bg-white border border-stone-200 space-y-1.5 font-mono text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-stone-600">
+                  Payments Already Made ({normalized.payments.length} preserved):
+                </span>
+                <span className="font-bold text-emerald-800">
+                  ${previewAmountPaid.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-600">Updated Balance Due:</span>
+                <span
+                  data-testid="edit-order-preview-balance"
+                  className="font-bold text-amber-900"
+                >
+                  ${previewBalanceDue.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-stone-600">Updated Payment Status:</span>
+                <span className="font-bold uppercase text-[#008080]">
+                  {previewStatus}
+                </span>
+              </div>
+
+              {previewOverpaid > 0 && (
+                <div
+                  data-testid="edit-order-overpaid-preview"
+                  className="mt-1.5 p-2 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 font-bold flex items-center justify-between"
+                >
+                  <span>Overpaid by ${previewOverpaid.toFixed(2)}</span>
+                  <span className="text-[10px] font-normal">
+                    Refund manually in Square (no automatic refund)
+                  </span>
+                </div>
+              )}
+
+              {isPriceChangedFromCurrent && hasExistingBalanceLink && (
+                <div className="mt-1.5 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 text-[10.5px]">
+                  Note: Existing Square balance link will be marked{' '}
+                  <strong>outdated</strong> so you can generate a new one for $
+                  {previewBalanceDue.toFixed(2)}.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 4. Labor Hours Comparison (Estimated vs Actual Hours & $/hr) & Custom Materials Cost */}
+          <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
+            <h4 className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold">
+              4. Handwork Hours &amp; Custom Materials Cost
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Estimated Hours
+                </label>
+                <input
+                  type="number"
+                  step="0.25"
+                  min="0"
+                  value={estimatedHoursInput}
+                  onChange={(e) => setEstimatedHoursInput(e.target.value)}
+                  placeholder="e.g. 5"
+                  data-testid="edit-order-estimated-hours-input"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg font-mono text-stone-900"
+                />
+              </div>
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Actual Hours (After bag is done)
+                </label>
+                <input
+                  type="number"
+                  step="0.25"
+                  min="0"
+                  value={actualHoursInput}
+                  onChange={(e) => setActualHoursInput(e.target.value)}
+                  placeholder="e.g. 5.5"
+                  data-testid="edit-order-actual-hours-input"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg font-mono text-stone-900"
+                />
+              </div>
+              <div>
+                <label className="block text-stone-700 font-semibold mb-1">
+                  Real Materials Cost ($)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={actualMaterialsCostInput}
+                  onChange={(e) => setActualMaterialsCostInput(e.target.value)}
+                  placeholder={`Blank = 25% ($${defaultEstimatedMaterialsCost.toFixed(2)})`}
+                  data-testid="edit-order-materials-cost-input"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg font-mono text-stone-900"
+                />
+              </div>
+            </div>
+
+            <div
+              data-testid="edit-order-earnings-per-hour"
+              className="p-2.5 rounded-lg bg-white border border-stone-200 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]"
+            >
+              <span>
+                Estimated: <strong>{parsedEstHours ?? '—'} hrs</strong> &middot; Actual:{' '}
+                <strong>{parsedActualHours ?? '—'} hrs</strong> &middot; Materials:{' '}
+                <strong>
+                  {parsedMaterialsCost !== null
+                    ? `$${parsedMaterialsCost.toFixed(2)} (real)`
+                    : `$${defaultEstimatedMaterialsCost.toFixed(2)} (25% default)`}
+                </strong>
+              </span>
+              {effectiveHourlyEarnings !== null && (
+                <span className="text-[#008080] font-bold">
+                  Actual Earnings: ${effectiveHourlyEarnings.toFixed(2)}/hr
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* 5. Order Activity Log & Customer Messages */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <OrderActivityTimeline order={order} />
+            <OrderMessagesTimeline order={order} />
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+              {error}
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              data-testid="save-edit-order-btn"
+              className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+            >
+              {isSubmitting ? (
+                <>
+                  <RefreshCw size={13} className="animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <span>Save Order Changes</span>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
 

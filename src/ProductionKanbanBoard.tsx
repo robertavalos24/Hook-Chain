@@ -26,6 +26,7 @@ import {
   OrderPaymentSummary,
   RecordPaymentModal,
   SendBalanceLinkModal,
+  EditOrderModal,
 } from './components/OrderPaymentActions';
 import { PrintableOrderInvoiceModal } from './components/PrintableOrderInvoiceModal';
 
@@ -123,6 +124,7 @@ export function ProductionKanbanBoard({
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
+  const [editOrderTarget, setEditOrderTarget] = useState<any | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
   useEffect(() => {
@@ -472,6 +474,7 @@ export function ProductionKanbanBoard({
                             onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                             onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
                             onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                            onOpenEditOrder={(ord) => setEditOrderTarget(ord)}
                           />
                         </div>
 
@@ -575,6 +578,23 @@ export function ProductionKanbanBoard({
       <PrintableOrderInvoiceModal
         order={printInvoiceOrder}
         onClose={() => setPrintInvoiceOrder(null)}
+      />
+
+      {/* Edit Order / Adjust Final Price Modal */}
+      <EditOrderModal
+        order={editOrderTarget}
+        onClose={() => setEditOrderTarget(null)}
+        onOrderUpdated={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            setLocalOrderOverrides((prev) => ({
+              ...prev,
+              [updatedOrder.id]: updatedOrder,
+            }));
+          }
+          if (onOrderPaymentUpdated) {
+            onOrderPaymentUpdated(updatedOrder);
+          }
+        }}
       />
     </div>
   );

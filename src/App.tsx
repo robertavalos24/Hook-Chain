@@ -95,18 +95,16 @@ export default function App() {
           <Route path="/admin/settings" element={<StudioWorkspace initialTab="settings" />} />
           <Route path="/admin/pos" element={<StudioWorkspace initialTab="pos" />} />
 
-          {/* Standalone Fast POS Sister Page */}
-          <Route path="/pos" element={<PosRegisterPage />} />
-          <Route path="/register" element={<PosRegisterPage />} />
-
-          {/* Direct Atelier Management Paths for Fast Loading & Bookmarking */}
-          <Route path="/orders" element={<StudioWorkspace initialTab="orders" />} />
-          <Route path="/markets" element={<StudioWorkspace initialTab="markets" />} />
-          <Route path="/bookkeeping" element={<StudioWorkspace initialTab="bookkeeping" />} />
-          <Route path="/materials" element={<StudioWorkspace initialTab="materials" />} />
-          <Route path="/recipes" element={<StudioWorkspace initialTab="recipes" />} />
-          <Route path="/ready-made" element={<StudioWorkspace initialTab="ready-made" />} />
-          <Route path="/settings" element={<StudioWorkspace initialTab="settings" />} />
+          {/* Redirect legacy top-level admin paths to canonical /admin/* routes */}
+          <Route path="/pos" element={<Navigate to="/admin/pos" replace />} />
+          <Route path="/register" element={<Navigate to="/admin/pos" replace />} />
+          <Route path="/orders" element={<Navigate to="/admin/orders" replace />} />
+          <Route path="/markets" element={<Navigate to="/admin/markets" replace />} />
+          <Route path="/bookkeeping" element={<Navigate to="/admin/bookkeeping" replace />} />
+          <Route path="/materials" element={<Navigate to="/admin/materials" replace />} />
+          <Route path="/recipes" element={<Navigate to="/admin/recipes" replace />} />
+          <Route path="/ready-made" element={<Navigate to="/admin/ready-made" replace />} />
+          <Route path="/settings" element={<Navigate to="/admin/settings" replace />} />
 
           <Route path="*" element={<NotFound />} />
         </Routes>

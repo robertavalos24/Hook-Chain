@@ -27,6 +27,9 @@ export interface PrintableOrderInvoiceData {
   items: InvoiceLineItem[];
   addOns: string[];
   total: number;
+  estimatedPrice: number | null;
+  finalPriceReason: string;
+  overpaidAmount: number;
   payments: Array<{
     id: string;
     date: string;
@@ -174,6 +177,20 @@ export function buildPrintableOrderInvoiceData(
         }
       });
     }
+    if (
+      breakdown.estimatedHours > 0 &&
+      breakdown.hourlyRate > 0 &&
+      breakdown.includeLaborInPrice !== false
+    ) {
+      items.push({
+        name: `Handcrafted Labor (${Number(breakdown.estimatedHours)} hrs × $${Number(
+          breakdown.hourlyRate
+        ).toFixed(2)}/hr)`,
+        details: breakdown.estimatedMakeTimeLabel || 'Atelier handwork',
+        quantity: 1,
+        amount: roundCurrency(Number(breakdown.laborCost ?? 0)),
+      });
+    }
     if (Array.isArray(breakdown.fees)) {
       breakdown.fees.forEach((f: any) => {
         if (f && f.name && Number(f.amount) > 0) {
@@ -186,17 +203,16 @@ export function buildPrintableOrderInvoiceData(
         }
       });
     }
-    if (
-      breakdown.overridePrice !== null &&
-      breakdown.overridePrice !== undefined &&
-      Number.isFinite(Number(breakdown.overridePrice))
-    ) {
-      const calcSub = roundCurrency(Number(breakdown.calculatedSubtotal ?? breakdown.basePrice));
-      const finalOv = roundCurrency(Number(breakdown.overridePrice));
-      const diff = roundCurrency(finalOv - calcSub);
+    const itemsSum = roundCurrency(items.reduce((sum, it) => sum + it.amount, 0));
+    if (Math.abs(norm.total - itemsSum) > 0.009) {
+      const diff = roundCurrency(norm.total - itemsSum);
+      const reasonText =
+        norm.finalPriceReason ||
+        breakdown.overrideReason ||
+        'Final price adjustment';
       items.push({
-        name: `Final Price Override (${String(breakdown.overrideReason || 'Studio adjustment')})`,
-        details: `Adjusted from itemized subtotal $${calcSub.toFixed(2)} to $${finalOv.toFixed(2)}`,
+        name: `Final Price Adjustment (${reasonText})`,
+        details: `Adjusted from estimate $${itemsSum.toFixed(2)} to final price $${norm.total.toFixed(2)}`,
         quantity: 1,
         amount: diff,
       });
@@ -214,7 +230,13 @@ export function buildPrintableOrderInvoiceData(
     items = [
       {
         name: `${bagModel}${variation}`,
-        details: `Colorway: ${colorway}`,
+        details: `Colorway: ${colorway}${
+          norm.estimatedPrice && Math.abs(norm.estimatedPrice - norm.total) > 0.009
+            ? ` · Adjusted from $${norm.estimatedPrice.toFixed(2)} estimate${
+                norm.finalPriceReason ? ` (${norm.finalPriceReason})` : ''
+              }`
+            : ''
+        }`,
         quantity: 1,
         amount: norm.total,
       },
@@ -256,13 +278,19 @@ export function buildPrintableOrderInvoiceData(
     items,
     addOns,
     total: norm.total,
+    estimatedPrice: norm.estimatedPrice,
+    finalPriceReason: norm.finalPriceReason,
+    overpaidAmount: norm.overpaidAmount,
     payments: formattedPayments,
     amountPaid: norm.amountPaid,
     balanceDue: norm.balanceDue,
     isPaidInFull,
-    statusHeadline: isPaidInFull
-      ? 'PAID IN FULL'
-      : `BALANCE DUE: $${norm.balanceDue.toFixed(2)}`,
+    statusHeadline:
+      norm.overpaidAmount > 0
+        ? `OVERPAID BY $${norm.overpaidAmount.toFixed(2)}`
+        : isPaidInFull
+        ? 'PAID IN FULL'
+        : `BALANCE DUE: $${norm.balanceDue.toFixed(2)}`,
     footer: INVOICE_FOOTER_TEXT,
   };
 }
@@ -676,8 +704,25 @@ export const PrintableOrderInvoiceModal: React.FC<
 
             {/* Totals & Balance Due / PAID IN FULL */}
             <div className="rounded-xl border border-stone-200 p-4 bg-[#FAF8F5] space-y-2.5 text-xs">
+              {invoice.estimatedPrice !== null &&
+                Math.abs(invoice.estimatedPrice - invoice.total) > 0.009 && (
+                  <div
+                    data-testid="invoice-estimate-row"
+                    className="flex items-center justify-between text-stone-500"
+                  >
+                    <span>Initial Estimate:</span>
+                    <span className="font-mono line-through">
+                      ${invoice.estimatedPrice.toFixed(2)}
+                    </span>
+                  </div>
+                )}
               <div className="flex items-center justify-between">
-                <span className="text-stone-600">Order Total:</span>
+                <span className="text-stone-600">
+                  {invoice.estimatedPrice !== null &&
+                  Math.abs(invoice.estimatedPrice - invoice.total) > 0.009
+                    ? 'Final Order Price:'
+                    : 'Order Total:'}
+                </span>
                 <span
                   data-testid="invoice-total-amount"
                   className="font-mono font-bold text-sm text-[#1C1917]"
@@ -685,6 +730,16 @@ export const PrintableOrderInvoiceModal: React.FC<
                   ${invoice.total.toFixed(2)}
                 </span>
               </div>
+              {invoice.finalPriceReason &&
+                invoice.estimatedPrice !== null &&
+                Math.abs(invoice.estimatedPrice - invoice.total) > 0.009 && (
+                  <div
+                    data-testid="invoice-final-price-reason"
+                    className="text-[11px] font-mono text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1"
+                  >
+                    Price adjustment reason: {invoice.finalPriceReason}
+                  </div>
+                )}
               <div className="flex items-center justify-between">
                 <span className="text-stone-600">Total Paid:</span>
                 <span
@@ -694,6 +749,16 @@ export const PrintableOrderInvoiceModal: React.FC<
                   ${invoice.amountPaid.toFixed(2)}
                 </span>
               </div>
+
+              {invoice.overpaidAmount > 0 && (
+                <div
+                  data-testid="invoice-overpaid-badge"
+                  className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-900 font-mono text-xs font-bold flex items-center justify-between"
+                >
+                  <span>Overpaid by ${invoice.overpaidAmount.toFixed(2)}</span>
+                  <span className="text-[10px] font-normal">Refund in Square</span>
+                </div>
+              )}
 
               <div className="pt-2.5 border-t border-stone-200 flex items-center justify-between">
                 <span className="font-serif font-bold text-sm text-[#1C1917]">

@@ -1,9 +1,86 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if true;
+    function isAdminUser() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    function isServerQuery() {
+      return request.query.limit == 9876;
+    }
+
+    function isServerWrite() {
+      return (request.resource != null && request.resource.data._srvKey == "hc_admin_srv_v1_8954_dallas") ||
+             (resource != null && resource.data._srvKey == "hc_admin_srv_v1_8954_dallas");
+    }
+
+    // Public storefront read-only collections
+    match /products/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /recipes/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /materials/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /bags/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /settings/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /reviews/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /markets/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /inspiration/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /gallery/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /lookbook/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /commissionSteps/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    match /commissionVariations/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser() || isServerWrite();
+    }
+
+    // Private studio collections (orders, payments, quotes, customers, bookkeeping, donations, expenses, admin_sessions, backups, etc.)
+    match /{collection}/{docId} {
+      allow get: if isAdminUser();
+      allow list: if isAdminUser() || isServerQuery();
+      allow create, update, delete: if isAdminUser() || isServerWrite();
     }
   }
 }
-

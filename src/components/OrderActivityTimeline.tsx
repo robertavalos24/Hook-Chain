@@ -9,11 +9,18 @@ import {
   ArrowRight,
   CheckCircle2,
   FileText,
+  Mail,
+  Copy,
+  AlertCircle,
 } from 'lucide-react';
 import {
   normalizeOrderActivityLog,
   OrderActivityLogEntry,
   OrderActivityAction,
+  normalizeOrderMessages,
+  OrderMessageEntry,
+  OrderMessageType,
+  OrderMessageStatus,
 } from '../lib/orderPayments';
 
 interface OrderActivityTimelineProps {
@@ -232,3 +239,141 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
     </div>
   );
 };
+
+function getMessageTypeLabel(type: OrderMessageType): string {
+  switch (type) {
+    case 'receipt':
+      return 'Receipt';
+    case 'review_request':
+      return 'Review Request';
+    case 'shipping':
+      return 'On Its Way';
+    case 'balance_link':
+      return 'Balance Link';
+    case 'quote':
+      return 'Quote';
+    default:
+      return 'Email';
+  }
+}
+
+function getMessageStatusBadge(status: OrderMessageStatus): {
+  label: string;
+  badgeClass: string;
+  icon: React.ReactNode;
+} {
+  switch (status) {
+    case 'failed':
+      return {
+        label: 'failed',
+        badgeClass: 'bg-rose-50 text-rose-900 border-rose-200',
+        icon: <AlertCircle size={10} className="text-rose-700" />,
+      };
+    case 'copied by admin':
+      return {
+        label: 'copied by admin',
+        badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+        icon: <Copy size={10} className="text-amber-700" />,
+      };
+    case 'sent':
+    default:
+      return {
+        label: 'sent',
+        badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+        icon: <CheckCircle2 size={10} className="text-emerald-700" />,
+      };
+  }
+}
+
+export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
+  order,
+  compact = false,
+}) => {
+  const entries = normalizeOrderMessages(order);
+  const sortedEntries: OrderMessageEntry[] = [...entries].sort((a, b) => {
+    const tA = new Date(a.date || 0).getTime() || 0;
+    const tB = new Date(b.date || 0).getTime() || 0;
+    return tB - tA;
+  });
+
+  return (
+    <div
+      data-testid="order-messages-log-section"
+      className="bg-[#FAF8F5] rounded-xl border border-stone-200 p-3.5 space-y-2.5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Mail size={13} className="text-[#008080]" />
+          <span className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold">
+            Messages ({sortedEntries.length})
+          </span>
+        </div>
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px] font-mono">
+          <Lock size={9} />
+          <span>Customer Message Log</span>
+        </span>
+      </div>
+
+      {sortedEntries.length === 0 ? (
+        <div className="py-3 text-center text-[11px] text-stone-500 font-mono bg-white rounded-lg border border-stone-200/70">
+          No customer messages logged yet. Receipts, review requests, shipping updates, balance links, and quotes appear here automatically.
+        </div>
+      ) : (
+        <div
+          className={`relative pl-4 border-l-2 border-stone-200 space-y-2.5 ${
+            compact ? 'max-h-44' : 'max-h-64'
+          } overflow-y-auto pr-1`}
+        >
+          {sortedEntries.map((msg, idx) => {
+            const statusBadge = getMessageStatusBadge(msg.status);
+            return (
+              <div
+                key={msg.id || idx}
+                data-testid={`message-log-entry-${msg.type}`}
+                className="relative bg-white rounded-lg border border-stone-200/90 p-2.5 shadow-2xs text-[11px]"
+              >
+                <span className="absolute -left-[21px] top-3.5 w-2.5 h-2.5 rounded-full bg-[#008080] ring-2 ring-[#FAF8F5]" />
+
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-teal-50 text-teal-900 border-teal-200 text-[9.5px] font-mono font-bold">
+                      <span>{getMessageTypeLabel(msg.type)}</span>
+                    </span>
+                    <span
+                      data-testid="message-log-status"
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-mono font-bold ${statusBadge.badgeClass}`}
+                    >
+                      {statusBadge.icon}
+                      <span>{statusBadge.label}</span>
+                    </span>
+                  </div>
+                  <span
+                    data-testid="message-log-date"
+                    className="font-mono text-[10px] text-stone-400"
+                  >
+                    {formatActivityTimestamp(msg.date)}
+                  </span>
+                </div>
+
+                <div
+                  data-testid="message-log-subject"
+                  className="text-stone-900 font-semibold leading-snug"
+                >
+                  {msg.subject}
+                </div>
+
+                <div
+                  data-testid="message-log-recipient"
+                  className="mt-1 font-mono text-[10px] text-stone-500"
+                >
+                  Recipient: <span className="text-stone-800">{msg.recipient || 'Patron'}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+

@@ -45,8 +45,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   );
   const [newBuilderStyleName, setNewBuilderStyleName] = useState<string>("");
   const [newBuilderStylePrice, setNewBuilderStylePrice] = useState<string>("");
+  const [newBuilderStyleHours, setNewBuilderStyleHours] = useState<string>("4");
   const [newBuilderAddOnName, setNewBuilderAddOnName] = useState<string>("");
   const [newBuilderAddOnPrice, setNewBuilderAddOnPrice] = useState<string>("");
+  const [newBuilderAddOnHours, setNewBuilderAddOnHours] = useState<string>("0.5");
   const [newBuilderAddOnType, setNewBuilderAddOnType] = useState<"flat" | "percent">("flat");
   const [isSavingPriceBuilder, setIsSavingPriceBuilder] = useState<boolean>(false);
 
@@ -55,14 +57,26 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       .then((r) => r.json())
       .then((res) => {
         if (res?.data) {
-          setPriceBuilderConfig(normalizePriceBuilderConfig(res.data));
+          const normalized = normalizePriceBuilderConfig(res.data);
+          setPriceBuilderConfig(normalized);
+          if (normalized.hourlyRate !== null && normalized.hourlyRate !== undefined && normalized.hourlyRate > 0) {
+            setLaborRate(normalized.hourlyRate);
+            localStorage.setItem("hc_labor_rate", String(normalized.hourlyRate));
+          }
         }
       })
       .catch(() => {});
   }, []);
 
   const handleSavePriceBuilderConfig = async (cfgToSave?: PriceBuilderConfig) => {
-    const payload = cfgToSave || priceBuilderConfig;
+    const basePayload = cfgToSave || priceBuilderConfig;
+    const payload = {
+      ...basePayload,
+      hourlyRate:
+        basePayload.hourlyRate !== null && basePayload.hourlyRate !== undefined
+          ? basePayload.hourlyRate
+          : Number(laborRate) || null,
+    };
     setIsSavingPriceBuilder(true);
     try {
       const res = await fetch("/api/config/price-builder", {
@@ -73,6 +87,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       const data = await res.json();
       if (res.ok && data?.data) {
         setPriceBuilderConfig(data.data);
+        if (data.data.hourlyRate !== null && data.data.hourlyRate !== undefined) {
+          setLaborRate(Number(data.data.hourlyRate));
+          localStorage.setItem("hc_labor_rate", String(data.data.hourlyRate));
+        }
         setToast("✓ Custom-Item Pricing & Add-Ons saved to Firestore!");
       } else {
         setToast("Error saving pricing settings: " + (data?.error || "Unknown error"));
@@ -528,7 +546,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       })
       .catch(console.warn);
 
-    // Fetch live general settings (including Default Deposit %) from server
+    // Fetch live general settings (including Default Deposit % and Labor Rate $/hr) from server
     fetch("/api/config/general")
       .then(r => r.json())
       .then(d => {
@@ -536,6 +554,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
           if (typeof d.data.depositPercent === "number" && d.data.depositPercent > 0 && d.data.depositPercent <= 100) {
             setDepositPercent(d.data.depositPercent);
             localStorage.setItem("hc_commission_deposit_percent", String(d.data.depositPercent));
+          }
+          if (typeof d.data.laborRate === "number" && d.data.laborRate > 0) {
+            setLaborRate(d.data.laborRate);
+            localStorage.setItem("hc_labor_rate", String(d.data.laborRate));
+            setPriceBuilderConfig(prev => ({
+              ...prev,
+              hourlyRate: prev.hourlyRate ?? d.data.laborRate
+            }));
           }
           if (d.data.storeName) setStoreName(d.data.storeName);
         }
@@ -629,10 +655,90 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       })
       .catch(err => console.warn("Failed to load waitlists from server:", err));
 
+    fetch("/api/db/backups", { headers: getAdminAuthHeaders() })
+      .then(r => r.json())
+      .then(res => {
+        if (res.success) {
+          if (Array.isArray(res.backups)) setRecentBackups(res.backups);
+          if (res.lastBackupAt) setLastBackupAt(res.lastBackupAt);
+        }
+      })
+      .catch(() => {});
+
     return () => {
       if (typeof unsubWaitlists === 'function') unsubWaitlists();
     };
   }, []);
+
+  const [recentBackups, setRecentBackups] = useState<Array<{
+    filename: string;
+    createdAt: string;
+    sizeBytes: number;
+    trigger?: string;
+    storageLocation?: string;
+  }>>([]);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
+  const [isRunningBackup, setIsRunningBackup] = useState(false);
+
+  const refreshRecentBackups = async () => {
+    try {
+      const res = await fetch("/api/db/backups", { headers: getAdminAuthHeaders() });
+      const data = await res.json();
+      if (data.success) {
+        if (Array.isArray(data.backups)) setRecentBackups(data.backups);
+        if (data.lastBackupAt) setLastBackupAt(data.lastBackupAt);
+      }
+    } catch (_) {}
+  };
+
+  const handleRunServerBackup = async () => {
+    setIsRunningBackup(true);
+    try {
+      const res = await fetch("/api/db/backups/create", {
+        method: "POST",
+        headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ trigger: "manual" })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        await refreshRecentBackups();
+        setToast(`Full Firestore backup saved (${data.filename})`);
+        setTimeout(() => setToast(null), 3000);
+      } else {
+        setToast(data.error || "Could not create server backup");
+        setTimeout(() => setToast(null), 3000);
+      }
+    } catch (err: any) {
+      setToast("Could not create server backup");
+      setTimeout(() => setToast(null), 3000);
+    } finally {
+      setIsRunningBackup(false);
+    }
+  };
+
+  const handleDownloadServerBackup = async (filename: string) => {
+    try {
+      const res = await fetch(`/api/db/backups/${encodeURIComponent(filename)}/download`, {
+        headers: getAdminAuthHeaders()
+      });
+      if (!res.ok) throw new Error("Failed to download backup");
+      const text = await res.text();
+      const blob = new Blob([text], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setToast(`Downloaded ${filename}`);
+      setTimeout(() => setToast(null), 2500);
+    } catch (_) {
+      setToast("Failed to download backup file");
+      setTimeout(() => setToast(null), 2500);
+    }
+  };
 
   const toggleTargetBagSelection = (bagId: string, current: string[], setter: (val: string[]) => void) => {
     if (bagId === "all") {
@@ -1226,6 +1332,16 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+
+    // Also trigger server-side full Firestore snapshot so it appears in recent backups
+    fetch("/api/db/backups/create", {
+      method: "POST",
+      headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ trigger: "manual" })
+    })
+      .then(() => refreshRecentBackups())
+      .catch(() => {});
+
     setToast("Studio backup JSON exported successfully!");
     setTimeout(() => setToast(null), 3000);
   };
@@ -1398,15 +1514,87 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </button>
                     </div>
 
-                    {/* 1. Base Price for Each Bag Style */}
+                    {/* Labor Rate ($/hr) & Include Labor Default */}
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                         <div>
                           <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
-                            1. Bag Style Base Prices
+                            Labor &amp; Hourly Rate Settings
                           </h4>
                           <p className="text-xs text-stone-500">
-                            Sam Clutch ($80), Ella B ($80), Chelsea, Chelsea Double, and catalog styles.
+                            Used in the Price Builder &amp; Quotes: Labor cost = Estimated hours &times; Hourly rate ($/hr).
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                        <div>
+                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                            Hourly rate ($/hr)
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-mono font-bold">$</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={
+                                priceBuilderConfig.hourlyRate !== null &&
+                                priceBuilderConfig.hourlyRate !== undefined
+                                  ? priceBuilderConfig.hourlyRate
+                                  : ""
+                              }
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const parsed = raw.trim() === "" ? null : Number(raw);
+                                setPriceBuilderConfig({
+                                  ...priceBuilderConfig,
+                                  hourlyRate:
+                                    parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                                });
+                              }}
+                              placeholder="Fill in $/hr (e.g. 20)"
+                              data-testid="settings-hourly-rate-input"
+                              className="w-full pl-7 pr-12 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
+                            />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-stone-400">/hr</span>
+                          </div>
+                        </div>
+                        <div className="pt-1 sm:pt-4">
+                          <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={priceBuilderConfig.includeLaborInPrice !== false}
+                              onChange={(e) =>
+                                setPriceBuilderConfig({
+                                  ...priceBuilderConfig,
+                                  includeLaborInPrice: e.target.checked,
+                                })
+                              }
+                              data-testid="settings-include-labor-toggle"
+                              className="w-4 h-4 accent-[#008080] rounded cursor-pointer"
+                            />
+                            <div>
+                              <span className="block text-xs font-bold text-stone-900">
+                                Include labor in price by default
+                              </span>
+                              <span className="block text-[11px] text-stone-500">
+                                Can also be toggled per quote or order in the Price Builder.
+                              </span>
+                            </div>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 1. Base Price & Estimated Hours for Each Bag Style */}
+                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
+                      <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+                        <div>
+                          <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                            1. Bag Style Base Prices &amp; Estimated Hours
+                          </h4>
+                          <p className="text-xs text-stone-500">
+                            Sam Clutch ($80), Ella B ($80), Chelsea, Chelsea Double, and catalog styles with default crafting hours.
                           </p>
                         </div>
                       </div>
@@ -1428,7 +1616,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-semibold text-stone-900"
                               placeholder="Style Name"
                             />
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1" title="Base Price ($)">
                               <span className="text-xs font-mono text-stone-500">$</span>
                               <input
                                 type="number"
@@ -1446,8 +1634,35 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
                                 }}
                                 placeholder="Blank"
-                                className="w-28 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
+                                className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
                               />
+                            </div>
+                            <div className="flex items-center gap-1" title="Estimated Hours">
+                              <input
+                                type="number"
+                                step="0.25"
+                                min="0"
+                                value={
+                                  style.estimatedHours !== null && style.estimatedHours !== undefined
+                                    ? style.estimatedHours
+                                    : ""
+                                }
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const parsed = raw.trim() === "" ? null : Number(raw);
+                                  const updated = [...priceBuilderConfig.bagStyles];
+                                  updated[idx] = {
+                                    ...style,
+                                    estimatedHours:
+                                      parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                                  };
+                                  setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
+                                }}
+                                placeholder="Hours"
+                                data-testid={`style-hours-${style.id}`}
+                                className="w-20 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono text-stone-900"
+                              />
+                              <span className="text-[11px] font-mono text-stone-500">hrs</span>
                             </div>
                             <button
                               type="button"
@@ -1482,7 +1697,17 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           onChange={(e) => setNewBuilderStylePrice(e.target.value)}
                           placeholder="Base price ($)"
                           data-testid="new-bag-style-price"
-                          className="w-32 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                          className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                        />
+                        <input
+                          type="number"
+                          step="0.25"
+                          min="0"
+                          value={newBuilderStyleHours}
+                          onChange={(e) => setNewBuilderStyleHours(e.target.value)}
+                          placeholder="Est. hours"
+                          data-testid="new-bag-style-hours"
+                          className="w-24 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
                         />
                         <button
                           type="button"
@@ -1492,6 +1717,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               newBuilderStylePrice.trim() === ""
                                 ? null
                                 : Number(newBuilderStylePrice);
+                            const parsedHours =
+                              newBuilderStyleHours.trim() === ""
+                                ? null
+                                : Number(newBuilderStyleHours);
                             const newStyle: PriceBuilderBagStyle = {
                               id: `style_${newBuilderStyleName
                                 .toLowerCase()
@@ -1501,6 +1730,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 parsedPrice !== null && Number.isFinite(parsedPrice)
                                   ? parsedPrice
                                   : null,
+                              estimatedHours:
+                                parsedHours !== null && Number.isFinite(parsedHours)
+                                  ? parsedHours
+                                  : null,
                             };
                             setPriceBuilderConfig({
                               ...priceBuilderConfig,
@@ -1508,6 +1741,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             });
                             setNewBuilderStyleName("");
                             setNewBuilderStylePrice("");
+                            setNewBuilderStyleHours("4");
                           }}
                           data-testid="add-bag-style-btn"
                           className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -1518,14 +1752,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
                     </div>
 
-                    {/* 2. Editable Add-Ons List */}
+                    {/* 2. Editable Add-Ons List & Estimated Hours */}
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="border-b border-stone-100 pb-3">
                         <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
-                          2. Custom Add-Ons List
+                          2. Custom Add-Ons List &amp; Estimated Hours
                         </h4>
                         <p className="text-xs text-stone-500">
-                          Each add-on has a name, a price (leave blank if not set yet), and whether it is a flat $ amount or % of the base price.
+                          Each add-on has a name, price (leave blank if not set), flat $ or % of base, and default estimated hours.
                         </p>
                       </div>
 
@@ -1562,7 +1796,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
                               }}
                               placeholder="Blank"
-                              className="w-28 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
+                              className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
                             />
                             <select
                               value={addon.type}
@@ -1579,6 +1813,33 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               <option value="flat">Flat ($)</option>
                               <option value="percent">% of Base</option>
                             </select>
+                            <div className="flex items-center gap-1" title="Estimated Hours for Add-On">
+                              <input
+                                type="number"
+                                step="0.25"
+                                min="0"
+                                value={
+                                  addon.estimatedHours !== null && addon.estimatedHours !== undefined
+                                    ? addon.estimatedHours
+                                    : ""
+                                }
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const parsed = raw.trim() === "" ? null : Number(raw);
+                                  const updated = [...priceBuilderConfig.addOns];
+                                  updated[idx] = {
+                                    ...addon,
+                                    estimatedHours:
+                                      parsed !== null && Number.isFinite(parsed) ? parsed : null,
+                                  };
+                                  setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
+                                }}
+                                placeholder="Hours"
+                                data-testid={`addon-hours-${addon.id}`}
+                                className="w-18 px-2 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono text-stone-900"
+                              />
+                              <span className="text-[11px] font-mono text-stone-500">hrs</span>
+                            </div>
                             <button
                               type="button"
                               onClick={() => {
@@ -1626,6 +1887,16 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           <option value="flat">Flat ($)</option>
                           <option value="percent">% of Base</option>
                         </select>
+                        <input
+                          type="number"
+                          step="0.25"
+                          min="0"
+                          value={newBuilderAddOnHours}
+                          onChange={(e) => setNewBuilderAddOnHours(e.target.value)}
+                          placeholder="Est. hrs"
+                          data-testid="new-addon-hours"
+                          className="w-20 px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                        />
                         <button
                           type="button"
                           onClick={() => {
@@ -1634,6 +1905,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               newBuilderAddOnPrice.trim() === ""
                                 ? null
                                 : Number(newBuilderAddOnPrice);
+                            const parsedHours =
+                              newBuilderAddOnHours.trim() === ""
+                                ? null
+                                : Number(newBuilderAddOnHours);
                             const newAddOn: PriceBuilderAddOn = {
                               id: `addon_${newBuilderAddOnName
                                 .toLowerCase()
@@ -1642,6 +1917,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               price:
                                 parsed !== null && Number.isFinite(parsed) ? parsed : null,
                               type: newBuilderAddOnType,
+                              estimatedHours:
+                                parsedHours !== null && Number.isFinite(parsedHours)
+                                  ? parsedHours
+                                  : null,
                             };
                             setPriceBuilderConfig({
                               ...priceBuilderConfig,
@@ -1649,6 +1928,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             });
                             setNewBuilderAddOnName("");
                             setNewBuilderAddOnPrice("");
+                            setNewBuilderAddOnHours("0.5");
                           }}
                           data-testid="add-addon-btn"
                           className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -3843,6 +4123,186 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           </button>
                         </div>
                       </div>
+
+                      {/* Automatic Daily Backups (Last 14 Days) */}
+                      <div
+                        data-testid="automatic-backups-section"
+                        className="p-4 bg-[#FAF8F5] border border-stone-200 rounded-xl space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div className="font-bold text-stone-900 text-sm flex items-center gap-2">
+                              <span>Automatic Daily Firestore Backups (Last 14 Days)</span>
+                            </div>
+                            <div
+                              data-testid="last-backup-timestamp"
+                              className="text-xs font-mono text-stone-600 mt-0.5"
+                            >
+                              Last backup:{" "}
+                              <strong className="text-stone-900">
+                                {lastBackupAt
+                                  ? new Date(lastBackupAt).toLocaleString("en-US", {
+                                      month: "short",
+                                      day: "numeric",
+                                      year: "numeric",
+                                      hour: "numeric",
+                                      minute: "2-digit",
+                                    })
+                                  : "Pending first snapshot"}
+                              </strong>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            data-testid="run-manual-backup-btn"
+                            onClick={handleRunServerBackup}
+                            disabled={isRunningBackup}
+                            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#0D5C63] hover:bg-[#094449] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            <RefreshCw size={13} className={isRunningBackup ? "animate-spin" : ""} />
+                            <span>{isRunningBackup ? "Backing up..." : "Run Backup Now"}</span>
+                          </button>
+                        </div>
+
+                        {recentBackups.length === 0 ? (
+                          <div className="py-4 text-center text-xs text-stone-500 bg-white rounded-lg border border-stone-200">
+                            No recent backups found. Click &ldquo;Run Backup Now&rdquo; or &ldquo;Export Backup&rdquo; to create one.
+                          </div>
+                        ) : (
+                          <div
+                            data-testid="recent-backups-list"
+                            className="max-h-60 overflow-y-auto divide-y divide-stone-200 bg-white rounded-lg border border-stone-200"
+                          >
+                            {recentBackups.map((bk) => (
+                              <div
+                                key={bk.filename}
+                                data-testid={`backup-row-${bk.filename}`}
+                                className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-mono font-bold text-stone-900 truncate">
+                                    {bk.filename}
+                                  </div>
+                                  <div className="text-[11px] text-stone-500 font-mono">
+                                    {new Date(bk.createdAt).toLocaleString("en-US", {
+                                      month: "short",
+                                      day: "numeric",
+                                      year: "numeric",
+                                      hour: "numeric",
+                                      minute: "2-digit",
+                                    })}{" "}
+                                    &middot; {(Number(bk.sizeBytes || 0) / 1024).toFixed(1)} KB
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  data-testid="download-backup-btn"
+                                  onClick={() => handleDownloadServerBackup(bk.filename)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-[#0D5C63] text-white font-mono text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                                >
+                                  <Download size={12} />
+                                  <span>Download</span>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Collapsed Advanced Section for Test-Data Tools */}
+                      <details
+                        data-testid="settings-advanced-test-tools"
+                        className="group border border-stone-200 rounded-xl bg-stone-50/70 overflow-hidden"
+                      >
+                        <summary className="px-4 py-3 cursor-pointer flex items-center justify-between text-xs font-bold uppercase tracking-wider text-stone-700 hover:bg-stone-100 select-none">
+                          <span>Advanced &middot; Test-Data Maintenance Tools</span>
+                          <span className="text-[10px] font-mono text-stone-500 group-open:rotate-180 transition-transform">
+                            ▼
+                          </span>
+                        </summary>
+                        <div className="p-4 pt-2 border-t border-stone-200 space-y-2.5 bg-white text-xs">
+                          <p className="text-stone-500 text-[11px]">
+                            Use these tools to remove sandbox or test orders and records while keeping live studio orders untouched.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <button
+                              type="button"
+                              data-testid="advanced-clear-sandbox-btn"
+                              onClick={async () => {
+                                try {
+                                  const res = await fetch("/api/db/clear-sandbox", {
+                                    method: "POST",
+                                    headers: getAdminAuthHeaders({ "Content-Type": "application/json" })
+                                  });
+                                  const d = await res.json();
+                                  setToast(
+                                    d.success
+                                      ? `Cleared ${d.clearedTestOrders ?? 0} sandbox test orders.`
+                                      : d.error || "Failed to clear sandbox"
+                                  );
+                                  setTimeout(() => setToast(null), 3000);
+                                } catch (_) {
+                                  setToast("Error clearing sandbox");
+                                  setTimeout(() => setToast(null), 3000);
+                                }
+                              }}
+                              className="px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 font-bold text-xs cursor-pointer transition-colors"
+                            >
+                              Clear Sandbox Orders
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="advanced-purge-test-records-btn"
+                              onClick={async () => {
+                                try {
+                                  const res = await fetch("/api/db/purge-test-records", {
+                                    method: "POST",
+                                    headers: getAdminAuthHeaders({ "Content-Type": "application/json" })
+                                  });
+                                  const d = await res.json();
+                                  setToast(
+                                    d.success
+                                      ? `Purged test records (${d.removedCount ?? 0} removed).`
+                                      : d.error || "Failed to purge test records"
+                                  );
+                                  setTimeout(() => setToast(null), 3000);
+                                } catch (_) {
+                                  setToast("Error purging test records");
+                                  setTimeout(() => setToast(null), 3000);
+                                }
+                              }}
+                              className="px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 font-bold text-xs cursor-pointer transition-colors"
+                            >
+                              Purge Test Records
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="advanced-clean-test-sales-btn"
+                              onClick={async () => {
+                                try {
+                                  const res = await fetch("/api/orders/clean-test-sales", {
+                                    method: "POST",
+                                    headers: getAdminAuthHeaders({ "Content-Type": "application/json" })
+                                  });
+                                  const d = await res.json();
+                                  setToast(
+                                    d.success
+                                      ? `Cleaned test sales (${d.removed ?? 0} removed).`
+                                      : d.error || "Failed to clean test sales"
+                                  );
+                                  setTimeout(() => setToast(null), 3000);
+                                } catch (_) {
+                                  setToast("Error cleaning test sales");
+                                  setTimeout(() => setToast(null), 3000);
+                                }
+                              }}
+                              className="px-3.5 py-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 font-bold text-xs cursor-pointer transition-colors"
+                            >
+                              Clean Test Sales
+                            </button>
+                          </div>
+                        </div>
+                      </details>
                     </div>
                   </div>
                 )}

@@ -6,6 +6,7 @@ export interface PriceBuilderBagStyle {
   id: string;
   name: string;
   basePrice: number | null;
+  estimatedHours?: number | null;
   isCustom?: boolean;
 }
 
@@ -15,6 +16,7 @@ export interface PriceBuilderAddOn {
   price: number | null;
   type: AddOnPricingType;
   pricingType?: AddOnPricingType;
+  estimatedHours?: number | null;
   isPremiumYarn?: boolean;
 }
 
@@ -23,6 +25,8 @@ export interface PriceBuilderConfig {
   addOns: PriceBuilderAddOn[];
   rushFee: number | null;
   customDesignFee: number | null;
+  hourlyRate: number | null;
+  includeLaborInPrice?: boolean;
   updatedAt?: string;
 }
 
@@ -33,6 +37,7 @@ export interface ItemizedAddOnLine {
   pricingType: AddOnPricingType;
   rate: number;
   amount: number;
+  estimatedHours?: number;
 }
 
 export interface ItemizedFeeLine {
@@ -47,6 +52,7 @@ export interface PriceBuilderBreakdown {
   bagStyleId: string;
   bagStyleName: string;
   basePrice: number;
+  styleEstimatedHours: number;
   yarnColorName: string;
   yarnColor: string;
   yarnDisplayLabel: string;
@@ -54,6 +60,13 @@ export interface PriceBuilderBreakdown {
   isPremiumYarnSelected: boolean;
   addOns: ItemizedAddOnLine[];
   addOnsTotal: number;
+  addOnsEstimatedHours: number;
+  defaultEstimatedHours: number;
+  estimatedHours: number;
+  hourlyRate: number;
+  laborCost: number;
+  includeLaborInPrice: boolean;
+  estimatedMakeTimeLabel: string;
   fees: ItemizedFeeLine[];
   feesTotal: number;
   calculatedSubtotal: number;
@@ -90,6 +103,11 @@ export interface StudioQuote {
   selectedAddOnIds: string[];
   includeRushFee: boolean;
   includeCustomDesignFee: boolean;
+  estimatedHours?: number;
+  hourlyRate?: number;
+  laborCost?: number;
+  includeLaborInPrice?: boolean;
+  estimatedMakeTimeLabel?: string;
   notes: string;
   breakdown: PriceBuilderBreakdown;
   itemizedBreakdown?: PriceBuilderBreakdown;
@@ -100,11 +118,11 @@ export interface StudioQuote {
 }
 
 export const DEFAULT_PRICE_BUILDER_BAG_STYLES: PriceBuilderBagStyle[] = [
-  { id: 'style_sam_clutch', name: 'Sam Clutch', basePrice: 80 },
-  { id: 'style_ella_b', name: 'Ella B', basePrice: 80 },
-  { id: 'style_chelsea', name: 'Chelsea', basePrice: 80 },
-  { id: 'style_chelsea_mini', name: 'Chelsea Mini', basePrice: 60 },
-  { id: 'style_chelsea_double', name: 'Chelsea Double', basePrice: 180 },
+  { id: 'style_sam_clutch', name: 'Sam Clutch', basePrice: 80, estimatedHours: 4 },
+  { id: 'style_ella_b', name: 'Ella B', basePrice: 80, estimatedHours: 4.5 },
+  { id: 'style_chelsea', name: 'Chelsea', basePrice: 80, estimatedHours: 5 },
+  { id: 'style_chelsea_mini', name: 'Chelsea Mini', basePrice: 60, estimatedHours: 3.5 },
+  { id: 'style_chelsea_double', name: 'Chelsea Double', basePrice: 180, estimatedHours: 8 },
 ];
 
 export const DEFAULT_PRICE_BUILDER_ADD_ONS: PriceBuilderAddOn[] = [
@@ -114,6 +132,7 @@ export const DEFAULT_PRICE_BUILDER_ADD_ONS: PriceBuilderAddOn[] = [
     price: 15,
     type: 'flat',
     pricingType: 'flat',
+    estimatedHours: 1,
   },
   {
     id: 'addon_premium_yarn',
@@ -121,6 +140,7 @@ export const DEFAULT_PRICE_BUILDER_ADD_ONS: PriceBuilderAddOn[] = [
     price: null,
     type: 'flat',
     pricingType: 'flat',
+    estimatedHours: 0,
     isPremiumYarn: true,
   },
   {
@@ -129,6 +149,7 @@ export const DEFAULT_PRICE_BUILDER_ADD_ONS: PriceBuilderAddOn[] = [
     price: null,
     type: 'flat',
     pricingType: 'flat',
+    estimatedHours: 0.5,
   },
   {
     id: 'addon_hard_bottom',
@@ -136,6 +157,7 @@ export const DEFAULT_PRICE_BUILDER_ADD_ONS: PriceBuilderAddOn[] = [
     price: null,
     type: 'flat',
     pricingType: 'flat',
+    estimatedHours: 0.5,
   },
   {
     id: 'addon_leatherette_bottom',
@@ -143,6 +165,7 @@ export const DEFAULT_PRICE_BUILDER_ADD_ONS: PriceBuilderAddOn[] = [
     price: null,
     type: 'flat',
     pricingType: 'flat',
+    estimatedHours: 0.5,
   },
   {
     id: 'addon_fringe',
@@ -150,6 +173,7 @@ export const DEFAULT_PRICE_BUILDER_ADD_ONS: PriceBuilderAddOn[] = [
     price: null,
     type: 'flat',
     pricingType: 'flat',
+    estimatedHours: 1,
   },
   {
     id: 'addon_strap',
@@ -157,6 +181,7 @@ export const DEFAULT_PRICE_BUILDER_ADD_ONS: PriceBuilderAddOn[] = [
     price: null,
     type: 'flat',
     pricingType: 'flat',
+    estimatedHours: 0.5,
   },
 ];
 
@@ -165,6 +190,8 @@ export const DEFAULT_PRICE_BUILDER_CONFIG: PriceBuilderConfig = {
   addOns: DEFAULT_PRICE_BUILDER_ADD_ONS,
   rushFee: null,
   customDesignFee: null,
+  hourlyRate: null,
+  includeLaborInPrice: true,
 };
 
 function parseNullableNumber(val: any): number | null {
@@ -172,6 +199,15 @@ function parseNullableNumber(val: any): number | null {
   const num = Number(val);
   if (!Number.isFinite(num) || num < 0) return null;
   return roundCurrency(num);
+}
+
+export function formatEstimatedMakeTime(hours: number): string {
+  const cleanHours = Number.isFinite(hours) && hours > 0 ? Math.round(hours * 10) / 10 : 0;
+  if (cleanHours <= 0) {
+    return 'Handcrafted to order · Ships in 1–2 weeks';
+  }
+  const hrsText = cleanHours === 1 ? '1 hour' : `${cleanHours} hours`;
+  return `About ${hrsText} of handwork · Ships in 1–2 weeks`;
 }
 
 export function normalizePriceBuilderConfig(
@@ -195,13 +231,19 @@ export function normalizePriceBuilderConfig(
     const cleanName = String(s.name).trim();
     if (!cleanName) continue;
     const key = cleanName.toLowerCase();
+    const existingDef = styleMap.get(key);
     const id = String(
       s.id || `style_${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
     );
+    const parsedEstHours =
+      s.estimatedHours !== undefined
+        ? parseNullableNumber(s.estimatedHours)
+        : existingDef?.estimatedHours ?? null;
     styleMap.set(key, {
       id,
       name: cleanName,
       basePrice: parseNullableNumber(s.basePrice),
+      estimatedHours: parsedEstHours,
       ...(s.isCustom ? { isCustom: true } : {}),
     });
   }
@@ -216,10 +258,14 @@ export function normalizePriceBuilderConfig(
         const recipePrice = parseNullableNumber(
           r.retailPrice ?? r.targetPrice ?? r.price
         );
+        const recipeHours = parseNullableNumber(
+          r.estimatedHours ?? r.laborHours ?? r.hours
+        );
         styleMap.set(key, {
           id: String(r.id || `style_${key.replace(/[^a-z0-9]+/g, '_')}`),
           name: cleanName,
           basePrice: recipePrice,
+          estimatedHours: recipeHours ?? 4,
         });
       }
     }
@@ -229,15 +275,25 @@ export function normalizePriceBuilderConfig(
     ? rawConfig.addOns
     : DEFAULT_PRICE_BUILDER_ADD_ONS;
 
+  const defaultAddOnMap = new Map<string, PriceBuilderAddOn>();
+  for (const defAddOn of DEFAULT_PRICE_BUILDER_ADD_ONS) {
+    defaultAddOnMap.set(defAddOn.name.toLowerCase(), defAddOn);
+  }
+
   const normalizedAddOns: PriceBuilderAddOn[] = rawAddOns
     .filter((a: any) => a && a.name)
     .map((a: any, idx: number): PriceBuilderAddOn => {
       const cleanName = String(a.name).trim();
       const lower = cleanName.toLowerCase();
+      const defMatch = defaultAddOnMap.get(lower);
       const isPremYarn =
         Boolean(a.isPremiumYarn) || lower.includes('premium yarn');
       const resolvedType: AddOnPricingType =
         a.type === 'percent' || a.pricingType === 'percent' ? 'percent' : 'flat';
+      const parsedEstHours =
+        a.estimatedHours !== undefined
+          ? parseNullableNumber(a.estimatedHours)
+          : defMatch?.estimatedHours ?? null;
       return {
         id: String(
           a.id ||
@@ -247,6 +303,7 @@ export function normalizePriceBuilderConfig(
         price: parseNullableNumber(a.price),
         type: resolvedType,
         pricingType: resolvedType,
+        estimatedHours: parsedEstHours,
         ...(isPremYarn ? { isPremiumYarn: true } : {}),
       };
     });
@@ -260,6 +317,11 @@ export function normalizePriceBuilderConfig(
     addOns: normalizedAddOns,
     rushFee: parseNullableNumber(rawConfig?.rushFee),
     customDesignFee: parseNullableNumber(rawConfig?.customDesignFee),
+    hourlyRate: parseNullableNumber(rawConfig?.hourlyRate),
+    includeLaborInPrice:
+      rawConfig?.includeLaborInPrice !== undefined
+        ? Boolean(rawConfig.includeLaborInPrice)
+        : true,
     ...(rawConfig?.updatedAt ? { updatedAt: String(rawConfig.updatedAt) } : {}),
   };
 }
@@ -299,6 +361,9 @@ export interface CalculatePriceBuilderParams {
   customRushFee?: number | null;
   includeCustomDesignFee?: boolean;
   customDesignFeeAmount?: number | null;
+  estimatedHours?: number | string | null;
+  hourlyRate?: number | string | null;
+  includeLaborInPrice?: boolean;
   overridePrice?: number | string | null;
   overrideReason?: string;
   depositPercent?: number;
@@ -337,6 +402,10 @@ export function calculatePriceBuilderBreakdown(
     params.customBasePrice !== undefined && params.customBasePrice !== null
       ? Number(params.customBasePrice) || 0
       : Number(matchedStyle?.basePrice ?? 0)
+  );
+  const styleEstimatedHours = Math.max(
+    0,
+    Math.round(Number(matchedStyle?.estimatedHours ?? 0) * 100) / 100
   );
 
   const selectedNormSet = new Set(
@@ -379,6 +448,10 @@ export function calculatePriceBuilderBreakdown(
       resolvedType === 'percent'
         ? roundCurrency(resolvedBasePrice * (rate / 100))
         : roundCurrency(rate);
+    const addonHours = Math.max(
+      0,
+      Math.round(Number(addon.estimatedHours ?? 0) * 100) / 100
+    );
 
     addOns.push({
       id: addon.id,
@@ -387,12 +460,51 @@ export function calculatePriceBuilderBreakdown(
       pricingType: resolvedType,
       rate,
       amount,
+      estimatedHours: addonHours,
     });
   }
 
   const addOnsTotal = roundCurrency(
     addOns.reduce((sum, a) => sum + a.amount, 0)
   );
+  const addOnsEstimatedHours =
+    Math.round(
+      addOns.reduce((sum, a) => sum + Number(a.estimatedHours ?? 0), 0) * 100
+    ) / 100;
+  const defaultEstimatedHours =
+    Math.round((styleEstimatedHours + addOnsEstimatedHours) * 100) / 100;
+
+  const hasCustomHours =
+    params.estimatedHours !== undefined &&
+    params.estimatedHours !== null &&
+    String(params.estimatedHours).trim() !== '' &&
+    Number.isFinite(Number(params.estimatedHours)) &&
+    Number(params.estimatedHours) >= 0;
+
+  const estimatedHours = hasCustomHours
+    ? Math.round(Number(params.estimatedHours) * 100) / 100
+    : defaultEstimatedHours;
+
+  const rawRate =
+    params.hourlyRate !== undefined &&
+    params.hourlyRate !== null &&
+    String(params.hourlyRate).trim() !== ''
+      ? params.hourlyRate
+      : config.hourlyRate;
+  const hourlyRate =
+    rawRate !== undefined &&
+    rawRate !== null &&
+    Number.isFinite(Number(rawRate)) &&
+    Number(rawRate) >= 0
+      ? roundCurrency(Number(rawRate))
+      : 0;
+
+  const laborCost = roundCurrency(estimatedHours * hourlyRate);
+  const includeLaborInPrice =
+    params.includeLaborInPrice !== undefined
+      ? Boolean(params.includeLaborInPrice)
+      : config.includeLaborInPrice ?? true;
+  const estimatedMakeTimeLabel = formatEstimatedMakeTime(estimatedHours);
 
   const fees: ItemizedFeeLine[] = [];
   if (params.includeRushFee) {
@@ -428,7 +540,10 @@ export function calculatePriceBuilderBreakdown(
 
   const feesTotal = roundCurrency(fees.reduce((sum, f) => sum + f.amount, 0));
   const calculatedSubtotal = roundCurrency(
-    resolvedBasePrice + addOnsTotal + feesTotal
+    resolvedBasePrice +
+      addOnsTotal +
+      (includeLaborInPrice ? laborCost : 0) +
+      feesTotal
   );
 
   const rawOverride = params.overridePrice;
@@ -492,6 +607,7 @@ export function calculatePriceBuilderBreakdown(
     bagStyleId: matchedStyle.id,
     bagStyleName: matchedStyle.name,
     basePrice: resolvedBasePrice,
+    styleEstimatedHours,
     yarnColorName: rawColor,
     yarnColor: rawColor,
     yarnDisplayLabel,
@@ -499,6 +615,13 @@ export function calculatePriceBuilderBreakdown(
     isPremiumYarnSelected: hasPremiumYarnAddOn,
     addOns,
     addOnsTotal,
+    addOnsEstimatedHours,
+    defaultEstimatedHours,
+    estimatedHours,
+    hourlyRate,
+    laborCost,
+    includeLaborInPrice,
+    estimatedMakeTimeLabel,
     fees,
     feesTotal,
     calculatedSubtotal,
@@ -552,11 +675,37 @@ export function formatQuoteShareText(
     }
   }
 
+  const estHours = Number(b?.estimatedHours ?? quote.estimatedHours ?? 0);
+  const hrRate = Number(b?.hourlyRate ?? quote.hourlyRate ?? 0);
+  const laborAmt = Number(b?.laborCost ?? quote.laborCost ?? 0);
+  const includeLabor =
+    b?.includeLaborInPrice !== undefined
+      ? Boolean(b.includeLaborInPrice)
+      : quote.includeLaborInPrice ?? true;
+
+  if (estHours > 0 && hrRate > 0) {
+    lines.push(
+      `Labor (${estHours} hrs × $${hrRate.toFixed(2)}/hr): ${
+        includeLabor
+          ? `+$${laborAmt.toFixed(2)}`
+          : `$${laborAmt.toFixed(2)} (shown separately)`
+      }`
+    );
+  }
+
   if (b && Array.isArray(b.fees) && b.fees.length > 0) {
     lines.push(`Studio Fees:`);
     for (const fee of b.fees) {
       lines.push(`  • ${fee.name}: +$${Number(fee.amount).toFixed(2)}`);
     }
+  }
+
+  const makeTimeLabel =
+    b?.estimatedMakeTimeLabel ||
+    quote.estimatedMakeTimeLabel ||
+    (estHours > 0 ? formatEstimatedMakeTime(estHours) : '');
+  if (makeTimeLabel) {
+    lines.push(`Make Time: ${makeTimeLabel}`);
   }
 
   const calcSub = Number(b?.calculatedSubtotal ?? b?.calculatedTotal ?? basePrice);
@@ -584,8 +733,11 @@ export function formatQuoteShareText(
     lines.push(`Atelier Notes: ${quote.notes || b?.notes}`);
   }
   lines.push(`----------------------------------------`);
-  lines.push(`Free shipping or Dallas studio pickup · Ships in 3–5 business days`);
+  lines.push(
+    makeTimeLabel || `Free shipping or Dallas studio pickup · Ships in 3–5 business days`
+  );
   lines.push(`Quote Reference Link: ${shareUrl}`);
 
   return lines.join('\n');
 }
+

@@ -98,6 +98,7 @@ import {
   OrderPaymentSummary,
   RecordPaymentModal,
   SendBalanceLinkModal,
+  EditOrderModal,
   getAdminAuthHeaders,
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
@@ -287,6 +288,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
+  const [editOrderModalTarget, setEditOrderModalTarget] = useState<any | null>(null);
   const [manualOrderForm, setManualOrderForm] = useState<{
     customerName: string;
     customerEmail: string;
@@ -2638,26 +2640,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
-              {/* Order Status Dashboard Analytics */}
-              <div className="mb-6">
-                <OrderStatusDashboard
-                  orders={orders}
-                  onOrderPaymentUpdated={(updated) => {
-                    if (updated && updated.id) {
-                      const normalizedUpdated = applyOrderPaymentFields(updated);
-                      setOrders((prev) =>
-                        prev.map((o) =>
-                          o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
-                            ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
-                            : o
-                        )
-                      );
-                      fetchStudioState();
-                    }
-                  }}
-                />
-              </div>
-
               {/* Order Filtering & Search Controls */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2869,11 +2851,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenEditOrderModal(o)}
+                                    data-testid="owed-row-edit-order-btn"
+                                    onClick={() => setEditOrderModalTarget(o)}
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-xl transition-colors cursor-pointer border border-stone-200"
                                   >
                                     <Edit3 size={12} />
-                                    <span>Edit</span>
+                                    <span>Edit order</span>
                                   </button>
                                 </div>
                               </td>
@@ -2971,6 +2954,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                                         onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
                                         onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                                        onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
                                       />
                                     </div>
                                   );
@@ -3062,12 +3046,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenEditOrderModal(o)}
+                                    onClick={() => setEditOrderModalTarget(o)}
                                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-xl transition-colors cursor-pointer border border-stone-200 hover:border-[#008080] shadow-2xs"
-                                    title="Edit Order Details in Firestore"
+                                    title="Edit Order Details & Adjust Final Price"
                                   >
                                     <Edit3 size={13} />
-                                    <span>Edit</span>
+                                    <span>Edit order</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditOrderModal(o)}
+                                    className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-mono font-medium text-stone-600 bg-white hover:bg-stone-100 rounded-xl transition-colors cursor-pointer border border-stone-200 shadow-2xs"
+                                    title="View Order Detail & Status"
+                                  >
+                                    <span>Detail</span>
                                   </button>
                                   <button
                                     type="button"
@@ -4584,6 +4576,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                       onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
                       onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                      onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
                     />
                   </div>
                 );
@@ -5095,6 +5088,38 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       <PrintableOrderInvoiceModal
         order={printInvoiceOrder}
         onClose={() => setPrintInvoiceOrder(null)}
+      />
+
+      {/* Full Edit Order & Adjust Final Price Modal */}
+      <EditOrderModal
+        order={editOrderModalTarget}
+        onClose={() => setEditOrderModalTarget(null)}
+        onOrderUpdated={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
+                  ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
+                  : o
+              )
+            );
+            setEditingOrder((prev: any) =>
+              prev &&
+              String(prev.id || prev.orderId) === String(normalizedUpdated.id)
+                ? applyOrderPaymentFields({ ...prev, ...normalizedUpdated })
+                : prev
+            );
+            fetchStudioState();
+            showToast(
+              `✅ Order #${String(normalizedUpdated.id).slice(-6)} updated · Final price: $${Number(
+                normalizedUpdated.total || 0
+              ).toFixed(2)} · Balance due: $${Number(
+                normalizedUpdated.balanceDue || 0
+              ).toFixed(2)}`
+            );
+          }
+        }}
       />
     </div>
   );

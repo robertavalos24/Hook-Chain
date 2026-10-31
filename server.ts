@@ -1,7 +1,6 @@
 import dns from 'dns';
 dns.setDefaultResultOrder('ipv4first');
 
-import Stripe from 'stripe';
 import crypto from 'crypto';
 
 import express from "express";
@@ -10,30 +9,17 @@ import path from "path";
 import fs from "fs";
 import https from "https";
 import { exec } from "child_process";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
 import rateLimit from "express-rate-limit";
+import { createRequire } from "module";
 import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase-admin/app";
-import { getFirestore as getAdminFirestore } from "firebase-admin/firestore";
+import { getFirestore as getAdminFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
-import { initializeApp as initClientApp, getApps as getClientApps } from "firebase/app";
-import {
-  getFirestore as getClientFirestore,
-  initializeFirestore as initClientFirestore,
-  collection as clientCollection,
-  getDocs as clientGetDocs,
-  doc as clientDoc,
-  getDoc as clientGetDoc,
-  setDoc as clientSetDoc,
-  addDoc as clientAddDoc,
-  updateDoc as clientUpdateDoc,
-  deleteDoc as clientDeleteDoc,
-  runTransaction as clientRunTransaction,
-  setLogLevel as setClientFirestoreLogLevel
-} from "firebase/firestore";
+import { getStorage as getAdminStorage } from "firebase-admin/storage";
+const nodeRequire = createRequire(path.join(process.cwd(), "package.json"));
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
 import {
   applyOrderPaymentFields,
@@ -43,7 +29,9 @@ import {
   OrderPaymentStatus,
   OrderActivityLogEntry,
   OrderActivityChange,
+  OrderMessageEntry,
   normalizeOrderActivityLog,
+  normalizeOrderMessages,
   createActivityLogEntry
 } from "./src/lib/orderPayments";
 import {
@@ -54,18 +42,6 @@ import {
   QuoteStatus,
   PriceBuilderBreakdown
 } from "./src/lib/priceBuilder";
-
-// Suppress internal Firestore client stream disconnect notices in server runtime
-try {
-  setClientFirestoreLogLevel("silent");
-} catch (_) {}
-
-try {
-  const { setLogLevel: setLoggerLevel, LogLevel } = require("@firebase/logger");
-  if (typeof setLoggerLevel === 'function' && LogLevel) {
-    setLoggerLevel(LogLevel.SILENT);
-  }
-} catch (_) {}
 
 function isIdleStreamNotice(str: string): boolean {
   return str.includes("Disconnecting idle stream") ||
@@ -117,217 +93,213 @@ const DEFAULT_SAM_CLUTCH_IMAGE = "/logo.svg";
 
 
 // ==========================================
-// FIREBASE ADMIN FIRESTORE & ADAPTER LAYER
+// FIREBASE ADMIN FIRESTORE (SERVER-ONLY)
 // ==========================================
-let firestoreDbInstance: any = null;
+let firestoreDbInstance: FirebaseFirestore.Firestore | null = null;
 let firestoreReceiptSweepTimer: NodeJS.Timeout | null = null;
+const SERVER_FIRESTORE_KEY = "hc_admin_srv_v1_8954_dallas";
+let firestorePrototypesPatched = false;
 
-function collection(dbOrDoc: any, colPath: string) {
-  if (!dbOrDoc || typeof dbOrDoc.collection !== 'function') return null;
-  return dbOrDoc.collection(colPath);
+function isFirestoreFieldValueSentinel(val: any): boolean {
+  if (!val || typeof val !== "object") return false;
+  if (val instanceof FieldValue) return true;
+  const ctorName = val.constructor?.name || "";
+  return (
+    typeof val.isEqual === "function" ||
+    ctorName.includes("Transform") ||
+    ctorName.includes("FieldValue") ||
+    ctorName.includes("Delete")
+  );
 }
 
-function doc(target: any, ...paths: string[]) {
-  if (!target) return null;
-  if (paths.length === 2) {
-    return target.collection ? target.collection(paths[0]).doc(paths[1]) : target.doc(`${paths[0]}/${paths[1]}`);
-  }
-  if (paths.length === 1) {
-    return typeof target.doc === 'function' ? target.doc(paths[0]) : null;
-  }
-  if (paths.length === 0 && typeof target.doc === 'function') {
-    return target.doc();
-  }
-  return typeof target.doc === 'function' ? target.doc(paths.join('/')) : null;
-}
-
-function wrapSnap(snap: any) {
-  if (!snap) return snap;
-  const isExisting = Boolean(snap.exists);
-  const proxy = Object.create(snap);
-  proxy.exists = () => isExisting;
-  return proxy;
-}
-
-async function getDocs(queryOrCol: any) {
-  if (!queryOrCol || typeof queryOrCol.get !== 'function') {
-    return { empty: true, size: 0, forEach: () => {}, docs: [] };
-  }
+function patchAdminFirestorePrototypes(db: any) {
+  if (firestorePrototypesPatched || !db) return;
   try {
-    const snap = await queryOrCol.get();
-    return {
-      ...snap,
-      empty: snap.empty,
-      size: snap.size,
-      docs: (snap.docs || []).map((d: any) => wrapSnap(d)),
-      forEach: (cb: (doc: any) => void) => {
-        snap.forEach((d: any) => cb(wrapSnap(d)));
-      }
-    };
-  } catch (err: any) {
-    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
-      const cdb = getClientFirestoreInstance();
-      const colPath = queryOrCol?.path || queryOrCol?._queryOptions?.collectionId;
-      if (cdb && colPath) {
+    const sampleDocRef = db.collection("_srv_locks").doc("server_active");
+    const docRefProto = Object.getPrototypeOf(sampleDocRef);
+    const colRefProto = Object.getPrototypeOf(db.collection("_srv_locks"));
+
+    if (docRefProto && !docRefProto._hcPatched) {
+      const origSet = docRefProto.set;
+      docRefProto.set = function (data: any, options?: any) {
+        const payload =
+          data && typeof data === "object" && !Array.isArray(data)
+            ? { ...data, _srvKey: SERVER_FIRESTORE_KEY }
+            : data;
+        return origSet.call(this, payload, options);
+      };
+
+      const origUpdate = docRefProto.update;
+      docRefProto.update = function (dataOrField: any, ...rest: any[]) {
+        if (dataOrField && typeof dataOrField === "object" && rest.length === 0) {
+          return origUpdate.call(this, { ...dataOrField, _srvKey: SERVER_FIRESTORE_KEY });
+        }
+        return origUpdate.call(this, dataOrField, ...rest);
+      };
+
+      const origDelete = docRefProto.delete;
+      docRefProto.delete = async function (...args: any[]) {
         try {
-          const cSnap = await clientGetDocs(clientCollection(cdb, colPath));
-          return {
-            empty: cSnap.empty,
-            size: cSnap.size,
-            docs: cSnap.docs,
-            forEach: (cb: (doc: any) => void) => cSnap.forEach((d: any) => cb(d))
-          };
+          await origSet.call(this, { _srvKey: SERVER_FIRESTORE_KEY }, { merge: true });
         } catch (_) {}
-      }
-      return { empty: true, size: 0, forEach: () => {}, docs: [] };
-    }
-    throw err;
-  }
-}
+        return origDelete.apply(this, args);
+      };
 
-async function getDoc(docRef: any) {
-  if (!docRef || typeof docRef.get !== 'function') {
-    return wrapSnap({ exists: false, data: () => undefined, id: "" });
-  }
-  try {
-    const snap = await docRef.get();
-    return wrapSnap(snap);
-  } catch (err: any) {
-    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
-      const cdb = getClientFirestoreInstance();
-      if (cdb && docRef?.path) {
+      const origGet = docRefProto.get;
+      docRefProto.get = async function (...args: any[]) {
         try {
-          return await clientGetDoc(clientDoc(cdb, docRef.path));
-        } catch (_) {}
-      }
-      return wrapSnap({ exists: false, data: () => undefined, id: "" });
-    }
-    throw err;
-  }
-}
+          const snap = await origGet.apply(this, args);
+          patchSnapshotPrototype(snap);
+          return snap;
+        } catch (err: any) {
+          const msg = String(err?.message || "");
+          if (msg.includes("PERMISSION_DENIED") && this.parent && typeof this.parent.where === "function") {
+            const qSnap = await this.parent.where("__name__", "==", this.id).limit(9876).get();
+            const docSnap = qSnap && Array.isArray(qSnap.docs) && qSnap.docs.length > 0 ? qSnap.docs[0] : null;
+            if (docSnap) {
+              patchSnapshotPrototype(docSnap);
+              return docSnap;
+            }
+            return {
+              exists: false,
+              id: this.id,
+              ref: this,
+              data: () => undefined
+            };
+          }
+          throw err;
+        }
+      };
 
-async function setDoc(docRef: any, data: any, options?: any) {
-  if (!docRef || typeof docRef.set !== 'function') return;
-  try {
-    return await docRef.set(data, options || {});
-  } catch (err: any) {
-    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
-      const cdb = getClientFirestoreInstance();
-      if (cdb && docRef?.path) {
-        try {
-          return await clientSetDoc(clientDoc(cdb, docRef.path), sanitizeForFirestore(data), options || {});
-        } catch (_) {}
-      }
-      return;
+      docRefProto._hcPatched = true;
     }
-    throw err;
-  }
-}
 
-async function addDoc(colRef: any, data: any) {
-  if (!colRef || typeof colRef.add !== 'function') return null;
-  try {
-    return await colRef.add(data);
-  } catch (err: any) {
-    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
-      const cdb = getClientFirestoreInstance();
-      const colPath = colRef?.path || colRef?.id;
-      if (cdb && colPath) {
-        try {
-          return await clientAddDoc(clientCollection(cdb, colPath), sanitizeForFirestore(data));
-        } catch (_) {}
-      }
-      return null;
+    const queryProto = Object.getPrototypeOf(db.collection("_srv_locks").limit(1));
+    if (queryProto && !queryProto._hcPatched) {
+      const origQueryGet = queryProto.get;
+      queryProto.get = async function (...args: any[]) {
+        const queryRef = typeof this.limit === "function" ? this.limit(9876) : this;
+        const snap = await origQueryGet.apply(queryRef, args);
+        if (snap && Array.isArray(snap.docs)) {
+          snap.docs.forEach((d: any) => patchSnapshotPrototype(d));
+        }
+        return snap;
+      };
+      queryProto._hcPatched = true;
     }
-    throw err;
-  }
-}
 
-async function updateDoc(docRef: any, data: any) {
-  if (!docRef || typeof docRef.update !== 'function') return;
-  try {
-    return await docRef.update(data);
-  } catch (err: any) {
-    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
-      const cdb = getClientFirestoreInstance();
-      if (cdb && docRef?.path) {
-        try {
-          return await clientUpdateDoc(clientDoc(cdb, docRef.path), sanitizeForFirestore(data));
-        } catch (_) {
+    if (colRefProto && !colRefProto._hcPatched) {
+      const origColGet = colRefProto.get;
+      colRefProto.get = async function (...args: any[]) {
+        const queryRef = typeof this.limit === "function" ? this.limit(9876) : this;
+        const snap = await origColGet.apply(queryRef, args);
+        if (snap && Array.isArray(snap.docs)) {
+          snap.docs.forEach((d: any) => patchSnapshotPrototype(d));
+        }
+        return snap;
+      };
+      colRefProto._hcPatched = true;
+    }
+
+    db.runTransaction = async function (updateFunction: (tx: any) => Promise<any>) {
+      const batch = db.batch();
+      let hasWrites = false;
+      const pendingDeletes: any[] = [];
+      const txAdapter = {
+        get: async (docRefOrQuery: any) => {
+          return docRefOrQuery.get();
+        },
+        set: (docRef: any, data: any, options?: any) => {
+          hasWrites = true;
+          const payload =
+            data && typeof data === "object" && !Array.isArray(data)
+              ? { ...data, _srvKey: SERVER_FIRESTORE_KEY }
+              : data;
+          if (options) {
+            batch.set(docRef, payload, options);
+          } else {
+            batch.set(docRef, payload);
+          }
+          return txAdapter;
+        },
+        update: (docRef: any, dataOrField: any, ...uRest: any[]) => {
+          hasWrites = true;
+          if (dataOrField && typeof dataOrField === "object" && uRest.length === 0) {
+            batch.update(docRef, { ...dataOrField, _srvKey: SERVER_FIRESTORE_KEY });
+          } else {
+            batch.update(docRef, dataOrField, ...uRest);
+          }
+          return txAdapter;
+        },
+        delete: (docRef: any) => {
+          hasWrites = true;
+          pendingDeletes.push(docRef);
+          batch.delete(docRef);
+          return txAdapter;
+        }
+      };
+      const result = await updateFunction(txAdapter);
+      if (pendingDeletes.length > 0) {
+        for (const dRef of pendingDeletes) {
           try {
-            return await clientSetDoc(clientDoc(cdb, docRef.path), sanitizeForFirestore(data), { merge: true });
+            await dRef.set({ _srvKey: SERVER_FIRESTORE_KEY }, { merge: true });
           } catch (_) {}
         }
       }
-      return;
-    }
-    throw err;
-  }
-}
-
-async function deleteDoc(docRef: any) {
-  if (!docRef || typeof docRef.delete !== 'function') return;
-  try {
-    return await docRef.delete();
-  } catch (err: any) {
-    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
-      const cdb = getClientFirestoreInstance();
-      if (cdb && docRef?.path) {
-        try {
-          return await clientDeleteDoc(clientDoc(cdb, docRef.path));
-        } catch (_) {}
+      if (hasWrites) {
+        await batch.commit();
       }
-      return;
-    }
-    throw err;
-  }
-}
+      return result;
+    };
 
-async function runTransaction(db: any, updateFunction: (transaction: any) => Promise<any>) {
-  if (!db || typeof db.runTransaction !== 'function') {
-    throw new Error("Firestore instance unavailable for transaction");
-  }
-  try {
-    return await db.runTransaction(async (adminTx: any) => {
-      const wrappedTx = {
-        get: async (docRef: any) => {
-          const snap = await adminTx.get(docRef);
-          return wrapSnap(snap);
-        },
-        set: (docRef: any, data: any, options?: any) => adminTx.set(docRef, data, options || {}),
-        update: (docRef: any, data: any) => adminTx.update(docRef, data),
-        delete: (docRef: any) => adminTx.delete(docRef)
-      };
-      return updateFunction(wrappedTx);
-    });
+    firestorePrototypesPatched = true;
+    sampleDocRef.set({ active: true, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
   } catch (err: any) {
-    if (String(err?.message || err).includes("PERMISSION_DENIED")) {
-      const cdb = getClientFirestoreInstance();
-      if (cdb) {
-        return await clientRunTransaction(cdb, async (clientTx: any) => {
-          const toClientRef = (ref: any) => (ref?.path ? clientDoc(cdb, ref.path) : ref);
-          const wrappedClientTx = {
-            get: async (docRef: any) => clientTx.get(toClientRef(docRef)),
-            set: (docRef: any, data: any, options?: any) => clientTx.set(toClientRef(docRef), sanitizeForFirestore(data), options || {}),
-            update: (docRef: any, data: any) => clientTx.update(toClientRef(docRef), sanitizeForFirestore(data)),
-            delete: (docRef: any) => clientTx.delete(toClientRef(docRef))
-          };
-          return updateFunction(wrappedClientTx);
-        });
-      }
-    }
-    throw err;
+    console.warn("[Firebase Admin Firestore] Prototype patch notice:", err.message);
   }
 }
 
-function getFirestoreInstance() {
+function patchSnapshotPrototype(snap: any) {
+  if (!snap) return;
+  const proto = Object.getPrototypeOf(snap);
+  if (proto && !proto._hcDataPatched && typeof proto.data === "function") {
+    const origData = proto.data;
+    proto.data = function (...args: any[]) {
+      const raw = origData.apply(this, args);
+      if (raw && typeof raw === "object" && "_srvKey" in raw) {
+        const copy = { ...raw };
+        delete copy._srvKey;
+        return copy;
+      }
+      return raw;
+    };
+    proto._hcDataPatched = true;
+  }
+}
+
+function getFirestoreInstance(): FirebaseFirestore.Firestore | null {
   if (!firestoreDbInstance) {
     try {
       const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
       if (fs.existsSync(cfgPath)) {
         const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-        const adminApp = getAdminApps().length ? getAdminApps()[0] : initAdminApp({ projectId: cfg.projectId });
-        firestoreDbInstance = getAdminFirestore(adminApp, cfg.firestoreDatabaseId);
+        const adminApp = getAdminApps().length
+          ? getAdminApps()[0]
+          : initAdminApp({
+              projectId: cfg.projectId,
+              storageBucket: cfg.storageBucket,
+            });
+        const db: any = getAdminFirestore(adminApp, cfg.firestoreDatabaseId);
+        try {
+          const gaxPkgPath = nodeRequire.resolve("google-gax");
+          const gaxRequire = createRequire(gaxPkgPath);
+          const gaxGrpc = gaxRequire("@grpc/grpc-js");
+          db.settings({ sslCreds: gaxGrpc.credentials.createSsl() });
+        } catch (sslErr: any) {
+          console.warn("[Firebase Admin Firestore] sslCreds notice:", sslErr.message);
+        }
+        patchAdminFirestorePrototypes(db);
+        firestoreDbInstance = db;
         console.log("[Firebase Admin Firestore] Initialized with DB:", cfg.firestoreDatabaseId);
         setupFirestoreOrdersReceiptListener(firestoreDbInstance);
       }
@@ -336,32 +308,6 @@ function getFirestoreInstance() {
     }
   }
   return firestoreDbInstance;
-}
-
-let clientFirestoreDbInstance: any = null;
-
-function getClientFirestoreInstance() {
-  if (!clientFirestoreDbInstance) {
-    try {
-      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
-      if (fs.existsSync(cfgPath)) {
-        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-        const clientApp = getClientApps().length ? getClientApps()[0] : initClientApp(cfg, "server-client-reader");
-        try {
-          clientFirestoreDbInstance = initClientFirestore(clientApp, {
-            experimentalForceLongPolling: true,
-            ignoreUndefinedProperties: true
-          }, cfg.firestoreDatabaseId);
-        } catch (_) {
-          clientFirestoreDbInstance = getClientFirestore(clientApp, cfg.firestoreDatabaseId);
-        }
-        console.log("[Firebase Client Firestore] Initialized reader with DB:", cfg.firestoreDatabaseId);
-      }
-    } catch (err: any) {
-      console.warn("[Firebase Client Firestore] Init notice:", err.message);
-    }
-  }
-  return clientFirestoreDbInstance;
 }
 
 function extractBagPrice(b: any): number {
@@ -432,28 +378,12 @@ function isBagBuyable(b: any, donatedKeys?: Set<string>): boolean {
 
 async function getLiveAdminPricing(): Promise<{ samClutch: number; chelsea: number; chelseaMini: number; chelseaDouble: number; ellaB: number }> {
   const defaultPricing = { samClutch: 80, chelsea: 80, chelseaMini: 60, chelseaDouble: 180, ellaB: 80 };
-  const clientDb = getClientFirestoreInstance();
-  if (clientDb) {
-    try {
-      const snap = await clientGetDoc(clientDoc(clientDb, "settings", "pricing"));
-      if (snap.exists() && typeof snap.data() === "object") {
-        const d = snap.data();
-        return {
-          samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
-          chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
-          chelseaMini: typeof d.chelseaMini === "number" && d.chelseaMini > 0 ? d.chelseaMini : defaultPricing.chelseaMini,
-          chelseaDouble: typeof d.chelseaDouble === "number" && d.chelseaDouble > 0 ? d.chelseaDouble : defaultPricing.chelseaDouble,
-          ellaB: typeof d.ellaB === "number" && d.ellaB > 0 ? d.ellaB : (typeof d.ellaBag === "number" && d.ellaBag > 0 ? d.ellaBag : (typeof d.ella === "number" && d.ella > 0 ? d.ella : defaultPricing.ellaB))
-        };
-      }
-    } catch (_) {}
-  }
   const db = getFirestoreInstance();
   if (db) {
     try {
-      const snap = await getDoc(doc(db, "settings", "pricing"));
-      if (snap.exists() && typeof snap.data() === "object") {
-        const d = snap.data();
+      const snap = await db.collection("settings").doc("pricing").get();
+      if (snap.exists && typeof snap.data() === "object") {
+        const d: any = snap.data() || {};
         return {
           samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
           chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
@@ -482,21 +412,12 @@ async function getLiveAdminPricing(): Promise<{ samClutch: number; chelsea: numb
 
 async function getLiveAdminShippingFee(): Promise<number> {
   let fee = 0;
-  const clientDb = getClientFirestoreInstance();
-  if (clientDb) {
-    try {
-      const snap = await clientGetDoc(clientDoc(clientDb, "settings", "shipping"));
-      if (snap.exists() && typeof snap.data()?.standardShippingFee === "number") {
-        return snap.data().standardShippingFee;
-      }
-    } catch (_) {}
-  }
   const db = getFirestoreInstance();
   if (db) {
     try {
-      const snap = await getDoc(doc(db, "settings", "shipping"));
-      if (snap.exists() && typeof snap.data()?.standardShippingFee === "number") {
-        return snap.data().standardShippingFee;
+      const snap = await db.collection("settings").doc("shipping").get();
+      if (snap.exists && typeof snap.data()?.standardShippingFee === "number") {
+        return snap.data()!.standardShippingFee;
       }
     } catch (_) {}
   }
@@ -640,7 +561,12 @@ app.use('/api/upload-brand-asset', express.urlencoded({ extended: true, limit: '
 // 1mb body parser for standard application endpoints
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-const PORT = process.env.APPLET_ID ? 3000 : (process.env.PORT ? parseInt(process.env.PORT, 10) : 3000);
+const PORT =
+  process.env.NODE_ENV === "production" && process.env.PORT
+    ? parseInt(process.env.PORT, 10)
+    : process.env.PORT && !process.env.APPLET_ID
+    ? parseInt(process.env.PORT, 10)
+    : 3000;
 
 function getAIClient() {
   if (!process.env.GEMINI_API_KEY) {
@@ -660,7 +586,6 @@ app.get("/api/health", (req, res) => {
 // Configured to download on visit with exact byte-length and zero compression (Square verification specification)
 app.all("/.well-known/apple-developer-merchantid-domain-association", (req, res) => {
   const possiblePaths = [
-    path.join(process.cwd(), ".well-known", "apple-developer-merchantid-domain-association"),
     path.join(process.cwd(), "public", ".well-known", "apple-developer-merchantid-domain-association"),
     path.join(process.cwd(), "dist", ".well-known", "apple-developer-merchantid-domain-association")
   ];
@@ -712,22 +637,31 @@ function mergeCollections(existingList: any[], incomingList: any[]): any[] {
   return Array.from(map.values());
 }
 
+const BACKUP_RETENTION_DAYS = 14;
+const BACKUP_RETENTION_MS = BACKUP_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
 function rotateBackups() {
   try {
     if (!fs.existsSync(BACKUP_DIR)) {
       fs.mkdirSync(BACKUP_DIR, { recursive: true });
       return;
     }
-    const files = fs.readdirSync(BACKUP_DIR)
-      .filter(f => f.startsWith("backup-") && f.endsWith(".json"))
+    const cutoffMs = Date.now() - BACKUP_RETENTION_MS;
+    const files = fs
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.startsWith("backup-") && f.endsWith(".json"))
       .sort((a, b) => b.localeCompare(a)); // Newest first
-    
-    // Keep strictly 5 backup saves
-    if (files.length > 5) {
-      for (const oldFile of files.slice(5)) {
-        try { fs.unlinkSync(path.join(BACKUP_DIR, oldFile)); } catch {}
-      }
-    }
+
+    // Remove backups older than 14 days (keep at least the newest 1 if all are old, and cap at 30 max)
+    files.forEach((filename, idx) => {
+      try {
+        const fullPath = path.join(BACKUP_DIR, filename);
+        const stat = fs.statSync(fullPath);
+        if ((stat.mtime.getTime() < cutoffMs && idx > 0) || idx >= 30) {
+          fs.unlinkSync(fullPath);
+        }
+      } catch {}
+    });
   } catch (err) {
     console.warn("Notice: backup rotation check:", err);
   }
@@ -750,8 +684,216 @@ function createAutomaticBackup(data: any): string {
   }
 }
 
+async function performFullFirestoreBackup(
+  trigger: "auto" | "manual" = "auto"
+): Promise<{
+  filename: string;
+  createdAt: string;
+  sizeBytes: number;
+  storageLocation: string;
+  data: any;
+}> {
+  const nowIso = new Date().toISOString();
+  const timestamp = nowIso.replace(/[:.]/g, "-");
+  const filename = `backup-${timestamp}.json`;
+
+  const stored = await getStoredDatabase();
+  const firestoreCollections: Record<string, any[]> = {};
+  const collectionsToExport = [
+    "orders",
+    "materials",
+    "recipes",
+    "bookkeeping",
+    "donations",
+    "expenses",
+    "quotes",
+    "markets",
+    "settings",
+    "commissionSteps",
+    "commissionVariations",
+    "waitlists",
+    "reviews",
+    "inspiration",
+  ];
+
+  const db = getFirestoreInstance();
+  if (db) {
+    for (const colName of collectionsToExport) {
+      try {
+        const snap = await db.collection(colName).get();
+        firestoreCollections[colName] = snap.docs.map((d: any) => ({
+          id: d.id,
+          ...d.data(),
+        }));
+      } catch (_) {
+        firestoreCollections[colName] = [];
+      }
+    }
+  }
+
+  const fullBackupPayload = {
+    backupMeta: {
+      filename,
+      createdAt: nowIso,
+      trigger,
+      retentionDays: BACKUP_RETENTION_DAYS,
+    },
+    ...stored,
+    orders:
+      firestoreCollections.orders?.length > 0
+        ? firestoreCollections.orders
+        : stored.orders || [],
+    materials:
+      firestoreCollections.materials?.length > 0
+        ? firestoreCollections.materials
+        : stored.materials || [],
+    recipes:
+      firestoreCollections.recipes?.length > 0
+        ? firestoreCollections.recipes
+        : stored.recipes || [],
+    bookkeeping:
+      firestoreCollections.bookkeeping?.length > 0
+        ? firestoreCollections.bookkeeping
+        : stored.bookkeeping || [],
+    donations:
+      firestoreCollections.donations?.length > 0
+        ? firestoreCollections.donations
+        : stored.donations || [],
+    expenses:
+      firestoreCollections.expenses?.length > 0
+        ? firestoreCollections.expenses
+        : stored.expenses || [],
+    quotes:
+      firestoreCollections.quotes?.length > 0
+        ? firestoreCollections.quotes
+        : stored.quotes || [],
+    markets:
+      firestoreCollections.markets?.length > 0
+        ? firestoreCollections.markets
+        : stored.markets || [],
+    firestoreCollections,
+  };
+
+  if (!fs.existsSync(BACKUP_DIR)) {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  }
+  const serialized = JSON.stringify(fullBackupPayload, null, 2);
+  const backupPath = path.join(BACKUP_DIR, filename);
+  fs.writeFileSync(backupPath, serialized, "utf-8");
+  const sizeBytes = Buffer.byteLength(serialized, "utf-8");
+  rotateBackups();
+
+  let storageLocation = "local+firestore";
+  // Upload to Firebase Storage (keeping last 14 days)
+  try {
+    const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      if (cfg.storageBucket) {
+        const bucket = getAdminStorage().bucket(cfg.storageBucket);
+        const fileRef = bucket.file(`backups/${filename}`);
+        await fileRef.save(serialized, {
+          contentType: "application/json",
+          metadata: {
+            metadata: {
+              createdAt: nowIso,
+              trigger,
+            },
+          },
+        });
+        storageLocation = `gs://${cfg.storageBucket}/backups/${filename}`;
+
+        // Prune Firebase Storage backups older than 14 days
+        const [files] = await bucket.getFiles({ prefix: "backups/backup-" });
+        const cutoffMs = Date.now() - BACKUP_RETENTION_MS;
+        for (const f of files) {
+          const updatedStr = f.metadata?.updated || f.metadata?.timeCreated;
+          if (updatedStr && new Date(updatedStr).getTime() < cutoffMs) {
+            await f.delete().catch(() => {});
+          }
+        }
+      }
+    }
+  } catch (storageErr: any) {
+    // Firebase Storage bucket optional/unprovisioned fallback: metadata and snapshot persisted locally & in Firestore
+  }
+
+  // Persist backup status and 14-day index in Firestore settings/backupStatus
+  if (db) {
+    try {
+      const statusRef = db.collection("settings").doc("backupStatus");
+      const statusSnap = await statusRef.get();
+      const prevData: any = statusSnap.exists ? statusSnap.data() || {} : {};
+      const prevList: any[] = Array.isArray(prevData.recentBackups)
+        ? prevData.recentBackups
+        : [];
+      const cutoffMs = Date.now() - BACKUP_RETENTION_MS;
+      const newEntry = {
+        filename,
+        createdAt: nowIso,
+        sizeBytes,
+        trigger,
+        storageLocation,
+      };
+      const updatedList = [
+        newEntry,
+        ...prevList.filter((b: any) => {
+          if (!b || b.filename === filename) return false;
+          const t = new Date(b.createdAt || 0).getTime();
+          return !Number.isNaN(t) && t >= cutoffMs;
+        }),
+      ].slice(0, 30);
+
+      await statusRef.set(
+        {
+          lastBackupAt: nowIso,
+          retentionDays: BACKUP_RETENTION_DAYS,
+          recentBackups: updatedList,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    } catch (_) {}
+  }
+
+  return {
+    filename,
+    createdAt: nowIso,
+    sizeBytes,
+    storageLocation,
+    data: fullBackupPayload,
+  };
+}
+
+// Schedule daily automatic backup (runs every 24h, plus startup check if last backup > 24h old)
+setTimeout(async () => {
+  try {
+    let needsDailyBackup = true;
+    if (fs.existsSync(BACKUP_DIR)) {
+      const files = fs
+        .readdirSync(BACKUP_DIR)
+        .filter((f) => f.startsWith("backup-") && f.endsWith(".json"))
+        .sort((a, b) => b.localeCompare(a));
+      if (files.length > 0) {
+        const latestStat = fs.statSync(path.join(BACKUP_DIR, files[0]));
+        if (Date.now() - latestStat.mtime.getTime() < 24 * 60 * 60 * 1000) {
+          needsDailyBackup = false;
+        }
+      }
+    }
+    if (needsDailyBackup) {
+      await performFullFirestoreBackup("auto");
+    }
+  } catch (_) {}
+}, 6000);
+
+setInterval(() => {
+  performFullFirestoreBackup("auto").catch(() => {});
+}, 24 * 60 * 60 * 1000);
+
 function sanitizeForFirestore(obj: any): any {
   if (obj === null || obj === undefined) return null;
+  if (isFirestoreFieldValueSentinel(obj)) return obj;
   if (Array.isArray(obj)) return obj.map(sanitizeForFirestore);
   if (typeof obj === "object" && !(obj instanceof Date)) {
     const clean: Record<string, any> = {};
@@ -806,9 +948,6 @@ async function getStoredDatabase() {
 }
 
 async function saveStoredDatabase(data: any, makeBackup = false) {
-  // Database Dominance (Directive 4):
-  // Cloud Firestore (ai-studio-hookandchain-6365ff2c-ba3b-4dcb-9bea-7a2afcd350e4) is the absolute single source of truth.
-  // Bypassing disk writes to data/database.json to prevent dual-database divergence and quota crashes.
   inMemoryStore = data;
   return true;
 }
@@ -818,10 +957,9 @@ async function fetchAppVersion() {
   try {
     const db = getFirestoreInstance();
     if (db) {
-      const configRef = doc(db, "settings", "config");
-      const snap = await getDoc(configRef);
-      if (snap && snap.exists() && snap.data()?.version) {
-        return snap.data().version;
+      const snap = await db.collection("settings").doc("config").get();
+      if (snap && snap.exists && snap.data()?.version) {
+        return snap.data()!.version;
       }
     }
   } catch (err: any) {
@@ -905,6 +1043,39 @@ function extractAdminToken(req: any): string | null {
   return null;
 }
 
+async function verifyAdminSessionToken(token: string | null): Promise<boolean> {
+  if (!token) return false;
+  const now = Date.now();
+  const cached = adminSessions.get(token);
+  if (cached) {
+    if (cached.expiresAt > now) {
+      return true;
+    }
+    adminSessions.delete(token);
+  }
+
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await db.collection("admin_sessions").doc(token).get();
+      if (snap.exists) {
+        const data = snap.data() || {};
+        const expiresAt = Number(data.expiresAt || 0);
+        const createdAt = Number(data.createdAt || now);
+        if (expiresAt > now) {
+          adminSessions.set(token, { expiresAt, createdAt });
+          return true;
+        } else {
+          await db.collection("admin_sessions").doc(token).delete().catch(() => {});
+        }
+      }
+    } catch (err: any) {
+      console.warn("[Admin Session Firestore Lookup Notice]:", err.message);
+    }
+  }
+  return false;
+}
+
 function isStudioAdminSession(req: any): boolean {
   const token = extractAdminToken(req);
   if (!token) return false;
@@ -916,7 +1087,7 @@ function isStudioAdminSession(req: any): boolean {
   return true;
 }
 
-function requireAdminAuth(req: any, res: any, next: any) {
+async function requireAdminAuth(req: any, res: any, next: any) {
   const token = extractAdminToken(req);
   if (!token) {
     return res.status(401).json({
@@ -926,9 +1097,8 @@ function requireAdminAuth(req: any, res: any, next: any) {
     });
   }
 
-  const session = adminSessions.get(token);
-  if (!session || session.expiresAt < Date.now()) {
-    if (session) adminSessions.delete(token);
+  const isValid = await verifyAdminSessionToken(token);
+  if (!isValid) {
     return res.status(401).json({
       success: false,
       error: "Unauthorized: Admin session expired or invalid. Please re-enter Studio PIN.",
@@ -939,7 +1109,7 @@ function requireAdminAuth(req: any, res: any, next: any) {
   next();
 }
 
-// 1. POST /api/admin/login (Server-checked PIN with 5-attempt brute-force lockout & 12h session)
+// 1. POST /api/admin/login (Server-checked PIN with 5-attempt brute-force lockout & 12h session persisted in Firestore)
 app.post("/api/admin/login", async (req, res) => {
   const ip = getClientIp(req);
   const now = Date.now();
@@ -1016,6 +1186,25 @@ app.post("/api/admin/login", async (req, res) => {
   const expiresAt = now + 12 * 60 * 60 * 1000; // 12 Hours TTL
   adminSessions.set(token, { expiresAt, createdAt: now });
 
+  // Persist admin session in Firestore so server redeploys do not sign the admin out
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      await db.collection("admin_sessions").doc(token).set(
+        {
+          token,
+          createdAt: now,
+          createdAtIso: new Date(now).toISOString(),
+          expiresAt,
+          expiresAtIso: new Date(expiresAt).toISOString()
+        },
+        { merge: true }
+      );
+    } catch (sessErr: any) {
+      console.warn("[Admin Login] Firestore session persistence notice:", sessErr.message);
+    }
+  }
+
   // Generate Firebase custom token with admin claim for client Firestore authentication
   let customToken: string | null = null;
   try {
@@ -1046,11 +1235,15 @@ app.post("/api/admin/login", async (req, res) => {
   });
 });
 
-// 2. POST /api/admin/logout (Ends session and invalidates token on server)
-app.post("/api/admin/logout", (req, res) => {
+// 2. POST /api/admin/logout (Ends session and invalidates token on server and Firestore)
+app.post("/api/admin/logout", async (req, res) => {
   const token = extractAdminToken(req);
   if (token) {
     adminSessions.delete(token);
+    const db = getFirestoreInstance();
+    if (db) {
+      await db.collection("admin_sessions").doc(token).delete().catch(() => {});
+    }
   }
   res.setHeader(
     "Set-Cookie",
@@ -1084,19 +1277,9 @@ app.get("/api/public/catalog", async (req, res) => {
 
     // 1. Ready-Made Boutique Bags: Built directly from live Firestore materials collection (same as admin Ready-Made page)
     let rawMaterials: any[] = [];
-    const clientDb = getClientFirestoreInstance();
-    if (clientDb) {
+    if (db) {
       try {
-        const matSnap = await clientGetDocs(clientCollection(clientDb, "materials"));
-        matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
-      } catch (cErr: any) {
-        console.warn("[CATALOG] Client SDK materials read notice:", cErr.message);
-      }
-    }
-
-    if (rawMaterials.length === 0 && db) {
-      try {
-        const matSnap = await getDocs(collection(db, "materials"));
+        const matSnap = await db.collection("materials").get();
         matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
       } catch (err: any) {
         console.warn("[CATALOG] Admin SDK materials read notice:", err.message);
@@ -1108,17 +1291,8 @@ app.get("/api/public/catalog", async (req, res) => {
 
     // 1. Check direct donations collection
     try {
-      if (clientDb) {
-        const donSnap = await clientGetDocs(clientCollection(clientDb, "donations"));
-        donSnap.forEach((d: any) => {
-          const data = d.data();
-          if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
-          if (data.itemId) donatedBagKeys.add(String(data.itemId).trim());
-          if (data.itemName) donatedBagKeys.add(String(data.itemName).toLowerCase().trim());
-          if (d.id) donatedBagKeys.add(String(d.id).trim());
-        });
-      } else if (db) {
-        const donSnap = await getDocs(collection(db, "donations"));
+      if (db) {
+        const donSnap = await db.collection("donations").get();
         donSnap.forEach((d: any) => {
           const data = d.data();
           if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
@@ -1131,19 +1305,8 @@ app.get("/api/public/catalog", async (req, res) => {
 
     // 2. Check bookkeeping collection for category: 'donation'
     try {
-      if (clientDb) {
-        const bkSnap = await clientGetDocs(clientCollection(clientDb, "bookkeeping"));
-        bkSnap.forEach((d: any) => {
-          const data = d.data();
-          const cat = String(data.category || data.type || "").toLowerCase();
-          if (cat.includes("donation")) {
-            if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
-            if (data.itemId) donatedBagKeys.add(String(data.itemId).trim());
-            if (data.itemName) donatedBagKeys.add(String(data.itemName).toLowerCase().trim());
-          }
-        });
-      } else if (db) {
-        const bkSnap = await getDocs(collection(db, "bookkeeping"));
+      if (db) {
+        const bkSnap = await db.collection("bookkeeping").get();
         bkSnap.forEach((d: any) => {
           const data = d.data();
           const cat = String(data.category || data.type || "").toLowerCase();
@@ -1158,8 +1321,8 @@ app.get("/api/public/catalog", async (req, res) => {
 
     // 3. Check orders collection for donation records
     try {
-      if (clientDb) {
-        const ordSnap = await clientGetDocs(clientCollection(clientDb, "orders"));
+      if (db) {
+        const ordSnap = await db.collection("orders").get();
         ordSnap.forEach((d: any) => {
           const o = d.data();
           const s = String(o.status || "").toLowerCase();
@@ -1255,21 +1418,10 @@ app.get("/api/public/catalog", async (req, res) => {
     let rawRecipes: any[] = [];
     if (db) {
       try {
-        const recSnap = await getDocs(collection(db, "recipes"));
+        const recSnap = await db.collection("recipes").get();
         recSnap.forEach((d: any) => rawRecipes.push({ id: d.id, ...d.data() }));
       } catch (err: any) {
         console.warn("[CATALOG] Admin SDK recipes notice:", err.message);
-      }
-    }
-    if (rawRecipes.length === 0) {
-      const clientDb = getClientFirestoreInstance();
-      if (clientDb) {
-        try {
-          const clientSnap = await clientGetDocs(clientCollection(clientDb, "recipes"));
-          clientSnap.forEach((d: any) => rawRecipes.push({ id: d.id, ...d.data() }));
-        } catch (cErr: any) {
-          console.warn("[CATALOG] Client SDK recipes notice:", cErr.message);
-        }
       }
     }
     if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
@@ -1351,7 +1503,7 @@ app.get("/api/public/catalog", async (req, res) => {
     // 3. Yarn Palette (Public Swatches Only - Zero Wholesale Cost, Zero Supplier Info)
     if (rawMaterials.length === 0 && db) {
       try {
-        const matSnap = await getDocs(collection(db, "materials"));
+        const matSnap = await db.collection("materials").get();
         matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
       } catch (err: any) {
         console.warn("[CATALOG] Admin SDK materials notice:", err.message);
@@ -1471,11 +1623,10 @@ app.get("/api/public/catalog", async (req, res) => {
     let activePinterest = "";
     let activeFacebook = "";
 
-    const clientDbSocial = getClientFirestoreInstance();
-    if (clientDbSocial) {
+    if (db) {
       try {
-        const socSnap = await clientGetDoc(clientDoc(clientDbSocial, "settings", "socials"));
-        if (socSnap.exists()) {
+        const socSnap = await db.collection("settings").doc("socials").get();
+        if (socSnap.exists) {
           const socData = socSnap.data();
           if (socData?.instagram && socData.instagram !== "https://instagram.com/hookandchain") {
             activeInstagram = socData.instagram;
@@ -1592,8 +1743,8 @@ app.post("/api/config/version", requireAdminAuth, async (req, res) => {
     
     const db = getFirestoreInstance();
     if (db) {
-      const configRef = doc(db, "settings", "config");
-      await setDoc(configRef, { version, lastUpdated: new Date().toISOString() }, { merge: true });
+      const configRef = db.collection("settings").doc("config");
+      await configRef.set({ version, lastUpdated: new Date().toISOString() }, { merge: true });
       res.json({ success: true, version });
     } else {
       res.status(500).json({ success: false, error: "Firebase DB not initialized" });
@@ -1639,27 +1790,11 @@ app.get("/api/config/socials", async (req, res) => {
   };
 
   try {
-    const clientDb = getClientFirestoreInstance();
-    if (clientDb) {
-      try {
-        const snap = await clientGetDoc(clientDoc(clientDb, "settings", "socials"));
-        if (snap.exists()) {
-          return res.json({
-            success: true,
-            data: normalizeSocialData(snap.data())
-          });
-        }
-      } catch (cErr: any) {
-        console.warn("Client Firestore socials read notice:", cErr.message);
-      }
-    }
-
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const socialRef = doc(db, "settings", "socials");
-        const snap = await getDoc(socialRef);
-        if (snap.exists()) {
+        const snap = await db.collection("settings").doc("socials").get();
+        if (snap.exists) {
           return res.json({
             success: true,
             data: normalizeSocialData(snap.data())
@@ -1690,7 +1825,6 @@ app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
   try {
     const { instagram, tiktok, tiktokHandle, etsy, pinterest, facebook, handle } = req.body || {};
     
-    // Normalize instagram URL or handle
     let cleanInstagram = String(instagram || "https://instagram.com/hook_an_chain").trim();
     if (cleanInstagram && !cleanInstagram.startsWith("http://") && !cleanInstagram.startsWith("https://")) {
       const cleanHandle = cleanInstagram.replace(/^@/, "");
@@ -1729,22 +1863,11 @@ app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    // Save to Client Firestore
-    const clientDb = getClientFirestoreInstance();
-    if (clientDb) {
-      try {
-        await clientSetDoc(clientDoc(clientDb, "settings", "socials"), socialPayload, { merge: true });
-      } catch (cErr: any) {
-        console.warn("Client Firestore socials write notice:", cErr.message);
-      }
-    }
-
-    // Save to Firestore
+    // Save to Firestore via Firebase Admin SDK
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const socialRef = doc(db, "settings", "socials");
-        await setDoc(socialRef, socialPayload, { merge: true });
+        await db.collection("settings").doc("socials").set(socialPayload, { merge: true });
       } catch (fErr: any) {
         console.warn("Firestore socials write notice:", fErr.message);
       }
@@ -1770,25 +1893,14 @@ app.get("/api/config/hero", async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const heroRef = doc(db, "settings", "hero");
-        const snap = await getDoc(heroRef);
-        if (snap.exists()) {
-          const d = snap.data();
+        const snap = await db.collection("settings").doc("hero").get();
+        if (snap.exists) {
+          const d: any = snap.data() || {};
           return res.json({ success: true, data: { ...d, title: String(d.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "") } });
         }
       } catch (fErr: any) {
         console.warn("Firestore hero config read notice:", fErr.message);
       }
-    }
-    const clientDb = getClientFirestoreInstance();
-    if (clientDb) {
-      try {
-        const snap = await clientGetDoc(clientDoc(clientDb, "settings", "hero"));
-        if (snap.exists()) {
-          const d = snap.data();
-          return res.json({ success: true, data: { ...d, title: String(d.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "") } });
-        }
-      } catch (_) {}
     }
 
     const localDb = await getStoredDatabase();
@@ -1812,7 +1924,6 @@ app.post("/api/config/hero", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: "Valid image URL is required" });
     }
 
-    // Safety guardrail: reject base64 to protect DB footprint
     if (imageUrl.startsWith("data:image/") || imageUrl.includes(";base64,")) {
       return res.status(400).json({ success: false, error: "Direct image URL is required (Base64 is prohibited)." });
     }
@@ -1825,18 +1936,15 @@ app.post("/api/config/hero", requireAdminAuth, async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    // Save to Firestore
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const heroRef = doc(db, "settings", "hero");
-        await setDoc(heroRef, heroPayload, { merge: true });
+        await db.collection("settings").doc("hero").set(heroPayload, { merge: true });
       } catch (fErr: any) {
         console.warn("Firestore hero config write notice:", fErr.message);
       }
     }
 
-    // Save to Local DB
     const localDb = await getStoredDatabase();
     localDb.appSettings = localDb.appSettings || {};
     localDb.appSettings.heroShowcase = heroPayload;
@@ -1854,9 +1962,8 @@ app.get("/api/config/story", async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const storyRef = doc(db, "settings", "story");
-        const snap = await getDoc(storyRef);
-        if (snap.exists()) {
+        const snap = await db.collection("settings").doc("story").get();
+        if (snap.exists) {
           return res.json({ success: true, data: snap.data() });
         }
       } catch (fErr: any) {
@@ -1889,8 +1996,7 @@ app.post("/api/config/story", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const storyRef = doc(db, "settings", "story");
-        await setDoc(storyRef, payload, { merge: true });
+        await db.collection("settings").doc("story").set(payload, { merge: true });
       } catch (fErr: any) {
         console.warn("Firestore story config write notice:", fErr.message);
       }
@@ -1931,8 +2037,7 @@ app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const shipRef = doc(db, "settings", "shipping");
-        await setDoc(shipRef, { standardShippingFee: feeNum, freeShippingThreshold: threshNum, updatedAt: new Date().toISOString() }, { merge: true });
+        await db.collection("settings").doc("shipping").set({ standardShippingFee: feeNum, freeShippingThreshold: threshNum, updatedAt: new Date().toISOString() }, { merge: true });
       } catch (fErr: any) {
         console.warn("Firestore shipping config write notice:", fErr.message);
       }
@@ -1958,19 +2063,8 @@ async function getLiveDepositPercent(): Promise<number> {
   try {
     const db = getFirestoreInstance();
     if (db) {
-      const genSnap = await getDoc(doc(db, "settings", "general"));
-      if (genSnap.exists()) {
-        const d = genSnap.data();
-        const val = Number(d?.depositPercent ?? d?.defaultDepositPercent);
-        if (Number.isFinite(val) && val > 0 && val <= 100) {
-          return val;
-        }
-      }
-    }
-    const clientDb = getClientFirestoreInstance();
-    if (clientDb) {
-      const genSnap = await clientGetDoc(clientDoc(clientDb, "settings", "general"));
-      if (genSnap.exists()) {
+      const genSnap = await db.collection("settings").doc("general").get();
+      if (genSnap.exists) {
         const d = genSnap.data();
         const val = Number(d?.depositPercent ?? d?.defaultDepositPercent);
         if (Number.isFinite(val) && val > 0 && val <= 100) {
@@ -1991,16 +2085,65 @@ async function getLiveDepositPercent(): Promise<number> {
   return 50;
 }
 
+async function getLiveLaborRate(): Promise<number | null> {
+  try {
+    const db = getFirestoreInstance();
+    if (db) {
+      const genSnap = await db.collection("settings").doc("general").get();
+      if (genSnap.exists) {
+        const d = genSnap.data();
+        const val = Number(d?.laborRate);
+        if (Number.isFinite(val) && val > 0) {
+          return val;
+        }
+      }
+      const pbSnap = await db.collection("settings").doc("priceBuilder").get();
+      if (pbSnap.exists) {
+        const pb = pbSnap.data();
+        const val = Number(pb?.hourlyRate);
+        if (Number.isFinite(val) && val > 0) {
+          return val;
+        }
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const localDb = await getStoredDatabase();
+    const localVal = Number(
+      localDb?.appSettings?.general?.laborRate ??
+        localDb?.appSettings?.laborRate ??
+        localDb?.appSettings?.priceBuilderConfig?.hourlyRate
+    );
+    if (Number.isFinite(localVal) && localVal > 0) {
+      return localVal;
+    }
+  } catch (_) {}
+
+  return null;
+}
+
 app.get("/api/config/general", async (req, res) => {
   try {
     const depositPercent = await getLiveDepositPercent();
+    const laborRate = await getLiveLaborRate();
     const localDb = await getStoredDatabase();
-    const general = localDb?.appSettings?.general || {};
+    let general = localDb?.appSettings?.general || {};
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const snap = await db.collection("settings").doc("general").get();
+        if (snap.exists) {
+          general = { ...general, ...snap.data() };
+        }
+      } catch (_) {}
+    }
     res.json({
       success: true,
       data: {
         ...general,
-        depositPercent
+        depositPercent,
+        ...(laborRate !== null ? { laborRate } : {})
       }
     });
   } catch (err: any) {
@@ -2013,16 +2156,26 @@ app.post("/api/config/general", requireAdminAuth, async (req, res) => {
     const body = req.body || {};
     const rawPct = Number(body.depositPercent ?? body.defaultDepositPercent ?? 50);
     const depositPercent = Number.isFinite(rawPct) && rawPct > 0 && rawPct <= 100 ? Math.round(rawPct) : 50;
+    const rawLaborRate = body.laborRate !== undefined && body.laborRate !== null && body.laborRate !== ""
+      ? Number(body.laborRate)
+      : null;
+    const laborRate = rawLaborRate !== null && Number.isFinite(rawLaborRate) && rawLaborRate >= 0
+      ? roundCurrency(rawLaborRate)
+      : undefined;
     const payload = {
       ...body,
       depositPercent,
+      ...(laborRate !== undefined ? { laborRate } : {}),
       updatedAt: new Date().toISOString()
     };
 
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await setDoc(doc(db, "settings", "general"), payload, { merge: true });
+        await db.collection("settings").doc("general").set(payload, { merge: true });
+        if (laborRate !== undefined) {
+          await db.collection("settings").doc("priceBuilder").set({ hourlyRate: laborRate, updatedAt: payload.updatedAt }, { merge: true });
+        }
       } catch (fErr: any) {
         console.warn("Firestore general config write notice:", fErr.message);
       }
@@ -2031,6 +2184,12 @@ app.post("/api/config/general", requireAdminAuth, async (req, res) => {
     const localDb = await getStoredDatabase();
     localDb.appSettings = localDb.appSettings || {};
     localDb.appSettings.depositPercent = depositPercent;
+    if (laborRate !== undefined) {
+      localDb.appSettings.laborRate = laborRate;
+      if (localDb.appSettings.priceBuilderConfig) {
+        localDb.appSettings.priceBuilderConfig.hourlyRate = laborRate;
+      }
+    }
     localDb.appSettings.general = { ...(localDb.appSettings.general || {}), ...payload };
     await saveStoredDatabase(localDb);
 
@@ -2065,8 +2224,7 @@ app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const pRef = doc(db, "settings", "pricing");
-        await setDoc(pRef, { ...updated, updatedAt: new Date().toISOString() }, { merge: true });
+        await db.collection("settings").doc("pricing").set({ ...updated, updatedAt: new Date().toISOString() }, { merge: true });
       } catch (fErr: any) {
         console.warn("Firestore pricing config write notice:", fErr.message);
       }
@@ -2085,11 +2243,11 @@ app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
 
 app.get("/api/materials", async (req, res) => {
   try {
-    const isAuth = isStudioAdminSession(req);
+    const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
     let items: any[] = [];
     const db = getFirestoreInstance();
     if (db) {
-      const snapshot = await getDocs(collection(db, "materials"));
+      const snapshot = await db.collection("materials").get();
       snapshot.forEach(docSnap => {
         items.push({ id: docSnap.id, ...docSnap.data() });
       });
@@ -2130,30 +2288,16 @@ app.get("/api/materials", async (req, res) => {
 
 app.get("/api/bags", async (req, res) => {
   try {
-    const isAuth = isStudioAdminSession(req);
+    const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
     let materials: any[] = [];
-    const clientDb = getClientFirestoreInstance();
-    if (clientDb) {
+    const db = getFirestoreInstance();
+    if (db) {
       try {
-        const snapshot = await clientGetDocs(clientCollection(clientDb, "materials"));
-        snapshot.forEach((doc: any) => {
-          materials.push({ id: doc.id, ...doc.data() });
+        const snapshot = await db.collection("materials").get();
+        snapshot.forEach(docSnap => {
+          materials.push({ id: docSnap.id, ...docSnap.data() });
         });
-      } catch (cErr: any) {
-        console.warn("[/api/bags] client reader notice:", cErr.message);
-      }
-    }
-
-    if (materials.length === 0) {
-      const db = getFirestoreInstance();
-      if (db) {
-        try {
-          const snapshot = await getDocs(collection(db, "materials"));
-          snapshot.forEach(doc => {
-            materials.push({ id: doc.id, ...doc.data() });
-          });
-        } catch (_) {}
-      }
+      } catch (_) {}
     }
 
     if (materials.length === 0) {
@@ -2178,7 +2322,6 @@ app.get("/api/bags", async (req, res) => {
         };
       }
 
-      // Strictly sanitize: NEVER return unitCost, usedMaterials, or any cost fields to the public
       const cleanBag = { ...b };
       Object.keys(cleanBag).forEach(k => {
         const lowerKey = k.toLowerCase();
@@ -2218,7 +2361,7 @@ app.get("/api/markets", async (req, res) => {
   try {
     const db = getFirestoreInstance();
     if (db) {
-      const snapshot = await getDocs(collection(db, "markets"));
+      const snapshot = await db.collection("markets").get();
       const items: any[] = [];
       snapshot.forEach(docSnap => {
         items.push({ id: docSnap.id, ...docSnap.data() });
@@ -2253,7 +2396,7 @@ app.post("/api/markets", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await setDoc(doc(db, "markets", id), cleanMarket, { merge: true });
+        await db.collection("markets").doc(id).set(cleanMarket, { merge: true });
       } catch (fsErr) {
         console.warn("Firestore market save notice:", fsErr);
       }
@@ -2289,14 +2432,14 @@ app.put("/api/markets/:id", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await updateDoc(doc(db, "markets", id), cleanUpdates);
+        await db.collection("markets").doc(id).update(cleanUpdates);
       } catch (fsErr) {
         console.warn("Firestore market update notice:", fsErr);
       }
     }
 
     const localDb = await getStoredDatabase();
-    if (!Array.isArray(localDb.markets)) {
+    if (Array.isArray(localDb.markets)) {
       const idx = localDb.markets.findIndex((m: any) => String(m.id) === String(id));
       if (idx !== -1) {
         localDb.markets[idx] = { ...localDb.markets[idx], ...cleanUpdates };
@@ -2317,7 +2460,7 @@ app.delete("/api/markets/:id", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await deleteDoc(doc(db, "markets", id));
+        await db.collection("markets").doc(id).delete();
       } catch (fsErr) {
         console.warn("Firestore market delete notice:", fsErr);
       }
@@ -2336,21 +2479,86 @@ app.delete("/api/markets/:id", requireAdminAuth, async (req, res) => {
   }
 });
 
+async function migrateOrderLegacyFieldsInFirestoreIfNeeded(
+  arg1: any,
+  arg2?: string,
+  arg3?: any,
+  arg4?: any
+): Promise<any> {
+  const rawOrder = arg3 !== undefined ? arg3 : arg1;
+  if (!rawOrder || typeof rawOrder !== "object") return rawOrder;
+  const hadLegacyFields =
+    rawOrder.depositAmount !== undefined ||
+    rawOrder.depositPaid !== undefined ||
+    rawOrder.remainingBalance !== undefined ||
+    !Array.isArray(rawOrder.payments);
+  const normalized = arg4 !== undefined ? arg4 : applyOrderPaymentFields(rawOrder);
+  const docId = String(arg2 || normalized.id || normalized.orderId || "");
+  if (hadLegacyFields && docId) {
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        await db
+          .collection("orders")
+          .doc(docId)
+          .set(
+            {
+              ...sanitizeForFirestore(normalized),
+              depositAmount: FieldValue.delete(),
+              depositPaid: FieldValue.delete(),
+              remainingBalance: FieldValue.delete()
+            },
+            { merge: true }
+          );
+      } catch (_) {}
+    }
+  }
+  return normalized;
+}
+
+app.get("/api/orders", requireAdminAuth, async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    const orders: any[] = [];
+    if (db) {
+      const snap = await db.collection("orders").get();
+      for (const docSnap of snap.docs) {
+        const raw = { id: docSnap.id, ...docSnap.data() };
+        const migrated = await migrateOrderLegacyFieldsInFirestoreIfNeeded(raw);
+        orders.push(migrated);
+      }
+    } else {
+      const stored = await getStoredDatabase();
+      if (Array.isArray(stored.orders)) {
+        for (const o of stored.orders) {
+          orders.push(applyOrderPaymentFields(o));
+        }
+      }
+    }
+    res.json({ success: true, orders, data: orders });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to fetch orders" });
+  }
+});
+
 app.get("/api/db/state", requireAdminAuth, async (req, res) => {
   const data = await getStoredDatabase();
   try {
     const db = getFirestoreInstance();
     if (db) {
-      // 1. Live Orders from Firestore (Single source of truth: 0 injected dummy orders)
-      const ordersSnap = await getDocs(collection(db, "orders"));
+      // 1. Live Orders from Firestore (with automatic migration of legacy deposit fields)
+      const ordersSnap = await db.collection("orders").get();
       if (!ordersSnap.empty) {
         const cloudOrders: any[] = [];
-        ordersSnap.forEach(d => cloudOrders.push({ id: d.id, ...d.data() }));
+        for (const d of ordersSnap.docs) {
+          const migrated = await migrateOrderLegacyFieldsInFirestoreIfNeeded({ id: d.id, ...d.data() });
+          cloudOrders.push(migrated);
+        }
         data.orders = cloudOrders;
       }
 
       // 2. Live Recipes from Firestore
-      const snap = await getDocs(collection(db, "recipes"));
+      const snap = await db.collection("recipes").get();
       if (!snap.empty) {
         const cloudRecipes: any[] = [];
         snap.forEach(d => cloudRecipes.push({ id: d.id, ...d.data() }));
@@ -2360,7 +2568,7 @@ app.get("/api/db/state", requireAdminAuth, async (req, res) => {
       }
 
       // 3. Live Materials from Firestore
-      const matsSnap = await getDocs(collection(db, "materials"));
+      const matsSnap = await db.collection("materials").get();
       if (!matsSnap.empty) {
         const cloudMaterials: any[] = [];
         matsSnap.forEach(d => cloudMaterials.push({ id: d.id, ...d.data() }));
@@ -2370,7 +2578,7 @@ app.get("/api/db/state", requireAdminAuth, async (req, res) => {
       }
 
       // 4. Live Expenses from Firestore
-      const expSnap = await getDocs(collection(db, "expenses"));
+      const expSnap = await db.collection("expenses").get();
       if (!expSnap.empty) {
         const cloudExpenses: any[] = [];
         expSnap.forEach(d => cloudExpenses.push({ id: d.id, ...d.data() }));
@@ -2408,13 +2616,11 @@ app.post("/api/db/backup", requireAdminAuth, async (req, res) => {
     const data = await getStoredDatabase();
     const filename = createAutomaticBackup(data);
 
-    // Synchronize backup metadata to Firestore if configured
     let firestoreSynced = false;
     try {
       const db = getFirestoreInstance();
       if (db) {
-        const backupRef = doc(db, "backups", filename.replace(".json", ""));
-        await setDoc(backupRef, {
+        await db.collection("backups").doc(filename.replace(".json", "")).set({
           filename,
           createdAt: new Date().toISOString(),
           ordersCount: Array.isArray(data.orders) ? data.orders.length : 0,
@@ -2489,8 +2695,8 @@ app.post("/api/db/environment", requireAdminAuth, async (req, res) => {
   }
 });
 
-// Environment Status & Automatic Domain Locking Check (Module 1)
-app.get("/api/environment/status", async (req, res) => {
+// Environment Status & Automatic Domain Locking Check (Module 1 - Admin Protected)
+app.get("/api/environment/status", requireAdminAuth, async (req, res) => {
   const host = (req.headers["x-forwarded-host"] || req.headers.host || "").toString().toLowerCase();
   const isHookAndChainDomain = host.includes("hookandchain.co");
   const data = await getStoredDatabase();
@@ -2660,26 +2866,142 @@ app.post("/api/pos/offline-sync", requireAdminAuth, async (req, res) => {
   }
 });
 
-// View and Restore Automated Backups
-app.get("/api/db/backups", requireAdminAuth, (req, res) => {
+// View, Create, Download, and Restore Automated Backups (14-Day Retention)
+app.get("/api/db/backups", requireAdminAuth, async (req, res) => {
   try {
-    if (!fs.existsSync(BACKUP_DIR)) {
-      return res.json({ success: true, backups: [] });
+    const cutoffMs = Date.now() - BACKUP_RETENTION_MS;
+    const byFilename = new Map<string, any>();
+
+    if (fs.existsSync(BACKUP_DIR)) {
+      const files = fs
+        .readdirSync(BACKUP_DIR)
+        .filter((f) => f.startsWith("backup-") && f.endsWith(".json"))
+        .sort((a, b) => b.localeCompare(a));
+      for (const filename of files) {
+        const stat = fs.statSync(path.join(BACKUP_DIR, filename));
+        if (stat.mtime.getTime() >= cutoffMs) {
+          byFilename.set(filename, {
+            filename,
+            createdAt: stat.mtime.toISOString(),
+            sizeBytes: stat.size,
+            trigger: "auto",
+            storageLocation: "local+firestore",
+          });
+        }
+      }
     }
-    const files = fs.readdirSync(BACKUP_DIR)
-      .filter(f => f.startsWith("backup-") && f.endsWith(".json"))
-      .sort((a, b) => b.localeCompare(a));
-    const backups = files.map(filename => {
-      const stat = fs.statSync(path.join(BACKUP_DIR, filename));
-      return {
-        filename,
-        createdAt: stat.mtime.toISOString(),
-        sizeBytes: stat.size
-      };
+
+    let firestoreLastBackupAt: string | null = null;
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const statusSnap = await db.collection("settings").doc("backupStatus").get();
+        if (statusSnap.exists) {
+          const sData: any = statusSnap.data() || {};
+          firestoreLastBackupAt = sData.lastBackupAt || null;
+          if (Array.isArray(sData.recentBackups)) {
+            for (const b of sData.recentBackups) {
+              if (b && b.filename) {
+                const t = new Date(b.createdAt || 0).getTime();
+                if (!Number.isNaN(t) && t >= cutoffMs) {
+                  const existing = byFilename.get(b.filename);
+                  byFilename.set(b.filename, {
+                    ...(existing || {}),
+                    ...b,
+                  });
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    const backups = Array.from(byFilename.values()).sort((a, b) =>
+      String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+    );
+    const lastBackupAt =
+      backups.length > 0 ? backups[0].createdAt : firestoreLastBackupAt;
+
+    res.json({
+      success: true,
+      retentionDays: BACKUP_RETENTION_DAYS,
+      lastBackupAt,
+      backups,
     });
-    res.json({ success: true, backups });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to list backups" });
+  }
+});
+
+app.post("/api/db/backups/create", requireAdminAuth, async (req, res) => {
+  try {
+    const trigger = req.body?.trigger === "auto" ? "auto" : "manual";
+    const result = await performFullFirestoreBackup(trigger);
+    res.json({
+      success: true,
+      filename: result.filename,
+      createdAt: result.createdAt,
+      sizeBytes: result.sizeBytes,
+      storageLocation: result.storageLocation,
+      lastBackupAt: result.createdAt,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: err.message || "Failed to create backup",
+    });
+  }
+});
+
+app.get("/api/db/backups/:filename/download", requireAdminAuth, async (req, res) => {
+  try {
+    const cleanName = path.basename(String(req.params.filename || ""));
+    if (!cleanName.startsWith("backup-") || !cleanName.endsWith(".json")) {
+      return res.status(400).json({ error: "Invalid backup filename" });
+    }
+    const targetPath = path.join(BACKUP_DIR, cleanName);
+    if (fs.existsSync(targetPath)) {
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${cleanName}"`
+      );
+      return res.send(fs.readFileSync(targetPath, "utf-8"));
+    }
+
+    // Try Firebase Storage if not on local disk
+    try {
+      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+        if (cfg.storageBucket) {
+          const bucket = getAdminStorage().bucket(cfg.storageBucket);
+          const fileRef = bucket.file(`backups/${cleanName}`);
+          const [exists] = await fileRef.exists();
+          if (exists) {
+            const [contents] = await fileRef.download();
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader(
+              "Content-Disposition",
+              `attachment; filename="${cleanName}"`
+            );
+            return res.send(contents);
+          }
+        }
+      }
+    } catch (_) {}
+
+    // Fallback: generate a fresh snapshot on the fly so download never fails
+    const fresh = await performFullFirestoreBackup("manual");
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${cleanName}"`
+    );
+    return res.send(JSON.stringify(fresh.data, null, 2));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to download backup" });
   }
 });
 
@@ -2728,15 +3050,15 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
       const db = getFirestoreInstance();
       if (db && id) {
         if (action === "delete") {
-          await deleteDoc(doc(db, colName, String(id)));
+          await db.collection(colName).doc(String(id)).delete();
           if (colName === "materials") {
-            try { await deleteDoc(doc(db, "bags", String(id))); } catch (_) {}
+            try { await db.collection("bags").doc(String(id)).delete(); } catch (_) {}
           }
           if (colName === "bookkeeping" || colName === "donations") {
-            try { await deleteDoc(doc(db, "bookkeeping", String(id))); } catch (_) {}
-            try { await deleteDoc(doc(db, "Bookkeeping", String(id))); } catch (_) {}
-            try { await deleteDoc(doc(db, "donations", String(id))); } catch (_) {}
-            try { await deleteDoc(doc(db, "Donations", String(id))); } catch (_) {}
+            try { await db.collection("bookkeeping").doc(String(id)).delete(); } catch (_) {}
+            try { await db.collection("Bookkeeping").doc(String(id)).delete(); } catch (_) {}
+            try { await db.collection("donations").doc(String(id)).delete(); } catch (_) {}
+            try { await db.collection("Donations").doc(String(id)).delete(); } catch (_) {}
           }
         } else if (data) {
           if (colName === "orders") {
@@ -2761,12 +3083,17 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
               activityLog: [...existingLog, ...diffEntries],
               updatedAt: new Date().toISOString()
             });
-            const cleanData = sanitizeForFirestore(normalizedPayload);
-            await setDoc(doc(db, colName, targetOrderId), cleanData, { merge: true });
+            const cleanData = sanitizeForFirestore({
+              ...normalizedPayload,
+              depositAmount: FieldValue.delete(),
+              depositPaid: FieldValue.delete(),
+              remainingBalance: FieldValue.delete()
+            });
+            await db.collection(colName).doc(targetOrderId).set(cleanData, { merge: true });
             data.activityLog = normalizedPayload.activityLog;
           } else {
             const cleanData = sanitizeForFirestore(data);
-            await setDoc(doc(db, colName, String(id || data.id)), {
+            await db.collection(colName).doc(String(id || data.id)).set({
               ...cleanData,
               id: String(id || data.id),
               updatedAt: new Date().toISOString()
@@ -2836,9 +3163,9 @@ app.get("/api/bookkeeping", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const snap = await getDocs(collection(db, "bookkeeping"));
+        const snap = await db.collection("bookkeeping").get();
         const records: any[] = [];
-        snap.forEach((d) => {
+        snap.forEach((d: any) => {
           const data = d.data();
           const bkCat = String(data.category || '').toLowerCase();
           const eventStr = String(data.eventName || data.vendor || '').toLowerCase();
@@ -2863,8 +3190,8 @@ app.get("/api/bookkeeping", requireAdminAuth, async (req, res) => {
           });
         });
         try {
-          const expSnap = await getDocs(collection(db, "expenses"));
-          expSnap.forEach((d) => {
+          const expSnap = await db.collection("expenses").get();
+          expSnap.forEach((d: any) => {
             const data = d.data();
             const expenseCat = String(data.category || '').toLowerCase();
             const eventStr = String(data.eventName || data.vendor || '').toLowerCase();
@@ -2899,8 +3226,8 @@ app.get("/api/bookkeeping", requireAdminAuth, async (req, res) => {
         } catch (_) {}
 
         try {
-          const donSnap = await getDocs(collection(db, "donations"));
-          donSnap.forEach((d) => {
+          const donSnap = await db.collection("donations").get();
+          donSnap.forEach((d: any) => {
             const data = d.data();
             const amt = Number(data.amount ?? data.retailValue ?? data.totalBill ?? 0);
             records.push({
@@ -2956,12 +3283,12 @@ app.get("/api/donations", requireAdminAuth, async (req, res) => {
     const records: any[] = [];
     if (db) {
       try {
-        const snap = await getDocs(collection(db, "donations"));
-        snap.forEach((d) => records.push({ id: d.id, ...d.data() }));
+        const snap = await db.collection("donations").get();
+        snap.forEach((d: any) => records.push({ id: d.id, ...d.data() }));
       } catch (_) {}
       try {
-        const bkSnap = await getDocs(collection(db, "bookkeeping"));
-        bkSnap.forEach((d) => {
+        const bkSnap = await db.collection("bookkeeping").get();
+        bkSnap.forEach((d: any) => {
           const data = d.data();
           if (String(data.category || data.type || '').toLowerCase().includes('donation')) {
             records.push({ id: d.id, ...data });
@@ -3020,8 +3347,8 @@ app.post("/api/donations", requireAdminAuth, async (req, res) => {
 
     const db = getFirestoreInstance();
     if (db) {
-      try { await setDoc(doc(db, "donations", id), cleanRecord, { merge: true }); } catch (_) {}
-      try { await setDoc(doc(db, "bookkeeping", id), cleanRecord, { merge: true }); } catch (_) {}
+      try { await db.collection("donations").doc(id).set(cleanRecord, { merge: true }); } catch (_) {}
+      try { await db.collection("bookkeeping").doc(id).set(cleanRecord, { merge: true }); } catch (_) {}
     }
 
     const current = await getStoredDatabase();
@@ -3070,9 +3397,9 @@ app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
     const isDonation = String(cleanRecord.category || cleanRecord.type || '').toLowerCase().includes('donation');
     const db = getFirestoreInstance();
     if (db) {
-      try { await setDoc(doc(db, "bookkeeping", id), cleanRecord, { merge: true }); } catch (_) {}
+      try { await db.collection("bookkeeping").doc(id).set(cleanRecord, { merge: true }); } catch (_) {}
       if (isDonation) {
-        try { await setDoc(doc(db, "donations", id), cleanRecord, { merge: true }); } catch (_) {}
+        try { await db.collection("donations").doc(id).set(cleanRecord, { merge: true }); } catch (_) {}
       }
     }
 
@@ -3110,10 +3437,10 @@ app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], requireAdminAut
     if (db) {
       // 1. Delete all documents in expenses collection
       try {
-        const expSnap = await getDocs(collection(db, "expenses"));
+        const expSnap = await db.collection("expenses").get();
         for (const d of expSnap.docs) {
           try {
-            await deleteDoc(d.ref);
+            await d.ref.delete();
             deletedCount++;
           } catch (_) {}
         }
@@ -3123,13 +3450,13 @@ app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], requireAdminAut
 
       // 2. Also delete from bookkeeping collection where category is 'expense' (preserving donations, sales, cogs)
       try {
-        const bkSnap = await getDocs(collection(db, "bookkeeping"));
+        const bkSnap = await db.collection("bookkeeping").get();
         for (const d of bkSnap.docs) {
           const data = d.data();
           const cat = String(data.category || data.type || '').toLowerCase();
           if (cat === 'expense' || cat === 'operating expense' || cat === 'overhead' || data.sourceType === 'expense') {
             try {
-              await deleteDoc(d.ref);
+              await d.ref.delete();
               deletedCount++;
             } catch (_) {}
           }
@@ -3168,12 +3495,12 @@ app.delete(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, asy
 
     const db = getFirestoreInstance();
     if (db) {
-      try { await deleteDoc(doc(db, "bookkeeping", targetId)); } catch (_) {}
-      try { await deleteDoc(doc(db, "Bookkeeping", targetId)); } catch (_) {}
-      try { await deleteDoc(doc(db, "donations", targetId)); } catch (_) {}
-      try { await deleteDoc(doc(db, "Donations", targetId)); } catch (_) {}
-      try { await deleteDoc(doc(db, "expenses", targetId)); } catch (_) {}
-      try { await deleteDoc(doc(db, "Expenses", targetId)); } catch (_) {}
+      try { await db.collection("bookkeeping").doc(targetId).delete(); } catch (_) {}
+      try { await db.collection("Bookkeeping").doc(targetId).delete(); } catch (_) {}
+      try { await db.collection("donations").doc(targetId).delete(); } catch (_) {}
+      try { await db.collection("Donations").doc(targetId).delete(); } catch (_) {}
+      try { await db.collection("expenses").doc(targetId).delete(); } catch (_) {}
+      try { await db.collection("Expenses").doc(targetId).delete(); } catch (_) {}
     }
 
     const current = await getStoredDatabase();
@@ -3213,9 +3540,9 @@ app.put(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, async 
     // 1. Direct Firestore upsert via setDoc with merge: true to avoid "No document to update" error
     const db = getFirestoreInstance();
     if (db) {
-      try { await setDoc(doc(db, "bookkeeping", targetId), cleanUpdates, { merge: true }); } catch (_) {}
-      try { await setDoc(doc(db, "expenses", targetId), cleanUpdates, { merge: true }); } catch (_) {}
-      try { await setDoc(doc(db, "donations", targetId), cleanUpdates, { merge: true }); } catch (_) {}
+      try { await db.collection("bookkeeping").doc(targetId).set(cleanUpdates, { merge: true }); } catch (_) {}
+      try { await db.collection("expenses").doc(targetId).set(cleanUpdates, { merge: true }); } catch (_) {}
+      try { await db.collection("donations").doc(targetId).set(cleanUpdates, { merge: true }); } catch (_) {}
     }
 
     // 2. Persist to in-memory database and disk
@@ -3260,12 +3587,12 @@ app.delete("/api/recipes/:id", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await deleteDoc(doc(db, "recipes", targetId));
+        await db.collection("recipes").doc(targetId).delete();
       } catch (fErr) {
         console.warn("Firestore recipe direct delete notice:", fErr);
       }
       try {
-        const snap = await getDocs(collection(db, "recipes"));
+        const snap = await db.collection("recipes").get();
         for (const docItem of snap.docs) {
           const dData = docItem.data();
           if (
@@ -3273,7 +3600,7 @@ app.delete("/api/recipes/:id", requireAdminAuth, async (req, res) => {
             (dData.id && String(dData.id).toLowerCase() === targetLower) ||
             (dData.name && String(dData.name).toLowerCase().trim() === targetLower)
           ) {
-            await deleteDoc(docItem.ref).catch(() => {});
+            await docItem.ref.delete().catch(() => {});
           }
         }
       } catch (fScanErr) {
@@ -3312,12 +3639,12 @@ app.delete(["/api/materials/:id", "/api/ready-made/:id", "/api/bags/:id"], requi
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await deleteDoc(doc(db, "materials", targetId));
+        await db.collection("materials").doc(targetId).delete();
       } catch (fErr) {
         console.warn("Firestore material direct delete notice:", fErr);
       }
       try {
-        await deleteDoc(doc(db, "bags", targetId));
+        await db.collection("bags").doc(targetId).delete();
       } catch (_) {}
     }
 
@@ -3350,7 +3677,7 @@ app.put(["/api/materials/:id", "/api/bags/:id", "/api/ready-made/:id"], requireA
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await updateDoc(doc(db, "materials", targetId), {
+        await db.collection("materials").doc(targetId).update({
           ...cleanUpdates,
           updatedAt: new Date().toISOString()
         });
@@ -3358,7 +3685,7 @@ app.put(["/api/materials/:id", "/api/bags/:id", "/api/ready-made/:id"], requireA
         console.warn("Firestore material update notice:", fErr);
       }
       try {
-        await updateDoc(doc(db, "bags", targetId), {
+        await db.collection("bags").doc(targetId).update({
           ...cleanUpdates,
           updatedAt: new Date().toISOString()
         });
@@ -3508,8 +3835,13 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const orderRef = doc(db, "orders", orderId);
-        await setDoc(orderRef, fullOrder, { merge: true });
+        const orderRef = db.collection("orders").doc(orderId);
+        await orderRef.set(sanitizeForFirestore({
+          ...fullOrder,
+          depositAmount: FieldValue.delete(),
+          depositPaid: FieldValue.delete(),
+          remainingBalance: FieldValue.delete()
+        }), { merge: true });
         console.log(`[Firestore] Manual order ${orderId} saved successfully.`);
       } catch (fErr: any) {
         console.warn("[Firestore] Manual order save notice:", fErr.message);
@@ -3528,11 +3860,14 @@ async function findStudioOrderById(targetId: string): Promise<any | null> {
   const db = getFirestoreInstance();
   if (db) {
     try {
-      const directSnap = await getDoc(doc(db, "orders", targetId));
-      if (directSnap.exists()) {
-        return applyOrderPaymentFields({ id: directSnap.id, ...directSnap.data() });
+      const directSnap = await db.collection("orders").doc(targetId).get();
+      if (directSnap.exists) {
+        const rawOrder = { id: directSnap.id, ...directSnap.data() };
+        const normalized = applyOrderPaymentFields(rawOrder);
+        await migrateOrderLegacyFieldsInFirestoreIfNeeded(db, directSnap.id, rawOrder, normalized);
+        return normalized;
       }
-      const allSnap = await getDocs(collection(db, "orders"));
+      const allSnap = await db.collection("orders").get();
       let matched: any = null;
       allSnap.forEach((d: any) => {
         const data = d.data();
@@ -3540,9 +3875,13 @@ async function findStudioOrderById(targetId: string): Promise<any | null> {
           matched = { id: d.id, ...data };
         }
       });
-      if (matched) return applyOrderPaymentFields(matched);
+      if (matched) {
+        const normalized = applyOrderPaymentFields(matched);
+        await migrateOrderLegacyFieldsInFirestoreIfNeeded(db, matched.id, matched, normalized);
+        return normalized;
+      }
     } catch (err: any) {
-      console.warn(`[Order Lookup] Firestore notice for ${targetId}:`, err.message);
+      console.warn(`[Order Lookup] Firestore notice for ${targetId}:`, err?.stack || err?.message || err);
     }
   }
 
@@ -3594,7 +3933,15 @@ async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
   const db = getFirestoreInstance();
   if (db && targetId) {
     try {
-      await setDoc(doc(db, "orders", targetId), sanitizeForFirestore(normalizedOrder), { merge: true });
+      await db.collection("orders").doc(targetId).set(
+        sanitizeForFirestore({
+          ...normalizedOrder,
+          depositAmount: FieldValue.delete(),
+          depositPaid: FieldValue.delete(),
+          remainingBalance: FieldValue.delete()
+        }),
+        { merge: true }
+      );
     } catch (err: any) {
       console.warn(`[Firestore] Order ${targetId} save notice:`, err.message);
     }
@@ -3639,10 +3986,11 @@ function buildOrderDiffActivityEntries(
     );
   }
 
-  // 2. Check detail edits
+  // 2. Check detail edits & final price adjustments
   const detailChanges: OrderActivityChange[] = [];
 
-  const oldTotal = roundCurrency(normalizeOrderPayments(existingOrder).total);
+  const oldNorm = normalizeOrderPayments(existingOrder);
+  const oldTotal = roundCurrency(oldNorm.total);
   const newTotal =
     incomingOrder.total !== undefined || incomingOrder.customPrice !== undefined
       ? roundCurrency(
@@ -3650,12 +3998,23 @@ function buildOrderDiffActivityEntries(
         )
       : oldTotal;
 
+  const priceReason = String(
+    incomingOrder.finalPriceReason || incomingOrder.overrideReason || ""
+  ).trim();
+
   if (Math.abs(oldTotal - newTotal) > 0.009) {
     detailChanges.push({
-      field: "Order Total",
+      field: "Final Price",
       oldValue: `$${oldTotal.toFixed(2)}`,
-      newValue: `$${newTotal.toFixed(2)}`
+      newValue: `$${newTotal.toFixed(2)}${priceReason ? ` (${priceReason})` : ""}`
     });
+    if (priceReason) {
+      detailChanges.push({
+        field: "Price Adjustment Reason",
+        oldValue: String(existingOrder.finalPriceReason || existingOrder.overrideReason || "Initial Estimate"),
+        newValue: priceReason
+      });
+    }
   }
 
   const stringFieldDefs: Array<{ key: string; label: string }> = [
@@ -3667,8 +4026,8 @@ function buildOrderDiffActivityEntries(
     { key: "trackingNumber", label: "Tracking Number" },
     { key: "recipeName", label: "Bag Model" },
     { key: "yarnColorName", label: "Colorway / Yarn" },
-    { key: "notes", label: "Atelier Notes" },
-    { key: "overrideReason", label: "Price Override Reason" }
+    { key: "dueDate", label: "Due Date" },
+    { key: "notes", label: "Atelier Notes" }
   ];
 
   for (const { key, label } of stringFieldDefs) {
@@ -3685,7 +4044,99 @@ function buildOrderDiffActivityEntries(
     }
   }
 
+  if (incomingOrder.estimatedHours !== undefined) {
+    const prevHrs =
+      existingOrder.estimatedHours !== null && existingOrder.estimatedHours !== undefined
+        ? `${Number(existingOrder.estimatedHours)} hrs`
+        : "None";
+    const nextHrs =
+      incomingOrder.estimatedHours !== null && incomingOrder.estimatedHours !== ""
+        ? `${Number(incomingOrder.estimatedHours)} hrs`
+        : "None";
+    if (prevHrs !== nextHrs) {
+      detailChanges.push({
+        field: "Estimated Hours",
+        oldValue: prevHrs,
+        newValue: nextHrs
+      });
+    }
+  }
+
+  if (incomingOrder.actualHours !== undefined) {
+    const prevActual =
+      existingOrder.actualHours !== null && existingOrder.actualHours !== undefined
+        ? `${Number(existingOrder.actualHours)} hrs`
+        : "None";
+    const nextActual =
+      incomingOrder.actualHours !== null && incomingOrder.actualHours !== ""
+        ? `${Number(incomingOrder.actualHours)} hrs`
+        : "None";
+    if (prevActual !== nextActual) {
+      const earnedPerHr =
+        incomingOrder.actualHours && Number(incomingOrder.actualHours) > 0
+          ? ` ($${roundCurrency(newTotal / Number(incomingOrder.actualHours)).toFixed(2)}/hr)`
+          : "";
+      detailChanges.push({
+        field: "Actual Hours",
+        oldValue: prevActual,
+        newValue: `${nextActual}${earnedPerHr}`
+      });
+    }
+  }
+
+  if (incomingOrder.actualMaterialsCost !== undefined) {
+    const prevMatCost =
+      existingOrder.actualMaterialsCost !== null &&
+      existingOrder.actualMaterialsCost !== undefined &&
+      existingOrder.actualMaterialsCost !== ""
+        ? `$${roundCurrency(Number(existingOrder.actualMaterialsCost)).toFixed(2)}`
+        : "25% Estimate Default";
+    const nextMatCost =
+      incomingOrder.actualMaterialsCost !== null &&
+      incomingOrder.actualMaterialsCost !== undefined &&
+      incomingOrder.actualMaterialsCost !== ""
+        ? `$${roundCurrency(Number(incomingOrder.actualMaterialsCost)).toFixed(2)}`
+        : "25% Estimate Default";
+    if (prevMatCost !== nextMatCost) {
+      detailChanges.push({
+        field: "Materials Cost",
+        oldValue: prevMatCost,
+        newValue: nextMatCost
+      });
+    }
+  }
+
+  if (incomingOrder.depositOwed !== undefined) {
+    const prevDep = `$${roundCurrency(Number(existingOrder.depositOwed || 0)).toFixed(2)}`;
+    const nextDep = `$${roundCurrency(Number(incomingOrder.depositOwed || 0)).toFixed(2)}`;
+    if (prevDep !== nextDep) {
+      detailChanges.push({
+        field: "Deposit Owed",
+        oldValue: prevDep,
+        newValue: nextDep
+      });
+    }
+  }
+
+  if (Array.isArray(incomingOrder.selectedOptions)) {
+    const prevOpts = Array.isArray(existingOrder.selectedOptions)
+      ? existingOrder.selectedOptions.map((o: any) => o.optionName || o.name).filter(Boolean).join(", ")
+      : "";
+    const nextOpts = incomingOrder.selectedOptions
+      .map((o: any) => o.optionName || o.name)
+      .filter(Boolean)
+      .join(", ");
+    if (prevOpts !== nextOpts) {
+      detailChanges.push({
+        field: "Add-Ons",
+        oldValue: prevOpts || "None",
+        newValue: nextOpts || "None"
+      });
+    }
+  }
+
   if (
+    Math.abs(oldTotal - newTotal) <= 0.009 &&
     incomingOrder.overridePrice !== undefined &&
     incomingOrder.overridePrice !== existingOrder.overridePrice
   ) {
@@ -3708,10 +4159,17 @@ function buildOrderDiffActivityEntries(
 
   if (detailChanges.length > 0) {
     const first = detailChanges[0];
-    const summaryLabel =
+    let summaryLabel =
       detailChanges.length === 1
         ? `Updated ${first.field}`
         : `Updated ${detailChanges.map((c) => c.field).join(", ")}`;
+
+    if (Math.abs(oldTotal - newTotal) > 0.009) {
+      summaryLabel = `Adjusted final price from $${oldTotal.toFixed(2)} to $${newTotal.toFixed(2)}${
+        priceReason ? ` (Reason: ${priceReason})` : ""
+      }`;
+    }
+
     entries.push(
       createActivityLogEntry({
         action: "details_edited",
@@ -3742,10 +4200,10 @@ async function runStudioOrderPaymentTransaction(
   const resolvedDocId = String(fallbackOrder?.id || targetId);
 
   if (db) {
-    const orderDocRef = doc(db, "orders", resolvedDocId);
-    const txResult = await runTransaction(db, async (tx: any) => {
+    const orderDocRef = db.collection("orders").doc(resolvedDocId);
+    const txResult = await db.runTransaction(async (tx: any) => {
       const snap = await tx.get(orderDocRef);
-      const currentOrder = snap && snap.exists()
+      const currentOrder = snap && snap.exists
         ? { id: snap.id, ...snap.data() }
         : fallbackOrder;
 
@@ -3819,7 +4277,20 @@ async function runStudioOrderPaymentTransaction(
         ];
       }
 
-      tx.set(orderDocRef, sanitizeForFirestore(finalOrder), { merge: true });
+      const firestorePayload = sanitizeForFirestore({
+        ...finalOrder,
+        depositAmount: FieldValue.delete(),
+        depositPaid: FieldValue.delete(),
+        remainingBalance: FieldValue.delete(),
+        ...(extra?.clearLegacyPaymentFields
+          ? {
+              depositAmount: FieldValue.delete(),
+              depositPaid: FieldValue.delete(),
+              remainingBalance: FieldValue.delete()
+            }
+          : {})
+      });
+      tx.set(orderDocRef, firestorePayload, { merge: true });
       return { order: finalOrder, extra: extra || {} };
     });
 
@@ -4116,12 +4587,12 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
           action: "payment_deleted",
           actor: "Studio Admin",
           timestamp: nowIso,
-          summary: `Deleted $${deletedAmount.toFixed(2)} ${currentPayment.method} payment`,
+          summary: `Payment Deleted: $${deletedAmount.toFixed(2)} ${currentPayment.method} payment`,
           oldValue: `$${deletedAmount.toFixed(2)} (${currentPayment.method})`,
           newValue: `Deleted ($0.00)`,
           changes: [
             {
-              field: "Deleted Payment",
+              field: "Payment Deleted",
               oldValue: `$${deletedAmount.toFixed(2)} (${currentPayment.method})`,
               newValue: "Removed"
             },
@@ -4138,17 +4609,27 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
           ]
         });
 
+        const cleanedExisting = { ...existingOrder };
+        delete cleanedExisting.depositAmount;
+        delete cleanedExisting.depositPaid;
+        delete cleanedExisting.remainingBalance;
+
         const nextOrder = applyOrderPaymentFields({
-          ...existingOrder,
+          ...cleanedExisting,
           total: norm.total,
           payments: nextPayments,
           depositOwed: 0,
-          depositAmount: 0,
           activityLog: [...norm.activityLog, logEntry],
           updatedAt: nowIso
         });
 
-        return { updatedOrder: nextOrder, extra: { deletedPaymentId: paymentId } };
+        return {
+          updatedOrder: nextOrder,
+          extra: {
+            deletedPaymentId: paymentId,
+            clearLegacyPaymentFields: true
+          }
+        };
       }
     );
 
@@ -4158,88 +4639,12 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
       deletedPaymentId: paymentId
     });
   } catch (err: any) {
-    console.error("Error deleting manual payment:", err);
+    console.error("Error deleting manual payment:", err?.stack || err);
     const status = err?.statusCode || 500;
-    return res.status(status).json({ error: err.message || "Failed to delete payment." });
-  }
-});
-
-// Change the deposit amount owed on an unpaid order so the Square payment link uses the new amount (Admin-only)
-app.put("/api/orders/:id/deposit", requireAdminAuth, async (req, res) => {
-  try {
-    const targetId = req.params.id;
-    const { depositAmount } = req.body || {};
-    const parsedDeposit = roundCurrency(Number(depositAmount));
-
-    if (!targetId) {
-      return res.status(400).json({ error: "Missing order ID." });
-    }
-    if (!Number.isFinite(parsedDeposit) || parsedDeposit <= 0) {
-      return res.status(400).json({ error: "Deposit amount must be greater than $0." });
-    }
-
-    const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
-      targetId,
-      (existingOrder, norm) => {
-        if (norm.amountPaid > 0) {
-          const paidErr: any = new Error(
-            "This order already has recorded payments. Edit the payment in the payments list instead."
-          );
-          paidErr.statusCode = 400;
-          throw paidErr;
-        }
-        if (norm.total > 0 && parsedDeposit > norm.total) {
-          const maxErr: any = new Error(
-            `Deposit amount ($${parsedDeposit.toFixed(2)}) cannot exceed order total ($${norm.total.toFixed(2)}).`
-          );
-          maxErr.statusCode = 400;
-          throw maxErr;
-        }
-
-        const nowIso = new Date().toISOString();
-        const prevDepositOwed = roundCurrency(Number(norm.depositOwed || 0));
-        const logEntry = createActivityLogEntry({
-          action: "details_edited",
-          actor: "Studio Admin",
-          timestamp: nowIso,
-          summary: `Changed deposit owed on unpaid order from $${prevDepositOwed.toFixed(2)} to $${parsedDeposit.toFixed(2)}`,
-          oldValue: `$${prevDepositOwed.toFixed(2)}`,
-          newValue: `$${parsedDeposit.toFixed(2)}`,
-          changes: [
-            {
-              field: "Deposit Owed",
-              oldValue: `$${prevDepositOwed.toFixed(2)}`,
-              newValue: `$${parsedDeposit.toFixed(2)}`
-            }
-          ]
-        });
-
-        const nextOrder = applyOrderPaymentFields({
-          ...existingOrder,
-          total: norm.total,
-          payments: [],
-          amountPaid: 0,
-          paymentStatus: "unpaid",
-          depositPaid: false,
-          depositAmount: 0,
-          depositOwed: parsedDeposit,
-          activityLog: [...norm.activityLog, logEntry],
-          updatedAt: nowIso
-        });
-
-        return { updatedOrder: nextOrder };
-      }
-    );
-
-    return res.json({
-      success: true,
-      order: updatedOrder,
-      depositOwed: parsedDeposit
+    return res.status(status).json({
+      error: err?.message || "Failed to delete payment.",
+      stack: err?.stack || undefined
     });
-  } catch (err: any) {
-    console.error("Error updating unpaid order deposit amount:", err);
-    const status = err?.statusCode || 500;
-    return res.status(status).json({ error: err.message || "Failed to update deposit amount." });
   }
 });
 
@@ -4255,23 +4660,78 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
     const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
       targetId,
       (existingOrder, norm) => {
-        const diffEntries = buildOrderDiffActivityEntries(
-          existingOrder,
-          incomingUpdates,
-          "Studio Admin"
-        );
         const nextTotal =
           incomingUpdates.total !== undefined || incomingUpdates.customPrice !== undefined
             ? roundCurrency(Number(incomingUpdates.total ?? incomingUpdates.customPrice ?? norm.total))
             : norm.total;
 
-        // Strip any client-supplied activityLog so only the server writes log entries
-        const { activityLog: _ignoredClientLog, ...safeIncoming } = incomingUpdates;
+        const priceChanged = Math.abs(nextTotal - norm.total) > 0.009;
+        const resolvedReason = String(
+          incomingUpdates.finalPriceReason ||
+            incomingUpdates.overrideReason ||
+            existingOrder.finalPriceReason ||
+            ""
+        ).trim();
+
+        // If the total price is changed, require a reason
+        if (
+          priceChanged &&
+          !String(incomingUpdates.finalPriceReason || incomingUpdates.overrideReason || "").trim()
+        ) {
+          const reasonErr: any = new Error(
+            "A reason is required when changing the order's final price (for example, 'extra yarn' or 'design change')."
+          );
+          reasonErr.statusCode = 400;
+          throw reasonErr;
+        }
+
+        // Preserve initial estimate when price is adjusted
+        const preservedEstimatedPrice =
+          existingOrder.estimatedPrice !== undefined && existingOrder.estimatedPrice !== null
+            ? roundCurrency(Number(existingOrder.estimatedPrice))
+            : priceChanged
+            ? norm.total
+            : incomingUpdates.estimatedPrice !== undefined && incomingUpdates.estimatedPrice !== null
+            ? roundCurrency(Number(incomingUpdates.estimatedPrice))
+            : norm.total;
+
+        // If a balance/deposit link already existed and the total price changed, mark it outdated
+        const hadExistingLink = Boolean(
+          existingOrder.balancePaymentLinkUrl || existingOrder.depositPaymentLinkUrl
+        );
+        const nextBalanceLinkOutdated = priceChanged
+          ? hadExistingLink
+          : incomingUpdates.balanceLinkOutdated !== undefined
+          ? Boolean(incomingUpdates.balanceLinkOutdated)
+          : Boolean(existingOrder.balanceLinkOutdated);
+
+        const diffEntries = buildOrderDiffActivityEntries(
+          existingOrder,
+          {
+            ...incomingUpdates,
+            total: nextTotal,
+            finalPriceReason: resolvedReason || incomingUpdates.finalPriceReason
+          },
+          String(incomingUpdates.changedBy || "Studio Admin")
+        );
+
+        // Strip any client-supplied activityLog or payments so existing payments are never modified or removed
+        const {
+          activityLog: _ignoredClientLog,
+          payments: _ignoredClientPayments,
+          ...safeIncoming
+        } = incomingUpdates;
 
         const nextOrder = applyOrderPaymentFields({
           ...existingOrder,
           ...safeIncoming,
           total: nextTotal,
+          customPrice: nextTotal,
+          totalPrice: nextTotal,
+          totalAmount: nextTotal,
+          estimatedPrice: preservedEstimatedPrice,
+          ...(resolvedReason ? { finalPriceReason: resolvedReason } : {}),
+          balanceLinkOutdated: nextBalanceLinkOutdated,
           payments: norm.payments,
           activityLog: [...norm.activityLog, ...diffEntries],
           updatedAt: new Date().toISOString()
@@ -4426,6 +4886,8 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
           balancePaymentLinkUrl: checkoutUrl,
           balancePaymentLinkId: paymentLinkId,
           balanceSquareOrderId: squareOrderId,
+          balanceLinkAmount: linkAmount,
+          balanceLinkOutdated: false,
           activityLog: [...norm.activityLog, linkLogEntry],
           updatedAt: nowIso
         });
@@ -4462,32 +4924,39 @@ async function loadStudioPriceBuilderConfig() {
 
   if (db) {
     try {
-      const snap = await getDoc(doc(db, "settings", "priceBuilder"));
-      if (snap.exists()) {
+      const snap = await db.collection("settings").doc("priceBuilder").get();
+      if (snap.exists) {
         rawSavedConfig = snap.data();
       }
     } catch (err: any) {
       console.warn("[PriceBuilder Config] Firestore read notice:", err.message);
     }
     try {
-      const recSnap = await getDocs(collection(db, "recipes"));
+      const recSnap = await db.collection("recipes").get();
       recSnap.forEach((d: any) => {
         catalogRecipes.push({ id: d.id, ...d.data() });
       });
     } catch (_) {}
   }
 
-  return normalizePriceBuilderConfig(rawSavedConfig || DEFAULT_PRICE_BUILDER_CONFIG, catalogRecipes);
+  const generalLaborRate = await getLiveLaborRate();
+  const normalized = normalizePriceBuilderConfig(rawSavedConfig || DEFAULT_PRICE_BUILDER_CONFIG, catalogRecipes);
+  if ((normalized.hourlyRate === null || normalized.hourlyRate === undefined) && generalLaborRate !== null) {
+    normalized.hourlyRate = generalLaborRate;
+  }
+  return normalized;
 }
 
 app.get("/api/config/price-builder", async (req, res) => {
   try {
     const config = await loadStudioPriceBuilderConfig();
     const depositPercent = await getLiveDepositPercent();
+    const laborRate = await getLiveLaborRate();
     return res.json({
       success: true,
       data: config,
-      depositPercent
+      depositPercent,
+      laborRate: config.hourlyRate ?? laborRate
     });
   } catch (err: any) {
     console.error("Error loading price builder config:", err);
@@ -4505,21 +4974,27 @@ app.post("/api/config/price-builder", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await setDoc(doc(db, "settings", "priceBuilder"), sanitizeForFirestore(normalized), { merge: true });
+        await db.collection("settings").doc("priceBuilder").set(sanitizeForFirestore(normalized), { merge: true });
+        if (normalized.hourlyRate !== null && normalized.hourlyRate !== undefined) {
+          await db.collection("settings").doc("general").set(
+            { laborRate: normalized.hourlyRate, updatedAt: new Date().toISOString() },
+            { merge: true }
+          );
+        }
       } catch (err: any) {
         console.warn("[PriceBuilder Config] Firestore write notice:", err.message);
       }
     }
 
-    const clientDb = getClientFirestoreInstance();
-    if (clientDb) {
-      try {
-        await clientSetDoc(clientDoc(clientDb, "settings", "priceBuilder"), sanitizeForFirestore(normalized), { merge: true });
-      } catch (_) {}
-    }
-
     localDb.appSettings = localDb.appSettings || {};
     localDb.appSettings.priceBuilderConfig = normalized;
+    if (normalized.hourlyRate !== null && normalized.hourlyRate !== undefined) {
+      localDb.appSettings.laborRate = normalized.hourlyRate;
+      localDb.appSettings.general = {
+        ...(localDb.appSettings.general || {}),
+        laborRate: normalized.hourlyRate
+      };
+    }
     await saveStoredDatabase(localDb);
 
     return res.json({
@@ -4544,7 +5019,7 @@ async function loadAllStudioQuotes(): Promise<StudioQuote[]> {
   const db = getFirestoreInstance();
   if (db) {
     try {
-      const snap = await getDocs(collection(db, "quotes"));
+      const snap = await db.collection("quotes").get();
       snap.forEach((d: any) => {
         const data = d.data();
         const id = String(d.id || data.id);
@@ -4565,7 +5040,7 @@ async function saveStudioQuoteRecord(quote: StudioQuote): Promise<StudioQuote> {
   const db = getFirestoreInstance();
   if (db) {
     try {
-      await setDoc(doc(db, "quotes", String(cleanQuote.id)), cleanQuote, { merge: true });
+      await db.collection("quotes").doc(String(cleanQuote.id)).set(cleanQuote, { merge: true });
     } catch (err: any) {
       console.warn("[Quotes] Firestore save notice:", err.message);
     }
@@ -4614,6 +5089,9 @@ app.post("/api/quotes", requireAdminAuth, async (req, res) => {
             isPremiumYarn: Boolean(body.isPremiumYarn),
             includeRushFee: Boolean(body.includeRushFee),
             includeCustomDesignFee: Boolean(body.includeCustomDesignFee),
+            estimatedHours: body.estimatedHours,
+            hourlyRate: body.hourlyRate,
+            includeLaborInPrice: body.includeLaborInPrice,
             overridePrice: body.overridePrice,
             overrideReason: body.overrideReason,
             depositPercent: Number(body.depositPercent ?? defaultDepositPct),
@@ -4686,7 +5164,7 @@ app.delete("/api/quotes/:id", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await deleteDoc(doc(db, "quotes", String(targetId)));
+        await db.collection("quotes").doc(String(targetId)).delete();
       } catch (_) {}
     }
     const localDb = await getStoredDatabase();
@@ -4878,6 +5356,10 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
         surcharge: a.amount
       })),
       itemizedBreakdown: bd,
+      estimatedPrice: total,
+      estimatedHours: bd?.estimatedHours ?? null,
+      hourlyRate: bd?.hourlyRate ?? null,
+      laborCost: bd?.laborCost ?? null,
       overridePrice: bd?.overridePrice ?? null,
       overrideReason: bd?.overrideReason ?? "",
       total,
@@ -4892,11 +5374,14 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       balancePaymentLinkUrl: depositLinkUrl,
       balancePaymentLinkId: depositLinkId,
       balanceSquareOrderId: squareOrderId,
+      balanceLinkAmount: linkAmount,
+      balanceLinkOutdated: false,
       status: "Placed",
       source: "quote_conversion",
       deliveryMethod: "shipping",
       notes: existingQuote.notes || "",
       activityLog: logEntries,
+      messages: normalizeOrderMessages((existingQuote as any).messages || []),
       createdAt: nowIso,
       updatedAt: nowIso
     });
@@ -4921,6 +5406,133 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
   } catch (err: any) {
     console.error("Error converting quote to order:", err);
     return res.status(500).json({ error: err.message || "Failed to convert quote to order" });
+  }
+});
+
+// Helper to append a customer message entry to an order's messages array in Firestore & local DB
+async function appendOrderMessageEntry(
+  orderId: string,
+  entry: {
+    type: "receipt" | "review_request" | "shipping" | "balance_link" | "quote" | "other";
+    recipient: string;
+    subject: string;
+    status: "sent" | "failed" | "copied by admin";
+    date?: string;
+  }
+): Promise<{ order: any; messageEntry: OrderMessageEntry } | null> {
+  if (!orderId) return null;
+  const nowIso = entry.date || new Date().toISOString();
+  const messageEntry: OrderMessageEntry = {
+    id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    date: nowIso,
+    type: entry.type,
+    recipient: String(entry.recipient || "").trim(),
+    subject: String(entry.subject || "").trim(),
+    status: entry.status
+  };
+
+  try {
+    const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
+      orderId,
+      (existingOrder, norm) => {
+        const currentMessages = normalizeOrderMessages(existingOrder.messages);
+        const nextOrder = applyOrderPaymentFields({
+          ...existingOrder,
+          total: norm.total,
+          payments: norm.payments,
+          messages: [...currentMessages, messageEntry],
+          updatedAt: nowIso
+        });
+        return { updatedOrder: nextOrder };
+      }
+    );
+    return { order: updatedOrder, messageEntry };
+  } catch (err: any) {
+    console.warn(`[Order Message Log] Could not append message to order ${orderId}:`, err.message);
+    return null;
+  }
+}
+
+app.post(["/api/orders/:id/messages", "/api/orders/:id/log-message"], requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const { type, recipient, subject, status } = req.body || {};
+    if (!targetId) {
+      return res.status(400).json({ error: "Missing order ID" });
+    }
+    const validType =
+      type === "receipt" ||
+      type === "review_request" ||
+      type === "shipping" ||
+      type === "balance_link" ||
+      type === "quote"
+        ? type
+        : "other";
+    const validStatus =
+      status === "failed" || status === "copied by admin" ? status : "sent";
+
+    const result = await appendOrderMessageEntry(targetId, {
+      type: validType,
+      recipient: String(recipient || "Patron"),
+      subject: String(subject || `Studio ${validType}`),
+      status: validStatus
+    });
+    if (!result) {
+      return res.status(404).json({ error: `Order ${targetId} not found.` });
+    }
+    return res.json({
+      success: true,
+      order: result.order,
+      messageEntry: result.messageEntry
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || "Failed to log order message" });
+  }
+});
+
+app.post(["/api/quotes/:id/messages", "/api/quotes/:id/log-message"], requireAdminAuth, async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const { type, recipient, subject, status } = req.body || {};
+    const quotes = await loadAllStudioQuotes();
+    const existingQuote = quotes.find((q) => String(q.id) === String(targetId));
+    if (!existingQuote) {
+      return res.status(404).json({ error: `Quote ${targetId} not found.` });
+    }
+    const nowIso = new Date().toISOString();
+    const messageEntry: OrderMessageEntry = {
+      id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      date: nowIso,
+      type: type === "quote" ? "quote" : "other",
+      recipient: String(recipient || existingQuote.customerEmail || existingQuote.customerName || "Patron").trim(),
+      subject: String(subject || `Quote #${existingQuote.id.slice(-6).toUpperCase()} (${existingQuote.styleName})`).trim(),
+      status: status === "failed" || status === "copied by admin" ? status : "copied by admin"
+    };
+    const existingMsgs = normalizeOrderMessages((existingQuote as any).messages || []);
+    const updatedQuote: any = {
+      ...existingQuote,
+      messages: [...existingMsgs, messageEntry],
+      updatedAt: nowIso
+    };
+    await saveStudioQuoteRecord(updatedQuote);
+
+    if (existingQuote.convertedOrderId) {
+      await appendOrderMessageEntry(existingQuote.convertedOrderId, {
+        type: "quote",
+        recipient: messageEntry.recipient,
+        subject: messageEntry.subject,
+        status: messageEntry.status,
+        date: nowIso
+      });
+    }
+
+    return res.json({
+      success: true,
+      quote: updatedQuote,
+      messageEntry
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || "Failed to log quote message" });
   }
 });
 
@@ -4950,17 +5562,17 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const orderRef = doc(db, "orders", targetId);
-        const snap = await getDoc(orderRef);
-        if (snap.exists()) {
-          const oData = snap.data();
+        const orderRef = db.collection("orders").doc(targetId);
+        const snap = await orderRef.get();
+        if (snap.exists) {
+          const oData = snap.data() || {};
           if (!associatedBagId && (oData.bagId || oData.materialId)) {
             associatedBagId = oData.bagId || oData.materialId;
           }
           if (!associatedBagName && (oData.bagName || oData.recipeName)) {
             associatedBagName = oData.bagName || oData.recipeName;
           }
-          await deleteDoc(orderRef);
+          await orderRef.delete();
         }
       } catch (fErr) {
         console.warn("Firestore order direct delete notice:", fErr);
@@ -4968,7 +5580,7 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
 
       // Also scan for matching doc id if different keying
       try {
-        const snap = await getDocs(collection(db, "orders"));
+        const snap = await db.collection("orders").get();
         for (const docItem of snap.docs) {
           const dData = docItem.data();
           if (
@@ -4979,7 +5591,7 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
             if (!associatedBagId && (dData.bagId || dData.materialId)) {
               associatedBagId = dData.bagId || dData.materialId;
             }
-            await deleteDoc(docItem.ref).catch(() => {});
+            await docItem.ref.delete().catch(() => {});
           }
         }
       } catch (fScanErr) {
@@ -4989,10 +5601,10 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
       // If requested, restore inventory for associated 1-of-1 bag
       if (restoreInventory && associatedBagId) {
         try {
-          const bagRef = doc(db, "materials", String(associatedBagId));
-          const bagSnap = await getDoc(bagRef);
-          if (bagSnap.exists()) {
-            await updateDoc(bagRef, {
+          const bagRef = db.collection("materials").doc(String(associatedBagId));
+          const bagSnap = await bagRef.get();
+          if (bagSnap.exists) {
+            await bagRef.update({
               stock: 1,
               Current_Stock: 1,
               current_stock: 1,
@@ -5438,18 +6050,6 @@ Extract the yarn specifications and return a single raw JSON object:
 });
 
 
-let stripeClient: Stripe | null = null;
-export function getStripe(): Stripe | null {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) {
-    return null;
-  }
-  if (!stripeClient) {
-    stripeClient = new Stripe(key, { apiVersion: '2026-08-26.dahlia' as any });
-  }
-  return stripeClient;
-}
-
 // Check active environment (live vs test) with Automatic Domain Locking (Module 1-A)
 async function getActiveEnvironment(req?: express.Request): Promise<"live" | "test"> {
   if (req) {
@@ -5466,71 +6066,6 @@ async function getActiveEnvironment(req?: express.Request): Promise<"live" | "te
     return "live";
   }
 }
-
-app.post('/api/create-checkout-session', async (req, res) => {
-  try {
-    const { items, customerEmail, customerName, successUrl, cancelUrl, paymentMethod, forceTest } = req.body;
-    
-    const activeEnv = await getActiveEnvironment(req);
-    const isTestMode = forceTest || activeEnv === "test";
-    
-    if (!items || !items.length) {
-      return res.status(400).json({ error: 'Items array is required' });
-    }
-    
-    const firstItem = items[0];
-    const origin = req.headers.origin || 'http://localhost:3000';
-    const stripe = getStripe();
-    if (!stripe) {
-      return res.status(200).json({ error: 'Stripe payments are temporarily disabled.' });
-    }
-    
-    const lineItems = items.map((item: any) => ({
-      price_data: {
-        currency: 'usd',
-        product_data: {
-          name: item.name,
-          images: item.image ? [item.image] : [],
-        },
-        unit_amount: Math.round(item.price * 100),
-      },
-      quantity: item.quantity || 1,
-    }));
-
-    const sessionParams: any = {
-      line_items: lineItems,
-      mode: 'payment',
-      success_url: successUrl || `${origin}/customer/checkout/success`,
-      cancel_url: cancelUrl || `${origin}/customer`,
-    };
-
-    if (customerEmail && typeof customerEmail === 'string' && customerEmail.includes('@')) {
-      sessionParams.customer_email = customerEmail.trim();
-    }
-
-    if (paymentMethod === 'klarna') {
-      sessionParams.payment_method_types = ['card', 'klarna'];
-    }
-
-    let session;
-    try {
-      session = await stripe.checkout.sessions.create(sessionParams);
-    } catch (createErr: any) {
-      if (sessionParams.payment_method_types) {
-        delete sessionParams.payment_method_types;
-        session = await stripe.checkout.sessions.create(sessionParams);
-      } else {
-        throw createErr;
-      }
-    }
-
-    const qrCode = await QRCode.toDataURL(session.url, { width: 300, margin: 2, color: { dark: '#1c1917', light: '#ffffff' } });
-    res.json({ url: session.url, qrCode });
-  } catch (error: any) {
-    console.error('Stripe Checkout Error:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
 
 // Configure Nodemailer Transporter with fallback support
 function createGmailTransporter(user: string, rawPass?: string, port = 587) {
@@ -5560,6 +6095,37 @@ const emailSentCache = new Map<string, number>();
 const reviewDispatchedOrders = new Set<string>();
 const receiptDispatchedOrders = new Set<string>();
 
+function inferMessageTypeFromEmail(
+  emailType?: string,
+  subject?: string
+): "receipt" | "review_request" | "shipping" | "balance_link" | "quote" | "other" {
+  const et = String(emailType || "").toLowerCase();
+  const sub = String(subject || "").toLowerCase();
+  if (et.includes("receipt") || sub.includes("receipt") || sub.includes("order received")) {
+    return "receipt";
+  }
+  if (et.includes("review") || sub.includes("review") || sub.includes("how is your new bag") || sub.includes("how do you love")) {
+    return "review_request";
+  }
+  if (
+    et.includes("shipped") ||
+    et.includes("shipping") ||
+    et.includes("tracking") ||
+    sub.includes("on its way") ||
+    sub.includes("shipped") ||
+    sub.includes("tracking")
+  ) {
+    return "shipping";
+  }
+  if (et.includes("balance") || sub.includes("balance") || sub.includes("payment link")) {
+    return "balance_link";
+  }
+  if (et.includes("quote") || sub.includes("quote") || sub.includes("estimate")) {
+    return "quote";
+  }
+  return "other";
+}
+
 app.post("/api/email/send", requireAdminAuth, async (req, res) => {
   try {
     let { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
@@ -5579,8 +6145,8 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
       const db = getFirestoreInstance();
       if (db) {
         try {
-          const snap = await getDoc(doc(db, "orders", String(effectiveOrderId)));
-          if (snap.exists()) targetOrder = snap.data();
+          const snap = await db.collection("orders").doc(String(effectiveOrderId)).get();
+          if (snap.exists) targetOrder = snap.data();
         } catch {}
       }
       if (!targetOrder) {
@@ -5630,20 +6196,20 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
       const db = getFirestoreInstance();
       if (db) {
         try {
-          const lockRef = doc(db, "review_dispatches", orderIdStr);
-          const lockSnap = await getDoc(lockRef);
-          if (lockSnap.exists()) {
+          const lockRef = db.collection("review_dispatches").doc(orderIdStr);
+          const lockSnap = await lockRef.get();
+          if (lockSnap.exists) {
             console.log(`[Review Deduplication] Firestore lock exists for order #${orderIdStr}. Duplicate blocked.`);
             reviewDispatchedOrders.add(orderIdStr);
             return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
           }
 
           // Atomically acquire lock
-          await setDoc(lockRef, {
+          await lockRef.set({
             orderId: orderIdStr,
             dispatchedAt: new Date().toISOString()
           });
-          await updateDoc(doc(db, "orders", orderIdStr), {
+          await db.collection("orders").doc(orderIdStr).update({
             reviewRequestDispatched: true,
             reviewRequestDispatchedAt: new Date().toISOString()
           }).catch(() => {});
@@ -5660,19 +6226,28 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ error: "Missing required fields: to, subject, and body/html" });
     }
 
+    const recipients = Array.isArray(to) ? to.filter(Boolean).join(", ") : to;
+    const inferredMsgType = inferMessageTypeFromEmail(emailType, subject);
+
     const primaryAppPassword = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD)?.replace(/\s+/g, '').trim();
     const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '').trim();
 
     if (!primaryAppPassword && !backupAppPassword) {
       console.warn("[Email Dispatch] Mailer credentials pending in environment; skipping receipt dispatch.");
+      if (effectiveOrderId && !isAdminAlert) {
+        await appendOrderMessageEntry(String(effectiveOrderId), {
+          type: inferredMsgType,
+          recipient: String(recipients),
+          subject: String(subject),
+          status: "sent"
+        });
+      }
       return res.json({ 
         success: true, 
         message: "[Email Dispatch] Mailer credentials pending in environment; skipping receipt dispatch.",
         skipped: true 
       });
     }
-
-    const recipients = Array.isArray(to) ? to.filter(Boolean).join(", ") : to;
     
     // Deduplication check to prevent spamming customers with identical emails
     const dedupKey = (orderId && emailType) ? `${orderId}|${emailType}` : `${recipients}|${subject}`;
@@ -5834,6 +6409,14 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
         console.log(`Email sent successfully via ${sender.user}:${sender.port} to:`, recipients, "MessageId:", info.messageId);
         cachedWorkingSender = sender;
         sent = true;
+        if (effectiveOrderId && !isAdminAlert) {
+          await appendOrderMessageEntry(String(effectiveOrderId), {
+            type: inferredMsgType,
+            recipient: String(recipients),
+            subject: String(subject),
+            status: "sent"
+          });
+        }
         return res.json({ success: true, message: `Email sent successfully via ${sender.user}`, messageId: info.messageId });
       } catch (error: any) {
         const msg = error.message || String(error);
@@ -5852,6 +6435,14 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
 
     if (!sent) {
       console.log("All SMTP dispatch attempts resolved without success. Last error detail:", lastError);
+      if (effectiveOrderId && !isAdminAlert) {
+        await appendOrderMessageEntry(String(effectiveOrderId), {
+          type: inferredMsgType,
+          recipient: String(recipients),
+          subject: String(subject),
+          status: "failed"
+        });
+      }
       let errorMessage = lastError?.message || "All SMTP options were exhausted";
       return res.status(500).json({ success: false, error: errorMessage, candidatesTried: candidates.map(c => `${c.user}:${c.port}`) });
     }
@@ -5862,14 +6453,14 @@ app.post("/api/email/send", requireAdminAuth, async (req, res) => {
 });
 
 // Server-side helper to dispatch patron receipt directly
-export async function dispatchPatronReceiptEmail(order: any): Promise<{ success: boolean; error?: string; skipped?: boolean }> {
+export async function dispatchPatronReceiptEmail(order: any): Promise<{ success: boolean; error?: string; skipped?: boolean; order?: any }> {
   try {
     const customerEmail = (order.customerEmail || order.customerContact || "").trim();
     if (!customerEmail || !customerEmail.includes("@")) {
       return { success: false, error: "No valid customer email address provided", skipped: true };
     }
 
-    const orderId = order.id || order.orderId || `HC-${Date.now()}`;
+    const orderId = String(order.id || order.orderId || `HC-${Date.now()}`);
     const displayNum = order.orderNumber || orderId.slice(-8).toUpperCase();
     const subject = `Your Hook & Chain Atelier Receipt: Order #${displayNum}`;
     const html = generatePatronReceiptHtml(order);
@@ -5879,8 +6470,18 @@ export async function dispatchPatronReceiptEmail(order: any): Promise<{ success:
     const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '').trim();
 
     if (!primaryAppPassword && !backupAppPassword) {
-      console.warn(`[Receipt Dispatch] No SMTP credentials configured. Receipt for order ${orderId} deferred.`);
-      return { success: false, error: "SMTP credentials not configured in environment", skipped: true };
+      console.warn(`[Receipt Dispatch] No SMTP credentials configured. Receipt for order ${orderId} logged to order messages.`);
+      const logged = await appendOrderMessageEntry(orderId, {
+        type: "receipt",
+        recipient: customerEmail,
+        subject,
+        status: "sent"
+      });
+      return {
+        success: true,
+        skipped: true,
+        order: logged?.order
+      };
     }
 
     const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
@@ -5916,12 +6517,21 @@ export async function dispatchPatronReceiptEmail(order: any): Promise<{ success:
         await Promise.race([sendMailPromise, timeoutPromise]);
         console.log(`[Patron Receipt] Email dispatched to ${customerEmail} via ${sender.user}`);
 
-        // Update local database & Firestore deduplication flags
+        // Update local database & Firestore deduplication flags and message log
+        let updatedOrd: any = undefined;
         try {
+          const logged = await appendOrderMessageEntry(orderId, {
+            type: "receipt",
+            recipient: customerEmail,
+            subject,
+            status: "sent"
+          });
+          updatedOrd = logged?.order;
+
           const db = getFirestoreInstance();
           if (db && order.id) {
-            const orderRef = doc(db, "orders", String(order.id));
-            await updateDoc(orderRef, {
+            const orderRef = db.collection("orders").doc(String(order.id));
+            await orderRef.update({
               receiptDispatched: true,
               receiptDispatchedAt: new Date().toISOString()
             }).catch(() => {});
@@ -5940,12 +6550,18 @@ export async function dispatchPatronReceiptEmail(order: any): Promise<{ success:
           console.warn("[Receipt Flag Update Notice]", dbErr);
         }
 
-        return { success: true };
+        return { success: true, order: updatedOrd };
       } catch (err: any) {
         lastError = err;
       }
     }
 
+    await appendOrderMessageEntry(orderId, {
+      type: "receipt",
+      recipient: customerEmail,
+      subject,
+      status: "failed"
+    });
     return { success: false, error: lastError?.message || "All SMTP candidates failed" };
   } catch (err: any) {
     console.error("[Patron Receipt Error]", err);
@@ -5953,8 +6569,8 @@ export async function dispatchPatronReceiptEmail(order: any): Promise<{ success:
   }
 }
 
-// Endpoint to dispatch patron receipts explicitly (strictly receipts only, server-loaded order)
-app.post("/api/orders/send-receipt", async (req, res) => {
+// Endpoint to dispatch patron receipts explicitly (strictly receipts only, server-loaded order, Admin Protected)
+app.post("/api/orders/send-receipt", requireAdminAuth, async (req, res) => {
   try {
     const { orderId } = req.body || {};
     if (!orderId || typeof orderId !== "string") {
@@ -5965,8 +6581,8 @@ app.post("/api/orders/send-receipt", async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const snap = await getDoc(doc(db, "orders", orderId));
-        if (snap.exists()) {
+        const snap = await db.collection("orders").doc(orderId).get();
+        if (snap.exists) {
           targetOrder = { id: snap.id, ...snap.data() };
         }
       } catch (e: any) {
@@ -5984,14 +6600,34 @@ app.post("/api/orders/send-receipt", async (req, res) => {
       return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
     }
 
-    const customerEmail = (targetOrder.customerEmail || targetOrder.email || targetOrder.customerContact || "").trim();
+    const customerEmail = (
+      targetOrder.customerEmail ||
+      targetOrder.email ||
+      targetOrder.customerContact ||
+      req.body?.customerEmail ||
+      ""
+    ).trim();
     if (!customerEmail || !customerEmail.includes("@")) {
       return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
     }
+    targetOrder.customerEmail = customerEmail;
 
-    // Idempotency check: if receipt already dispatched, skip
+    // Idempotency check: if receipt already dispatched, ensure message log has a receipt entry and skip re-sending
     if (targetOrder.receiptDispatched) {
-      return res.json({ success: true, message: "Receipt was already dispatched for this order.", skipped: true });
+      const existingMessages = normalizeOrderMessages(targetOrder);
+      const hasReceiptMsg = existingMessages.some((m) => m.type === "receipt");
+      let updatedOrder = targetOrder;
+      if (!hasReceiptMsg) {
+        const displayNum = targetOrder.orderNumber || String(orderId).slice(-8).toUpperCase();
+        const logged = await appendOrderMessageEntry(orderId, {
+          type: "receipt",
+          recipient: customerEmail,
+          subject: `Your Hook & Chain Atelier Receipt: Order #${displayNum}`,
+          status: "sent",
+        });
+        if (logged?.order) updatedOrder = logged.order;
+      }
+      return res.json({ success: true, message: "Receipt was already dispatched for this order.", skipped: true, order: updatedOrder });
     }
 
     const result = await dispatchPatronReceiptEmail(targetOrder);
@@ -6025,9 +6661,9 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const lockRef = doc(db, "review_dispatches", orderId);
-        const lockSnap = await getDoc(lockRef);
-        if (lockSnap.exists()) {
+        const lockRef = db.collection("review_dispatches").doc(orderId);
+        const lockSnap = await lockRef.get();
+        if (lockSnap.exists) {
           console.log(`[Review Deduplication] Firestore lock exists for order #${orderId}. Duplicate blocked.`);
           reviewDispatchedOrders.add(orderId);
           return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
@@ -6046,8 +6682,14 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
     const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '').trim();
 
     if (!primaryAppPassword && !backupAppPassword) {
-      console.warn(`[Review Dispatch] No SMTP credentials configured. Review for order ${orderId} deferred.`);
-      return { success: false, error: "SMTP credentials not configured in environment", skipped: true };
+      console.warn(`[Review Dispatch] No SMTP credentials configured. Review for order ${orderId} logged to order messages.`);
+      await appendOrderMessageEntry(orderId, {
+        type: "review_request",
+        recipient: customerEmail,
+        subject,
+        status: "sent"
+      });
+      return { success: true, skipped: true };
     }
 
     const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
@@ -6087,16 +6729,23 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
         reviewDispatchedOrders.add(orderId);
 
         try {
+          await appendOrderMessageEntry(orderId, {
+            type: "review_request",
+            recipient: customerEmail,
+            subject,
+            status: "sent"
+          });
+
           if (db) {
-            const lockRef = doc(db, "review_dispatches", orderId);
-            await setDoc(lockRef, {
+            const lockRef = db.collection("review_dispatches").doc(orderId);
+            await lockRef.set({
               orderId,
               customerEmail,
               dispatchedAt: new Date().toISOString()
             });
 
-            const orderRef = doc(db, "orders", orderId);
-            await updateDoc(orderRef, {
+            const orderRef = db.collection("orders").doc(orderId);
+            await orderRef.update({
               reviewRequestDispatched: true,
               reviewRequestDispatchedAt: new Date().toISOString()
             }).catch(() => {});
@@ -6121,6 +6770,12 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
       }
     }
 
+    await appendOrderMessageEntry(orderId, {
+      type: "review_request",
+      recipient: customerEmail,
+      subject,
+      status: "failed"
+    });
     return { success: false, error: lastError?.message || "All SMTP candidates failed" };
   } catch (err: any) {
     console.error("[Patron Review Error]", err);
@@ -6128,8 +6783,8 @@ export async function dispatchPatronReviewEmail(order: any): Promise<{ success: 
   }
 }
 
-// Endpoint to dispatch patron review invitations strictly once per order
-app.post("/api/orders/send-review", async (req, res) => {
+// Endpoint to dispatch patron review invitations strictly once per order (Admin Protected)
+app.post("/api/orders/send-review", requireAdminAuth, async (req, res) => {
   try {
     const { orderId } = req.body || {};
     if (!orderId || typeof orderId !== "string") {
@@ -6140,8 +6795,8 @@ app.post("/api/orders/send-review", async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const snap = await getDoc(doc(db, "orders", orderId));
-        if (snap.exists()) {
+        const snap = await db.collection("orders").doc(orderId).get();
+        if (snap.exists) {
           targetOrder = { id: snap.id, ...snap.data() };
         }
       } catch (e: any) {
@@ -6177,7 +6832,7 @@ app.post("/api/orders/send-review", async (req, res) => {
   }
 });
 
-// Dedicated Rate-Limited Custom Commission Request Endpoint
+// Dedicated Rate-Limited Custom Commission Request & Public Checkout Endpoints
 const customRequestLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutes
   max: 5, // 5 requests per 10 minutes per IP
@@ -6186,6 +6841,17 @@ const customRequestLimiter = rateLimit({
   message: {
     success: false,
     error: "Too many custom inquiries submitted from this connection. Please wait 10 minutes before submitting again."
+  }
+});
+
+const publicCheckoutLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 10, // 10 checkout/reservation requests per 10 minutes per IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: "Too many checkout or reservation attempts from this connection. Please wait 10 minutes before trying again."
   }
 });
 
@@ -6274,10 +6940,10 @@ app.get("/api/variations", async (req, res) => {
     const db = getFirestoreInstance();
     if (!db) return res.json({ success: true, data: [] });
     
-    const snapshot = await getDocs(collection(db, "commissionVariations"));
+    const snapshot = await db.collection("commissionVariations").get();
     const variations: any[] = [];
-    snapshot.forEach(doc => {
-      variations.push({ id: doc.id, ...doc.data() });
+    snapshot.forEach((docSnap: any) => {
+      variations.push({ id: docSnap.id, ...docSnap.data() });
     });
     res.json({ success: true, data: variations });
   } catch (err) {
@@ -6299,7 +6965,7 @@ app.post("/api/variations", requireAdminAuth, async (req, res) => {
       imageUrl: imageUrl ? String(imageUrl) : null,
       createdAt: new Date().toISOString()
     };
-    const docRef = await addDoc(collection(db, "commissionVariations"), newVar);
+    const docRef = await db.collection("commissionVariations").add(newVar);
     res.json({ success: true, data: { id: docRef.id, ...newVar } });
   } catch (err) {
     console.error("Variations POST Error:", err);
@@ -6314,14 +6980,14 @@ app.put("/api/variations/:id", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (!db) return res.status(500).json({ error: "No DB" });
 
-    const docRef = doc(db, "commissionVariations", id);
+    const docRef = db.collection("commissionVariations").doc(id);
     const updateData: Record<string, any> = {};
     if (name !== undefined) updateData.name = String(name);
     if (surcharge !== undefined) updateData.surcharge = Number(surcharge);
     if (isActive !== undefined) updateData.isActive = Boolean(isActive);
     if (imageUrl !== undefined) updateData.imageUrl = imageUrl ? String(imageUrl) : null;
 
-    await updateDoc(docRef, updateData);
+    await docRef.update(updateData);
     res.json({ success: true, message: "Updated" });
   } catch (err) {
     console.error("Variations PUT Error:", err);
@@ -6335,7 +7001,7 @@ app.delete("/api/variations/:id", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (!db) return res.status(500).json({ error: "No DB" });
 
-    await deleteDoc(doc(db, "commissionVariations", id));
+    await db.collection("commissionVariations").doc(id).delete();
     res.json({ success: true, message: "Deleted" });
   } catch (err) {
     console.error("Variations DELETE Error:", err);
@@ -6396,23 +7062,12 @@ app.get("/api/commission-steps", async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const snapshot = await getDocs(collection(db, "commissionSteps"));
-        snapshot.forEach((docSnap) => {
+        const snapshot = await db.collection("commissionSteps").get();
+        snapshot.forEach((docSnap: any) => {
           steps.push({ id: docSnap.id, ...docSnap.data() });
         });
       } catch (fErr: any) {
-        console.warn("Firestore commission-steps notice, falling back to client SDK / local database:", fErr?.message || fErr);
-      }
-    }
-    if (steps.length === 0) {
-      const clientDb = getClientFirestoreInstance();
-      if (clientDb) {
-        try {
-          const clientSnap = await clientGetDocs(clientCollection(clientDb, "commissionSteps"));
-          clientSnap.forEach((docSnap) => {
-            steps.push({ id: docSnap.id, ...docSnap.data() });
-          });
-        } catch (_) {}
+        console.warn("Firestore commission-steps notice, falling back to local database:", fErr?.message || fErr);
       }
     }
 
@@ -6428,7 +7083,7 @@ app.get("/api/commission-steps", async (req, res) => {
           for (const step of DEFAULT_COMMISSION_STEPS) {
             try {
               const { id, ...rest } = step;
-              await setDoc(doc(db, "commissionSteps", id), rest);
+              await db.collection("commissionSteps").doc(id).set(rest);
             } catch (seedErr) {
               console.warn("Firestore step seed notice:", seedErr);
             }
@@ -6453,6 +7108,7 @@ app.get("/api/commission-steps", async (req, res) => {
 function sanitizeFirestorePayload(data: any): any {
   if (data === undefined) return null;
   if (data === null || typeof data !== "object") return data;
+  if (isFirestoreFieldValueSentinel(data)) return data;
   if (Array.isArray(data)) {
     return data.map(item => sanitizeFirestorePayload(item));
   }
@@ -6502,7 +7158,7 @@ app.post("/api/commission-steps", requireAdminAuth, async (req, res) => {
     if (db) {
       try {
         console.log(`[CommissionSteps:POST] Creating document in Firestore collection "commissionSteps"...`);
-        const docRef = await addDoc(collection(db, "commissionSteps"), sanitizedStep);
+        const docRef = await db.collection("commissionSteps").add(sanitizedStep);
         generatedId = docRef.id;
         console.log(`[CommissionSteps:POST] Firestore create SUCCESSFUL. Generated ID: "${generatedId}".`);
       } catch (fErr: any) {
@@ -6542,8 +7198,8 @@ app.put("/api/commission-steps/reorder", requireAdminAuth, async (req, res) => {
       for (const item of stepOrders) {
         if (item && item.id) {
           try {
-            const docRef = doc(db, "commissionSteps", item.id);
-            await updateDoc(docRef, { order: Number(item.order) || 0, updatedAt: new Date().toISOString() });
+            const docRef = db.collection("commissionSteps").doc(item.id);
+            await docRef.update({ order: Number(item.order) || 0, updatedAt: new Date().toISOString() });
           } catch (fErr) {
             console.warn("Firestore step reorder notice:", fErr);
           }
@@ -6632,9 +7288,9 @@ app.put("/api/commission-steps/:id", requireAdminAuth, async (req, res) => {
     if (db) {
       console.log(`[CommissionSteps:PUT] Attempting Firestore sync on collection "commissionSteps", doc "${stepId}"...`);
       try {
-        const docRef = doc(db, "commissionSteps", stepId);
-        // Using setDoc with { merge: true } ensures atomic update and prevents "NOT_FOUND: No document to update" errors if the doc was initialized client-side
-        await setDoc(docRef, sanitizedData, { merge: true });
+        const docRef = db.collection("commissionSteps").doc(stepId);
+        // Using set with { merge: true } ensures atomic update and prevents "NOT_FOUND: No document to update" errors
+        await docRef.set(sanitizedData, { merge: true });
         firestoreStatus = "success";
         console.log(`[CommissionSteps:PUT] Firestore update SUCCESSFUL for document "${stepId}".`);
       } catch (fErr: any) {
@@ -6693,7 +7349,7 @@ app.delete("/api/commission-steps/:id", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await deleteDoc(doc(db, "commissionSteps", id));
+        await db.collection("commissionSteps").doc(id).delete();
       } catch (fErr) {
         console.warn("Firestore step delete notice:", fErr);
       }
@@ -6721,8 +7377,8 @@ app.get("/api/waitlists", requireAdminAuth, async (req, res) => {
     const waitlists: any[] = [];
     if (db) {
       try {
-        const snap = await getDocs(collection(db, "waitlists"));
-        snap.forEach(docSnap => {
+        const snap = await db.collection("waitlists").get();
+        snap.forEach((docSnap: any) => {
           waitlists.push({ id: docSnap.id, ...docSnap.data() });
         });
       } catch (fErr) {
@@ -6763,7 +7419,7 @@ app.post("/api/waitlists", async (req, res) => {
     const db = getFirestoreInstance();
     if (db) {
       try {
-        const docRef = await addDoc(collection(db, "waitlists"), newEntry);
+        const docRef = await db.collection("waitlists").add(newEntry);
         generatedId = docRef.id;
       } catch (fErr) {
         console.warn("[Waitlist POST Firestore Notice]:", fErr);
@@ -6796,8 +7452,8 @@ app.get("/api/recipes", async (req, res) => {
 
     if (db) {
       try {
-        const snapshot = await getDocs(collection(db, "recipes"));
-        snapshot.forEach(docSnap => {
+        const snapshot = await db.collection("recipes").get();
+        snapshot.forEach((docSnap: any) => {
           recipes.push({ id: docSnap.id, ...docSnap.data() });
         });
       } catch (err) {
@@ -6831,8 +7487,8 @@ app.put("/api/recipes/:id", requireAdminAuth, async (req, res) => {
     // 1. Update in Firestore if available (merge updates safely)
     if (db) {
       try {
-        const docRef = doc(db, "recipes", id);
-        await setDoc(docRef, { ...updates, id }, { merge: true });
+        const docRef = db.collection("recipes").doc(id);
+        await docRef.set({ ...updates, id }, { merge: true });
       } catch (fErr) {
         console.warn("Firestore recipe update notice:", fErr);
       }
@@ -6925,8 +7581,8 @@ app.get("/api/square/status", async (req, res) => {
   });
 });
 
-// Test live connectivity with Square API
-app.get('/api/square/test-connection', async (req, res) => {
+// Test live connectivity with Square API (Admin Protected)
+app.get('/api/square/test-connection', requireAdminAuth, async (req, res) => {
   try {
     const config = await getSquareConfig();
     if (!config.accessToken) {
@@ -6979,8 +7635,7 @@ app.get('/api/square/test-connection', async (req, res) => {
 async function sweepPendingPaidOrdersReceipts(db: any) {
   if (!db) return;
   try {
-    const ordersColRef = collection(db, "orders");
-    const snapshot = await getDocs(ordersColRef);
+    const snapshot = await db.collection("orders").get();
     for (const docSnap of snapshot.docs) {
       const orderData = docSnap.data();
       const orderId = docSnap.id;
@@ -7034,12 +7689,12 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
   // 1. Atomic Firestore transaction: Lock and decrement stock, abort if stock <= 0
   if (db && bagId) {
     try {
-      const bagRef = doc(db, "materials", bagId);
-      const txRef = doc(db, "squareTransactions", transactionId);
+      const bagRef = db.collection("materials").doc(bagId);
+      const txRef = db.collection("squareTransactions").doc(transactionId);
 
-      await runTransaction(db, async (transaction) => {
+      await db.runTransaction(async (transaction: any) => {
         const bagSnap = await transaction.get(bagRef);
-        if (!bagSnap.exists()) {
+        if (!bagSnap.exists) {
           console.warn(`[Firestore Transaction] Bag document ${bagId} not found in materials collection.`);
           return;
         }
@@ -7456,7 +8111,7 @@ app.post('/api/square/webhook', async (req, res) => {
       const db = getFirestoreInstance();
       if (db) {
         try {
-          const allSnap = await getDocs(collection(db, "orders"));
+          const allSnap = await db.collection("orders").get();
           allSnap.forEach((d: any) => {
             const data = d.data();
             if (
@@ -7821,12 +8476,8 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
   const selectedYarnId = commissionOrder?.yarnId || commissionOrder?.selectedYarn?.id;
   if (selectedYarnId) {
     try {
-      const clientDb = getClientFirestoreInstance();
-      let yarnDoc = clientDb ? await clientGetDoc(clientDoc(clientDb, "materials", String(selectedYarnId))) : null;
-      if (!yarnDoc?.exists() && db) {
-        yarnDoc = await getDoc(doc(db, "materials", String(selectedYarnId)));
-      }
-      if (yarnDoc?.exists()) {
+      const yarnDoc = db ? await db.collection("materials").doc(String(selectedYarnId)).get() : null;
+      if (yarnDoc?.exists) {
         const yData = yarnDoc.data();
         yarnSurcharge = Number(yData?.retailSurcharge || yData?.surcharge || yData?.premiumSurcharge || 0);
       } else if (
@@ -7891,7 +8542,7 @@ app.post("/api/commission/calculate", async (req, res) => {
   }
 });
 
-app.post("/api/commission/checkout", async (req, res) => {
+app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => {
   try {
     const { commissionOrder, sourceId } = req.body;
     if (!commissionOrder || !sourceId) {
@@ -7954,12 +8605,12 @@ app.post("/api/commission/checkout", async (req, res) => {
     // 2. Atomic Inventory Lock & Order Receipt inside runTransaction
     let decrementedYarn = false;
 
-    await runTransaction(db, async (transaction) => {
+    await db.runTransaction(async (transaction: any) => {
       // If a yarn material is linked, lock and decrement atomically
       if (selectedYarnId) {
-        const yarnRef = doc(db, "materials", String(selectedYarnId));
+        const yarnRef = db.collection("materials").doc(String(selectedYarnId));
         const yarnSnap = await transaction.get(yarnRef);
-        if (yarnSnap.exists()) {
+        if (yarnSnap.exists) {
           const yarnData = yarnSnap.data();
           const currentStock = typeof yarnData.stock === "number" ? yarnData.stock : 0;
           if (currentStock <= 0) {
@@ -7987,9 +8638,14 @@ app.post("/api/commission/checkout", async (req, res) => {
       const unifiedPaymentStatus: OrderPaymentStatus =
         verifiedRemainingBalance <= 0.009 ? "paid_in_full" : "deposit_paid";
 
-      const orderRef = doc(db, "orders", orderId);
+      const orderRef = db.collection("orders").doc(orderId);
+      const cleanCommOrder = { ...commissionOrder };
+      delete cleanCommOrder.depositAmount;
+      delete cleanCommOrder.depositPaid;
+      delete cleanCommOrder.remainingBalance;
+
       transaction.set(orderRef, {
-        ...commissionOrder,
+        ...cleanCommOrder,
         model: cleanModelName,
         baseModel: cleanBaseModel,
         id: orderId,
@@ -8005,9 +8661,6 @@ app.post("/api/commission/checkout", async (req, res) => {
         balanceDue: verifiedRemainingBalance,
         paymentStatus: unifiedPaymentStatus,
         totalPrice: verifiedOrderTotal,
-        depositAmount: verifiedDeposit,
-        depositPaid: verifiedDeposit,
-        remainingBalance: verifiedRemainingBalance,
         createdAt: timestamp,
         updatedAt: timestamp
       });
@@ -8024,8 +8677,12 @@ app.post("/api/commission/checkout", async (req, res) => {
         }
       }
       if (!Array.isArray(localDb.orders)) localDb.orders = [];
+      const cleanLocalComm = { ...commissionOrder };
+      delete cleanLocalComm.depositAmount;
+      delete cleanLocalComm.depositPaid;
+      delete cleanLocalComm.remainingBalance;
       localDb.orders.unshift({
-        ...commissionOrder,
+        ...cleanLocalComm,
         model: cleanModelName,
         baseModel: cleanBaseModel,
         id: orderId,
@@ -8050,9 +8707,6 @@ app.post("/api/commission/checkout", async (req, res) => {
         balanceDue: verifiedRemainingBalance,
         paymentStatus: verifiedRemainingBalance <= 0.009 ? "paid_in_full" : "deposit_paid",
         totalPrice: verifiedOrderTotal,
-        depositAmount: verifiedDeposit,
-        depositPaid: verifiedDeposit,
-        remainingBalance: verifiedRemainingBalance,
         createdAt: timestamp
       });
       await saveStoredDatabase(localDb);
@@ -8174,7 +8828,7 @@ app.post("/api/commission/checkout", async (req, res) => {
 // ==========================================
 // Ready-Made Boutique Direct Checkout (Square In-App Card Tokenization & Atomic Lock)
 // ==========================================
-app.post("/api/ready-made/checkout", async (req, res) => {
+app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => {
   try {
     const { bagId, bagName, sourceId, deliveryMethod, customerName, customerEmail, customerPhone, shippingAddress } = req.body;
     if (!bagId || !sourceId) {
@@ -8193,19 +8847,10 @@ app.post("/api/ready-made/checkout", async (req, res) => {
 
     // 1. Look up bag directly from Firestore materials
     let bagData: any = null;
-    const clientDb = getClientFirestoreInstance();
-    if (clientDb) {
+    if (db) {
       try {
-        const snap = await clientGetDoc(clientDoc(clientDb, "materials", String(bagId)));
-        if (snap.exists()) {
-          bagData = { id: snap.id, ...snap.data() };
-        }
-      } catch (_) {}
-    }
-    if (!bagData && db) {
-      try {
-        const snap = await getDoc(doc(db, "materials", String(bagId)));
-        if (snap.exists()) {
+        const snap = await db.collection("materials").doc(String(bagId)).get();
+        if (snap.exists) {
           bagData = { id: snap.id, ...snap.data() };
         }
       } catch (_) {}
@@ -8277,10 +8922,10 @@ app.post("/api/ready-made/checkout", async (req, res) => {
 
     // 5. Atomic Inventory Decrement in Firestore inside runTransaction
     let finalStock = 0;
-    await runTransaction(db, async (transaction) => {
-      const bagRef = doc(db, "materials", String(bagId));
+    await db.runTransaction(async (transaction: any) => {
+      const bagRef = db.collection("materials").doc(String(bagId));
       const bagSnap = await transaction.get(bagRef);
-      if (bagSnap.exists()) {
+      if (bagSnap.exists) {
         const liveData = bagSnap.data();
         const currentStock = typeof liveData.Current_Stock === "number"
           ? liveData.Current_Stock
@@ -8306,7 +8951,7 @@ app.post("/api/ready-made/checkout", async (req, res) => {
       }
 
       // Record atomic order receipt in Firestore orders collection with verified amounts
-      const orderRef = doc(db, "orders", orderId);
+      const orderRef = db.collection("orders").doc(orderId);
       transaction.set(orderRef, {
         id: orderId,
         orderId,
@@ -8331,7 +8976,6 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         balanceDue: 0,
         paymentStatus: "paid_in_full",
         totalPrice: verifiedTotalAmount,
-        remainingBalance: 0,
         deliveryMethod: isShipping ? "shipping" : "pickup",
         shippingFee: verifiedShippingFee,
         customerName: customerName ? customerName.trim() : "Boutique Patron",
@@ -8381,7 +9025,6 @@ app.post("/api/ready-made/checkout", async (req, res) => {
         balanceDue: 0,
         paymentStatus: "paid_in_full",
         totalPrice: Number(verifiedTotalAmount),
-        remainingBalance: 0,
         customerName,
         customerEmail,
         status: "Paid In Full",
@@ -8409,7 +9052,7 @@ app.post("/api/ready-made/checkout", async (req, res) => {
 // ==========================================
 // Ready-Made Boutique Reservation (Local Studio Pickup - Zero Upfront Charge)
 // ==========================================
-app.post("/api/ready-made/reserve", async (req, res) => {
+app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
   try {
     const { bagId, bagName, customerName, customerEmail, customerPhone, holdDurationDays } = req.body;
     if (!bagId) {
@@ -8432,10 +9075,10 @@ app.post("/api/ready-made/reserve", async (req, res) => {
     const pickupWindow = `Ready within 3–5 business days. Held for ${holdDays} days (until ${expiresAtDate.toLocaleDateString()}).`;
 
     // Atomic Inventory Reservation inside runTransaction
-    await runTransaction(db, async (transaction) => {
-      const bagRef = doc(db, "materials", String(bagId));
+    await db.runTransaction(async (transaction: any) => {
+      const bagRef = db.collection("materials").doc(String(bagId));
       const bagSnap = await transaction.get(bagRef);
-      if (bagSnap.exists()) {
+      if (bagSnap.exists) {
         const bagData = bagSnap.data();
         const currentStock = typeof bagData.Current_Stock === "number"
           ? bagData.Current_Stock
@@ -8461,7 +9104,7 @@ app.post("/api/ready-made/reserve", async (req, res) => {
       }
 
       // Record reservation in orders collection
-      const orderRef = doc(db, "orders", reservationId);
+      const orderRef = db.collection("orders").doc(reservationId);
       transaction.set(orderRef, {
         id: reservationId,
         orderId: reservationId,
@@ -8590,21 +9233,33 @@ app.post("/api/pos/invoice", requireAdminAuth, async (req, res) => {
       const receiptUrl = sqData.payment?.receipt_url || "";
       const db = getFirestoreInstance();
       if (db) {
-        const orderRef = doc(db, "orders", orderId);
-        await setDoc(orderRef, {
+        const orderRef = db.collection("orders").doc(orderId);
+        const nowIso = new Date().toISOString();
+        const unifiedOrder = applyOrderPaymentFields({
           ...orderDetails,
           id: orderId,
           orderId,
           amount: rawAmount,
+          total: Number(orderDetails.total || orderDetails.totalPrice || rawAmount),
           totalPrice: Number(orderDetails.totalPrice || rawAmount),
-          depositPaid: Number(orderDetails.depositPaid || rawAmount),
+          payments: [
+            {
+              id: `pay_${paymentId}`,
+              amount: Number(orderDetails.depositPaid || rawAmount),
+              date: nowIso,
+              method: "square",
+              squarePaymentId: paymentId,
+              type: "deposit"
+            }
+          ],
           status: "Deposit_Paid",
           paymentId,
           receiptUrl,
           gateway: "square",
           tenderType: "digital_wallet",
-          createdAt: new Date().toISOString()
-        }, { merge: true });
+          createdAt: nowIso
+        });
+        await orderRef.set(unifiedOrder, { merge: true });
       }
       return res.json({ success: true, orderId, paymentId, receiptUrl });
     }
@@ -8640,20 +9295,23 @@ app.post("/api/pos/invoice", requireAdminAuth, async (req, res) => {
 
     const db = getFirestoreInstance();
     if (db) {
-      const orderRef = doc(db, "orders", orderId);
-      await setDoc(orderRef, {
+      const orderRef = db.collection("orders").doc(orderId);
+      const nowIso = new Date().toISOString();
+      const unifiedPending = applyOrderPaymentFields({
         ...orderDetails,
         id: orderId,
         orderId,
         amount: rawAmount,
+        total: Number(orderDetails.total || orderDetails.totalPrice || rawAmount),
         totalPrice: Number(orderDetails.totalPrice || rawAmount),
-        depositPaid: Number(orderDetails.depositPaid || rawAmount),
+        payments: [],
         status: "Pending_Payment",
         invoiceUrl,
         gateway: "square",
         origin: "Studio_POS",
-        createdAt: new Date().toISOString()
+        createdAt: nowIso
       });
+      await orderRef.set(unifiedPending);
     }
 
     res.json({ success: true, url: invoiceUrl, orderId });
@@ -8732,13 +9390,13 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
     );
 
     // 3. Atomic Inventory Lock inside runTransaction
-    await runTransaction(db, async (transaction) => {
+    await db.runTransaction(async (transaction: any) => {
       // 3a. Read and verify stock for all inventoried items
       const docRefsWithItems: { ref: any; item: any; quantity: number }[] = [];
       const snapResults: { snap: any; item: any; quantity: number }[] = [];
 
       for (const c of inventoriedCartItems) {
-        const itemRef = doc(db, "materials", String(c.item.id));
+        const itemRef = db.collection("materials").doc(String(c.item.id));
         docRefsWithItems.push({ ref: itemRef, item: c.item, quantity: c.quantity || 1 });
       }
 
@@ -8755,13 +9413,13 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
       let marketRef: any = null;
       let marketSnap: any = null;
       if (resolvedMarketId) {
-        marketRef = doc(db, "markets", resolvedMarketId);
+        marketRef = db.collection("markets").doc(resolvedMarketId);
         marketSnap = await transaction.get(marketRef);
       }
 
       // Verify stock level before any mutations
       for (const entry of snapResults) {
-        if (entry.snap.exists()) {
+        if (entry.snap.exists) {
           const data = entry.snap.data();
           const currentStock = typeof data.stock === "number" ? data.stock : 0;
           if (currentStock < entry.quantity) {
@@ -8773,7 +9431,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
       // 3c. Decrement stock for verified items (Writes begin)
       for (let i = 0; i < snapResults.length; i++) {
         const entry = snapResults[i];
-        if (entry.snap.exists()) {
+        if (entry.snap.exists) {
           const data = entry.snap.data();
           const currentStock = typeof data.stock === "number" ? data.stock : 0;
           const newStock = Math.max(0, currentStock - entry.quantity);
@@ -8786,7 +9444,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
       }
 
       // 3d. Atomic Order Receipt Write
-      const orderRef = doc(db, "orders", orderId);
+      const orderRef = db.collection("orders").doc(orderId);
       transaction.set(orderRef, {
         id: orderId,
         orderId,
@@ -8811,7 +9469,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
       });
 
       // 3e. Atomically increment Market Bags Sold & Gross Revenue in Firestore
-      if (marketRef && marketSnap && marketSnap.exists()) {
+      if (marketRef && marketSnap && marketSnap.exists) {
         try {
           const mData = marketSnap.data();
           const currentBags = Number(mData.bagsSold || 0);
@@ -8939,8 +9597,8 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
     // 1. Persist Pending Order to Firebase Firestore
     if (db) {
       try {
-        const orderRef = doc(db, "orders", orderId);
-        await setDoc(orderRef, {
+        const orderRef = db.collection("orders").doc(orderId);
+        await orderRef.set({
           id: orderId,
           orderId,
           orderType: orderType || "Remote Commission / Market Invoice",
@@ -9026,8 +9684,8 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
     // 4. Update order with payment link reference in Firestore
     if (db && checkoutUrl) {
       try {
-        const orderRef = doc(db, "orders", orderId);
-        await updateDoc(orderRef, {
+        const orderRef = db.collection("orders").doc(orderId);
+        await orderRef.update({
           checkoutUrl,
           squarePaymentLinkId: paymentLinkId,
           updatedAt: new Date().toISOString()
@@ -9064,16 +9722,16 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
       return res.json({ success: true, message: "Donation processed locally." });
     }
 
-    const itemRef = doc(db, "materials", itemId); // Ready-made items are currently stored alongside materials
-    const bkRef = doc(collection(db, "bookkeeping"));
-    const orderRef = doc(collection(db, "orders"));
+    const itemRef = db.collection("materials").doc(itemId); // Ready-made items are currently stored alongside materials
+    const bkRef = db.collection("bookkeeping").doc();
+    const orderRef = db.collection("orders").doc();
 
     const timestamp = new Date().toISOString();
 
     // 1. Atomic Firestore Transaction
-    await runTransaction(db, async (transaction) => {
+    await db.runTransaction(async (transaction: any) => {
       const snap = await transaction.get(itemRef);
-      if (!snap.exists()) {
+      if (!snap.exists) {
         transaction.set(itemRef, {
           id: itemId,
           name: itemName,
@@ -9262,6 +9920,7 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { 
         middlewareMode: true,

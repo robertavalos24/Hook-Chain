@@ -45,15 +45,64 @@ export interface OrderPaymentEntry {
   editHistory?: OrderPaymentEditHistoryEntry[];
 }
 
+export interface OrderMessageEntry {
+  id: string;
+  date: string;
+  type: 'receipt' | 'review_request' | 'shipping' | 'balance_link' | 'quote' | 'other';
+  recipient: string;
+  subject: string;
+  status: 'sent' | 'failed' | 'copied by admin';
+}
+
+export function normalizeOrderMessages(rawMessagesOrOrder: any): OrderMessageEntry[] {
+  const rawList = Array.isArray(rawMessagesOrOrder)
+    ? rawMessagesOrOrder
+    : Array.isArray(rawMessagesOrOrder?.messages)
+    ? rawMessagesOrOrder.messages
+    : null;
+  if (!rawList) return [];
+  return rawList
+    .filter((m: any) => m && typeof m === 'object')
+    .map((m: any, idx: number): OrderMessageEntry => ({
+      id: String(m.id || `msg_${idx + 1}`),
+      date: String(m.date || m.timestamp || new Date().toISOString()),
+      type:
+        m.type === 'receipt' ||
+        m.type === 'review_request' ||
+        m.type === 'shipping' ||
+        m.type === 'balance_link' ||
+        m.type === 'quote'
+          ? m.type
+          : 'other',
+      recipient: String(m.recipient || m.to || ''),
+      subject: String(m.subject || ''),
+      status:
+        m.status === 'failed' || m.status === 'copied by admin'
+          ? m.status
+          : 'sent',
+    }));
+}
+
 export interface NormalizedOrderPayments {
   total: number;
   payments: OrderPaymentEntry[];
   amountPaid: number;
   balanceDue: number;
+  overpaidAmount: number;
   paymentStatus: OrderPaymentStatus;
   depositDisplayAmount: number;
   depositOwed: number;
+  estimatedPrice: number | null;
+  finalPriceReason: string;
+  balanceLinkOutdated: boolean;
+  dueDate: string;
+  estimatedHours: number | null;
+  actualHours: number | null;
+  hourlyRate: number | null;
+  laborCost: number | null;
+  actualMaterialsCost: number | null;
   activityLog: OrderActivityLogEntry[];
+  messages: OrderMessageEntry[];
 }
 
 export function roundCurrency(val: number): number {
@@ -119,10 +168,11 @@ export function createActivityLogEntry(params: {
  * - payments (each entry has amount, date, method, squarePaymentId, type: "deposit" | "balance" | "other", note?, editHistory?)
  * - amountPaid (worked out from payments list)
  * - balanceDue (worked out from total - amountPaid)
+ * - overpaidAmount (worked out from amountPaid - total when amountPaid > total)
  * - paymentStatus: "unpaid" | "deposit_paid" | "paid_in_full"
  *
- * Legacy fields (depositAmount, depositPaid, amountPaid, remainingBalance, status "Deposit Paid" / "Deposit_Paid")
- * are read when `payments` is missing, and are NEVER deleted from the order.
+ * When an order has legacy deposit fields (depositAmount, depositPaid, remainingBalance) and no payments list,
+ * they are automatically moved into the payments list as a payment with type: "deposit" and note: "migrated".
  */
 export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
   if (!order || typeof order !== 'object') {
@@ -131,10 +181,21 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
       payments: [],
       amountPaid: 0,
       balanceDue: 0,
+      overpaidAmount: 0,
       paymentStatus: 'unpaid',
       depositDisplayAmount: 0,
       depositOwed: 0,
+      estimatedPrice: null,
+      finalPriceReason: '',
+      balanceLinkOutdated: false,
+      dueDate: '',
+      estimatedHours: null,
+      actualHours: null,
+      hourlyRate: null,
+      laborCost: null,
+      actualMaterialsCost: null,
       activityLog: [],
+      messages: [],
     };
   }
 
@@ -163,9 +224,9 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
     order.date ||
     new Date().toISOString();
 
-  // 2. Normalize existing payments list if present, otherwise synthesize from legacy fields
+  // 2. Normalize existing payments list if present, otherwise migrate from legacy fields
   let payments: OrderPaymentEntry[] = [];
-  if (Array.isArray(order.payments)) {
+  if (Array.isArray(order.payments) && order.payments.length > 0) {
     payments = order.payments
       .map((p: any, idx: number): OrderPaymentEntry => {
         const amt = roundCurrency(Number(p?.amount ?? 0));
@@ -198,8 +259,13 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
         };
       })
       .filter((p: OrderPaymentEntry) => p.amount > 0);
-  } else {
-    // Legacy order compatibility (only when order.payments is not an array):
+  } else if (
+    !Array.isArray(order.payments) ||
+    order.depositPaid === true ||
+    (typeof order.depositPaid === 'number' && order.depositPaid > 0) ||
+    (typeof order.depositAmount === 'number' && order.depositAmount > 0 && order.depositPaid !== false)
+  ) {
+    // Legacy order migration:
     // inspect depositPaid, amountPaid, depositAmount, remainingBalance, and status
     const rawStatus = String(order.status || order.paymentStatus || '').trim().toLowerCase();
     const isLegacyDepositStatus =
@@ -221,15 +287,15 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
 
     let legacyPaidAmount = 0;
 
-    if (typeof order.amountPaid === 'number' && Number.isFinite(order.amountPaid) && order.amountPaid >= 0) {
-      legacyPaidAmount = roundCurrency(order.amountPaid);
-    } else if (typeof order.depositPaid === 'number' && Number.isFinite(order.depositPaid) && order.depositPaid > 0) {
+    if (typeof order.depositPaid === 'number' && Number.isFinite(order.depositPaid) && order.depositPaid > 0) {
       legacyPaidAmount = roundCurrency(order.depositPaid);
     } else if (typeof order.depositAmount === 'number' && Number.isFinite(order.depositAmount) && order.depositAmount > 0) {
-      // Only treat depositAmount as paid if depositPaid !== false and status isn't explicitly unpaid
-      if (order.depositPaid !== false && rawStatus !== 'unpaid') {
+      // Treat depositAmount as paid if depositPaid === true or (depositPaid !== false and status isn't explicitly unpaid)
+      if (order.depositPaid === true || (order.depositPaid !== false && rawStatus !== 'unpaid')) {
         legacyPaidAmount = roundCurrency(order.depositAmount);
       }
+    } else if (typeof order.amountPaid === 'number' && Number.isFinite(order.amountPaid) && order.amountPaid > 0) {
+      legacyPaidAmount = roundCurrency(order.amountPaid);
     } else if (order.depositPaid === true) {
       if (explicitRemaining !== null && resolvedTotal > 0) {
         legacyPaidAmount = Math.max(0, roundCurrency(resolvedTotal - explicitRemaining));
@@ -261,7 +327,6 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
       const inferredMethod = sqId
         ? 'square'
         : String(order.paymentMethod || order.tenderType || 'recorded').toLowerCase();
-      const entryType: OrderPaymentType = 'deposit';
       payments = [
         {
           id: 'legacy_payment_1',
@@ -269,18 +334,20 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
           date: String(fallbackDate),
           method: inferredMethod,
           squarePaymentId: sqId ? String(sqId) : null,
-          type: entryType,
+          type: 'deposit',
+          note: 'migrated',
         },
       ];
     }
   }
 
-  // 3. Compute amountPaid and balanceDue strictly from the payments list every time
+  // 3. Compute amountPaid, balanceDue, and overpaidAmount strictly from the payments list every time
   const amountPaid = roundCurrency(
     payments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0)
   );
   const total = resolvedTotal > 0 ? resolvedTotal : amountPaid;
   const balanceDue = Math.max(0, roundCurrency(total - amountPaid));
+  const overpaidAmount = Math.max(0, roundCurrency(amountPaid - total));
 
   // 4. Determine canonical paymentStatus
   let paymentStatus: OrderPaymentStatus = 'unpaid';
@@ -292,11 +359,9 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
     paymentStatus = 'unpaid';
   }
 
-  // Deposit/paid amount for display ("Deposit $X · Balance due $Y" and "Total deposit paid")
-  // Always worked out from the payments list so adding, editing, or deleting any payment updates immediately
   const depositDisplayAmount = amountPaid;
 
-  // Deposit owed for unpaid orders (allows admin to customize the deposit amount the customer owes before any payment is made)
+  // Deposit owed for unpaid orders
   const rawDepositOwed = Number(
     order.depositOwed ?? (!Array.isArray(order.payments) ? order.depositAmount : 0) ?? 0
   );
@@ -305,43 +370,150 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
       ? roundCurrency(rawDepositOwed)
       : balanceDue;
 
+  // 5. Estimate vs Final Price tracking
+  const rawEstimated =
+    order.estimatedPrice ??
+    order.initialEstimate ??
+    (order.quoteId && order.itemizedBreakdown?.finalTotal !== undefined
+      ? order.itemizedBreakdown.finalTotal
+      : order.itemizedBreakdown?.calculatedSubtotal);
+  const parsedEstimated =
+    rawEstimated !== undefined &&
+    rawEstimated !== null &&
+    String(rawEstimated).trim() !== '' &&
+    Number.isFinite(Number(rawEstimated)) &&
+    Number(rawEstimated) > 0
+      ? roundCurrency(Number(rawEstimated))
+      : null;
+  const estimatedPrice = parsedEstimated;
+  const finalPriceReason = String(
+    order.finalPriceReason ?? order.overrideReason ?? order.itemizedBreakdown?.overrideReason ?? ''
+  ).trim();
+
+  // 6. Outdated balance link tracking
+  const hasExistingBalanceLink = Boolean(
+    String(order.balancePaymentLinkUrl || order.depositPaymentLinkUrl || '').trim()
+  );
+  const linkRecordedAmount =
+    order.balanceLinkAmount !== undefined &&
+    order.balanceLinkAmount !== null &&
+    Number.isFinite(Number(order.balanceLinkAmount))
+      ? roundCurrency(Number(order.balanceLinkAmount))
+      : null;
+  const balanceLinkOutdated = Boolean(
+    order.balanceLinkOutdated ||
+      (hasExistingBalanceLink &&
+        linkRecordedAmount !== null &&
+        Math.abs(linkRecordedAmount - balanceDue) > 0.009 &&
+        balanceDue > 0)
+  );
+
+  // 7. Due date, Labor time & Materials cost fields
+  const dueDate = String(order.dueDate || order.targetCompletionDate || '').trim();
+  const rawEstHours = order.estimatedHours ?? order.itemizedBreakdown?.estimatedHours ?? null;
+  const estimatedHours =
+    rawEstHours !== null &&
+    rawEstHours !== undefined &&
+    String(rawEstHours).trim() !== '' &&
+    Number.isFinite(Number(rawEstHours))
+      ? Math.max(0, Math.round(Number(rawEstHours) * 100) / 100)
+      : null;
+  const rawActHours = order.actualHours ?? null;
+  const actualHours =
+    rawActHours !== null &&
+    rawActHours !== undefined &&
+    String(rawActHours).trim() !== '' &&
+    Number.isFinite(Number(rawActHours))
+      ? Math.max(0, Math.round(Number(rawActHours) * 100) / 100)
+      : null;
+  const rawHourlyRate = order.hourlyRate ?? order.itemizedBreakdown?.hourlyRate ?? null;
+  const hourlyRate =
+    rawHourlyRate !== null &&
+    rawHourlyRate !== undefined &&
+    String(rawHourlyRate).trim() !== '' &&
+    Number.isFinite(Number(rawHourlyRate))
+      ? roundCurrency(Number(rawHourlyRate))
+      : null;
+  const rawLaborCost = order.laborCost ?? order.itemizedBreakdown?.laborCost ?? null;
+  const laborCost =
+    rawLaborCost !== null &&
+    rawLaborCost !== undefined &&
+    String(rawLaborCost).trim() !== '' &&
+    Number.isFinite(Number(rawLaborCost))
+      ? roundCurrency(Number(rawLaborCost))
+      : null;
+  const rawMatCost = order.actualMaterialsCost ?? order.materialsCost ?? null;
+  const actualMaterialsCost =
+    rawMatCost !== null &&
+    rawMatCost !== undefined &&
+    String(rawMatCost).trim() !== '' &&
+    Number.isFinite(Number(rawMatCost)) &&
+    Number(rawMatCost) >= 0
+      ? roundCurrency(Number(rawMatCost))
+      : null;
+
   const activityLog = normalizeOrderActivityLog(order.activityLog);
+  const messages = normalizeOrderMessages(order.messages);
 
   return {
     total,
     payments,
     amountPaid,
     balanceDue,
+    overpaidAmount,
     paymentStatus,
     depositDisplayAmount,
     depositOwed,
+    estimatedPrice,
+    finalPriceReason,
+    balanceLinkOutdated,
+    dueDate,
+    estimatedHours,
+    actualHours,
+    hourlyRate,
+    laborCost,
+    actualMaterialsCost,
     activityLog,
+    messages,
   };
 }
 
 /**
- * Returns an order object enriched with the unified payment fields while preserving
- * all legacy fields synchronized with the computed totals.
+ * Returns an order object enriched with the unified payment fields and migrates away old
+ * deposit fields (depositAmount, depositPaid, remainingBalance) into the payments list.
  */
 export function applyOrderPaymentFields<T extends Record<string, any>>(order: T): T & NormalizedOrderPayments {
   const normalized = normalizeOrderPayments(order);
-  return {
+  const result: Record<string, any> = {
     ...order,
     total: normalized.total,
     payments: normalized.payments,
     amountPaid: normalized.amountPaid,
     balanceDue: normalized.balanceDue,
+    overpaidAmount: normalized.overpaidAmount,
     paymentStatus: normalized.paymentStatus,
     activityLog: normalized.activityLog,
-    // Keep legacy fields synchronized with the computed values so no screen ever reads a stale stored number
-    totalPrice: order.totalPrice ?? normalized.total,
-    totalAmount: order.totalAmount ?? normalized.total,
-    customPrice: order.customPrice ?? normalized.total,
-    depositAmount: normalized.amountPaid,
+    messages: normalized.messages,
+    totalPrice: normalized.total,
+    totalAmount: normalized.total,
+    customPrice: normalized.total,
     depositOwed: normalized.depositOwed,
-    depositPaid: normalized.amountPaid > 0,
-    remainingBalance: normalized.balanceDue,
     depositDisplayAmount: normalized.depositDisplayAmount,
+    estimatedPrice: normalized.estimatedPrice,
+    finalPriceReason: normalized.finalPriceReason,
+    balanceLinkOutdated: normalized.balanceLinkOutdated,
+    dueDate: normalized.dueDate,
+    estimatedHours: normalized.estimatedHours,
+    actualHours: normalized.actualHours,
+    hourlyRate: normalized.hourlyRate,
+    laborCost: normalized.laborCost,
+    actualMaterialsCost: normalized.actualMaterialsCost,
   };
+  delete result.depositAmount;
+  delete result.depositPaid;
+  delete result.remainingBalance;
+  return result as T & NormalizedOrderPayments;
 }
+
+
 

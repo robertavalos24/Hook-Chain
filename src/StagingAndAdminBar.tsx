@@ -26,11 +26,15 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Sync environment status with backend
+  // Sync environment status with backend when admin is authenticated
   useEffect(() => {
     const fetchEnvStatus = async () => {
       try {
-        const res = await fetch("/api/environment/status");
+        const token = sessionStorage.getItem("hc_admin_token") || localStorage.getItem("hc_admin_token");
+        if (!token) return;
+        const res = await fetch("/api/environment/status", {
+          headers: { Authorization: `Bearer ${token}`, "x-admin-token": token }
+        });
         if (res.ok) {
           const data = await res.json();
           if (data.isLiveDomain) {
@@ -256,16 +260,6 @@ export const StagingAndAdminBar: React.FC<StagingBarProps> = () => {
               title="Toggle between studio admin and customer perspective"
             >
               {isCustomerPreview ? "👀 Customer View" : "🛠️ Studio View"}
-            </button>
-
-            {/* Staging Tool #1: Clear Sandbox */}
-            <button
-              type="button"
-              onClick={handleClearSandbox}
-              className="px-2.5 py-1 rounded-full bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-800 text-[11px] font-bold cursor-pointer transition-all"
-              title="Purge dummy test orders and simulated POS tickets"
-            >
-              🧹 Clear Sandbox
             </button>
 
             {/* Staging Tool #3: Scheduled Drop */}
