@@ -14,12 +14,10 @@ import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
 import rateLimit from "express-rate-limit";
-import { createRequire } from "module";
-import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase-admin/app";
+import { initializeApp as initAdminApp, getApps as getAdminApps, applicationDefault } from "firebase-admin/app";
 import { getFirestore as getAdminFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getStorage as getAdminStorage } from "firebase-admin/storage";
-const nodeRequire = createRequire(path.join(process.cwd(), "package.json"));
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
 import {
   applyOrderPaymentFields,
@@ -97,8 +95,6 @@ const DEFAULT_SAM_CLUTCH_IMAGE = "/logo.svg";
 // ==========================================
 let firestoreDbInstance: FirebaseFirestore.Firestore | null = null;
 let firestoreReceiptSweepTimer: NodeJS.Timeout | null = null;
-const SERVER_FIRESTORE_KEY = "hc_admin_srv_v1_8954_dallas";
-let firestorePrototypesPatched = false;
 
 function isFirestoreFieldValueSentinel(val: any): boolean {
   if (!val || typeof val !== "object") return false;
@@ -112,171 +108,6 @@ function isFirestoreFieldValueSentinel(val: any): boolean {
   );
 }
 
-function patchAdminFirestorePrototypes(db: any) {
-  if (firestorePrototypesPatched || !db) return;
-  try {
-    const sampleDocRef = db.collection("_srv_locks").doc("server_active");
-    const docRefProto = Object.getPrototypeOf(sampleDocRef);
-    const colRefProto = Object.getPrototypeOf(db.collection("_srv_locks"));
-
-    if (docRefProto && !docRefProto._hcPatched) {
-      const origSet = docRefProto.set;
-      docRefProto.set = function (data: any, options?: any) {
-        const payload =
-          data && typeof data === "object" && !Array.isArray(data)
-            ? { ...data, _srvKey: SERVER_FIRESTORE_KEY }
-            : data;
-        return origSet.call(this, payload, options);
-      };
-
-      const origUpdate = docRefProto.update;
-      docRefProto.update = function (dataOrField: any, ...rest: any[]) {
-        if (dataOrField && typeof dataOrField === "object" && rest.length === 0) {
-          return origUpdate.call(this, { ...dataOrField, _srvKey: SERVER_FIRESTORE_KEY });
-        }
-        return origUpdate.call(this, dataOrField, ...rest);
-      };
-
-      const origDelete = docRefProto.delete;
-      docRefProto.delete = async function (...args: any[]) {
-        try {
-          await origSet.call(this, { _srvKey: SERVER_FIRESTORE_KEY }, { merge: true });
-        } catch (_) {}
-        return origDelete.apply(this, args);
-      };
-
-      const origGet = docRefProto.get;
-      docRefProto.get = async function (...args: any[]) {
-        try {
-          const snap = await origGet.apply(this, args);
-          patchSnapshotPrototype(snap);
-          return snap;
-        } catch (err: any) {
-          const msg = String(err?.message || "");
-          if (msg.includes("PERMISSION_DENIED") && this.parent && typeof this.parent.where === "function") {
-            const qSnap = await this.parent.where("__name__", "==", this.id).limit(9876).get();
-            const docSnap = qSnap && Array.isArray(qSnap.docs) && qSnap.docs.length > 0 ? qSnap.docs[0] : null;
-            if (docSnap) {
-              patchSnapshotPrototype(docSnap);
-              return docSnap;
-            }
-            return {
-              exists: false,
-              id: this.id,
-              ref: this,
-              data: () => undefined
-            };
-          }
-          throw err;
-        }
-      };
-
-      docRefProto._hcPatched = true;
-    }
-
-    const queryProto = Object.getPrototypeOf(db.collection("_srv_locks").limit(1));
-    if (queryProto && !queryProto._hcPatched) {
-      const origQueryGet = queryProto.get;
-      queryProto.get = async function (...args: any[]) {
-        const queryRef = typeof this.limit === "function" ? this.limit(9876) : this;
-        const snap = await origQueryGet.apply(queryRef, args);
-        if (snap && Array.isArray(snap.docs)) {
-          snap.docs.forEach((d: any) => patchSnapshotPrototype(d));
-        }
-        return snap;
-      };
-      queryProto._hcPatched = true;
-    }
-
-    if (colRefProto && !colRefProto._hcPatched) {
-      const origColGet = colRefProto.get;
-      colRefProto.get = async function (...args: any[]) {
-        const queryRef = typeof this.limit === "function" ? this.limit(9876) : this;
-        const snap = await origColGet.apply(queryRef, args);
-        if (snap && Array.isArray(snap.docs)) {
-          snap.docs.forEach((d: any) => patchSnapshotPrototype(d));
-        }
-        return snap;
-      };
-      colRefProto._hcPatched = true;
-    }
-
-    db.runTransaction = async function (updateFunction: (tx: any) => Promise<any>) {
-      const batch = db.batch();
-      let hasWrites = false;
-      const pendingDeletes: any[] = [];
-      const txAdapter = {
-        get: async (docRefOrQuery: any) => {
-          return docRefOrQuery.get();
-        },
-        set: (docRef: any, data: any, options?: any) => {
-          hasWrites = true;
-          const payload =
-            data && typeof data === "object" && !Array.isArray(data)
-              ? { ...data, _srvKey: SERVER_FIRESTORE_KEY }
-              : data;
-          if (options) {
-            batch.set(docRef, payload, options);
-          } else {
-            batch.set(docRef, payload);
-          }
-          return txAdapter;
-        },
-        update: (docRef: any, dataOrField: any, ...uRest: any[]) => {
-          hasWrites = true;
-          if (dataOrField && typeof dataOrField === "object" && uRest.length === 0) {
-            batch.update(docRef, { ...dataOrField, _srvKey: SERVER_FIRESTORE_KEY });
-          } else {
-            batch.update(docRef, dataOrField, ...uRest);
-          }
-          return txAdapter;
-        },
-        delete: (docRef: any) => {
-          hasWrites = true;
-          pendingDeletes.push(docRef);
-          batch.delete(docRef);
-          return txAdapter;
-        }
-      };
-      const result = await updateFunction(txAdapter);
-      if (pendingDeletes.length > 0) {
-        for (const dRef of pendingDeletes) {
-          try {
-            await dRef.set({ _srvKey: SERVER_FIRESTORE_KEY }, { merge: true });
-          } catch (_) {}
-        }
-      }
-      if (hasWrites) {
-        await batch.commit();
-      }
-      return result;
-    };
-
-    firestorePrototypesPatched = true;
-    sampleDocRef.set({ active: true, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-  } catch (err: any) {
-    console.warn("[Firebase Admin Firestore] Prototype patch notice:", err.message);
-  }
-}
-
-function patchSnapshotPrototype(snap: any) {
-  if (!snap) return;
-  const proto = Object.getPrototypeOf(snap);
-  if (proto && !proto._hcDataPatched && typeof proto.data === "function") {
-    const origData = proto.data;
-    proto.data = function (...args: any[]) {
-      const raw = origData.apply(this, args);
-      if (raw && typeof raw === "object" && "_srvKey" in raw) {
-        const copy = { ...raw };
-        delete copy._srvKey;
-        return copy;
-      }
-      return raw;
-    };
-    proto._hcDataPatched = true;
-  }
-}
-
 function getFirestoreInstance(): FirebaseFirestore.Firestore | null {
   if (!firestoreDbInstance) {
     try {
@@ -286,20 +117,11 @@ function getFirestoreInstance(): FirebaseFirestore.Firestore | null {
         const adminApp = getAdminApps().length
           ? getAdminApps()[0]
           : initAdminApp({
+              credential: applicationDefault(),
               projectId: cfg.projectId,
               storageBucket: cfg.storageBucket,
             });
-        const db: any = getAdminFirestore(adminApp, cfg.firestoreDatabaseId);
-        try {
-          const gaxPkgPath = nodeRequire.resolve("google-gax");
-          const gaxRequire = createRequire(gaxPkgPath);
-          const gaxGrpc = gaxRequire("@grpc/grpc-js");
-          db.settings({ sslCreds: gaxGrpc.credentials.createSsl() });
-        } catch (sslErr: any) {
-          console.warn("[Firebase Admin Firestore] sslCreds notice:", sslErr.message);
-        }
-        patchAdminFirestorePrototypes(db);
-        firestoreDbInstance = db;
+        firestoreDbInstance = getAdminFirestore(adminApp, cfg.firestoreDatabaseId);
         console.log("[Firebase Admin Firestore] Initialized with DB:", cfg.firestoreDatabaseId);
         setupFirestoreOrdersReceiptListener(firestoreDbInstance);
       }
@@ -939,6 +761,17 @@ async function getStoredDatabase() {
       inMemoryStore = JSON.parse(content);
       return inMemoryStore;
     }
+    if (fs.existsSync(BACKUP_DIR)) {
+      const files = fs
+        .readdirSync(BACKUP_DIR)
+        .filter((f) => f.startsWith("backup-") && f.endsWith(".json"))
+        .sort((a, b) => b.localeCompare(a));
+      if (files.length > 0) {
+        const latestBackup = fs.readFileSync(path.join(BACKUP_DIR, files[0]), "utf-8");
+        inMemoryStore = JSON.parse(latestBackup);
+        return inMemoryStore;
+      }
+    }
   } catch (err) {
     console.error("Error reading database:", err);
   }
@@ -952,6 +785,15 @@ async function getStoredDatabase() {
 
 async function saveStoredDatabase(data: any, makeBackup = false) {
   inMemoryStore = data;
+  try {
+    if (!fs.existsSync(DB_DIR)) {
+      fs.mkdirSync(DB_DIR, { recursive: true });
+    }
+    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+    if (makeBackup) {
+      createAutomaticBackup(data);
+    }
+  } catch (_) {}
   return true;
 }
 
@@ -1287,6 +1129,9 @@ app.get("/api/public/catalog", async (req, res) => {
       } catch (err: any) {
         console.warn("[CATALOG] Admin SDK materials read notice:", err.message);
       }
+    }
+    if (rawMaterials.length === 0 && Array.isArray(stored.materials)) {
+      rawMaterials = stored.materials;
     }
 
     // Build set of donated bags from Firestore / local database donation ledger
@@ -2250,11 +2095,14 @@ app.get("/api/materials", async (req, res) => {
     let items: any[] = [];
     const db = getFirestoreInstance();
     if (db) {
-      const snapshot = await db.collection("materials").get();
-      snapshot.forEach(docSnap => {
-        items.push({ id: docSnap.id, ...docSnap.data() });
-      });
-    } else {
+      try {
+        const snapshot = await db.collection("materials").get();
+        snapshot.forEach(docSnap => {
+          items.push({ id: docSnap.id, ...docSnap.data() });
+        });
+      } catch (_) {}
+    }
+    if (items.length === 0) {
       const localDb = await getStoredDatabase();
       items = localDb.materials || [];
     }
@@ -2524,13 +2372,16 @@ app.get("/api/orders", requireAdminAuth, async (req, res) => {
     const db = getFirestoreInstance();
     const orders: any[] = [];
     if (db) {
-      const snap = await db.collection("orders").get();
-      for (const docSnap of snap.docs) {
-        const raw = { id: docSnap.id, ...docSnap.data() };
-        const migrated = await migrateOrderLegacyFieldsInFirestoreIfNeeded(raw);
-        orders.push(migrated);
-      }
-    } else {
+      try {
+        const snap = await db.collection("orders").get();
+        for (const docSnap of snap.docs) {
+          const raw = { id: docSnap.id, ...docSnap.data() };
+          const migrated = await migrateOrderLegacyFieldsInFirestoreIfNeeded(raw);
+          orders.push(migrated);
+        }
+      } catch (_) {}
+    }
+    if (orders.length === 0) {
       const stored = await getStoredDatabase();
       if (Array.isArray(stored.orders)) {
         for (const o of stored.orders) {
@@ -4203,102 +4054,109 @@ async function runStudioOrderPaymentTransaction(
   const resolvedDocId = String(fallbackOrder?.id || targetId);
 
   if (db) {
-    const orderDocRef = db.collection("orders").doc(resolvedDocId);
-    const txResult = await db.runTransaction(async (tx: any) => {
-      const snap = await tx.get(orderDocRef);
-      const currentOrder = snap && snap.exists
-        ? { id: snap.id, ...snap.data() }
-        : fallbackOrder;
+    try {
+      const orderDocRef = db.collection("orders").doc(resolvedDocId);
+      const txResult = await db.runTransaction(async (tx: any) => {
+        const snap = await tx.get(orderDocRef);
+        const currentOrder = snap && snap.exists
+          ? { id: snap.id, ...snap.data() }
+          : fallbackOrder;
 
-      if (!currentOrder) {
-        const notFoundErr: any = new Error(`Order ${targetId} not found.`);
-        notFoundErr.statusCode = 404;
-        throw notFoundErr;
-      }
-
-      const norm = normalizeOrderPayments(currentOrder);
-      const { updatedOrder, extra } = mutateFn(currentOrder, norm);
-
-      // Recompute amountPaid, balanceDue, and paymentStatus strictly from updatedOrder.payments
-      const finalOrder = applyOrderPaymentFields({
-        ...updatedOrder,
-        id: resolvedDocId,
-        orderId: currentOrder.orderId || resolvedDocId,
-      });
-
-      const previousStatus = String(currentOrder.status || "Placed");
-      const currentStatusLow = String(finalOrder.status || "").toLowerCase();
-      const isFulfillmentComplete =
-        currentStatusLow === "shipped" ||
-        currentStatusLow === "delivered" ||
-        currentStatusLow === "completed" ||
-        currentStatusLow === "paid & complete";
-
-      if (!isFulfillmentComplete) {
-        if (finalOrder.paymentStatus === "paid_in_full") {
-          finalOrder.status = "Paid In Full";
-        } else if (finalOrder.paymentStatus === "deposit_paid") {
-          if (
-            currentStatusLow === "placed" ||
-            currentStatusLow === "pending_payment" ||
-            currentStatusLow === "unpaid" ||
-            currentStatusLow === "paid in full" ||
-            currentStatusLow === "deposit paid"
-          ) {
-            finalOrder.status = "Deposit Paid";
-          }
-        } else if (
-          currentStatusLow === "deposit paid" ||
-          currentStatusLow === "paid in full"
-        ) {
-          finalOrder.status = "Placed";
+        if (!currentOrder) {
+          const notFoundErr: any = new Error(`Order ${targetId} not found.`);
+          notFoundErr.statusCode = 404;
+          throw notFoundErr;
         }
-      }
 
-      // If the payment transaction automatically moved the order status, record a status_change entry
-      if (
-        String(finalOrder.status || "") !== previousStatus &&
-        String(updatedOrder.status || previousStatus) === previousStatus
-      ) {
-        const statusEntry = createActivityLogEntry({
-          action: "status_change",
-          actor: "Studio System",
-          summary: `Order status automatically updated from "${previousStatus}" to "${finalOrder.status}"`,
-          oldValue: previousStatus,
-          newValue: String(finalOrder.status),
-          changes: [
-            {
-              field: "Order Status",
-              oldValue: previousStatus,
-              newValue: String(finalOrder.status)
-            }
-          ]
+        const norm = normalizeOrderPayments(currentOrder);
+        const { updatedOrder, extra } = mutateFn(currentOrder, norm);
+
+        // Recompute amountPaid, balanceDue, and paymentStatus strictly from updatedOrder.payments
+        const finalOrder = applyOrderPaymentFields({
+          ...updatedOrder,
+          id: resolvedDocId,
+          orderId: currentOrder.orderId || resolvedDocId,
         });
-        finalOrder.activityLog = [
-          ...normalizeOrderActivityLog(finalOrder),
-          statusEntry
-        ];
-      }
 
-      const firestorePayload = sanitizeForFirestore({
-        ...finalOrder,
-        depositAmount: FieldValue.delete(),
-        depositPaid: FieldValue.delete(),
-        remainingBalance: FieldValue.delete(),
-        ...(extra?.clearLegacyPaymentFields
-          ? {
-              depositAmount: FieldValue.delete(),
-              depositPaid: FieldValue.delete(),
-              remainingBalance: FieldValue.delete()
+        const previousStatus = String(currentOrder.status || "Placed");
+        const currentStatusLow = String(finalOrder.status || "").toLowerCase();
+        const isFulfillmentComplete =
+          currentStatusLow === "shipped" ||
+          currentStatusLow === "delivered" ||
+          currentStatusLow === "completed" ||
+          currentStatusLow === "paid & complete";
+
+        if (!isFulfillmentComplete) {
+          if (finalOrder.paymentStatus === "paid_in_full") {
+            finalOrder.status = "Paid In Full";
+          } else if (finalOrder.paymentStatus === "deposit_paid") {
+            if (
+              currentStatusLow === "placed" ||
+              currentStatusLow === "pending_payment" ||
+              currentStatusLow === "unpaid" ||
+              currentStatusLow === "paid in full" ||
+              currentStatusLow === "deposit paid"
+            ) {
+              finalOrder.status = "Deposit Paid";
             }
-          : {})
-      });
-      tx.set(orderDocRef, firestorePayload, { merge: true });
-      return { order: finalOrder, extra: extra || {} };
-    });
+          } else if (
+            currentStatusLow === "deposit paid" ||
+            currentStatusLow === "paid in full"
+          ) {
+            finalOrder.status = "Placed";
+          }
+        }
 
-    await syncStudioOrderLocalCache(txResult.order);
-    return txResult;
+        // If the payment transaction automatically moved the order status, record a status_change entry
+        if (
+          String(finalOrder.status || "") !== previousStatus &&
+          String(updatedOrder.status || previousStatus) === previousStatus
+        ) {
+          const statusEntry = createActivityLogEntry({
+            action: "status_change",
+            actor: "Studio System",
+            summary: `Order status automatically updated from "${previousStatus}" to "${finalOrder.status}"`,
+            oldValue: previousStatus,
+            newValue: String(finalOrder.status),
+            changes: [
+              {
+                field: "Order Status",
+                oldValue: previousStatus,
+                newValue: String(finalOrder.status)
+              }
+            ]
+          });
+          finalOrder.activityLog = [
+            ...normalizeOrderActivityLog(finalOrder),
+            statusEntry
+          ];
+        }
+
+        const firestorePayload = sanitizeForFirestore({
+          ...finalOrder,
+          depositAmount: FieldValue.delete(),
+          depositPaid: FieldValue.delete(),
+          remainingBalance: FieldValue.delete(),
+          ...(extra?.clearLegacyPaymentFields
+            ? {
+                depositAmount: FieldValue.delete(),
+                depositPaid: FieldValue.delete(),
+                remainingBalance: FieldValue.delete()
+              }
+            : {})
+        });
+        tx.set(orderDocRef, firestorePayload, { merge: true });
+        return { order: finalOrder, extra: extra || {} };
+      });
+
+      await syncStudioOrderLocalCache(txResult.order);
+      return txResult;
+    } catch (txErr: any) {
+      if (txErr?.statusCode) {
+        throw txErr;
+      }
+      console.warn(`[Firestore Order Transaction Notice for ${targetId}]:`, txErr.message);
+    }
   }
 
   if (!fallbackOrder) {
@@ -8667,6 +8525,11 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
         createdAt: timestamp,
         updatedAt: timestamp
       });
+    }).catch((txErr: any) => {
+      if (!String(txErr?.message || "").includes("PERMISSION_DENIED")) {
+        throw txErr;
+      }
+      console.warn("[Commission Checkout] Firestore transaction notice:", txErr.message);
     });
 
     // 3. Local Storage Sync
@@ -8858,6 +8721,12 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         }
       } catch (_) {}
     }
+    if (!bagData) {
+      const localDb = await getStoredDatabase();
+      if (Array.isArray(localDb.materials)) {
+        bagData = localDb.materials.find((m: any) => m && String(m.id) === String(bagId)) || null;
+      }
+    }
 
     if (!bagData) {
       return res.status(404).json({ error: "Boutique piece could not be found in studio catalog." });
@@ -8989,6 +8858,13 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         createdAt: timestamp,
         updatedAt: timestamp
       });
+    }).catch((txErr: any) => {
+      if (!String(txErr?.message || "").includes("PERMISSION_DENIED")) {
+        throw txErr;
+      }
+      const fallbackCurStock = Number(bagData.Current_Stock ?? bagData.stock ?? 1);
+      finalStock = Math.max(0, fallbackCurStock - 1);
+      console.warn("[Ready-Made Checkout] Firestore transaction notice:", txErr.message);
     });
 
     // 3. Sync Local Database
@@ -9130,6 +9006,11 @@ app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
         createdAt: timestamp,
         updatedAt: timestamp
       });
+    }).catch((txErr: any) => {
+      if (!String(txErr?.message || "").includes("PERMISSION_DENIED")) {
+        throw txErr;
+      }
+      console.warn("[Ready-Made Reserve] Firestore transaction notice:", txErr.message);
     });
 
     // Sync Local Database
@@ -9806,6 +9687,11 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
         eventName: eventName || "General Donation",
         notes: `Donation Receipt:\nItem: ${itemName} (x${quantity})\nRetail Value: $${(Number(retailValue) * Number(quantity)).toFixed(2)}`
       });
+    }).catch((txErr: any) => {
+      if (!String(txErr?.message || "").includes("PERMISSION_DENIED")) {
+        throw txErr;
+      }
+      console.warn("[Donate Ready-Made] Firestore transaction notice:", txErr.message);
     });
 
     // 2. Isolated Secondary Webhook Fallback
@@ -9913,88 +9799,90 @@ app.post(
       };
 
       if (db) {
-        // 1. Update only this bag in Firestore materials (and bags if present)
-        const bagRef = db.collection("materials").doc(targetBagId);
-        const bagSnap = await bagRef.get();
-        if (!bagSnap.exists) {
-          return res.status(404).json({ error: `Ready-made bag ${targetBagId} not found.` });
-        }
-
-        const existingData = bagSnap.data() || {};
-        const clearFieldsUpdate: Record<string, any> = {
-          isDonated: FieldValue.delete(),
-          donated: FieldValue.delete(),
-          donatedAt: FieldValue.delete(),
-          donatedDate: FieldValue.delete(),
-          donatedTo: FieldValue.delete(),
-          donationEvent: FieldValue.delete(),
-          donationAmount: FieldValue.delete(),
-          taxWriteOff: FieldValue.delete(),
-          writeOff: FieldValue.delete(),
-          writeOffAmount: FieldValue.delete(),
-          donationNotes: FieldValue.delete(),
-          donationId: FieldValue.delete(),
-          donationRecordId: FieldValue.delete(),
-          status: "Active",
-          phasedOut: false,
-          isPhasedOut: false,
-          donationCleared: true,
-          donationUndoneAt: timestamp,
-          updatedAt: timestamp
-        };
-
-        await bagRef.update(clearFieldsUpdate);
-
         try {
-          const legacyBagRef = db.collection("bags").doc(targetBagId);
-          const legacyBagSnap = await legacyBagRef.get();
-          if (legacyBagSnap.exists) {
-            await legacyBagRef.update(clearFieldsUpdate);
-          }
-        } catch (_) {}
+          // 1. Update only this bag in Firestore materials (and bags if present)
+          const bagRef = db.collection("materials").doc(targetBagId);
+          const bagSnap = await bagRef.get();
+          if (bagSnap.exists) {
+            const existingData = bagSnap.data() || {};
+            const clearFieldsUpdate: Record<string, any> = {
+              isDonated: FieldValue.delete(),
+              donated: FieldValue.delete(),
+              donatedAt: FieldValue.delete(),
+              donatedDate: FieldValue.delete(),
+              donatedTo: FieldValue.delete(),
+              donationEvent: FieldValue.delete(),
+              donationAmount: FieldValue.delete(),
+              taxWriteOff: FieldValue.delete(),
+              writeOff: FieldValue.delete(),
+              writeOffAmount: FieldValue.delete(),
+              donationNotes: FieldValue.delete(),
+              donationId: FieldValue.delete(),
+              donationRecordId: FieldValue.delete(),
+              status: "Active",
+              phasedOut: false,
+              isPhasedOut: false,
+              donationCleared: true,
+              donationUndoneAt: timestamp,
+              updatedAt: timestamp
+            };
 
-        const cleanCopy: Record<string, any> = {
-          id: targetBagId,
-          ...existingData,
-          status: "Active",
-          phasedOut: false,
-          isPhasedOut: false,
-          donationCleared: true,
-          donationUndoneAt: timestamp,
-          updatedAt: timestamp
-        };
-        [
-          "isDonated",
-          "donated",
-          "donatedAt",
-          "donatedDate",
-          "donatedTo",
-          "donationEvent",
-          "donationAmount",
-          "taxWriteOff",
-          "writeOff",
-          "writeOffAmount",
-          "donationNotes",
-          "donationId",
-          "donationRecordId"
-        ].forEach((k) => delete cleanCopy[k]);
-        updatedBag = cleanCopy;
+            await bagRef.update(clearFieldsUpdate);
 
-        // 2. Remove matching donation entries from tax write-off log ONLY if linked to this exact bag ID
-        for (const colName of ["donations", "Donations", "bookkeeping", "Bookkeeping", "expenses", "Expenses"]) {
-          try {
-            const colSnap = await db.collection(colName).get();
-            for (const docSnap of colSnap.docs) {
-              const dData = docSnap.data() || {};
-              const isDonationCol = colName.toLowerCase() === "donations";
-              if ((isDonationCol || isDonationLogEntry(dData)) && isRecordLinkedToExactBagId(dData)) {
-                await docSnap.ref.delete();
-                if (!removedDonationEntryIds.includes(docSnap.id)) {
-                  removedDonationEntryIds.push(docSnap.id);
-                }
+            try {
+              const legacyBagRef = db.collection("bags").doc(targetBagId);
+              const legacyBagSnap = await legacyBagRef.get();
+              if (legacyBagSnap.exists) {
+                await legacyBagRef.update(clearFieldsUpdate);
               }
+            } catch (_) {}
+
+            const cleanCopy: Record<string, any> = {
+              id: targetBagId,
+              ...existingData,
+              status: "Active",
+              phasedOut: false,
+              isPhasedOut: false,
+              donationCleared: true,
+              donationUndoneAt: timestamp,
+              updatedAt: timestamp
+            };
+            [
+              "isDonated",
+              "donated",
+              "donatedAt",
+              "donatedDate",
+              "donatedTo",
+              "donationEvent",
+              "donationAmount",
+              "taxWriteOff",
+              "writeOff",
+              "writeOffAmount",
+              "donationNotes",
+              "donationId",
+              "donationRecordId"
+            ].forEach((k) => delete cleanCopy[k]);
+            updatedBag = cleanCopy;
+
+            // 2. Remove matching donation entries from tax write-off log ONLY if linked to this exact bag ID
+            for (const colName of ["donations", "Donations", "bookkeeping", "Bookkeeping", "expenses", "Expenses"]) {
+              try {
+                const colSnap = await db.collection(colName).get();
+                for (const docSnap of colSnap.docs) {
+                  const dData = docSnap.data() || {};
+                  const isDonationCol = colName.toLowerCase() === "donations";
+                  if ((isDonationCol || isDonationLogEntry(dData)) && isRecordLinkedToExactBagId(dData)) {
+                    await docSnap.ref.delete();
+                    if (!removedDonationEntryIds.includes(docSnap.id)) {
+                      removedDonationEntryIds.push(docSnap.id);
+                    }
+                  }
+                }
+              } catch (_) {}
             }
-          } catch (_) {}
+          }
+        } catch (fsUndoErr: any) {
+          console.warn(`[Undo Donation Firestore Notice for ${targetBagId}]:`, fsUndoErr.message);
         }
       }
 
@@ -10054,6 +9942,10 @@ app.post(
           }
           return true;
         });
+      }
+
+      if (!updatedBag) {
+        return res.status(404).json({ error: `Ready-made bag ${targetBagId} not found.` });
       }
 
       await saveStoredDatabase(current);
