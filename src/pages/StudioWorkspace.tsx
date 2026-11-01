@@ -257,9 +257,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [isDeletingOrder, setIsDeletingOrder] = useState(false);
   const [restoreInventoryOnDelete, setRestoreInventoryOnDelete] = useState(true);
 
-  // In-DOM Deletion Modal States (Replaces iframe-blocked window.confirm)
+  // In-DOM Deletion & Undo Donation Modal States (Replaces iframe-blocked window.confirm)
   const [pieceToDelete, setPieceToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isDeletingPiece, setIsDeletingPiece] = useState(false);
+  const [bagToUndoDonation, setBagToUndoDonation] = useState<any | null>(null);
+  const [isUndoingDonation, setIsUndoingDonation] = useState(false);
   const [materialToDelete, setMaterialToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isDeletingMaterial, setIsDeletingMaterial] = useState(false);
 
@@ -1265,6 +1267,90 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   };
 
+  // Undo Donation on Ready-Made Bag (Clears donated/write-off fields & removes matching tax write-off log entry linked to exact bag ID)
+  const handleConfirmUndoDonation = async () => {
+    if (!bagToUndoDonation) return;
+    const targetBag = bagToUndoDonation;
+    const targetId = String(targetBag.id || '').trim();
+    if (!targetId) return;
+
+    setIsUndoingDonation(true);
+    try {
+      const res = await fetch(`/api/ready-made/${encodeURIComponent(targetId)}/undo-donation`, {
+        method: 'POST',
+        headers: getAdminAuthHeaders()
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to undo donation');
+      }
+
+      const removedIds = new Set<string>(
+        Array.isArray(data?.removedDonationEntryIds) ? data.removedDonationEntryIds.map(String) : []
+      );
+
+      // Update only this bag in local state, preserving stock, prices, photos, and all other bags
+      setMaterials(prev =>
+        prev.map(m => {
+          if (String(m.id).trim() !== targetId) return m;
+          const updated: Record<string, any> = {
+            ...m,
+            ...(data?.bag || {}),
+            status: 'Active',
+            phasedOut: false,
+            isPhasedOut: false,
+            donationCleared: true,
+            updatedAt: new Date().toISOString()
+          };
+          [
+            'isDonated',
+            'donated',
+            'donatedAt',
+            'donatedDate',
+            'donatedTo',
+            'donationEvent',
+            'donationAmount',
+            'taxWriteOff',
+            'writeOff',
+            'writeOffAmount',
+            'donationNotes',
+            'donationId',
+            'donationRecordId'
+          ].forEach(k => delete updated[k]);
+          return updated;
+        })
+      );
+
+      // Remove matching donation entry from bookkeepingRecords ONLY if linked to this exact bag ID
+      setBookkeepingRecords(prev =>
+        prev.filter(b => {
+          if (removedIds.has(String(b.id))) return false;
+          const cat = String(b.category || b.type || '').toLowerCase();
+          if (!cat.includes('donation')) return true;
+          const linkedToExactBag =
+            String(b.selectedBagId || '').trim() === targetId ||
+            String((b as any).itemId || '').trim() === targetId ||
+            String((b as any).bagId || '').trim() === targetId ||
+            String((b as any).materialId || '').trim() === targetId;
+          return !linkedToExactBag;
+        })
+      );
+
+      const stockQty = Number(targetBag.stock ?? targetBag.Current_Stock ?? 0);
+      showToast(
+        stockQty > 0
+          ? `Undo donation complete: "${targetBag.name}" returned to Active stock (${stockQty} in Atelier) & public boutique.`
+          : `Undo donation complete: "${targetBag.name}" donation & write-off status cleared.`
+      );
+      setBagToUndoDonation(null);
+    } catch (err: any) {
+      console.error('Error undoing ready-made donation:', err);
+      showToast(`Could not undo donation: ${err?.message || 'Error'}`);
+    } finally {
+      setIsUndoingDonation(false);
+    }
+  };
+
   // Toggle Phased-Out Status for Ready-Made Bag
   const handleTogglePhaseOutReadyMade = async (bag: any) => {
     const currentlyPhased = isBagPhasedOut(bag);
@@ -1582,14 +1668,33 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return map;
   }, [orders, bookkeepingRecords]);
 
+  // Resolve donation metadata for a specific bag (respecting donationCleared when donation was undone)
+  const getBagDonationInfo = useCallback(
+    (bag: any) => {
+      if (!bag) return undefined;
+      const statusLower = String(bag.status || '').trim().toLowerCase();
+      if (bag.donationCleared === true && bag.isDonated !== true && statusLower !== 'donated') {
+        return undefined;
+      }
+      return (
+        donationInfoByBag.get(bag.id) ||
+        donationInfoByBag.get(String(bag.name || '').toLowerCase().trim())
+      );
+    },
+    [donationInfoByBag]
+  );
+
   // Check if a bag has been donated to charity
-  const isBagDonated = useCallback((bag: any): boolean => {
-    if (!bag) return false;
-    if (bag.isDonated === true || bag.status === 'Donated') return true;
-    if (donationInfoByBag.has(bag.id)) return true;
-    if (donationInfoByBag.has(String(bag.name || '').toLowerCase().trim())) return true;
-    return false;
-  }, [donationInfoByBag]);
+  const isBagDonated = useCallback(
+    (bag: any): boolean => {
+      if (!bag) return false;
+      const statusLower = String(bag.status || '').trim().toLowerCase();
+      if (bag.isDonated === true || statusLower === 'donated') return true;
+      if (bag.donationCleared === true) return false;
+      return Boolean(getBagDonationInfo(bag));
+    },
+    [getBagDonationInfo]
+  );
 
   // Phased-out detection helper (Donated pieces are categorized as Donated, not Phased Out)
   const isBagPhasedOut = useCallback((bag: any): boolean => {
@@ -3557,8 +3662,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             {/* Status Badge Tag */}
                             <div className="absolute top-2.5 left-2.5 z-10">
                               {(() => {
-                                const donInfo = donationInfoByBag.get(bag.id) || donationInfoByBag.get(String(bag.name || '').toLowerCase().trim());
-                                const isDonated = Boolean(donInfo || bag.isDonated === true || bag.status === 'Donated');
+                                const donInfo = getBagDonationInfo(bag);
+                                const isDonated = isBagDonated(bag);
 
                                 if (isDonated) {
                                   return (
@@ -3598,18 +3703,34 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </p>
 
                               {(() => {
-                                const donInfo = donationInfoByBag.get(bag.id) || donationInfoByBag.get(String(bag.name || '').toLowerCase().trim());
-                                if (!donInfo) return null;
+                                const donInfo = getBagDonationInfo(bag);
+                                const isDonated = isBagDonated(bag);
+                                if (!isDonated) return null;
                                 return (
-                                  <div className="mt-2 p-2 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[11px] text-amber-950 font-mono">
-                                    <div className="font-semibold flex items-center gap-1.5 text-amber-900">
-                                      <Gift size={12} className="text-amber-700 shrink-0" />
-                                      <span className="truncate">Donated to: {donInfo.eventName}</span>
+                                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[11px] text-amber-950 font-mono space-y-2">
+                                    <div>
+                                      <div className="font-semibold flex items-center gap-1.5 text-amber-900">
+                                        <Gift size={12} className="text-amber-700 shrink-0" />
+                                        <span className="truncate">
+                                          Donated to: {donInfo?.eventName || bag.donatedTo || bag.donationEvent || 'Charitable Beneficiary'}
+                                        </span>
+                                      </div>
+                                      <div className="text-stone-500 text-[10px] mt-0.5 flex items-center justify-between">
+                                        <span>{donInfo?.date || (bag.donatedAt ? String(bag.donatedAt).split('T')[0] : 'Recorded')}</span>
+                                        <span className="font-semibold text-amber-900">
+                                          ${Number(donInfo?.amount ?? bag.writeOffAmount ?? bag.retailPrice ?? bag.price ?? 0).toFixed(2)} FMV
+                                        </span>
+                                      </div>
                                     </div>
-                                    <div className="text-stone-500 text-[10px] mt-0.5 flex items-center justify-between">
-                                      <span>{donInfo.date || 'Recorded'}</span>
-                                      <span className="font-semibold text-amber-900">${donInfo.amount.toFixed(2)} FMV</span>
-                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setBagToUndoDonation(bag)}
+                                      className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/80 hover:border-amber-400 transition-colors cursor-pointer shadow-2xs"
+                                      title="Undo donation and return this bag to normal Active stock"
+                                    >
+                                      <RotateCcw size={12} className="text-amber-800" />
+                                      <span>Undo donation</span>
+                                    </button>
                                   </div>
                                 );
                               })()}
@@ -3622,8 +3743,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           <div className="flex items-center justify-between gap-2">
                             <div>
                               {(() => {
-                                const donInfo = donationInfoByBag.get(bag.id) || donationInfoByBag.get(String(bag.name || '').toLowerCase().trim());
-                                const isDonated = Boolean(donInfo || bag.isDonated === true || bag.status === 'Donated');
+                                const donInfo = getBagDonationInfo(bag);
+                                const isDonated = isBagDonated(bag);
                                 return (
                                   <div>
                                     <span className="text-[10px] text-stone-400 font-mono uppercase">
@@ -3788,7 +3909,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 setMaterials(prev => prev.map(m => {
                   if (m.id === bagId) {
                     const newStock = Math.max(0, (Number(m.stock ?? m.Current_Stock ?? 1)) - qty);
-                    return { ...m, stock: newStock, Current_Stock: newStock };
+                    return {
+                      ...m,
+                      stock: newStock,
+                      Current_Stock: newStock,
+                      isDonated: true,
+                      status: 'Donated',
+                      donationCleared: false
+                    };
                   }
                   return m;
                 }));
@@ -4274,6 +4402,75 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <>
                     <Trash2 size={14} />
                     <span>Permanently Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Ready-Made Piece Undo Donation Confirmation Modal */}
+      {bagToUndoDonation && (
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
+            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-2 text-amber-800">
+                <RotateCcw size={20} />
+                <h3 className="font-serif font-bold text-lg text-stone-900">Undo Donation</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBagToUndoDonation(null)}
+                disabled={isUndoingDonation}
+                className="text-stone-400 hover:text-stone-600 p-1 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 text-xs text-stone-600">
+              <p>
+                Are you sure you want to undo the donation status for{' '}
+                <span className="font-bold text-stone-900 font-serif">
+                  "{bagToUndoDonation.name}"
+                </span>
+                ?
+              </p>
+              <p className="text-stone-500">
+                This will clear the bag&apos;s donated and tax write-off fields so it returns to normal{' '}
+                <strong className="text-stone-800">Active</strong> stock (and shows in the public boutique if stock &gt; 0).
+              </p>
+              <p className="text-stone-500">
+                Any matching donation entry in the tax write-off log linked to this exact bag ID (
+                <span className="font-mono text-stone-700">{bagToUndoDonation.id}</span>) will also be removed. Orders, prices, photos, and other bags will not be changed.
+              </p>
+            </div>
+
+            <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setBagToUndoDonation(null)}
+                disabled={isUndoingDonation}
+                className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmUndoDonation}
+                disabled={isUndoingDonation}
+                className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2 text-xs"
+              >
+                {isUndoingDonation ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Restoring...</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw size={14} />
+                    <span>Confirm Undo Donation</span>
                   </>
                 )}
               </button>

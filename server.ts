@@ -337,6 +337,9 @@ function isBagDonated(b: any, donatedKeys?: Set<string>): boolean {
   if (b.isDonated === true || s === "donated" || s.includes("donat")) {
     return true;
   }
+  if (b.donationCleared === true) {
+    return false;
+  }
   if (donatedKeys) {
     const id = String(b.id || "").trim();
     const name = String(b.name || "").toLowerCase().trim();
@@ -9739,19 +9742,36 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
           retailPrice: Number(retailValue) || 0,
           category: "Ready-Made Items",
           retailType: "ready-made",
+          isDonated: true,
+          status: "Donated",
+          donationCleared: false,
           updatedAt: timestamp
         });
       } else {
         const data = snap.data();
-        if (data.stock !== undefined) {
-          transaction.update(itemRef, { stock: Math.max(0, data.stock - quantity) });
-        }
+        const nextStock = data.stock !== undefined ? Math.max(0, data.stock - quantity) : 0;
+        transaction.update(itemRef, {
+          stock: nextStock,
+          Current_Stock: nextStock,
+          isDonated: true,
+          status: "Donated",
+          donationCleared: false,
+          donatedAt: timestamp,
+          donatedTo: eventName || "General Donation",
+          donationEvent: eventName || "General Donation",
+          taxWriteOff: true,
+          writeOffAmount: Number(retailValue) * Number(quantity),
+          updatedAt: timestamp
+        });
       }
 
-      // Create Bookkeeping Document
+      // Create Bookkeeping Document (linked by exact bag ID)
       transaction.set(bkRef, {
         id: bkRef.id,
         orderId: orderRef.id,
+        selectedBagId: itemId,
+        itemId: itemId,
+        bagId: itemId,
         createdAt: timestamp,
         date: timestamp.split('T')[0], // YYYY-MM-DD
         description: `Donation: ${quantity}x ${itemName} to ${eventName || "General Donation"}`,
@@ -9792,8 +9812,6 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
     try {
       const sheetsWebhook = process.env.GOOGLE_SHEETS_WEBHOOK_URL;
       if (sheetsWebhook) {
-        // We do not await this to strictly avoid blocking the response, 
-        // or we await it but catch errors inside. Awaiting with catch is safer for cloud functions.
         await fetch(sheetsWebhook, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -9819,7 +9837,15 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
       if (Array.isArray(current.materials)) {
         current.materials = current.materials.map((m: any) => {
           if (String(m.id) === String(itemId)) {
-            return { ...m, stock: Math.max(0, (Number(m.stock) || 1) - Number(quantity)) };
+            const nextStock = Math.max(0, (Number(m.stock) || 1) - Number(quantity));
+            return {
+              ...m,
+              stock: nextStock,
+              Current_Stock: nextStock,
+              isDonated: true,
+              status: "Donated",
+              donationCleared: false
+            };
           }
           return m;
         });
@@ -9827,6 +9853,9 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
       if (!Array.isArray(current.bookkeeping)) current.bookkeeping = [];
       current.bookkeeping.unshift({
         id: bkRef.id,
+        selectedBagId: itemId,
+        itemId: itemId,
+        bagId: itemId,
         createdAt: timestamp,
         date: timestamp.split('T')[0],
         description: `Donation: ${quantity}x ${itemName} to ${eventName || "General Donation"}`,
@@ -9851,6 +9880,197 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
     res.status(500).json({ error: "Failed to process donation: " + err.message });
   }
 });
+
+// Undo Donation on a Ready-Made Bag:
+// - Clears only that bag's donated/write-off fields and returns it to normal Active stock
+// - Removes/voids matching donation entry from the tax write-off log ONLY if linked to that exact bag ID
+// - Does NOT change any orders, prices, photos, or other bags
+app.post(
+  ["/api/ready-made/:id/undo-donation", "/api/materials/:id/undo-donation", "/api/bags/:id/undo-donation"],
+  requireAdminAuth,
+  async (req, res) => {
+    try {
+      const targetBagId = String(req.params.id || "").trim();
+      if (!targetBagId) {
+        return res.status(400).json({ error: "Missing bag ID" });
+      }
+
+      const timestamp = new Date().toISOString();
+      const db = getFirestoreInstance();
+      let updatedBag: any = null;
+      const removedDonationEntryIds: string[] = [];
+
+      const isRecordLinkedToExactBagId = (rec: any): boolean => {
+        if (!rec || typeof rec !== "object") return false;
+        const candidates = [rec.selectedBagId, rec.itemId, rec.bagId, rec.materialId];
+        return candidates.some((c) => c !== undefined && c !== null && String(c).trim() === targetBagId);
+      };
+
+      const isDonationLogEntry = (rec: any): boolean => {
+        if (!rec || typeof rec !== "object") return false;
+        const cat = String(rec.category || rec.type || rec.sourceType || "").toLowerCase();
+        return cat.includes("donation");
+      };
+
+      if (db) {
+        // 1. Update only this bag in Firestore materials (and bags if present)
+        const bagRef = db.collection("materials").doc(targetBagId);
+        const bagSnap = await bagRef.get();
+        if (!bagSnap.exists) {
+          return res.status(404).json({ error: `Ready-made bag ${targetBagId} not found.` });
+        }
+
+        const existingData = bagSnap.data() || {};
+        const clearFieldsUpdate: Record<string, any> = {
+          isDonated: FieldValue.delete(),
+          donated: FieldValue.delete(),
+          donatedAt: FieldValue.delete(),
+          donatedDate: FieldValue.delete(),
+          donatedTo: FieldValue.delete(),
+          donationEvent: FieldValue.delete(),
+          donationAmount: FieldValue.delete(),
+          taxWriteOff: FieldValue.delete(),
+          writeOff: FieldValue.delete(),
+          writeOffAmount: FieldValue.delete(),
+          donationNotes: FieldValue.delete(),
+          donationId: FieldValue.delete(),
+          donationRecordId: FieldValue.delete(),
+          status: "Active",
+          phasedOut: false,
+          isPhasedOut: false,
+          donationCleared: true,
+          donationUndoneAt: timestamp,
+          updatedAt: timestamp
+        };
+
+        await bagRef.update(clearFieldsUpdate);
+
+        try {
+          const legacyBagRef = db.collection("bags").doc(targetBagId);
+          const legacyBagSnap = await legacyBagRef.get();
+          if (legacyBagSnap.exists) {
+            await legacyBagRef.update(clearFieldsUpdate);
+          }
+        } catch (_) {}
+
+        const cleanCopy: Record<string, any> = {
+          id: targetBagId,
+          ...existingData,
+          status: "Active",
+          phasedOut: false,
+          isPhasedOut: false,
+          donationCleared: true,
+          donationUndoneAt: timestamp,
+          updatedAt: timestamp
+        };
+        [
+          "isDonated",
+          "donated",
+          "donatedAt",
+          "donatedDate",
+          "donatedTo",
+          "donationEvent",
+          "donationAmount",
+          "taxWriteOff",
+          "writeOff",
+          "writeOffAmount",
+          "donationNotes",
+          "donationId",
+          "donationRecordId"
+        ].forEach((k) => delete cleanCopy[k]);
+        updatedBag = cleanCopy;
+
+        // 2. Remove matching donation entries from tax write-off log ONLY if linked to this exact bag ID
+        for (const colName of ["donations", "Donations", "bookkeeping", "Bookkeeping", "expenses", "Expenses"]) {
+          try {
+            const colSnap = await db.collection(colName).get();
+            for (const docSnap of colSnap.docs) {
+              const dData = docSnap.data() || {};
+              const isDonationCol = colName.toLowerCase() === "donations";
+              if ((isDonationCol || isDonationLogEntry(dData)) && isRecordLinkedToExactBagId(dData)) {
+                await docSnap.ref.delete();
+                if (!removedDonationEntryIds.includes(docSnap.id)) {
+                  removedDonationEntryIds.push(docSnap.id);
+                }
+              }
+            }
+          } catch (_) {}
+        }
+      }
+
+      // 3. Synchronize in-memory / local database without touching orders, prices, photos, or other bags
+      const current = await getStoredDatabase();
+      if (Array.isArray(current.materials)) {
+        const idx = current.materials.findIndex((m: any) => m && String(m.id).trim() === targetBagId);
+        if (idx >= 0) {
+          const copy = {
+            ...current.materials[idx],
+            status: "Active",
+            phasedOut: false,
+            isPhasedOut: false,
+            donationCleared: true,
+            donationUndoneAt: timestamp,
+            updatedAt: timestamp
+          };
+          [
+            "isDonated",
+            "donated",
+            "donatedAt",
+            "donatedDate",
+            "donatedTo",
+            "donationEvent",
+            "donationAmount",
+            "taxWriteOff",
+            "writeOff",
+            "writeOffAmount",
+            "donationNotes",
+            "donationId",
+            "donationRecordId"
+          ].forEach((k) => delete copy[k]);
+          current.materials[idx] = copy;
+          if (!updatedBag) updatedBag = copy;
+        }
+      }
+
+      if (Array.isArray(current.donations)) {
+        current.donations = current.donations.filter((d: any) => {
+          if (isRecordLinkedToExactBagId(d)) {
+            if (d?.id && !removedDonationEntryIds.includes(String(d.id))) {
+              removedDonationEntryIds.push(String(d.id));
+            }
+            return false;
+          }
+          return true;
+        });
+      }
+
+      if (Array.isArray(current.bookkeeping)) {
+        current.bookkeeping = current.bookkeeping.filter((b: any) => {
+          if (isDonationLogEntry(b) && isRecordLinkedToExactBagId(b)) {
+            if (b?.id && !removedDonationEntryIds.includes(String(b.id))) {
+              removedDonationEntryIds.push(String(b.id));
+            }
+            return false;
+          }
+          return true;
+        });
+      }
+
+      await saveStoredDatabase(current);
+
+      return res.json({
+        success: true,
+        bagId: targetBagId,
+        bag: updatedBag,
+        removedDonationEntryIds,
+        message: `Donation status cleared for "${updatedBag?.name || targetBagId}". Bag returned to Active stock.`
+      });
+    } catch (err: any) {
+      console.error("Undo Donation Error:", err);
+      return res.status(500).json({ error: err.message || "Failed to undo donation" });
+    }
+  }
+);
 
   // Legal & Studio Policies child page routes - /policies is served by React SPA with shared nav
   app.get("/policies.html", (req, res) => res.redirect(301, "/policies"));
