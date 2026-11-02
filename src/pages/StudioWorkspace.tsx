@@ -1237,34 +1237,36 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   const handleConfirmDeleteReadyMadePiece = async () => {
     if (!pieceToDelete) return;
-    const { id, name } = pieceToDelete;
+    const { id } = pieceToDelete;
+    const targetId = String(id || '').trim();
+    if (!targetId) return;
     setIsDeletingPiece(true);
 
     try {
-      // 1. Permanently remove document directly from Firestore
-      await deleteFirestoreMaterial(id);
-
-      // 2. Synchronize deletion with server state and stored database
-      await syncServerEntity('materials', id, null, 'delete');
-      await fetch(`/api/materials/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
-
-      // 3. Update local state
-      setMaterials(prev => prev.filter(m => m.id !== id));
-
-      showToast(`Piece "${name}" permanently removed from Firestore.`);
-    } catch (err: any) {
-      console.error('Error deleting ready-made piece from Firestore:', err);
-      // Fallback: sync server deletion and remove locally
-      try {
-        await syncServerEntity('materials', id, null, 'delete');
-        setMaterials(prev => prev.filter(m => m.id !== id));
-        showToast(`Piece "${name}" removed via server fallback.`);
-      } catch (fallbackErr) {
-        showToast(`Could not delete "${name}": ${err?.message || 'Error'}`);
+      const res = await fetch(`/api/ready-made/${encodeURIComponent(targetId)}`, {
+        method: 'DELETE',
+        headers: getAdminAuthHeaders()
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to delete bag');
       }
+
+      setMaterials(prev => {
+        const next = prev.filter(m => String(m?.id || '').trim() !== targetId);
+        try {
+          localStorage.setItem('hc_materials', JSON.stringify(next));
+        } catch (_) {}
+        return next;
+      });
+
+      setPieceToDelete(null);
+      showToast('Bag deleted');
+    } catch (err: any) {
+      console.error('Error deleting ready-made piece:', err);
+      showToast(err?.message || 'Failed to delete bag');
     } finally {
       setIsDeletingPiece(false);
-      setPieceToDelete(null);
     }
   };
 
@@ -3770,6 +3772,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 );
                               })()}
                             </div>
+                            {/* Quick Trash Icon Delete Button on Every Ready-Made Item */}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
+                              className="absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full bg-white/95 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200/90 hover:border-rose-300 flex items-center justify-center shadow-2xs transition-colors cursor-pointer"
+                              title="Delete this bag permanently"
+                              aria-label={`Delete ${bag.name}`}
+                            >
+                              <Trash2 size={14} />
+                            </button>
                           </div>
 
                           <div className="flex items-start justify-between gap-2">
@@ -3801,15 +3813,26 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         </span>
                                       </div>
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => setBagToUndoDonation(bag)}
-                                      className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/80 hover:border-amber-400 transition-colors cursor-pointer shadow-2xs"
-                                      title="Undo donation and return this bag to normal Active stock"
-                                    >
-                                      <RotateCcw size={12} className="text-amber-800" />
-                                      <span>Undo donation</span>
-                                    </button>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setBagToUndoDonation(bag)}
+                                        className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/80 hover:border-amber-400 transition-colors cursor-pointer shadow-2xs"
+                                        title="Undo donation and return this bag to normal Active stock"
+                                      >
+                                        <RotateCcw size={12} className="text-amber-800" />
+                                        <span>Undo donation</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
+                                        className="min-h-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold text-rose-700 bg-white border border-rose-200 hover:bg-rose-50 hover:border-rose-300 transition-colors cursor-pointer shadow-2xs"
+                                        title="Delete this bag permanently"
+                                      >
+                                        <Trash2 size={12} className="text-rose-600" />
+                                        <span>Delete</span>
+                                      </button>
+                                    </div>
                                   </div>
                                 );
                               })()}
@@ -4407,7 +4430,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-red-700">
                 <AlertCircle size={20} />
-                <h3 className="font-serif font-bold text-lg text-stone-900">Delete Ready-Made Piece</h3>
+                <h3 className="font-serif font-bold text-lg text-stone-900">Delete bag</h3>
               </div>
               <button
                 type="button"
@@ -4418,16 +4441,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </button>
             </div>
 
-            <div className="py-4 space-y-3 text-xs text-stone-600">
-              <p>
-                Are you sure you want to permanently delete ready-made piece{' '}
-                <span className="font-bold text-stone-900 font-serif">
-                  "{pieceToDelete.name}"
-                </span>{' '}
-                from atelier inventory and Firestore?
+            <div className="py-4 space-y-2.5 text-xs text-stone-700">
+              <p className="font-medium text-sm text-stone-900">
+                Delete this bag permanently? This can't be undone.
               </p>
               <p className="text-stone-500">
-                This will remove the 1-of-1 piece from the online boutique and cloud database. This action cannot be undone.
+                Piece: <span className="font-semibold text-stone-800">"{pieceToDelete.name}"</span>. Any orders or bookkeeping/donation records tied to it will be kept for tax records.
               </p>
             </div>
 
@@ -4449,12 +4468,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 {isDeletingPiece ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Removing...</span>
+                    <span>Deleting...</span>
                   </>
                 ) : (
                   <>
                     <Trash2 size={14} />
-                    <span>Permanently Delete</span>
+                    <span>Delete</span>
                   </>
                 )}
               </button>

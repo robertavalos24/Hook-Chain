@@ -311,7 +311,19 @@ export async function deleteFirestoreMaterial(id: string): Promise<boolean> {
   }
 }
 
-export const deleteFirestoreReadyMadePiece = deleteFirestoreMaterial;
+export async function deleteFirestoreReadyMadePiece(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/ready-made/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getClientAdminHeaders()
+    });
+    triggerAdminDataRefresh();
+    return res.ok;
+  } catch (err: any) {
+    console.warn(`[Server Sync] Failed to delete ready-made piece ${id}:`, err);
+    return false;
+  }
+}
 
 /**
  * Permanently removes an order document via admin server endpoint

@@ -3480,44 +3480,76 @@ app.delete("/api/recipes/:id", requireAdminAuth, async (req, res) => {
   }
 });
 
-// Dedicated Material & Ready-Made Piece Deletion Endpoint (Purges from Firestore and local database)
-app.delete(["/api/materials/:id", "/api/ready-made/:id", "/api/bags/:id"], requireAdminAuth, async (req, res) => {
+// Dedicated Ready-Made Piece & Material Deletion Handler (Purges item with Firebase Admin SDK; preserves orders and bookkeeping/donation records for taxes)
+const handleDeleteReadyMadeOrMaterial = async (req: any, res: any) => {
   try {
-    const targetId = req.params.id;
+    const targetId = String(req.params.id || "").trim();
     if (!targetId) {
-      return res.status(400).json({ error: "Missing material or bag ID" });
+      return res.status(400).json({ success: false, error: "Missing ready-made item ID." });
     }
-    const targetLower = targetId.toLowerCase().trim();
+    const targetLower = targetId.toLowerCase();
 
-    // 1. Delete from Firestore if available
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("materials").doc(targetId).delete();
-      } catch (fErr) {
-        console.warn("Firestore material direct delete notice:", fErr);
+    if (!db) {
+      return res.status(500).json({ success: false, error: "Firestore Admin SDK is not initialized." });
+    }
+
+    // 1. Delete item document with Firebase Admin SDK (never delete orders or bookkeeping/donation records)
+    await db.collection("materials").doc(targetId).delete();
+
+    // Also delete any matching document in materials where data.id matches targetId
+    try {
+      const matSnap = await db.collection("materials").where("id", "==", targetId).get();
+      for (const docSnap of matSnap.docs) {
+        if (docSnap.id !== targetId) {
+          await docSnap.ref.delete();
+        }
       }
+    } catch (_) {}
+
+    for (const extraCol of ["bags", "ready_made_items", "readyMadeItems"]) {
       try {
-        await db.collection("bags").doc(targetId).delete();
+        await db.collection(extraCol).doc(targetId).delete();
       } catch (_) {}
     }
 
-    // 2. Remove from stored database
+    // 2. Remove from stored database (materials/bags only; orders, bookkeeping, and donations stay untouched)
     const current = await getStoredDatabase();
+    let changedLocal = false;
     if (Array.isArray(current.materials)) {
+      const prevLen = current.materials.length;
       current.materials = current.materials.filter((m: any) => {
         if (!m) return false;
-        if (String(m.id).toLowerCase() === targetLower) return false;
+        if (String(m.id).trim().toLowerCase() === targetLower) return false;
         return true;
       });
+      if (current.materials.length !== prevLen) changedLocal = true;
+    }
+    if (Array.isArray(current.bags)) {
+      const prevLen = current.bags.length;
+      current.bags = current.bags.filter((b: any) => !b || String(b.id).trim().toLowerCase() !== targetLower);
+      if (current.bags.length !== prevLen) changedLocal = true;
+    }
+    if (changedLocal) {
       await saveStoredDatabase(current);
     }
-    res.json({ success: true, message: `Piece/material ${targetId} permanently removed from database and cloud` });
+
+    return res.json({
+      success: true,
+      id: targetId,
+      message: "Bag deleted"
+    });
   } catch (err: any) {
-    console.error("Error in DELETE /api/materials/:id:", err);
-    res.status(500).json({ error: err.message || "Failed to delete item" });
+    console.error("Error in DELETE /api/ready-made/:id:", err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || "Failed to delete ready-made item."
+    });
   }
-});
+};
+
+app.delete("/api/ready-made/:id", requireAdminAuth, handleDeleteReadyMadeOrMaterial);
+app.delete(["/api/materials/:id", "/api/bags/:id"], requireAdminAuth, handleDeleteReadyMadeOrMaterial);
 
 // Dedicated Material & Ready-Made Piece Update Endpoint (Updates Firestore and stored database)
 app.put(["/api/materials/:id", "/api/bags/:id", "/api/ready-made/:id"], requireAdminAuth, async (req, res) => {

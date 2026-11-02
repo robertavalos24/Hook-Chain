@@ -19,12 +19,26 @@ service cloud.firestore {
 
     match /materials/{docId} {
       allow get, list: if true;
-      allow create, update, delete: if isAdminUser();
+      allow create, update: if isAdminUser();
+      allow delete: if isAdminUser();
     }
 
     match /bags/{docId} {
       allow get, list: if true;
-      allow create, update, delete: if isAdminUser();
+      allow create, update: if isAdminUser();
+      allow delete: if isAdminUser();
+    }
+
+    match /ready_made_items/{docId} {
+      allow get, list: if true;
+      allow create, update: if isAdminUser();
+      allow delete: if isAdminUser();
+    }
+
+    match /readyMadeItems/{docId} {
+      allow get, list: if true;
+      allow create, update: if isAdminUser();
+      allow delete: if isAdminUser();
     }
 
     match /settings/{docId} {
