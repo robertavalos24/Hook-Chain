@@ -143,8 +143,17 @@ export function BookkeepingLedger({
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<BookkeepingRecord | null>(null);
-  const [recordToDelete, setRecordToDelete] = useState<BookkeepingRecord | null>(null);
-  const [deletedRecordIds, setDeletedRecordIds] = useState<Set<string>>(new Set());
+  const [recordToDelete, setRecordToDelete] = useState<UnifiedLedgerItem | BookkeepingRecord | null>(null);
+  const [deletedRecordIds, setDeletedRecordIds] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem('hc_deleted_bookkeeping_ids');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return new Set(parsed.map(String));
+      }
+    } catch (_) {}
+    return new Set();
+  });
   const [isSaving, setIsSaving] = useState(false);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
   const [isClearExpensesModalOpen, setIsClearExpensesModalOpen] = useState(false);
@@ -226,9 +235,7 @@ export function BookkeepingLedger({
 
     // 1. Manual / Direct Bookkeeping Records (from Firestore `bookkeeping` and `expenses`)
     (records || []).forEach((b) => {
-      if (!b?.id || deletedRecordIds.has(b.id)) return;
-      if (manualIds.has(b.id)) return;
-      manualIds.add(b.id);
+      if (!b?.id) return;
       if (b.orderId) manualOrderIds.add(b.orderId);
       if ((b as any).rawRecord?.orderId) manualOrderIds.add((b as any).rawRecord.orderId);
 
@@ -237,6 +244,10 @@ export function BookkeepingLedger({
         const timeKey = String(b.createdAt).substring(0, 19);
         manualSignatures.add(`${timeKey}_${Number(b.retailValue || b.amount || 0)}`);
       }
+
+      if (deletedRecordIds.has(b.id)) return;
+      if (manualIds.has(b.id)) return;
+      manualIds.add(b.id);
 
       const cat = String(b.category || b.type || '').toLowerCase();
       const type = String(b.type || '').toLowerCase();
@@ -322,7 +333,8 @@ export function BookkeepingLedger({
       if (order.createdAt) {
         const orderTimeKey = String(order.createdAt).substring(0, 19);
         const orderAmt = Number(order.retailValue) || Number(order.totalPrice) || 0;
-        if (manualSignatures.has(`${orderTimeKey}_${orderAmt}`)) {
+        const sigKey = `${orderTimeKey}_${orderAmt}`;
+        if (manualSignatures.has(sigKey) || deletedRecordIds.has(`sig:${sigKey}`)) {
           return;
         }
       }
@@ -419,28 +431,30 @@ export function BookkeepingLedger({
         status.includes('donat');
       const marginPercent = !isDonationOrder && rawPrice > 0 && calculatedCogs > 0 ? ((rawPrice - calculatedCogs) / rawPrice) * 100 : undefined;
 
-      // Add the Ledger Record
-      list.push({
-        id: orderId,
-        date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
-        eventName,
-        customerName: isDonationOrder ? (order.customerName || eventName) : (order.customerName || (order as any).clientName || (order as any).customer || ''),
-        itemName: itemsDesc,
-        description: desc,
-        quantity: itemsCount,
-        amount: rawPrice,
-        retailValue: rawPrice,
-        category,
-        type,
-        receiptStatus: isDonationOrder ? 'Completed' : (order.status || 'Paid & Complete'),
-        notes: `Customer: ${order.customerName || 'Studio Client'}${order.customerEmail ? ` (${order.customerEmail})` : ''} · Order #${orderId}`,
-        sourceType: 'order',
-        orderCogs: isCompleted && !isDonationOrder ? calculatedCogs : undefined,
-        marginPercent: isCompleted && !isDonationOrder ? marginPercent : undefined
-      });
+      // Add the Ledger Record (unless explicitly deleted from bookkeeping view)
+      if (!deletedRecordIds.has(orderId)) {
+        list.push({
+          id: orderId,
+          date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
+          eventName,
+          customerName: isDonationOrder ? (order.customerName || eventName) : (order.customerName || (order as any).clientName || (order as any).customer || ''),
+          itemName: itemsDesc,
+          description: desc,
+          quantity: itemsCount,
+          amount: rawPrice,
+          retailValue: rawPrice,
+          category,
+          type,
+          receiptStatus: isDonationOrder ? 'Completed' : (order.status || 'Paid & Complete'),
+          notes: `Customer: ${order.customerName || 'Studio Client'}${order.customerEmail ? ` (${order.customerEmail})` : ''} · Order #${orderId}`,
+          sourceType: 'order',
+          orderCogs: isCompleted && !isDonationOrder ? calculatedCogs : undefined,
+          marginPercent: isCompleted && !isDonationOrder ? marginPercent : undefined
+        });
+      }
 
       // If completed and has direct material consumption, add dedicated Production COGS entry (non-donations)
-      if (isCompleted && !isDonationOrder && calculatedCogs > 0) {
+      if (isCompleted && !isDonationOrder && calculatedCogs > 0 && !deletedRecordIds.has(`cogs_${orderId}`)) {
         list.push({
           id: `cogs_${orderId}`,
           date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
@@ -483,10 +497,37 @@ export function BookkeepingLedger({
     return { all: unifiedRecords.length, donation, expense, cogs, sale, market };
   }, [unifiedRecords]);
 
-  // Filtered Records with resilient field searching & category segmentation
+  const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+
+  const hasActiveBookkeepingFilters =
+    categoryFilter !== 'all' ||
+    typeFilter !== 'all' ||
+    searchQuery.trim() !== '' ||
+    dateFrom !== '' ||
+    dateTo !== '';
+
+  const clearBookkeepingFilters = () => {
+    setCategoryFilter('all');
+    setTypeFilter('all');
+    setSearchQuery('');
+    setDateFrom('');
+    setDateTo('');
+    setCurrentPage(1);
+  };
+
+  // Filtered Records with resilient field searching, type (income/expense), category, & date range segmentation
   const filteredRecords = useMemo(() => {
     return unifiedRecords.filter((b) => {
       if (deletedRecordIds.has(b.id)) return false;
+
+      if (typeFilter === 'income') {
+        if (b.category !== 'sale' && b.category !== 'market') return false;
+      } else if (typeFilter === 'expense') {
+        if (b.category !== 'expense' && b.category !== 'cogs' && b.category !== 'donation') return false;
+      }
+
       if (categoryFilter !== 'all') {
         if (categoryFilter === 'donation') {
           if (b.category !== 'donation') return false;
@@ -500,8 +541,16 @@ export function BookkeepingLedger({
           if (b.category !== 'market') return false;
         }
       }
+
+      if (dateFrom || dateTo) {
+        const isoDate = String(b.date || '').slice(0, 10);
+        if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return false;
+        if (dateFrom && isoDate < dateFrom) return false;
+        if (dateTo && isoDate > dateTo) return false;
+      }
+
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+        const q = searchQuery.toLowerCase().trim();
         const matchDesc = String(b.description || '').toLowerCase().includes(q);
         const matchItem = String(b.itemName || '').toLowerCase().includes(q);
         const matchEvent = String(b.eventName || '').toLowerCase().includes(q);
@@ -511,7 +560,7 @@ export function BookkeepingLedger({
       }
       return true;
     });
-  }, [unifiedRecords, categoryFilter, searchQuery, deletedRecordIds]);
+  }, [unifiedRecords, typeFilter, categoryFilter, dateFrom, dateTo, searchQuery, deletedRecordIds]);
 
   const BOOKKEEPING_PAGE_SIZE = 25;
   const [currentPage, setCurrentPage] = useState(1);
@@ -519,7 +568,7 @@ export function BookkeepingLedger({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [categoryFilter, searchQuery]);
+  }, [categoryFilter, typeFilter, dateFrom, dateTo, searchQuery]);
 
   useEffect(() => {
     if (!openActionMenuKey) return;
@@ -535,7 +584,7 @@ export function BookkeepingLedger({
     return filteredRecords.slice(startIdx, startIdx + BOOKKEEPING_PAGE_SIZE);
   }, [filteredRecords, safeBookkeepingPage]);
 
-  // Directive 3 & 4: Financial Metrics Separating Production COGS from Studio Operating Expenses
+  // Financial Metrics computed from filteredRecords so totals reflect the active filters
   const stats = useMemo(() => {
     let totalDonationAmount = 0;
     let totalDonationCount = 0;
@@ -545,7 +594,7 @@ export function BookkeepingLedger({
     let grossRevenue = 0;
     let completedOrdersCount = 0;
 
-    unifiedRecords.forEach((entry) => {
+    filteredRecords.forEach((entry) => {
       if (deletedRecordIds.has(entry.id)) return;
       const amt = Number(entry.retailValue ?? entry.amount ?? 0);
       const qty = Number(entry.quantity ?? 1);
@@ -579,83 +628,64 @@ export function BookkeepingLedger({
       totalDonationCount: Number(totalDonationCount) || 0,
       totalPieces: Number(totalPieces) || 0,
       completedOrdersCount: Number(completedOrdersCount) || 0,
-      totalEntries: unifiedRecords.length
+      totalEntries: unifiedRecords.length,
+      filteredEntries: filteredRecords.length
     };
-  }, [unifiedRecords, deletedRecordIds]);
+  }, [filteredRecords, unifiedRecords.length, deletedRecordIds]);
 
-  // Directive 1: Bookkeeping CRUD (Delete) - Direct execution against Firestore and server
+  // Bookkeeping CRUD (Delete) - Executes DELETE /api/bookkeeping/:id using Firebase Admin SDK
   const performDeleteRecord = async (entry: UnifiedLedgerItem | BookkeepingRecord) => {
     const itemDesc = entry.itemName || entry.eventName || entry.description || 'this entry';
-    
-    // Check if this is a derived system record
-    if ('sourceType' in entry && entry.sourceType !== 'manual') {
-      showToast(`ℹ️ System ${entry.sourceType} records are managed in their dedicated studio tab.`);
-      setRecordToDelete(null);
-      return;
-    }
-
     setIsDeletingId(entry.id);
 
-    // Optimistically remove from view immediately
-    setDeletedRecordIds((prev) => new Set(prev).add(entry.id));
-
     try {
-      // 1. Direct deleteDoc against Firestore Bookkeeping & Donations collections
+      // Delete record from its Firestore collection through DELETE /api/bookkeeping/:id (and client SDK if signed in as admin)
       await Promise.allSettled([
         deleteDoc(doc(db, 'bookkeeping', entry.id)),
         deleteDoc(doc(db, 'Bookkeeping', entry.id)),
         deleteDoc(doc(db, 'donations', entry.id)),
-        deleteDoc(doc(db, 'Donations', entry.id))
+        deleteDoc(doc(db, 'Donations', entry.id)),
+        deleteDoc(doc(db, 'expenses', entry.id)),
+        deleteDoc(doc(db, 'Expenses', entry.id))
       ]);
+      await deleteFirestoreBookkeepingRecord(entry.id);
 
-      // 2. Direct server API endpoints
-      await Promise.allSettled([
-        fetch(`/api/bookkeeping/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }),
-        fetch(`/api/donations/${encodeURIComponent(entry.id)}`, { method: 'DELETE' })
-      ]);
+      // Mark deleted in local set (including any paired timestamp signature so shadow rows stay excluded)
+      setDeletedRecordIds((prev) => {
+        const next = new Set(prev);
+        next.add(entry.id);
+        const raw = (entry as UnifiedLedgerItem).rawRecord || entry;
+        if (raw?.createdAt) {
+          const timeKey = String(raw.createdAt).substring(0, 19);
+          const amt = Number(raw.retailValue || raw.amount || 0);
+          next.add(`sig:${timeKey}_${amt}`);
+        }
+        try {
+          localStorage.setItem('hc_deleted_bookkeeping_ids', JSON.stringify(Array.from(next)));
+        } catch (_) {}
+        return next;
+      });
 
-      // 3. Synchronize via helper
-      await deleteFirestoreBookkeepingRecord(entry.id).catch(() => {});
-
-      // 4. Notify parent handler
       if (onDeleteRecord) {
         await onDeleteRecord(entry.id, itemDesc);
       }
+      if (onRefresh) {
+        onRefresh();
+      }
 
-      showToast(`✅ Bookkeeping entry "${itemDesc}" deleted from Firestore.`);
       setRecordToDelete(null);
+      showToast(`Bookkeeping record "${itemDesc}" deleted.`);
     } catch (err: any) {
       console.error('Failed to delete bookkeeping record:', err);
-      showToast(`⚠️ Failed to delete record: ${err?.message || 'Error'}`);
+      showToast(err?.message || 'Failed to delete bookkeeping record');
     } finally {
       setIsDeletingId(null);
     }
   };
 
-  // Directive 1: Bookkeeping CRUD (Delete) with window.confirm safeguard & in-UI modal safeguard
-  const handleDeleteRecord = async (entry: UnifiedLedgerItem) => {
-    if (entry.sourceType !== 'manual') {
-      showToast(`ℹ️ System ${entry.sourceType} records are synchronized live from the studio queue.`);
-      return;
-    }
-
-    const itemDesc = entry.itemName || entry.eventName || entry.description || 'this entry';
-    const amountVal = (Number(entry.retailValue) || Number(entry.amount) || 0).toFixed(2);
-
-    let nativeConfirmed = false;
-    try {
-      nativeConfirmed = window.confirm(
-        `Are you sure you want to permanently delete "${itemDesc}" ($${amountVal}) from the bookkeeping ledger and Firestore? This action cannot be undone.`
-      );
-    } catch (_) {
-      nativeConfirmed = false;
-    }
-
-    if (nativeConfirmed) {
-      await performDeleteRecord(entry);
-    } else {
-      setRecordToDelete(entry as any);
-    }
+  // Opens confirmation dialog: "Delete this record? This can't be undone."
+  const handleDeleteRecord = (entry: UnifiedLedgerItem) => {
+    setRecordToDelete(entry);
   };
 
   // Directive: Purge All Operating Expenses to start fresh
@@ -843,7 +873,7 @@ export function BookkeepingLedger({
                 Firestore Single Source of Truth
               </span>
               <span className="text-xs text-stone-400 font-mono">
-                {records.length} Total Records
+                {stats.totalEntries} Total Records
               </span>
             </div>
             <h3 className="font-serif font-bold text-2xl text-[#1C1917]">
@@ -932,6 +962,34 @@ export function BookkeepingLedger({
           </div>
         </div>
 
+        {/* Clear Label for Filtered vs All-Time Bookkeeping Totals */}
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div className="flex items-center gap-2">
+            <span
+              data-testid="bookkeeping-totals-scope-label"
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold uppercase tracking-wider border ${
+                hasActiveBookkeepingFilters
+                  ? 'bg-teal-50 text-[#008080] border-teal-200'
+                  : 'bg-stone-100 text-stone-700 border-stone-200'
+              }`}
+            >
+              {hasActiveBookkeepingFilters
+                ? `Filtered Totals (${filteredRecords.length} of ${unifiedRecords.length} records)`
+                : `All Records Totals (${unifiedRecords.length} records)`}
+            </span>
+          </div>
+          {hasActiveBookkeepingFilters && (
+            <button
+              type="button"
+              data-testid="bookkeeping-clear-filters-btn"
+              onClick={clearBookkeepingFilters}
+              className="px-3 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-xs font-medium text-stone-700 transition-colors cursor-pointer"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+
         {/* Directive 4: Financial Metric Cards explicitly separating Production COGS from Operating Overhead */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 mb-6">
           {/* Card 1: Gross Revenue */}
@@ -942,7 +1000,7 @@ export function BookkeepingLedger({
               </span>
               <DollarSign size={14} className="text-emerald-700" />
             </div>
-            <div className="text-2xl font-serif font-bold text-emerald-950 mt-1">
+            <div data-testid="bookkeeping-total-revenue" className="text-2xl font-serif font-bold text-emerald-950 mt-1">
               ${stats.grossRevenue.toFixed(2)}
             </div>
             <span className="text-[11px] text-emerald-800/80 font-mono mt-1 block">
@@ -958,7 +1016,7 @@ export function BookkeepingLedger({
               </span>
               <Layers size={14} className="text-indigo-700" />
             </div>
-            <div className="text-2xl font-serif font-bold text-indigo-950 mt-1">
+            <div data-testid="bookkeeping-total-cogs" className="text-2xl font-serif font-bold text-indigo-950 mt-1">
               ${stats.productionCOGS.toFixed(2)}
             </div>
             <span className="text-[11px] text-indigo-800/80 font-mono mt-1 block">
@@ -974,7 +1032,7 @@ export function BookkeepingLedger({
               </span>
               <Package size={14} className="text-rose-700" />
             </div>
-            <div className="text-2xl font-serif font-bold text-rose-950 mt-1">
+            <div data-testid="bookkeeping-total-expenses" className="text-2xl font-serif font-bold text-rose-950 mt-1">
               ${stats.operatingExpenses.toFixed(2)}
             </div>
             <span className="text-[11px] text-rose-800/80 font-mono mt-1 block">
@@ -990,7 +1048,7 @@ export function BookkeepingLedger({
               </span>
               <TrendingUp size={14} className={stats.netProfit >= 0 ? 'text-[#008080]' : 'text-amber-700'} />
             </div>
-            <div className={`text-2xl font-serif font-bold mt-1 ${stats.netProfit >= 0 ? 'text-teal-950' : 'text-amber-950'}`}>
+            <div data-testid="bookkeeping-total-net-profit" className={`text-2xl font-serif font-bold mt-1 ${stats.netProfit >= 0 ? 'text-teal-950' : 'text-amber-950'}`}>
               ${stats.netProfit.toFixed(2)}
             </div>
             <span className={`text-[11px] font-mono mt-1 block ${stats.netProfit >= 0 ? 'text-teal-800/80' : 'text-amber-800/80'}`}>
@@ -1007,7 +1065,7 @@ export function BookkeepingLedger({
               <Gift size={14} className="text-amber-700" />
             </div>
             <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-serif font-bold text-amber-950">
+              <span data-testid="bookkeeping-total-donations" className="text-2xl font-serif font-bold text-amber-950">
                 ${stats.totalDonationAmount.toFixed(2)}
               </span>
               <span className="text-xs font-mono font-semibold text-amber-800">
@@ -1021,49 +1079,97 @@ export function BookkeepingLedger({
         </div>
 
         {/* Filters & Search */}
-        <div className="flex flex-col sm:flex-row gap-3 mb-6">
-          <div className="relative flex-1">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by event name, client, item, description, or reference ID..."
-              className="w-full pl-9 pr-4 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 text-xs"
+        <div className="space-y-3 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
+            <div className="relative sm:col-span-2 lg:col-span-5">
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+              <input
+                type="text"
+                data-testid="bookkeeping-search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search description, bag name, event, client..."
+                className="w-full pl-9 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 text-xs cursor-pointer"
+                >
+                  &times;
+                </button>
+              )}
+            </div>
+
+            <div className="lg:col-span-3">
+              <select
+                data-testid="bookkeeping-type-filter-select"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as 'all' | 'income' | 'expense')}
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080] cursor-pointer"
               >
-                &times;
-              </button>
-            )}
+                <option value="all">All Types (Income &amp; Expense)</option>
+                <option value="income">Income Only (Sales &amp; Markets)</option>
+                <option value="expense">Expense / Write-Off Only (COGS, Overhead, Donations)</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5 lg:col-span-2">
+              <span className="text-[10px] font-mono uppercase text-stone-400 shrink-0">From</span>
+              <input
+                type="date"
+                data-testid="bookkeeping-date-from-input"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 lg:col-span-2">
+              <span className="text-[10px] font-mono uppercase text-stone-400 shrink-0">To</span>
+              <input
+                type="date"
+                data-testid="bookkeeping-date-to-input"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+              />
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-            <Filter size={14} className="text-stone-400 shrink-0" />
-            <div className="flex gap-1.5">
-              {[
-                { id: 'all', label: `All Records (${tabCounts.all})` },
-                { id: 'sale', label: `Sales & Orders (${tabCounts.sale})` },
-                { id: 'cogs', label: `Production COGS (${tabCounts.cogs})` },
-                { id: 'expense', label: `Operating Expenses (${tabCounts.expense})` },
-                { id: 'market', label: `Markets (${tabCounts.market})` },
-                { id: 'donation', label: `Donations (${tabCounts.donation})` }
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setCategoryFilter(tab.id as any)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    categoryFilter === tab.id
-                      ? 'bg-[#1C1917] text-white shadow-2xs font-semibold'
-                      : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+              <Filter size={14} className="text-stone-400 shrink-0" />
+              <div className="flex gap-1.5">
+                {[
+                  { id: 'all', label: `All Categories (${tabCounts.all})` },
+                  { id: 'sale', label: `Sales & Orders (${tabCounts.sale})` },
+                  { id: 'cogs', label: `Production COGS (${tabCounts.cogs})` },
+                  { id: 'expense', label: `Operating Expenses (${tabCounts.expense})` },
+                  { id: 'market', label: `Markets (${tabCounts.market})` },
+                  { id: 'donation', label: `Donations (${tabCounts.donation})` }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCategoryFilter(tab.id as any)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      categoryFilter === tab.id
+                        ? 'bg-[#1C1917] text-white shadow-2xs font-semibold'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs font-mono text-stone-500 shrink-0">
+              <span data-testid="bookkeeping-result-count">
+                Showing <strong className="text-stone-900">{filteredRecords.length}</strong> of {unifiedRecords.length} records
+              </span>
             </div>
           </div>
         </div>
@@ -1230,7 +1336,18 @@ export function BookkeepingLedger({
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="relative inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+                        <div className="relative inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            data-testid={`bookkeeping-delete-btn-${entry.id}`}
+                            onClick={() => handleDeleteRecord(entry)}
+                            disabled={isDeleting}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
+                            title="Delete record"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+
                           <button
                             type="button"
                             data-testid={`bookkeeping-row-menu-${entry.id}`}
@@ -1243,60 +1360,45 @@ export function BookkeepingLedger({
 
                           {isRowMenuOpen && (
                             <div className="absolute right-0 top-9 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-left text-xs">
-                              {entry.sourceType === 'manual' ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionMenuKey(null);
-                                      handleOpenEditModal(entry.rawRecord || (entry as any));
-                                    }}
-                                    className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                  >
-                                    <Edit2 size={13} className="text-stone-500" />
-                                    <span>Edit record</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionMenuKey(null);
-                                      handleDeleteRecord(entry);
-                                    }}
-                                    disabled={isDeleting}
-                                    className="w-full px-3.5 py-2 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                                  >
-                                    <Trash2 size={13} className="text-rose-600" />
-                                    <span>{isDeleting ? 'Deleting...' : 'Delete record'}</span>
-                                  </button>
-                                </>
-                              ) : entry.sourceType === 'order' ? (
-                                <>
-                                  <div className="px-3.5 py-1.5 text-[10px] font-mono text-stone-400 uppercase tracking-wider">
-                                    Synced from Orders
-                                  </div>
-                                  {onReopenOrder && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenActionMenuKey(null);
-                                        onReopenOrder(entry.id);
-                                      }}
-                                      className="w-full px-3.5 py-2 text-left text-amber-900 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
-                                    >
-                                      <RotateCcw size={13} className="text-amber-700" />
-                                      <span>Work on Again</span>
-                                    </button>
-                                  )}
-                                </>
-                              ) : entry.sourceType === 'order_cogs' ? (
-                                <div className="px-3.5 py-2 text-[11px] font-mono text-stone-500">
-                                  Direct Order COGS (Auto)
-                                </div>
-                              ) : (
-                                <div className="px-3.5 py-2 text-[11px] font-mono text-stone-500">
-                                  Synced Inventory Stock
-                                </div>
+                              {entry.sourceType === 'manual' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuKey(null);
+                                    handleOpenEditModal(entry.rawRecord || (entry as any));
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Edit2 size={13} className="text-stone-500" />
+                                  <span>Edit record</span>
+                                </button>
                               )}
+                              {entry.sourceType === 'order' && onReopenOrder && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuKey(null);
+                                    onReopenOrder(entry.id);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-amber-900 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
+                                >
+                                  <RotateCcw size={13} className="text-amber-700" />
+                                  <span>Work on Again</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                data-testid={`bookkeeping-menu-delete-${entry.id}`}
+                                onClick={() => {
+                                  setOpenActionMenuKey(null);
+                                  handleDeleteRecord(entry);
+                                }}
+                                disabled={isDeleting}
+                                className="w-full px-3.5 py-2 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash2 size={13} className="text-rose-600" />
+                                <span>{isDeleting ? 'Deleting...' : 'Delete'}</span>
+                              </button>
                             </div>
                           )}
                         </div>
@@ -2018,7 +2120,7 @@ export function BookkeepingLedger({
         </div>
       )}
 
-      {/* DIRECTIVE 1: IN-UI SAFEGUARD MODAL FOR PERMANENT FIRESTORE DELETION */}
+      {/* CONFIRMATION DIALOG FOR SINGLE BOOKKEEPING RECORD DELETION */}
       {recordToDelete && (
         <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
           <div className="bg-[#FAF8F5] border border-stone-200 rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4 overflow-hidden">
@@ -2032,7 +2134,7 @@ export function BookkeepingLedger({
                     Delete Bookkeeping Record
                   </h3>
                   <p className="text-[10px] text-stone-500 font-mono mt-0.5">
-                    Firestore ID: {recordToDelete.id}
+                    ID: {recordToDelete.id}
                   </p>
                 </div>
               </div>
@@ -2047,14 +2149,14 @@ export function BookkeepingLedger({
             </div>
 
             <div className="space-y-3.5 text-xs text-stone-600">
-              <p className="font-sans text-stone-700 leading-relaxed">
-                Are you sure you want to permanently delete this donation record from the studio ledger and Firestore? This action will execute <code className="font-mono text-rose-800 bg-rose-50 px-1 py-0.5 rounded text-[11px]">deleteDoc</code> and cannot be undone.
+              <p className="font-medium text-sm text-stone-900">
+                Delete this record? This can't be undone.
               </p>
 
               <div className="p-3.5 bg-white border border-stone-200 rounded-2xl space-y-2 font-mono text-[11px] shadow-2xs">
                 <div className="flex items-center justify-between">
                   <span className="text-stone-400 uppercase text-[10px] tracking-wider">Beneficiary / Event</span>
-                  <span className="font-bold text-stone-900 truncate max-w-[200px]">{recordToDelete.eventName || 'General Community'}</span>
+                  <span className="font-bold text-stone-900 truncate max-w-[200px]">{recordToDelete.eventName || 'General Entry'}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-stone-400 uppercase text-[10px] tracking-wider">Item Name</span>
@@ -2065,13 +2167,13 @@ export function BookkeepingLedger({
                   <span className="font-bold text-stone-900">{Number(recordToDelete.quantity) || 1} piece(s)</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-stone-400 uppercase text-[10px] tracking-wider">Retail Valuation</span>
+                  <span className="text-stone-400 uppercase text-[10px] tracking-wider">Amount</span>
                   <span className="font-bold text-emerald-800">${(Number(recordToDelete.retailValue) || Number(recordToDelete.amount) || 0).toFixed(2)}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-stone-400 uppercase text-[10px] tracking-wider">Category</span>
                   <span className="font-bold text-amber-900 uppercase text-[10px] px-2 py-0.5 rounded bg-amber-50 border border-amber-200/60">
-                    {recordToDelete.category || recordToDelete.type || 'donation'}
+                    {recordToDelete.category || recordToDelete.type || 'entry'}
                   </span>
                 </div>
               </div>
@@ -2081,18 +2183,20 @@ export function BookkeepingLedger({
               <button
                 type="button"
                 onClick={() => setRecordToDelete(null)}
-                className="px-4 py-2 border border-stone-300 hover:bg-stone-100 text-stone-700 rounded-xl font-mono text-xs font-medium cursor-pointer transition-colors"
+                disabled={isDeletingId === recordToDelete.id}
+                className="px-4 py-2 border border-stone-300 hover:bg-stone-100 text-stone-700 rounded-xl font-mono text-xs font-medium cursor-pointer transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                data-testid="confirm-delete-bookkeeping-record"
                 onClick={() => performDeleteRecord(recordToDelete)}
                 disabled={isDeletingId === recordToDelete.id}
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-mono text-xs font-bold cursor-pointer transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Trash2 size={13} />
-                <span>{isDeletingId === recordToDelete.id ? 'Deleting from Firestore...' : 'Confirm Permanent Delete'}</span>
+                <span>{isDeletingId === recordToDelete.id ? 'Deleting...' : 'Delete'}</span>
               </button>
             </div>
           </div>

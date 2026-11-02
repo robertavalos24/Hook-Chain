@@ -81,6 +81,15 @@ service cloud.firestore {
       allow create, update, delete: if isAdminUser();
     }
 
+    match /bookkeeping/{docId} {
+      allow read, create, update: if isAdminUser();
+      allow delete: if isAdminUser();
+    }
+
+    match /quotes/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
     // Private studio collections (orders, payments, quotes, customers, bookkeeping, donations, expenses, admin_sessions, backups, etc.)
     match /{document=**} {
       allow read, write: if isAdminUser();

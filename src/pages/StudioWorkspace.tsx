@@ -422,11 +422,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               return Array.from(orderMap.values());
             });
 
-            if (Array.isArray(json.data.bookkeeping) && json.data.bookkeeping.length > 0) {
-              setBookkeepingRecords((prev) => {
-                if (prev.length === 0) return json.data.bookkeeping;
-                return prev;
-              });
+            if (Array.isArray(json.data.bookkeeping)) {
+              setBookkeepingRecords(json.data.bookkeeping);
             }
 
             if (Array.isArray(json.data.markets)) {
@@ -1440,29 +1437,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   };
 
   // Bookkeeping Handlers (Firestore Single Source of Truth)
-  const handleDeleteBookkeepingRecord = async (id: string, description?: string) => {
-    // 1. Optimistically remove from active state immediately
-    setBookkeepingRecords(prev => prev.filter(b => b.id !== id));
-
-    try {
-      // 2. Direct deleteDoc across collections in Firestore
-      await deleteFirestoreBookkeepingRecord(id).catch(err => {
-        console.warn('Direct Firestore delete notice:', err);
-      });
-
-      // 3. Sync server database across both bookkeeping and donations endpoints
-      await Promise.allSettled([
-        syncServerEntity('bookkeeping', id, null, 'delete'),
-        syncServerEntity('donations', id, null, 'delete'),
-        fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-        fetch(`/api/donations/${encodeURIComponent(id)}`, { method: 'DELETE' })
-      ]);
-
-      showToast(`Bookkeeping record "${description || 'entry'}" permanently removed.`);
-    } catch (err: any) {
-      console.error('Failed to sync bookkeeping deletion:', err);
-      showToast(`Record removed (${err?.message || 'Updated'})`);
-    }
+  const handleDeleteBookkeepingRecord = async (id: string, _description?: string) => {
+    setBookkeepingRecords((prev) => prev.filter((b) => String(b.id) !== String(id)));
+    await fetchStudioState();
   };
 
   const handleAddBookkeepingRecord = async (entry: Partial<BookkeepingRecord>) => {
@@ -1931,6 +1908,40 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       });
   }, [orders, isOrderDonation, getOrderTimestamp]);
 
+  const [ordersStatusFilter, setOrdersStatusFilter] = useState<string>('all');
+  const [ordersDateFrom, setOrdersDateFrom] = useState<string>('');
+  const [ordersDateTo, setOrdersDateTo] = useState<string>('');
+
+  const getOrderIsoDate = useCallback((order: any): string => {
+    if (order?.date && /^\d{4}-\d{2}-\d{2}/.test(String(order.date))) {
+      return String(order.date).slice(0, 10);
+    }
+    if (order?.createdAt && /^\d{4}-\d{2}-\d{2}/.test(String(order.createdAt))) {
+      return String(order.createdAt).slice(0, 10);
+    }
+    const ts = getOrderTimestamp(order);
+    if (ts > 0) {
+      return new Date(ts).toISOString().slice(0, 10);
+    }
+    return '';
+  }, [getOrderTimestamp]);
+
+  const hasActiveOrderFilters =
+    ordersFilter !== 'all' ||
+    ordersStatusFilter !== 'all' ||
+    ordersSearch.trim() !== '' ||
+    ordersDateFrom !== '' ||
+    ordersDateTo !== '';
+
+  const clearOrderFilters = useCallback(() => {
+    setOrdersFilter('all');
+    setOrdersStatusFilter('all');
+    setOrdersSearch('');
+    setOrdersDateFrom('');
+    setOrdersDateTo('');
+    setOrdersPage(1);
+  }, []);
+
   // Filtered Orders for Queue Tab
   const filteredOrders = useMemo(() => {
     const baseList = ordersFilter === 'owed' ? owedOrders : orders;
@@ -1950,18 +1961,55 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         if (!isOrderDonation(o)) return false;
       }
 
+      if (ordersStatusFilter !== 'all') {
+        const sf = ordersStatusFilter.toLowerCase();
+        if (sf === 'custom') {
+          const isCust =
+            String(o.orderType || '').toLowerCase() === 'custom' ||
+            Boolean(o.isCustomOrder) ||
+            String(o.category || '').toLowerCase() === 'custom' ||
+            String(o.source || '') === 'quote_conversion';
+          if (!isCust) return false;
+        } else if (sf === 'completed') {
+          if (s !== 'completed' && s !== 'paid & complete' && s !== 'fulfilled') return false;
+        } else if (sf === 'delayed') {
+          if (!s.includes('delay') && !s.includes('hold')) return false;
+        } else if (sf === 'donated') {
+          if (!isOrderDonation(o)) return false;
+        } else {
+          if (s !== sf) return false;
+        }
+      }
+
+      if (ordersDateFrom || ordersDateTo) {
+        const isoDate = getOrderIsoDate(o);
+        if (!isoDate) return false;
+        if (ordersDateFrom && isoDate < ordersDateFrom) return false;
+        if (ordersDateTo && isoDate > ordersDateTo) return false;
+      }
+
       if (ordersSearch.trim()) {
-        const q = ordersSearch.toLowerCase();
+        const q = ordersSearch.toLowerCase().trim();
         const matchName = (o.customerName || '').toLowerCase().includes(q);
         const matchEmail = (o.customerEmail || o.customerContact || '').toLowerCase().includes(q);
-        const matchId = (o.id || '').toLowerCase().includes(q);
-        const matchRecipe = (o.recipeName || o.recipeId || o.bagName || '').toLowerCase().includes(q);
+        const matchId = String(o.id || o.orderId || '').toLowerCase().includes(q);
+        const matchBag = (o.bagName || o.recipeName || o.model || o.baseModel || o.recipeId || '').toLowerCase().includes(q);
         const matchColor = (o.yarnColorName || '').toLowerCase().includes(q);
-        if (!matchName && !matchEmail && !matchId && !matchRecipe && !matchColor) return false;
+        if (!matchName && !matchEmail && !matchId && !matchBag && !matchColor) return false;
       }
       return true;
     });
-  }, [orders, owedOrders, ordersFilter, ordersSearch, isOrderDonation]);
+  }, [
+    orders,
+    owedOrders,
+    ordersFilter,
+    ordersStatusFilter,
+    ordersDateFrom,
+    ordersDateTo,
+    ordersSearch,
+    isOrderDonation,
+    getOrderIsoDate
+  ]);
 
   const ORDERS_PAGE_SIZE = 25;
   const [ordersPage, setOrdersPage] = useState(1);
@@ -1969,7 +2017,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   useEffect(() => {
     setOrdersPage(1);
-  }, [ordersFilter, ordersSearch]);
+  }, [ordersFilter, ordersStatusFilter, ordersDateFrom, ordersDateTo, ordersSearch]);
 
   useEffect(() => {
     if (!openOrderMenuId) return;
@@ -2282,7 +2330,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             >
               <div className="flex items-center gap-3">
                 <Calculator size={16} />
-                <span>Quotes &amp; Price Builder</span>
+                <span>Custom Quotes</span>
               </div>
             </button>
           </div>
@@ -2456,7 +2504,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {activeTab === 'dashboard' && 'Studio Overview'}
               {activeTab === 'money' && 'Money Dashboard & Payments Ledger'}
               {activeTab === 'orders' && 'Orders Management & Stages'}
-              {activeTab === 'quotes' && 'Custom-Item Price Builder & Quotes'}
+              {activeTab === 'quotes' && 'Custom Quotes'}
               {activeTab === 'kanban' && 'Artisan Production Kanban Board'}
               {activeTab === 'materials' && 'Raw Materials & Hardware Catalog'}
               {activeTab === 'recipes' && 'Master Silhouette Recipes & Margins'}
@@ -2724,100 +2772,164 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </div>
 
               {/* Order Filtering & Search Controls */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    onClick={() => setOrdersFilter('all')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                      ordersFilter === 'all'
-                        ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                    }`}
-                  >
-                    All ({orders.length})
-                  </button>
-                  <button
-                    onClick={() => setOrdersFilter('active')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                      ordersFilter === 'active'
-                        ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                    }`}
-                  >
-                    Active Crafting ({activeOrders.length})
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="owed-filter-btn"
-                    onClick={() => setOrdersFilter('owed')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
-                      ordersFilter === 'owed'
-                        ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                        : 'bg-rose-50 text-rose-900 hover:bg-rose-100 border border-rose-200'
-                    }`}
-                  >
-                    <span>Owed</span>
-                    <span
-                      data-testid="owed-filter-count-badge"
-                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                        ordersFilter === 'owed'
-                          ? 'bg-amber-400 text-stone-950'
-                          : 'bg-rose-200/80 text-rose-950'
+              <div className="space-y-3 mb-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      onClick={() => setOrdersFilter('all')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        ordersFilter === 'all'
+                          ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                          : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                       }`}
                     >
-                      {owedOrders.length}
+                      All ({orders.length})
+                    </button>
+                    <button
+                      onClick={() => setOrdersFilter('active')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        ordersFilter === 'active'
+                          ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                          : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                      }`}
+                    >
+                      Active Crafting ({activeOrders.length})
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="owed-filter-btn"
+                      onClick={() => setOrdersFilter('owed')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                        ordersFilter === 'owed'
+                          ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                          : 'bg-rose-50 text-rose-900 hover:bg-rose-100 border border-rose-200'
+                      }`}
+                    >
+                      <span>Owed</span>
+                      <span
+                        data-testid="owed-filter-count-badge"
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                          ordersFilter === 'owed'
+                            ? 'bg-amber-400 text-stone-950'
+                            : 'bg-rose-200/80 text-rose-950'
+                        }`}
+                      >
+                        {owedOrders.length}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => setOrdersFilter('completed')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        ordersFilter === 'completed'
+                          ? 'bg-emerald-800 text-white shadow-xs font-semibold'
+                          : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+                      }`}
+                    >
+                      Completed &amp; Settled ({completedOrders.length})
+                    </button>
+                    <button
+                      onClick={() => setOrdersFilter('delayed')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        ordersFilter === 'delayed'
+                          ? 'bg-amber-800 text-white shadow-xs font-semibold'
+                          : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
+                      }`}
+                    >
+                      Delayed / Hold ({orders.filter(o => (o.status || '').toLowerCase().includes('delay')).length})
+                    </button>
+                    <button
+                      onClick={() => setOrdersFilter('donations')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                        ordersFilter === 'donations'
+                          ? 'bg-amber-900 text-white shadow-xs font-semibold'
+                          : 'bg-amber-50/90 text-amber-900 hover:bg-amber-100 border border-amber-300'
+                      }`}
+                    >
+                      <Gift size={13} className={ordersFilter === 'donations' ? 'text-amber-200' : 'text-amber-700'} />
+                      <span>Donations ({donationOrders.length})</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-xs font-mono text-stone-500">
+                    <span data-testid="orders-result-count">
+                      Showing <strong className="text-stone-900">{filteredOrders.length}</strong> of {orders.length} orders
                     </span>
-                  </button>
-                  <button
-                    onClick={() => setOrdersFilter('completed')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                      ordersFilter === 'completed'
-                        ? 'bg-emerald-800 text-white shadow-xs font-semibold'
-                        : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-                    }`}
-                  >
-                    Completed &amp; Settled ({completedOrders.length})
-                  </button>
-                  <button
-                    onClick={() => setOrdersFilter('delayed')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                      ordersFilter === 'delayed'
-                        ? 'bg-amber-800 text-white shadow-xs font-semibold'
-                        : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
-                    }`}
-                  >
-                    Delayed / Hold ({orders.filter(o => (o.status || '').toLowerCase().includes('delay')).length})
-                  </button>
-                  <button
-                    onClick={() => setOrdersFilter('donations')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                      ordersFilter === 'donations'
-                        ? 'bg-amber-900 text-white shadow-xs font-semibold'
-                        : 'bg-amber-50/90 text-amber-900 hover:bg-amber-100 border border-amber-300'
-                    }`}
-                  >
-                    <Gift size={13} className={ordersFilter === 'donations' ? 'text-amber-200' : 'text-amber-700'} />
-                    <span>Donations ({donationOrders.length})</span>
-                  </button>
+                    {hasActiveOrderFilters && (
+                      <button
+                        type="button"
+                        data-testid="orders-clear-filters-btn"
+                        onClick={clearOrderFilters}
+                        className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 font-sans font-medium transition-colors cursor-pointer"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="relative w-full md:w-64">
-                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
-                  <input
-                    type="text"
-                    value={ordersSearch}
-                    onChange={(e) => setOrdersSearch(e.target.value)}
-                    placeholder="Search by customer, model, ID..."
-                    className="w-full pl-8 pr-3 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
-                  />
-                  {ordersSearch && (
-                    <button
-                      onClick={() => setOrdersSearch('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-700"
+                {/* Search + Status Dropdown + Date Range Filter Bar */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 pt-1">
+                  <div className="relative sm:col-span-2 lg:col-span-5">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
+                    <input
+                      type="text"
+                      data-testid="orders-search-input"
+                      value={ordersSearch}
+                      onChange={(e) => setOrdersSearch(e.target.value)}
+                      placeholder="Search customer name, email, order ID, bag name..."
+                      className="w-full pl-8 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                    />
+                    {ordersSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setOrdersSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-700 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="lg:col-span-3">
+                    <select
+                      data-testid="orders-status-filter-select"
+                      value={ordersStatusFilter}
+                      onChange={(e) => setOrdersStatusFilter(e.target.value)}
+                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080] cursor-pointer"
                     >
-                      ✕
-                    </button>
-                  )}
+                      <option value="all">All Statuses</option>
+                      <option value="Placed">Placed</option>
+                      <option value="Crocheting">Crocheting</option>
+                      <option value="Delayed">Delayed / Hold</option>
+                      <option value="Shipped">Shipped</option>
+                      <option value="Pickup">Ready for Pickup</option>
+                      <option value="Completed">Completed &amp; Paid</option>
+                      <option value="Donated">Donated (Charity)</option>
+                      <option value="Custom">Custom Orders Only</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 lg:col-span-2">
+                    <span className="text-[10px] font-mono uppercase text-stone-400 shrink-0">From</span>
+                    <input
+                      type="date"
+                      data-testid="orders-date-from-input"
+                      value={ordersDateFrom}
+                      onChange={(e) => setOrdersDateFrom(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1.5 lg:col-span-2">
+                    <span className="text-[10px] font-mono uppercase text-stone-400 shrink-0">To</span>
+                    <input
+                      type="date"
+                      data-testid="orders-date-to-input"
+                      value={ordersDateTo}
+                      onChange={(e) => setOrdersDateTo(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -3023,11 +3135,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 </div>
                               </td>
                               <td className="py-3.5 px-4 min-w-[160px] max-w-[200px] break-words">
-                                <div className="font-semibold text-stone-900 break-words">{baseModel}</div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-semibold text-stone-900 break-words">{baseModel}</span>
+                                  {(o.orderType === 'Custom' || o.isCustomOrder || o.category === 'Custom' || o.source === 'quote_conversion') && (
+                                    <span className="px-1.5 py-0.5 rounded bg-teal-50 text-[#0D5C63] border border-teal-200 text-[10px] font-mono font-bold uppercase">
+                                      Custom
+                                    </span>
+                                  )}
+                                </div>
                                 <div className="text-[11px] text-[#008080] font-medium font-sans mt-0.5 break-words">
                                   {paletteColor}
                                   {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
+                                  {o.handleStyle ? ` • ${o.handleStyle}` : ''}
                                 </div>
+                                {(o.estimatedShipTime || o.estimatedTimeline) && (
+                                  <div className="text-[10px] font-mono text-stone-500 mt-0.5">
+                                    Est. ship: {o.estimatedShipTime || o.estimatedTimeline}
+                                  </div>
+                                )}
                               </td>
                               {/* Order Total / Deposit & Balance Summary / Donation FMV */}
                               <td className="py-3.5 px-4 font-mono text-stone-900">

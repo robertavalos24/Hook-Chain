@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   Layers,
   DollarSign,
+  Search,
+  Clock,
 } from 'lucide-react';
 import {
   PriceBuilderConfig,
@@ -74,8 +76,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
   const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>([]);
   const [yarnColorName, setYarnColorName] = useState<string>('Natural Linen');
   const [isPremiumYarn, setIsPremiumYarn] = useState<boolean>(false);
+  const [hardwareOption, setHardwareOption] = useState<string>('Standard Hardware');
+  const [handleOption, setHandleOption] = useState<string>('Standard Handle');
   const [includeRushFee, setIncludeRushFee] = useState<boolean>(false);
   const [includeCustomDesignFee, setIncludeCustomDesignFee] = useState<boolean>(false);
+  const [quoteInitialStatus, setQuoteInitialStatus] = useState<QuoteStatus>('draft');
+  const [estimatedShipTime, setEstimatedShipTime] = useState<string>('1-2 weeks');
 
   // Override fields
   const [overridePriceInput, setOverridePriceInput] = useState<string>('');
@@ -191,12 +197,85 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
     [config.addOns]
   );
 
+  const goldHardwareAddOn = useMemo(
+    () =>
+      config.addOns.find(
+        (a) =>
+          a.id === 'addon_gold_hardware' ||
+          a.name.toLowerCase().includes('gold hardware')
+      ),
+    [config.addOns]
+  );
+
+  const braidedHandleAddOn = useMemo(
+    () =>
+      config.addOns.find(
+        (a) =>
+          a.id === 'addon_braided_handle' ||
+          a.name.toLowerCase().includes('braided handle')
+      ),
+    [config.addOns]
+  );
+
+  const strapAddOn = useMemo(
+    () =>
+      config.addOns.find(
+        (a) =>
+          a.id === 'addon_strap' ||
+          a.name.toLowerCase().trim() === 'strap'
+      ),
+    [config.addOns]
+  );
+
+  const handleSelectHardwareOption = (nextHw: string) => {
+    setHardwareOption(nextHw);
+    if (goldHardwareAddOn) {
+      const isGold = nextHw.toLowerCase().includes('gold');
+      setSelectedAddOnIds((prev) => {
+        if (isGold && !prev.includes(goldHardwareAddOn.id)) {
+          return [...prev, goldHardwareAddOn.id];
+        }
+        if (!isGold && prev.includes(goldHardwareAddOn.id)) {
+          return prev.filter((id) => id !== goldHardwareAddOn.id);
+        }
+        return prev;
+      });
+    }
+  };
+
+  const handleSelectHandleOption = (nextHandle: string) => {
+    setHandleOption(nextHandle);
+    const lower = nextHandle.toLowerCase();
+    setSelectedAddOnIds((prev) => {
+      let next = [...prev];
+      if (braidedHandleAddOn) {
+        if (lower.includes('braided')) {
+          if (!next.includes(braidedHandleAddOn.id)) next.push(braidedHandleAddOn.id);
+        } else {
+          next = next.filter((id) => id !== braidedHandleAddOn.id);
+        }
+      }
+      if (strapAddOn) {
+        if (lower.includes('strap')) {
+          if (!next.includes(strapAddOn.id)) next.push(strapAddOn.id);
+        }
+      }
+      return next;
+    });
+  };
+
   const toggleAddOn = (addOnId: string) => {
     setSelectedAddOnIds((prev) => {
       const exists = prev.includes(addOnId);
       const next = exists ? prev.filter((id) => id !== addOnId) : [...prev, addOnId];
       if (premiumAddOn && addOnId === premiumAddOn.id) {
         setIsPremiumYarn(!exists);
+      }
+      if (goldHardwareAddOn && addOnId === goldHardwareAddOn.id) {
+        setHardwareOption(!exists ? 'Gold Hardware' : 'Standard Hardware');
+      }
+      if (braidedHandleAddOn && addOnId === braidedHandleAddOn.id) {
+        setHandleOption(!exists ? 'Braided Handle' : 'Standard Handle');
       }
       return next;
     });
@@ -343,6 +422,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       const orderPayload = {
         id: orderId,
         orderId,
+        orderType: 'Custom',
+        isCustomOrder: true,
+        category: 'Custom',
+        estimatedTimeline: estimatedShipTime || '1-2 weeks',
+        estimatedShipTime: estimatedShipTime || '1-2 weeks',
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
@@ -353,6 +437,8 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         yarnColorName: breakdown.yarnDisplayLabel,
         selectedColor: breakdown.yarnDisplayLabel,
         isPremiumYarn: breakdown.isPremiumYarn,
+        hardwareColor: hardwareOption,
+        handleStyle: handleOption,
         selectedOptions: breakdown.addOns.map((a) => ({
           stepTitle: 'Add-On',
           optionName: a.name,
@@ -403,7 +489,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
       const savedOrder = data.order || orderPayload;
       setToastMsg(
-        `Order #${String(savedOrder.id).slice(-6)} created ($${breakdown.finalTotal.toFixed(2)} total · Deposit due $${breakdown.depositDue.toFixed(2)})`
+        `Custom Order #${String(savedOrder.id).slice(-6)} created ($${breakdown.finalTotal.toFixed(2)} total · Est. ship time: ${estimatedShipTime || '1-2 weeks'})`
       );
       if (onOrderCreated) onOrderCreated(savedOrder);
       if (onCloseModal) {
@@ -422,15 +508,18 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
     setErrorMsg(null);
     try {
       const quotePayload = {
+        orderType: 'Custom' as const,
         customerName: customerName.trim() || 'Atelier Patron',
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
-        status: 'draft' as QuoteStatus,
+        status: quoteInitialStatus,
         styleId: breakdown.styleId,
         styleName: breakdown.styleName,
         yarnColorName: breakdown.yarnColorName,
         isPremiumYarn: breakdown.isPremiumYarn,
         yarnDisplayLabel: breakdown.yarnDisplayLabel,
+        hardwareOption,
+        handleOption,
         selectedAddOnIds,
         includeRushFee,
         includeCustomDesignFee,
@@ -439,6 +528,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         laborCost: breakdown.laborCost,
         includeLaborInPrice: breakdown.includeLaborInPrice,
         estimatedMakeTimeLabel: breakdown.estimatedMakeTimeLabel,
+        estimatedShipTime: estimatedShipTime || '1-2 weeks',
         notes: notes.trim(),
         breakdown,
       };
@@ -454,7 +544,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       }
 
       setToastMsg(
-        `Saved Quote #${String(data.quote?.id || '').slice(-6)} for ${quotePayload.customerName} ($${breakdown.finalTotal.toFixed(2)})`
+        `Saved Custom Quote #${String(data.quote?.id || '').slice(-6)} (${quoteInitialStatus.toUpperCase()}) for ${quotePayload.customerName} ($${breakdown.finalTotal.toFixed(2)})`
       );
       if (onQuoteSaved && data.quote) {
         onQuoteSaved(data.quote);
@@ -474,16 +564,25 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#E7E5E4]">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#0D5C63] block">
-            Bespoke Commission & Quote Calculator
+            Bespoke Made-to-Order Commissions Only
           </span>
           <h3 className="font-serif text-xl md:text-2xl text-[#1C1917]">
-            Custom-Item Price Builder
+            Custom Quotes &amp; Commission Builder
           </h3>
+          <p className="text-xs text-[#78716C] mt-0.5">
+            Build itemized custom order quotes using your studio&apos;s stored base style and option prices. Estimated ship time: 1&ndash;2 weeks.
+          </p>
         </div>
-        <div className="flex items-center gap-2 text-xs text-[#57534E] bg-white px-3 py-1.5 rounded-lg border border-[#E7E5E4]">
-          <Sparkles size={14} className="text-[#0D5C63]" />
-          <span>Default Deposit Setting: </span>
-          <strong className="font-mono text-[#1C1917]">{liveDepositPercent}%</strong>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 text-xs text-[#0D5C63] bg-white px-3 py-1.5 rounded-lg border border-[#E7E5E4] font-mono">
+            <Clock size={13} />
+            <span>Est. Ship Time: 1–2 weeks</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-[#57534E] bg-white px-3 py-1.5 rounded-lg border border-[#E7E5E4]">
+            <Sparkles size={14} className="text-[#0D5C63]" />
+            <span>Default Deposit: </span>
+            <strong className="font-mono text-[#1C1917]">{liveDepositPercent}%</strong>
+          </div>
         </div>
       </div>
 
@@ -516,7 +615,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           {/* 1. Bag Style Picker */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2.5">
-              1. Bag Silhouette (Base Price &amp; Default Hours)
+              1. Base Style (Stored Atelier Prices)
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {config.bagStyles.map((style) => {
@@ -554,11 +653,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             </div>
           </div>
 
-          {/* 2. Colors & Yarn Selection */}
+          {/* 2. Yarn/Color, Hardware & Handle Options */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
             <div className="flex items-center justify-between">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
-                2. Colorway & Fiber Selection
+                2. Yarn / Color, Hardware &amp; Handle Type
               </label>
               <span
                 className="text-xs font-mono px-2.5 py-0.5 rounded bg-[#FAF8F5] border border-[#E7E5E4] text-[#0D5C63]"
@@ -610,12 +709,67 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 </label>
               </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block text-[11px] text-[#78716C] mb-1">
+                  Hardware Option
+                </label>
+                <select
+                  value={hardwareOption}
+                  onChange={(e) => handleSelectHardwareOption(e.target.value)}
+                  data-testid="builder-hardware-select"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                >
+                  <option value="Standard Hardware">Standard Hardware ($0.00)</option>
+                  <option value="Gold Hardware">
+                    Gold Hardware (
+                    {goldHardwareAddOn?.price !== null && goldHardwareAddOn?.price !== undefined
+                      ? `+$${Number(goldHardwareAddOn.price).toFixed(2)}`
+                      : '$0.00'}
+                    )
+                  </option>
+                  <option value="Antique Brass Hardware">Antique Brass Hardware ($0.00)</option>
+                  <option value="Matte Black Hardware">Matte Black Hardware ($0.00)</option>
+                  <option value="No Metal Hardware">No Metal Hardware ($0.00)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[#78716C] mb-1">
+                  Handle Type
+                </label>
+                <select
+                  value={handleOption}
+                  onChange={(e) => handleSelectHandleOption(e.target.value)}
+                  data-testid="builder-handle-select"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                >
+                  <option value="Standard Handle">Standard Handle ($0.00)</option>
+                  <option value="Braided Handle">
+                    Braided Handle (
+                    {braidedHandleAddOn?.price !== null && braidedHandleAddOn?.price !== undefined
+                      ? `+$${Number(braidedHandleAddOn.price).toFixed(2)}`
+                      : '$0.00'}
+                    )
+                  </option>
+                  <option value="Crossbody Strap">
+                    Crossbody Strap (
+                    {strapAddOn?.price !== null && strapAddOn?.price !== undefined
+                      ? `+$${Number(strapAddOn.price).toFixed(2)}`
+                      : '$0.00'}
+                    )
+                  </option>
+                  <option value="Wristlet / Clutch Loop">Wristlet / Clutch Loop ($0.00)</option>
+                </select>
+              </div>
+            </div>
           </div>
 
-          {/* 3. Bespoke Add-Ons Checklist */}
+          {/* 3. Bespoke Add-Ons Checklist (Hard Bottom, Fringe, Strap, etc.) */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2.5">
-              3. Atelier Add-Ons
+              3. Custom Options &amp; Add-Ons (Hard Bottom, Fringe, Strap, Handle, Hardware)
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {config.addOns.map((addOn) => {
@@ -809,15 +963,15 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             </div>
           </div>
 
-          {/* 6. Patron & Notes */}
+          {/* 6. Customer Details, Quote Status, Ship Time & Notes */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
-              6. Patron Details & Commission Notes
+              6. Customer Details, Timeline &amp; Notes
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Patron Name {mode === 'manual-order' ? '*' : ''}
+                  Customer Name {mode === 'manual-order' ? '*' : ''}
                 </label>
                 <input
                   type="text"
@@ -829,7 +983,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[#78716C] mb-1">Patron Email</label>
+                <label className="block text-[11px] text-[#78716C] mb-1">Customer Email</label>
                 <input
                   type="email"
                   value={customerEmail}
@@ -840,29 +994,63 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[#78716C] mb-1">Patron Phone</label>
+                <label className="block text-[11px] text-[#78716C] mb-1">Customer Phone</label>
                 <input
                   type="tel"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="(214) 555-0192"
+                  data-testid="builder-customer-phone"
                   className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-[#78716C] mb-1">
+                  Estimated Ship Time
+                </label>
+                <input
+                  type="text"
+                  value={estimatedShipTime}
+                  onChange={(e) => setEstimatedShipTime(e.target.value)}
+                  data-testid="builder-estimated-ship-time"
+                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[#78716C] mb-1">
+                  Quote Status
+                </label>
+                <select
+                  value={quoteInitialStatus}
+                  onChange={(e) => setQuoteInitialStatus(e.target.value as QuoteStatus)}
+                  data-testid="builder-quote-status-select"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                >
+                  <option value="draft">Draft</option>
+                  <option value="sent">Sent</option>
+                  <option value="accepted">Accepted</option>
+                  <option value="declined">Declined</option>
+                </select>
+              </div>
+
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">Fulfillment</label>
                 <select
                   value={deliveryMethod}
                   onChange={(e) => setDeliveryMethod(e.target.value as 'shipping' | 'pickup')}
-                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
                 >
                   <option value="shipping">Free Shipping ($0.00)</option>
                   <option value="pickup">Dallas Studio Pickup (75219) ($0.00)</option>
                 </select>
               </div>
+            </div>
+
+            {mode === 'manual-order' && (
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
                   Initial Deposit Paid Today ($) (Blank = $0 Paid)
@@ -890,11 +1078,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   </select>
                 </div>
               </div>
-            </div>
+            )}
 
             <div>
               <label className="block text-[11px] text-[#78716C] mb-1">
-                Atelier Notes & Measurements
+                Custom Order Notes &amp; Specifications
               </label>
               <textarea
                 rows={2}
@@ -926,10 +1114,20 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             {/* Line Items */}
             <div className="space-y-2 text-xs">
               <div className="flex items-center justify-between py-1">
-                <span className="text-[#44403C]">Base Price ({breakdown.styleName})</span>
+                <span className="text-[#44403C]">Base Style ({breakdown.styleName})</span>
                 <span className="font-mono font-semibold text-[#1C1917]" data-testid="builder-base-price">
                   ${breakdown.basePrice.toFixed(2)}
                 </span>
+              </div>
+
+              <div className="flex items-center justify-between py-0.5 text-[#57534E]">
+                <span>Hardware: {hardwareOption}</span>
+                <span className="font-mono text-[11px] text-[#78716C]">Included / see add-ons</span>
+              </div>
+
+              <div className="flex items-center justify-between py-0.5 text-[#57534E]">
+                <span>Handle Type: {handleOption}</span>
+                <span className="font-mono text-[11px] text-[#78716C]">Included / see add-ons</span>
               </div>
 
               {breakdown.addOns.length > 0 ? (
@@ -1016,7 +1214,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   Final Itemized Total
                 </span>
                 <span className="text-[11px] text-[#0D5C63] font-medium block">
-                  {breakdown.estimatedMakeTimeLabel}
+                  Estimated ship time: {estimatedShipTime || '1-2 weeks'}
                 </span>
                 <span className="text-[11px] text-[#78716C]">
                   Free shipping or Dallas studio pickup
@@ -1107,7 +1305,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-mono font-bold text-emerald-900">$</span>
+                <span className="text-sm font-mono font-bold text-emerald-950">$</span>
                 <input
                   type="number"
                   step="0.01"
@@ -1129,23 +1327,23 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={handleCreateOrder}
-                data-testid="builder-create-order-btn"
-                className="w-full py-3 px-4 rounded-xl bg-[#1C1917] hover:bg-[#292524] text-white font-semibold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 min-h-[44px] disabled:opacity-50 cursor-pointer"
-              >
-                <Check size={15} />
-                <span>Create order</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isSubmitting}
                 onClick={handleSaveAsQuote}
                 data-testid="builder-save-quote-btn"
                 className="w-full py-3 px-4 rounded-xl bg-[#0D5C63] hover:bg-[#094348] text-white font-semibold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 min-h-[44px] disabled:opacity-50 cursor-pointer"
               >
                 <FileText size={15} />
-                <span>Save as quote</span>
+                <span>Save custom quote</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleCreateOrder}
+                data-testid="builder-create-order-btn"
+                className="w-full py-3 px-4 rounded-xl bg-[#1C1917] hover:bg-[#292524] text-white font-semibold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 min-h-[44px] disabled:opacity-50 cursor-pointer"
+              >
+                <Check size={15} />
+                <span>Create custom order</span>
               </button>
             </div>
           </div>
@@ -1168,6 +1366,8 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 }) => {
   const [quotes, setQuotes] = useState<StudioQuote[]>(externalQuotes || []);
   const [statusFilter, setStatusFilter] = useState<'all' | QuoteStatus>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<{
@@ -1175,6 +1375,8 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
     depositLinkUrl?: string;
     orderId?: string;
   } | null>(null);
+
+  const QUOTES_PAGE_SIZE = 25;
 
   const fetchQuotes = async () => {
     try {
@@ -1219,10 +1421,50 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
     }
   }, [externalQuotes]);
 
+  // Reset pagination to page 1 when search or status filter changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, searchQuery]);
+
   const filteredQuotes = useMemo(() => {
-    if (statusFilter === 'all') return quotes;
-    return quotes.filter((q) => q.status === statusFilter);
-  }, [quotes, statusFilter]);
+    return quotes.filter((q) => {
+      const normalizedStatus = q.status === 'expired' ? 'declined' : q.status;
+      if (statusFilter !== 'all' && normalizedStatus !== statusFilter && q.status !== statusFilter) {
+        return false;
+      }
+      if (searchQuery.trim()) {
+        const term = searchQuery.toLowerCase().trim();
+        const matchCustomer = String(q.customerName || '').toLowerCase().includes(term);
+        const matchEmail = String(q.customerEmail || '').toLowerCase().includes(term);
+        const matchPhone = String(q.customerPhone || '').toLowerCase().includes(term);
+        const matchStyle = String(q.styleName || '').toLowerCase().includes(term);
+        const matchYarn = String(q.yarnDisplayLabel || q.yarnColorName || '').toLowerCase().includes(term);
+        const matchNotes = String(q.notes || '').toLowerCase().includes(term);
+        const matchId = String(q.id || '').toLowerCase().includes(term);
+        if (
+          !matchCustomer &&
+          !matchEmail &&
+          !matchPhone &&
+          !matchStyle &&
+          !matchYarn &&
+          !matchNotes &&
+          !matchId
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [quotes, statusFilter, searchQuery]);
+
+  const totalQuotePages = Math.max(1, Math.ceil(filteredQuotes.length / QUOTES_PAGE_SIZE));
+  const safeQuotePage = Math.min(currentPage, totalQuotePages);
+  const paginatedQuotes = useMemo(() => {
+    const startIdx = (safeQuotePage - 1) * QUOTES_PAGE_SIZE;
+    return filteredQuotes.slice(startIdx, startIdx + QUOTES_PAGE_SIZE);
+  }, [filteredQuotes, safeQuotePage]);
+
+  const hasActiveQuoteFilters = statusFilter !== 'all' || searchQuery.trim() !== '';
 
   const handleStatusChange = async (quote: StudioQuote, nextStatus: QuoteStatus) => {
     try {
@@ -1285,6 +1527,8 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
           headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             depositDue: quote.breakdown?.depositDue,
+            orderType: 'Custom',
+            estimatedShipTime: quote.estimatedShipTime || '1-2 weeks',
           }),
         }
       );
@@ -1296,9 +1540,9 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
         setQuotes((prev) => prev.map((q) => (q.id === quote.id ? data.quote : q)));
       }
       setFeedbackBanner({
-        message: `Converted Quote #${quote.id.slice(-6)} into Order #${String(
+        message: `Converted Custom Quote #${quote.id.slice(-6)} into Custom Order #${String(
           data.order?.id || ''
-        ).slice(-6)}. Deposit link is ready to send manually.`,
+        ).slice(-6)} (Timeline: 1–2 weeks). Deposit link is ready to send manually.`,
         depositLinkUrl: data.depositLinkUrl,
         orderId: data.order?.id,
       });
@@ -1333,8 +1577,9 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
         return 'bg-emerald-50 text-emerald-900 border-emerald-300';
       case 'sent':
         return 'bg-amber-50 text-amber-900 border-amber-300';
+      case 'declined':
       case 'expired':
-        return 'bg-stone-100 text-stone-500 border-stone-300';
+        return 'bg-rose-50 text-rose-800 border-rose-200';
       default:
         return 'bg-[#FAF8F5] text-[#44403C] border-[#D6D3D1]';
     }
@@ -1345,31 +1590,70 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
       className="bg-white rounded-2xl border border-[#E7E5E4] p-5 md:p-6 space-y-4"
       data-testid="quotes-manager-panel"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E7E5E4]">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#E7E5E4]">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#0D5C63] block">
-            Saved Commission Estimates
+            Saved Custom Order Estimates
           </span>
           <h3 className="font-serif text-xl text-[#1C1917]">
-            Studio Quotes ({quotes.length})
+            Custom Quotes ({filteredQuotes.length} of {quotes.length})
           </h3>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(['all', 'draft', 'sent', 'accepted', 'expired'] as const).map((st) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#78716C]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search customer, style, ID..."
+              data-testid="quotes-search-input"
+              className="w-full pl-8 pr-7 py-1.5 bg-[#FAF8F5] border border-[#E7E5E4] rounded-lg text-xs focus:outline-none focus:border-[#0D5C63]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[#78716C] hover:text-[#1C1917]"
+              >
+                &times;
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['all', 'draft', 'sent', 'accepted', 'declined'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                data-testid={`quotes-filter-${st}`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all cursor-pointer ${
+                  statusFilter === st
+                    ? 'bg-[#1C1917] text-white'
+                    : 'bg-[#FAF8F5] text-[#57534E] border border-[#E7E5E4] hover:border-[#A8A29E]'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+
+          {hasActiveQuoteFilters && (
             <button
-              key={st}
               type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${
-                statusFilter === st
-                  ? 'bg-[#1C1917] text-white'
-                  : 'bg-[#FAF8F5] text-[#57534E] border border-[#E7E5E4] hover:border-[#A8A29E]'
-              }`}
+              onClick={() => {
+                setSearchQuery('');
+                setStatusFilter('all');
+                setCurrentPage(1);
+              }}
+              data-testid="quotes-clear-filters-btn"
+              className="px-2.5 py-1.5 rounded-lg text-xs font-mono text-[#0D5C63] hover:bg-[#FAF8F5] border border-[#E7E5E4] cursor-pointer"
             >
-              {st}
+              Clear filters
             </button>
-          ))}
+          )}
         </div>
       </div>
 
@@ -1431,11 +1715,11 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 
       {filteredQuotes.length === 0 ? (
         <div className="py-10 text-center text-sm text-[#78716C] bg-[#FAF8F5] rounded-xl border border-dashed border-[#D6D3D1]">
-          No quotes in this view yet. Use &ldquo;Save as quote&rdquo; above to create one.
+          No custom quotes match this view. Use &ldquo;Save custom quote&rdquo; above to create one.
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredQuotes.map((quote) => {
+          {paginatedQuotes.map((quote) => {
             const bd = quote.breakdown;
             const addOnsText =
               Array.isArray(bd?.addOns) && bd.addOns.length > 0
@@ -1446,12 +1730,15 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
             const estHours = Number(bd?.estimatedHours ?? quote.estimatedHours ?? 0);
             const hrRate = Number(bd?.hourlyRate ?? quote.hourlyRate ?? 0);
             const laborAmt = Number(bd?.laborCost ?? quote.laborCost ?? 0);
+            const shipTimeline = quote.estimatedShipTime || '1–2 weeks';
             const makeTimeText =
               bd?.estimatedMakeTimeLabel ||
               quote.estimatedMakeTimeLabel ||
               (estHours > 0
-                ? `About ${estHours} ${estHours === 1 ? 'hour' : 'hours'} of handwork · Ships in 1–2 weeks`
-                : '');
+                ? `About ${estHours} ${estHours === 1 ? 'hour' : 'hours'} of handwork · Estimated ship time: ${shipTimeline}`
+                : `Estimated ship time: ${shipTimeline}`);
+            const displayStatus: QuoteStatus =
+              quote.status === 'expired' ? 'declined' : quote.status;
 
             return (
               <div
@@ -1464,27 +1751,35 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     <span className="font-mono text-xs font-bold text-[#0D5C63]">
                       #{quote.id.slice(-6).toUpperCase()}
                     </span>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-[#0D5C63]/10 text-[#0D5C63]">
+                      Custom
+                    </span>
                     <span className="font-semibold text-sm text-[#1C1917]">
                       {quote.customerName || 'Atelier Patron'}
                     </span>
+                    {(quote.customerEmail || quote.customerPhone) && (
+                      <span className="text-xs text-[#78716C] font-mono">
+                        ({[quote.customerEmail, quote.customerPhone].filter(Boolean).join(' · ')})
+                      </span>
+                    )}
                     <select
-                      value={quote.status}
+                      value={displayStatus}
                       onChange={(e) =>
                         handleStatusChange(quote, e.target.value as QuoteStatus)
                       }
                       data-testid={`quote-status-select-${quote.id}`}
-                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wider border ${statusBadgeStyle(
-                        quote.status
+                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wider border cursor-pointer ${statusBadgeStyle(
+                        displayStatus
                       )}`}
                     >
                       <option value="draft">Draft</option>
                       <option value="sent">Sent</option>
                       <option value="accepted">Accepted</option>
-                      <option value="expired">Expired</option>
+                      <option value="declined">Declined</option>
                     </select>
                     {quote.convertedOrderId && (
                       <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
-                        Order #{quote.convertedOrderId.slice(-6)}
+                        Custom Order #{quote.convertedOrderId.slice(-6)}
                       </span>
                     )}
                   </div>
@@ -1494,8 +1789,9 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     {Number(bd?.basePrice || 0).toFixed(2)}) ·{' '}
                     <span className="text-[#0D5C63] font-medium">
                       {quote.yarnDisplayLabel || quote.yarnColorName}
-                    </span>{' '}
-                    · Add-ons: {addOnsText}
+                    </span>
+                    {quote.hardwareOption ? ` · ${quote.hardwareOption}` : ''}
+                    {quote.handleOption ? ` · ${quote.handleOption}` : ''} · Add-ons: {addOnsText}
                     {estHours > 0 && (
                       <>
                         {' '}
@@ -1511,6 +1807,12 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       data-testid={`quote-make-time-${quote.id}`}
                     >
                       {makeTimeText}
+                    </p>
+                  )}
+
+                  {quote.notes && (
+                    <p className="text-[11px] text-[#57534E] italic">
+                      Notes: {quote.notes}
                     </p>
                   )}
 
@@ -1566,23 +1868,36 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={convertingId === quote.id}
-                    onClick={() => handleConvertToOrder(quote)}
-                    data-testid={`convert-quote-btn-${quote.id}`}
-                    className="px-3.5 py-2 rounded-lg bg-[#0D5C63] hover:bg-[#094348] text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px] disabled:opacity-50 cursor-pointer"
-                  >
-                    <ArrowRight size={13} />
-                    <span>
-                      {convertingId === quote.id ? 'Converting...' : 'Convert to order'}
-                    </span>
-                  </button>
+                  {displayStatus === 'accepted' ? (
+                    <button
+                      type="button"
+                      disabled={convertingId === quote.id}
+                      onClick={() => handleConvertToOrder(quote)}
+                      data-testid={`convert-quote-btn-${quote.id}`}
+                      className="px-3.5 py-2 rounded-lg bg-[#0D5C63] hover:bg-[#094348] text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px] disabled:opacity-50 cursor-pointer"
+                    >
+                      <ArrowRight size={13} />
+                      <span>
+                        {convertingId === quote.id ? 'Converting...' : 'Convert to Order'}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange(quote, 'accepted')}
+                      data-testid={`accept-quote-btn-${quote.id}`}
+                      className="px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-medium flex items-center gap-1.5 min-h-[40px] cursor-pointer"
+                      title="Mark quote as Accepted to enable Convert to Order"
+                    >
+                      <Check size={13} />
+                      <span>Mark Accepted</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
                     onClick={() => handleDeleteQuote(quote.id)}
-                    className="p-2 rounded-lg text-[#78716C] hover:text-red-600 hover:bg-red-50 transition-colors"
+                    className="p-2 rounded-lg text-[#78716C] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                     title="Delete quote"
                   >
                     <Trash2 size={14} />
@@ -1591,9 +1906,41 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
               </div>
             );
           })}
+
+          {filteredQuotes.length > QUOTES_PAGE_SIZE && (
+            <div className="pt-3 border-t border-[#E7E5E4] flex items-center justify-between text-xs text-[#78716C]">
+              <span>
+                Showing {(safeQuotePage - 1) * QUOTES_PAGE_SIZE + 1}&ndash;
+                {Math.min(safeQuotePage * QUOTES_PAGE_SIZE, filteredQuotes.length)} of{' '}
+                {filteredQuotes.length} quotes
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeQuotePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 rounded-lg border border-[#E7E5E4] bg-white text-[#1C1917] hover:bg-[#FAF8F5] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                >
+                  Previous
+                </button>
+                <span className="font-mono px-1">
+                  Page {safeQuotePage} of {totalQuotePages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeQuotePage >= totalQuotePages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalQuotePages, p + 1))}
+                  className="px-3 py-1.5 rounded-lg border border-[#E7E5E4] bg-white text-[#1C1917] hover:bg-[#FAF8F5] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 };
+
 

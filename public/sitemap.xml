@@ -22,15 +22,47 @@
   <!-- Ready-to-Ship Boutique & Ready-Made Bags -->
   <url>
     <loc>https://hookandchain.co/boutique</loc>
-    <lastmod>2026-09-25</lastmod>
+    <lastmod>2026-11-02</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
+  </url>
+
+  <!-- Ready-Made Boutique Product Pages -->
+  <url>
+    <loc>https://hookandchain.co/boutique/sam-clutch</loc>
+    <lastmod>2026-11-02</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://hookandchain.co/boutique/chelsea</loc>
+    <lastmod>2026-11-02</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://hookandchain.co/boutique/chelsea-mini</loc>
+    <lastmod>2026-11-02</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://hookandchain.co/boutique/chelsea-double</loc>
+    <lastmod>2026-11-02</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://hookandchain.co/boutique/ella-b</loc>
+    <lastmod>2026-11-02</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
   </url>
 
   <!-- Atelier Policies, Production Turnaround & Fiber Care Guidelines -->
   <url>
     <loc>https://hookandchain.co/policies</loc>
-    <lastmod>2026-09-25</lastmod>
+    <lastmod>2026-11-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.50</priority>
   </url>

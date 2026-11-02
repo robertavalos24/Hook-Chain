@@ -82,11 +82,12 @@ export interface PriceBuilderBreakdown {
   notes?: string;
 }
 
-export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'expired';
+export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'declined' | 'expired';
 
 export interface StudioQuote {
   id: string;
   status: QuoteStatus;
+  orderType?: 'Custom';
   customerName: string;
   customerEmail?: string;
   customerPhone?: string;
@@ -100,6 +101,8 @@ export interface StudioQuote {
   yarnColor?: string;
   isPremiumYarn: boolean;
   yarnDisplayLabel: string;
+  hardwareOption?: string;
+  handleOption?: string;
   selectedAddOnIds: string[];
   includeRushFee: boolean;
   includeCustomDesignFee: boolean;
@@ -108,6 +111,7 @@ export interface StudioQuote {
   laborCost?: number;
   includeLaborInPrice?: boolean;
   estimatedMakeTimeLabel?: string;
+  estimatedShipTime?: string;
   notes: string;
   breakdown: PriceBuilderBreakdown;
   itemizedBreakdown?: PriceBuilderBreakdown;
@@ -655,12 +659,19 @@ export function formatQuoteShareText(
     b?.yarnDisplayLabel || quote.yarnDisplayLabel || quote.yarnColorName || 'Natural Linen';
 
   const lines: string[] = [
-    `HOOK & CHAIN STUDIO — BESPOKE QUOTE (#${quoteId.slice(-6).toUpperCase()})`,
+    `HOOK & CHAIN STUDIO — CUSTOM ORDER QUOTE (#${quoteId.slice(-6).toUpperCase()})`,
     `Prepared for: ${customer}`,
     `----------------------------------------`,
     `Base Style: ${styleName} — $${basePrice.toFixed(2)}`,
     `Yarn / Colorway: ${yarnLabel}`,
   ];
+
+  if (quote.hardwareOption) {
+    lines.push(`Hardware: ${quote.hardwareOption}`);
+  }
+  if (quote.handleOption) {
+    lines.push(`Handle Type: ${quote.handleOption}`);
+  }
 
   if (b && Array.isArray(b.addOns) && b.addOns.length > 0) {
     lines.push(`Add-Ons:`);
@@ -700,6 +711,9 @@ export function formatQuoteShareText(
     }
   }
 
+  const shipTimeline = quote.estimatedShipTime || '1–2 weeks';
+  lines.push(`Estimated Ship Time: ${shipTimeline}`);
+
   const makeTimeLabel =
     b?.estimatedMakeTimeLabel ||
     quote.estimatedMakeTimeLabel ||
@@ -734,7 +748,7 @@ export function formatQuoteShareText(
   }
   lines.push(`----------------------------------------`);
   lines.push(
-    makeTimeLabel || `Free shipping or Dallas studio pickup · Ships in 3–5 business days`
+    makeTimeLabel || `Handcrafted custom order · Estimated ship time: ${shipTimeline}`
   );
   lines.push(`Quote Reference Link: ${shareUrl}`);
 

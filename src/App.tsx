@@ -77,6 +77,7 @@ export default function App() {
           <Route path="/home" element={<Home />} />
           <Route path="/commission" element={<CommissionBuilder />} />
           <Route path="/boutique" element={<Boutique />} />
+          <Route path="/boutique/:slug" element={<Boutique />} />
           <Route path="/archive" element={<Archive />} />
           <Route path="/policies" element={<Policies />} />
           <Route path="/about" element={<About />} />
@@ -87,6 +88,7 @@ export default function App() {
           <Route path="/admin" element={<StudioWorkspace />} />
           <Route path="/admin/dashboard" element={<StudioWorkspace initialTab="dashboard" />} />
           <Route path="/admin/orders" element={<StudioWorkspace initialTab="orders" />} />
+          <Route path="/admin/quotes" element={<StudioWorkspace initialTab="quotes" />} />
           <Route path="/admin/materials" element={<StudioWorkspace initialTab="materials" />} />
           <Route path="/admin/recipes" element={<StudioWorkspace initialTab="recipes" />} />
           <Route path="/admin/ready-made" element={<StudioWorkspace initialTab="ready-made" />} />

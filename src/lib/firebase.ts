@@ -833,20 +833,19 @@ export function subscribeToBookkeeping(
 }
 
 /**
- * Permanently removes a bookkeeping, donation, or expense record via admin server endpoint
+ * Permanently removes a single bookkeeping record via DELETE /api/bookkeeping/:id
  */
 export async function deleteFirestoreBookkeepingRecord(id: string): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: getClientAdminHeaders()
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Notice deleting record ${id}:`, err?.message || err);
-    return false;
+  const res = await fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getClientAdminHeaders()
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.success === false) {
+    throw new Error(json.error || `Failed to delete bookkeeping record (${res.status})`);
   }
+  triggerAdminDataRefresh();
+  return true;
 }
 
 /**

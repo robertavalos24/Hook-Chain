@@ -18,6 +18,8 @@ import { initializeApp as initAdminApp, getApps as getAdminApps, applicationDefa
 import { getFirestore as getAdminFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getStorage as getAdminStorage } from "firebase-admin/storage";
+import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
+import { getFirestore as getPublicClientFirestore, collection as publicCollection, getDocs as getPublicDocs } from "firebase/firestore";
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
 import {
   applyOrderPaymentFields,
@@ -130,6 +132,45 @@ function getFirestoreInstance(): FirebaseFirestore.Firestore | null {
     }
   }
   return firestoreDbInstance;
+}
+
+let publicClientDbInstance: any = null;
+function getPublicClientFirestoreInstance() {
+  if (!publicClientDbInstance) {
+    try {
+      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+        const clientApp = getPublicClientApps().length
+          ? getPublicClientApps()[0]
+          : initPublicClientApp(cfg, "public-catalog-reader");
+        publicClientDbInstance = getPublicClientFirestore(clientApp, cfg.firestoreDatabaseId);
+      }
+    } catch (_) {}
+  }
+  return publicClientDbInstance;
+}
+
+async function readPublicCollectionDocs(colName: string): Promise<any[]> {
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await db.collection(colName).get();
+      const results: any[] = [];
+      snap.forEach((d: any) => results.push({ id: d.id, ...d.data() }));
+      return results;
+    } catch (_) {}
+  }
+  const pubDb = getPublicClientFirestoreInstance();
+  if (pubDb) {
+    try {
+      const snap = await getPublicDocs(publicCollection(pubDb, colName));
+      const results: any[] = [];
+      snap.forEach((d: any) => results.push({ id: d.id, ...d.data() }));
+      return results;
+    } catch (_) {}
+  }
+  return [];
 }
 
 function extractBagPrice(b: any): number {
@@ -1120,18 +1161,36 @@ app.get("/api/public/catalog", async (req, res) => {
     const db = getFirestoreInstance();
     const stored = await getStoredDatabase();
 
-    // 1. Ready-Made Boutique Bags: Built directly from live Firestore materials collection (same as admin Ready-Made page)
+    // 1. Ready-Made Boutique Bags: Built directly from live Firestore materials & ready_made_items collections (same as admin Ready-Made page)
     let rawMaterials: any[] = [];
-    if (db) {
-      try {
-        const matSnap = await db.collection("materials").get();
-        matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
-      } catch (err: any) {
-        console.warn("[CATALOG] Admin SDK materials read notice:", err.message);
-      }
+    try {
+      const [matDocs, rmiDocs, rmDocs] = await Promise.all([
+        readPublicCollectionDocs("materials"),
+        readPublicCollectionDocs("ready_made_items"),
+        readPublicCollectionDocs("readyMadeItems")
+      ]);
+      const merged = new Map<string, any>();
+      [matDocs, rmiDocs, rmDocs].forEach((list) => {
+        list.forEach((item: any) => {
+          if (item && item.id) merged.set(String(item.id), item);
+        });
+      });
+      rawMaterials = Array.from(merged.values());
+    } catch (err: any) {
+      console.warn("[CATALOG] Materials read notice:", err.message);
     }
-    if (rawMaterials.length === 0 && Array.isArray(stored.materials)) {
-      rawMaterials = stored.materials;
+    if (rawMaterials.length === 0) {
+      const localMerged = new Map<string, any>();
+      if (Array.isArray(stored.materials)) {
+        stored.materials.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
+      }
+      if (Array.isArray((stored as any).readyMadeBags)) {
+        (stored as any).readyMadeBags.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
+      }
+      if (Array.isArray((stored as any).ready_made_items)) {
+        (stored as any).ready_made_items.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
+      }
+      rawMaterials = Array.from(localMerged.values());
     }
 
     // Build set of donated bags from Firestore / local database donation ledger
@@ -1217,61 +1276,78 @@ app.get("/api/public/catalog", async (req, res) => {
       });
     }
 
+    const slugifyBagName = (rawName: string): string =>
+      String(rawName || "handcrafted-crochet-bag")
+        .replace(/^The\s+/i, "")
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+
+    const mapPublicBagRecord = (b: any) => {
+      const rawStock = Number(b.stock ?? b.Current_Stock ?? b.quantity ?? 0);
+      const rawPrice = extractBagPrice(b);
+
+      const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
+        ? b.photos
+        : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
+        ? b.galleryImages
+        : [];
+
+      const resolvedPhoto =
+        b.photoUrl ||
+        b.imageUrl ||
+        (rawPhotos.length > 0 ? rawPhotos[0] : "") ||
+        b.photo ||
+        b.image ||
+        "";
+
+      const cleanName = String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, "");
+      const buyable = isBagBuyable(b, donatedBagKeys);
+      const isPhased = Boolean(
+        b.phasedOut === true ||
+          b.isPhasedOut === true ||
+          String(b.status || "").toLowerCase().includes("phased")
+      );
+
+      return {
+        id: String(b.id || ""),
+        name: cleanName,
+        slug: String(b.slug || slugifyBagName(cleanName)),
+        price: rawPrice,
+        retailPrice: rawPrice,
+        photos: rawPhotos.length > 0 ? rawPhotos : (resolvedPhoto ? [resolvedPhoto] : []),
+        photoUrl: b.photoUrl || resolvedPhoto || "",
+        imageUrl: resolvedPhoto,
+        color: String(b.colorway || b.color || ""),
+        style: String(b.style || b.baseModel || b.model || b.category || "Atelier Silhouette").replace(/^The\s+/i, ""),
+        category: String(b.category || b.style || b.baseModel || "Handcrafted Heirloom"),
+        handleStyle: String(b.handleStyle || b.strapStyle || ""),
+        hardwareColor: String(b.hardwareColor || b.hardware || ""),
+        status: buyable ? "Available" : (isPhased ? "Phased Out" : "Sold Out"),
+        quantity: rawStock,
+        stock: rawStock,
+        Current_Stock: rawStock,
+        isBuyable: buyable,
+        phasedOut: isPhased,
+        description: String(b.notes || b.description || ""),
+        dimensions: String(b.dimensions || b.specs || ""),
+        specs: String(b.specs || b.dimensions || "")
+      };
+    };
+
+    const allReadyMadeBags = rawMaterials
+      .filter(isReadyMadeItemRecord)
+      .filter(b => !isBagDonated(b, donatedBagKeys))
+      .map(mapPublicBagRecord);
+
     // Filter to ready-made item records:
     // - Hide donated bags (including donation ledger)
     // - Hide phased-out bags and zero-stock bags
-    const readyMadeBags = rawMaterials
-      .filter(isReadyMadeItemRecord)
-      .filter(b => !isBagDonated(b, donatedBagKeys))
-      .filter(b => isBagBuyable(b, donatedBagKeys))
-      .map(b => {
-        const rawStock = Number(b.stock ?? b.Current_Stock ?? b.quantity ?? 0);
-        const rawPrice = extractBagPrice(b);
-
-        const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
-          ? b.photos
-          : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
-          ? b.galleryImages
-          : [];
-
-        const resolvedPhoto =
-          b.photoUrl ||
-          b.imageUrl ||
-          (rawPhotos.length > 0 ? rawPhotos[0] : "") ||
-          b.photo ||
-          b.image ||
-          "";
-
-        return {
-          id: String(b.id || ""),
-          name: String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, ""),
-          price: rawPrice,
-          photos: rawPhotos.length > 0 ? rawPhotos : (resolvedPhoto ? [resolvedPhoto] : []),
-          photoUrl: b.photoUrl || "",
-          imageUrl: resolvedPhoto,
-          color: String(b.colorway || b.color || ""),
-          style: String(b.style || b.baseModel || b.model || b.category || "Atelier Silhouette").replace(/^The\s+/i, ""),
-          status: "Available",
-          quantity: rawStock,
-          stock: rawStock,
-          Current_Stock: rawStock,
-          isBuyable: true,
-          phasedOut: false,
-          description: String(b.notes || b.description || ""),
-          dimensions: String(b.dimensions || b.specs || "")
-        };
-      });
+    const readyMadeBags = allReadyMadeBags.filter(b => b.isBuyable);
 
     // 2. Namesake Silhouettes (Public Models Only)
-    let rawRecipes: any[] = [];
-    if (db) {
-      try {
-        const recSnap = await db.collection("recipes").get();
-        recSnap.forEach((d: any) => rawRecipes.push({ id: d.id, ...d.data() }));
-      } catch (err: any) {
-        console.warn("[CATALOG] Admin SDK recipes notice:", err.message);
-      }
-    }
+    let rawRecipes: any[] = await readPublicCollectionDocs("recipes");
     if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
       rawRecipes = stored.recipes;
     }
@@ -1516,6 +1592,7 @@ app.get("/api/public/catalog", async (req, res) => {
       success: true,
       data: {
         readyMadeBags,
+        allReadyMadeBags,
         silhouettes,
         palette,
         pricing: adminPricing,
@@ -2431,14 +2508,119 @@ app.get("/api/db/state", requireAdminAuth, async (req, res) => {
         }
       }
 
-      // 4. Live Expenses from Firestore
-      const expSnap = await db.collection("expenses").get();
-      if (!expSnap.empty) {
-        const cloudExpenses: any[] = [];
-        expSnap.forEach(d => cloudExpenses.push({ id: d.id, ...d.data() }));
-        if (cloudExpenses.length > 0) {
-          data.expenses = cloudExpenses;
+      // 4. Live Expenses & Bookkeeping from Firestore
+      let bkFirestoreReadSucceeded = false;
+      const bkRecords: any[] = [];
+      try {
+        const expSnap = await db.collection("expenses").get();
+        bkFirestoreReadSucceeded = true;
+        if (!expSnap.empty) {
+          const cloudExpenses: any[] = [];
+          expSnap.forEach(d => cloudExpenses.push({ id: d.id, ...d.data() }));
+          if (cloudExpenses.length > 0) {
+            data.expenses = cloudExpenses;
+          }
         }
+        expSnap.forEach((d: any) => {
+          const dData = d.data();
+          const expenseCat = String(dData.category || "").toLowerCase();
+          const eventStr = String(dData.eventName || dData.vendor || "").toLowerCase();
+          const descStr = String(dData.description || dData.itemName || dData.notes || "").toLowerCase();
+          const isDonation =
+            expenseCat.includes("donation") ||
+            String(dData.type || "").toLowerCase().includes("donation") ||
+            eventStr.includes("donation") ||
+            eventStr.includes("resource center") ||
+            eventStr.includes("bingo") ||
+            descStr.includes("donation");
+          const amt = Number(dData.amount ?? dData.cost ?? dData.totalBill ?? dData.retailValue ?? 0);
+          bkRecords.push({
+            id: d.id,
+            date: dData.date || (dData.createdAt ? dData.createdAt.split("T")[0] : "2026-08-25"),
+            amount: amt,
+            retailValue: amt,
+            totalBill: amt,
+            eventName: dData.vendor || dData.eventName || (isDonation ? "Resource Center Dallas" : "Atelier Expense"),
+            itemName: dData.description || dData.itemName || (isDonation ? "Sam Clutch" : dData.category ? `Studio ${dData.category}` : "Operational Supply"),
+            description: dData.description || dData.notes || "",
+            quantity: Number(dData.quantity) || 1,
+            receiptStatus: dData.receiptPhoto || dData.receiptImage || dData.receiptStatus ? "Verified Receipt" : "Logged",
+            notes: dData.notes || (dData.vendor ? `Vendor: ${dData.vendor}` : ""),
+            vendor: dData.vendor || "",
+            sourceType: isDonation ? "donation" : "expense",
+            ...dData,
+            category: isDonation ? "donation" : (dData.category || "expense"),
+            type: isDonation ? "donation" : (dData.type || "expense")
+          });
+        });
+      } catch (_) {}
+
+      try {
+        const bkSnap = await db.collection("bookkeeping").get();
+        bkFirestoreReadSucceeded = true;
+        bkSnap.forEach((d: any) => {
+          const dData = d.data();
+          const bkCat = String(dData.category || "").toLowerCase();
+          const eventStr = String(dData.eventName || dData.vendor || "").toLowerCase();
+          const descStr = String(dData.description || dData.itemName || dData.notes || "").toLowerCase();
+          const isDonation =
+            bkCat.includes("donation") ||
+            String(dData.type || "").toLowerCase().includes("donation") ||
+            eventStr.includes("donation") ||
+            eventStr.includes("resource center") ||
+            eventStr.includes("bingo") ||
+            descStr.includes("donation") ||
+            descStr.includes("two sam clutches");
+          const normalizedCategory = isDonation ? "donation" : (dData.category || "expense");
+          bkRecords.push({
+            id: d.id,
+            date: dData.date || (dData.createdAt ? dData.createdAt.split("T")[0] : new Date().toISOString().split("T")[0]),
+            amount: Number(dData.amount ?? dData.retailValue ?? dData.totalBill ?? 0),
+            ...dData,
+            category: normalizedCategory,
+            type: isDonation ? "donation" : (dData.type || normalizedCategory)
+          });
+        });
+      } catch (_) {}
+
+      try {
+        const donSnap = await db.collection("donations").get();
+        bkFirestoreReadSucceeded = true;
+        donSnap.forEach((d: any) => {
+          const dData = d.data();
+          const amt = Number(dData.amount ?? dData.retailValue ?? dData.totalBill ?? 0);
+          bkRecords.push({
+            id: d.id,
+            date: dData.date || (dData.createdAt ? dData.createdAt.split("T")[0] : new Date().toISOString().split("T")[0]),
+            amount: amt,
+            retailValue: amt,
+            totalBill: amt,
+            category: "donation",
+            type: dData.type || "donation",
+            eventName: dData.eventName || dData.customerName || "Community Donation",
+            itemName: dData.itemName || dData.description || "Artisan Goods",
+            description: dData.description || `Donation: ${Number(dData.quantity) || 1}x ${dData.itemName || "Bag"}`,
+            quantity: Number(dData.quantity) || 1,
+            receiptStatus: dData.receiptStatus || "Completed",
+            notes: dData.notes || "",
+            sourceType: "donation",
+            ...dData
+          });
+        });
+      } catch (_) {}
+
+      if (bkFirestoreReadSucceeded) {
+        const seenFPs = new Set<string>();
+        const dedupedBk: any[] = [];
+        for (const r of bkRecords) {
+          const fp = `${(r.date || "").trim()}|${Number(r.amount || 0).toFixed(2)}|${(r.vendor || r.customerName || r.eventName || "").trim().toLowerCase()}|${(r.description || r.itemName || "").trim().toLowerCase()}`;
+          if (!seenFPs.has(fp)) {
+            seenFPs.add(fp);
+            dedupedBk.push(r);
+          }
+        }
+        dedupedBk.sort((a, b) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime());
+        data.bookkeeping = dedupedBk;
       }
     }
   } catch (err) {
@@ -3342,39 +3524,44 @@ app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], requireAdminAut
   }
 });
 
-app.delete(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, async (req, res) => {
+const handleDeleteBookkeepingRecordRoute = async (req: any, res: any) => {
   try {
-    const targetId = req.params.id;
-    if (!targetId) return res.status(400).json({ error: "Missing record ID" });
+    const targetId = String(req.params.id || "").trim();
+    if (!targetId) {
+      return res.status(400).json({ success: false, error: "Missing record ID" });
+    }
 
     const db = getFirestoreInstance();
     if (db) {
-      try { await db.collection("bookkeeping").doc(targetId).delete(); } catch (_) {}
-      try { await db.collection("Bookkeeping").doc(targetId).delete(); } catch (_) {}
-      try { await db.collection("donations").doc(targetId).delete(); } catch (_) {}
-      try { await db.collection("Donations").doc(targetId).delete(); } catch (_) {}
-      try { await db.collection("expenses").doc(targetId).delete(); } catch (_) {}
-      try { await db.collection("Expenses").doc(targetId).delete(); } catch (_) {}
+      // Delete single record from its Firestore collection using Firebase Admin SDK
+      for (const col of ["bookkeeping", "Bookkeeping", "donations", "Donations", "expenses", "Expenses"]) {
+        try {
+          await db.collection(col).doc(targetId).delete();
+        } catch (_) {}
+      }
     }
 
     const current = await getStoredDatabase();
     if (Array.isArray(current.bookkeeping)) {
-      current.bookkeeping = current.bookkeeping.filter((b: any) => String(b.id) !== String(targetId));
+      current.bookkeeping = current.bookkeeping.filter((b: any) => String(b?.id) !== targetId);
     }
     if (Array.isArray(current.donations)) {
-      current.donations = current.donations.filter((b: any) => String(b.id) !== String(targetId));
+      current.donations = current.donations.filter((b: any) => String(b?.id) !== targetId);
     }
     if (Array.isArray(current.expenses)) {
-      current.expenses = current.expenses.filter((b: any) => String(b.id) !== String(targetId));
+      current.expenses = current.expenses.filter((b: any) => String(b?.id) !== targetId);
     }
     await saveStoredDatabase(current);
 
-    res.json({ success: true, message: `Bookkeeping record ${targetId} deleted.` });
+    return res.json({ success: true, id: targetId, message: `Bookkeeping record ${targetId} deleted.` });
   } catch (err: any) {
     console.error("Error deleting bookkeeping record:", err);
-    res.status(500).json({ error: err.message || "Failed to delete bookkeeping record" });
+    return res.status(500).json({ success: false, error: err?.message || "Failed to delete bookkeeping record" });
   }
-});
+};
+
+app.delete("/api/bookkeeping/:id", requireAdminAuth, handleDeleteBookkeepingRecordRoute);
+app.delete("/api/donations/:id", requireAdminAuth, handleDeleteBookkeepingRecordRoute);
 
 app.put(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, async (req, res) => {
   try {
@@ -3490,27 +3677,27 @@ const handleDeleteReadyMadeOrMaterial = async (req: any, res: any) => {
     const targetLower = targetId.toLowerCase();
 
     const db = getFirestoreInstance();
-    if (!db) {
-      return res.status(500).json({ success: false, error: "Firestore Admin SDK is not initialized." });
-    }
-
-    // 1. Delete item document with Firebase Admin SDK (never delete orders or bookkeeping/donation records)
-    await db.collection("materials").doc(targetId).delete();
-
-    // Also delete any matching document in materials where data.id matches targetId
-    try {
-      const matSnap = await db.collection("materials").where("id", "==", targetId).get();
-      for (const docSnap of matSnap.docs) {
-        if (docSnap.id !== targetId) {
-          await docSnap.ref.delete();
-        }
-      }
-    } catch (_) {}
-
-    for (const extraCol of ["bags", "ready_made_items", "readyMadeItems"]) {
+    if (db) {
+      // 1. Delete item document with Firebase Admin SDK (never delete orders or bookkeeping/donation records)
       try {
-        await db.collection(extraCol).doc(targetId).delete();
+        await db.collection("materials").doc(targetId).delete();
       } catch (_) {}
+
+      // Also delete any matching document in materials where data.id matches targetId
+      try {
+        const matSnap = await db.collection("materials").where("id", "==", targetId).get();
+        for (const docSnap of matSnap.docs) {
+          if (docSnap.id !== targetId) {
+            await docSnap.ref.delete();
+          }
+        }
+      } catch (_) {}
+
+      for (const extraCol of ["bags", "ready_made_items", "readyMadeItems"]) {
+        try {
+          await db.collection(extraCol).doc(targetId).delete();
+        } catch (_) {}
+      }
     }
 
     // 2. Remove from stored database (materials/bags only; orders, bookkeeping, and donations stay untouched)
@@ -4991,7 +5178,7 @@ app.post("/api/quotes", requireAdminAuth, async (req, res) => {
             customDepositAmount: body.customDepositAmount ?? body.depositDue
           });
 
-    const validStatuses: QuoteStatus[] = ["draft", "sent", "accepted", "expired"];
+    const validStatuses: QuoteStatus[] = ["draft", "sent", "accepted", "declined", "expired"];
     const status: QuoteStatus = validStatuses.includes(body.status) ? body.status : "draft";
 
     const newQuote: StudioQuote = {
@@ -5000,11 +5187,15 @@ app.post("/api/quotes", requireAdminAuth, async (req, res) => {
       customerEmail: String(body.customerEmail || "").trim(),
       customerPhone: String(body.customerPhone || "").trim(),
       status,
+      orderType: "Custom",
       styleId: breakdown.styleId,
       styleName: breakdown.styleName,
       yarnColorName: breakdown.yarnColorName,
       isPremiumYarn: breakdown.isPremiumYarn,
       yarnDisplayLabel: breakdown.yarnDisplayLabel,
+      hardwareOption: String(body.hardwareOption || "").trim(),
+      handleOption: String(body.handleOption || "").trim(),
+      estimatedShipTime: String(body.estimatedShipTime || "1-2 weeks").trim(),
       selectedAddOnIds: Array.isArray(body.selectedAddOnIds)
         ? body.selectedAddOnIds.map(String)
         : breakdown.addOns.map((a) => a.id),
@@ -5230,10 +5421,16 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       })
     );
 
+    const estimatedShipTime = String(existingQuote.estimatedShipTime || req.body?.estimatedShipTime || "1-2 weeks");
     const newOrder = applyOrderPaymentFields({
       id: orderId,
       orderId,
       quoteId: existingQuote.id,
+      orderType: "Custom",
+      isCustomOrder: true,
+      category: "Custom",
+      estimatedTimeline: estimatedShipTime,
+      estimatedShipTime,
       customerName: existingQuote.customerName || "Atelier Patron",
       customerEmail: existingQuote.customerEmail || "",
       customerPhone: existingQuote.customerPhone || "",
@@ -5243,6 +5440,8 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       bagName: existingQuote.styleName,
       yarnColorName: existingQuote.yarnDisplayLabel || existingQuote.yarnColorName,
       isPremiumYarn: existingQuote.isPremiumYarn,
+      hardwareColor: existingQuote.hardwareOption || "",
+      handleStyle: existingQuote.handleOption || "",
       selectedOptions: (bd?.addOns || []).map((a) => ({
         stepTitle: "Add-On",
         optionName: a.name,
@@ -5272,7 +5471,7 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       status: "Placed",
       source: "quote_conversion",
       deliveryMethod: "shipping",
-      notes: existingQuote.notes || "",
+      notes: `${existingQuote.notes ? existingQuote.notes + " · " : ""}Custom Order (Est. Ship: ${estimatedShipTime})`,
       activityLog: logEntries,
       messages: normalizeOrderMessages((existingQuote as any).messages || []),
       createdAt: nowIso,
@@ -10004,12 +10203,179 @@ app.post(
   app.get("/refund-policy", (req, res) => res.redirect("/policies#refund"));
   app.get("/fee-notice", (req, res) => res.redirect("/policies#fees"));
 
+  const slugifyPublicBag = (rawName: string): string =>
+    String(rawName || "")
+      .replace(/^The\s+/i, "")
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+  const loadBoutiqueBagsForRouting = async () => {
+    const db = getFirestoreInstance();
+    let rawMaterials: any[] = [];
+    const donatedBagKeys = new Set<string>();
+
+    try {
+      const [matDocs, rmiDocs, rmDocs] = await Promise.all([
+        readPublicCollectionDocs("materials"),
+        readPublicCollectionDocs("ready_made_items"),
+        readPublicCollectionDocs("readyMadeItems")
+      ]);
+      const merged = new Map<string, any>();
+      [matDocs, rmiDocs, rmDocs].forEach((list) => {
+        list.forEach((d: any) => {
+          if (d && d.id) merged.set(String(d.id), d);
+        });
+      });
+      rawMaterials = Array.from(merged.values());
+    } catch (_) {}
+
+    if (db) {
+      try {
+        const bkSnap = await db.collection("bookkeeping").get();
+        bkSnap.forEach((d: any) => {
+          const b = d.data();
+          const cat = String(b?.category || b?.type || "").toLowerCase();
+          if (cat === "donation" || cat.includes("donat")) {
+            if (b.selectedBagId) donatedBagKeys.add(String(b.selectedBagId).toLowerCase().trim());
+            if (b.bagId) donatedBagKeys.add(String(b.bagId).toLowerCase().trim());
+            if (b.itemName) donatedBagKeys.add(String(b.itemName).toLowerCase().trim());
+          }
+        });
+      } catch (_) {}
+    }
+
+    const stored = await getStoredDatabase();
+    if (rawMaterials.length === 0) {
+      const localMerged = new Map<string, any>();
+      if (Array.isArray(stored.materials)) {
+        stored.materials.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
+      }
+      if (Array.isArray((stored as any).readyMadeBags)) {
+        (stored as any).readyMadeBags.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
+      }
+      rawMaterials = Array.from(localMerged.values());
+    }
+    if (Array.isArray(stored.bookkeeping)) {
+      stored.bookkeeping.forEach((b: any) => {
+        const cat = String(b?.category || b?.type || "").toLowerCase();
+        if (cat === "donation" || cat.includes("donat")) {
+          if (b.selectedBagId) donatedBagKeys.add(String(b.selectedBagId).toLowerCase().trim());
+          if (b.bagId) donatedBagKeys.add(String(b.bagId).toLowerCase().trim());
+          if (b.itemName) donatedBagKeys.add(String(b.itemName).toLowerCase().trim());
+        }
+      });
+    }
+
+    return rawMaterials
+      .filter(isReadyMadeItemRecord)
+      .filter((b) => !isBagDonated(b, donatedBagKeys))
+      .map((b) => {
+        const cleanName = String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, "");
+        const slug = String(b.slug || slugifyPublicBag(cleanName));
+        const stock = Number(b.stock ?? b.Current_Stock ?? b.quantity ?? 0);
+        const price = extractBagPrice(b);
+        const buyable = isBagBuyable(b, donatedBagKeys);
+        const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
+          ? b.photos
+          : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
+          ? b.galleryImages
+          : [];
+        const imageUrl =
+          b.photoUrl ||
+          b.imageUrl ||
+          (rawPhotos.length > 0 ? rawPhotos[0] : "") ||
+          b.photo ||
+          b.image ||
+          "https://hookandchain.co/ICON.jpg";
+        return {
+          id: String(b.id || ""),
+          name: cleanName,
+          slug,
+          baseSlug: slugifyPublicBag(cleanName.split("—")[0].split("-")[0]),
+          price,
+          stock,
+          isBuyable: buyable,
+          imageUrl: String(imageUrl),
+          description: String(b.notes || b.description || `${cleanName} — Handcrafted 1-of-1 slow-fashion crochet bag from Hook & Chain in Dallas, TX 75219.`),
+          dimensions: String(b.dimensions || b.specs || "")
+        };
+      });
+  };
+
   // Search Engine Sitemap & Robots.txt Routes (Google, Yahoo, Bing Indexing)
-  app.get("/sitemap.xml", (req, res) => {
-    const sitemapPath = path.join(process.cwd(), "public", "sitemap.xml");
-    res.setHeader("Content-Type", "application/xml; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.sendFile(sitemapPath);
+  app.get("/sitemap.xml", async (req, res) => {
+    try {
+      const bags = await loadBoutiqueBagsForRouting();
+      const activeBags = bags.filter((b) => b.isBuyable && b.slug);
+      const seenSlugs = new Set<string>();
+      const today = new Date().toISOString().split("T")[0];
+
+      const bagUrlEntries = activeBags
+        .filter((b) => {
+          if (seenSlugs.has(b.slug)) return false;
+          seenSlugs.add(b.slug);
+          return true;
+        })
+        .map(
+          (b) => `  <url>
+    <loc>https://hookandchain.co/boutique/${encodeURIComponent(b.slug)}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>`
+        )
+        .join("\n\n");
+
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9
+        http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
+  <!-- Atelier Home -->
+  <url>
+    <loc>https://hookandchain.co/</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+
+  <!-- Interactive Bespoke Commission Builder -->
+  <url>
+    <loc>https://hookandchain.co/commission</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+  </url>
+
+  <!-- Ready-to-Ship Boutique & Ready-Made Bags -->
+  <url>
+    <loc>https://hookandchain.co/boutique</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.90</priority>
+  </url>
+
+${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrlEntries}\n` : ""}
+  <!-- Atelier Policies, Production Turnaround & Fiber Care Guidelines -->
+  <url>
+    <loc>https://hookandchain.co/policies</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.50</priority>
+  </url>
+</urlset>`;
+
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      return res.send(xml);
+    } catch (_) {
+      const sitemapPath = path.join(process.cwd(), "public", "sitemap.xml");
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      return res.sendFile(sitemapPath);
+    }
   });
 
   app.get("/robots.txt", (req, res) => {
@@ -10036,6 +10402,7 @@ app.post(
     "/home",
     "/commission",
     "/boutique",
+    "/archive",
     "/policies",
     "/about",
     "/our-story",
@@ -10044,6 +10411,7 @@ app.post(
     "/admin",
     "/admin/dashboard",
     "/admin/orders",
+    "/admin/quotes",
     "/admin/materials",
     "/admin/recipes",
     "/admin/ready-made",
@@ -10054,6 +10422,7 @@ app.post(
     "/pos",
     "/register",
     "/orders",
+    "/quotes",
     "/markets",
     "/bookkeeping",
     "/materials",
@@ -10061,6 +10430,65 @@ app.post(
     "/ready-made",
     "/settings"
   ]);
+
+  const escapeHtmlAttr = (str: string) =>
+    String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  const injectBoutiqueProductSeoHtml = (rawHtml: string, bag: any): string => {
+    const pageTitle = `${bag.name} — $${Number(bag.price || 0).toFixed(2)} | Hook & Chain Boutique • Dallas, TX`;
+    const desc =
+      bag.description ||
+      `${bag.name} ($${Number(bag.price || 0).toFixed(2)}) — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup.`;
+    const canonicalUrl = `https://hookandchain.co/boutique/${bag.slug}`;
+    const imgUrl = bag.imageUrl?.startsWith("http")
+      ? bag.imageUrl
+      : `https://hookandchain.co${bag.imageUrl?.startsWith("/") ? "" : "/"}${bag.imageUrl || "ICON.jpg"}`;
+
+    const productJsonLd = JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: bag.name,
+      description: desc,
+      image: [imgUrl],
+      sku: `HC-${bag.id || bag.slug}`,
+      brand: {
+        "@type": "Brand",
+        name: "Hook & Chain"
+      },
+      offers: {
+        "@type": "Offer",
+        url: canonicalUrl,
+        priceCurrency: "USD",
+        price: Number(bag.price || 0).toFixed(2),
+        availability: bag.isBuyable && bag.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+        itemCondition: "https://schema.org/NewCondition",
+        seller: {
+          "@type": "Organization",
+          name: "Hook & Chain",
+          url: "https://hookandchain.co"
+        }
+      }
+    });
+
+    let html = rawHtml
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(pageTitle)}</title>`)
+      .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtmlAttr(desc)}" />`)
+      .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${escapeHtmlAttr(pageTitle)}" />`)
+      .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${escapeHtmlAttr(desc)}" />`)
+      .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${escapeHtmlAttr(imgUrl)}" />`)
+      .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`)
+      .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${escapeHtmlAttr(pageTitle)}" />`)
+      .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${escapeHtmlAttr(desc)}" />`)
+      .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${escapeHtmlAttr(imgUrl)}" />`);
+
+    const seoTags = `\n    <script id="ssr-product-jsonld" type="application/ld+json">${productJsonLd}</script>\n  </head>`;
+    html = html.replace(/<\/head>/i, seoTags);
+    return html;
+  };
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
@@ -10073,7 +10501,7 @@ app.post(
       appType: "spa",
     });
 
-    // Unknown non-API, non-asset URLs must return HTTP 404 while still rendering the branded SPA page
+    // Handle /boutique/:slug with server-side Open Graph / JSON-LD injection and unknown routes with 404
     app.use(async (req, res, next) => {
       const p = req.path;
       if (
@@ -10083,15 +10511,37 @@ app.post(
         !p.startsWith('/src') &&
         !p.startsWith('/node_modules') &&
         !p.startsWith('/assets') &&
-        !p.includes('.') &&
-        !VALID_FRONTEND_ROUTES.has(p)
+        !p.includes('.')
       ) {
-        try {
-          let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
-          template = await vite.transformIndexHtml(req.originalUrl, template);
-          return res.status(404).set({ 'Content-Type': 'text/html' }).end(template);
-        } catch (e) {
-          return next(e);
+        if (p.startsWith('/boutique/')) {
+          const requestedSlug = decodeURIComponent(p.slice('/boutique/'.length)).replace(/\/+$/, '').toLowerCase();
+          try {
+            const bags = await loadBoutiqueBagsForRouting();
+            const matchedBag =
+              bags.find((b) => b.slug === requestedSlug && b.isBuyable) ||
+              bags.find((b) => b.slug === requestedSlug) ||
+              bags.find((b) => b.baseSlug === requestedSlug && b.isBuyable) ||
+              bags.find((b) => b.baseSlug === requestedSlug);
+
+            let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+            if (matchedBag) {
+              template = injectBoutiqueProductSeoHtml(template, matchedBag);
+            }
+            template = await vite.transformIndexHtml(req.originalUrl, template);
+            return res.status(matchedBag ? 200 : 404).set({ 'Content-Type': 'text/html' }).end(template);
+          } catch (e) {
+            return next(e);
+          }
+        }
+
+        if (!VALID_FRONTEND_ROUTES.has(p)) {
+          try {
+            let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+            template = await vite.transformIndexHtml(req.originalUrl, template);
+            return res.status(404).set({ 'Content-Type': 'text/html' }).end(template);
+          } catch (e) {
+            return next(e);
+          }
         }
       }
       next();
@@ -10110,12 +10560,32 @@ app.post(
         }
       }
     }));
-    app.get("*", (req, res) => {
-      const isKnown = VALID_FRONTEND_ROUTES.has(req.path);
+    app.get("*", async (req, res) => {
+      const p = req.path;
+      const indexHtmlPath = path.join(distPath, "index.html");
+      if (p.startsWith("/boutique/")) {
+        const requestedSlug = decodeURIComponent(p.slice("/boutique/".length)).replace(/\/+$/, "").toLowerCase();
+        try {
+          const bags = await loadBoutiqueBagsForRouting();
+          const matchedBag =
+            bags.find((b) => b.slug === requestedSlug && b.isBuyable) ||
+            bags.find((b) => b.slug === requestedSlug) ||
+            bags.find((b) => b.baseSlug === requestedSlug && b.isBuyable) ||
+            bags.find((b) => b.baseSlug === requestedSlug);
+          let html = fs.readFileSync(indexHtmlPath, "utf-8");
+          if (matchedBag) {
+            html = injectBoutiqueProductSeoHtml(html, matchedBag);
+          }
+          return res.status(matchedBag ? 200 : 404).set({ "Content-Type": "text/html" }).send(html);
+        } catch (_) {
+          return res.status(404).sendFile(indexHtmlPath);
+        }
+      }
+      const isKnown = VALID_FRONTEND_ROUTES.has(p);
       if (!isKnown) {
         res.status(404);
       }
-      res.sendFile(path.join(distPath, "index.html"));
+      res.sendFile(indexHtmlPath);
     });
   }
 

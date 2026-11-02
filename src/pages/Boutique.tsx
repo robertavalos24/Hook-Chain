@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate, useParams } from 'react-router-dom';
 import { 
   ShoppingBag, 
   Archive, 
@@ -9,6 +9,7 @@ import {
   Clock, 
   CheckCircle2, 
   ArrowRight, 
+  ArrowLeft,
   X,
   ExternalLink,
   Lock,
@@ -22,14 +23,34 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 
+export function slugifyBagName(name: string): string {
+  return String(name || 'handcrafted-crochet-bag')
+    .replace(/^The\s+/i, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function getBagSlug(bag: Partial<ReadyMadeBag> & { slug?: string }): string {
+  if (bag?.slug && typeof bag.slug === 'string' && bag.slug.trim()) {
+    return bag.slug.trim().toLowerCase();
+  }
+  return slugifyBagName(String(bag?.name || ''));
+}
+
 export default function Boutique() {
   const navigate = useNavigate();
+  const { slug: routeSlugParam } = useParams<{ slug?: string }>();
+  const normalizedRouteSlug = routeSlugParam ? decodeURIComponent(routeSlugParam).trim().toLowerCase() : '';
   const [searchParams] = useSearchParams();
   const orderConfirmed = searchParams.get('status') === 'order_confirmed';
   const orderId = searchParams.get('order_id');
 
   // State Management
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
+  const [allCatalogBags, setAllCatalogBags] = useState<ReadyMadeBag[]>([]);
+  const [activePhotoIndex, setActivePhotoIndex] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<boolean>(false);
   
@@ -128,15 +149,32 @@ export default function Boutique() {
       })
       .then(json => {
         const publicBags = json?.data?.readyMadeBags;
+        const allPublicBags = json?.data?.allReadyMadeBags || publicBags;
         if (Array.isArray(publicBags)) {
-          setBags(
-            publicBags
-              .filter((b: any) => !isBagDonated(b))
-              .map((b: any) => ({
+          const normalizedActive = publicBags
+            .filter((b: any) => !isBagDonated(b))
+            .map((b: any) => {
+              const cleanName = String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '');
+              return {
                 ...b,
-                name: String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '')
-              }))
-          );
+                name: cleanName,
+                slug: b.slug || slugifyBagName(cleanName)
+              };
+            });
+          setBags(normalizedActive);
+        }
+        if (Array.isArray(allPublicBags)) {
+          const normalizedAll = allPublicBags
+            .filter((b: any) => !isBagDonated(b))
+            .map((b: any) => {
+              const cleanName = String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '');
+              return {
+                ...b,
+                name: cleanName,
+                slug: b.slug || slugifyBagName(cleanName)
+              };
+            });
+          setAllCatalogBags(normalizedAll);
         }
         if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
           const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
@@ -258,10 +296,40 @@ export default function Boutique() {
     return sortedBags.filter(isBagAvailable);
   }, [sortedBags]);
 
+  // Resolve product page bag when /boutique/:slug is active (checks both active and sold-out ready-made bags)
+  const matchedProductBag = useMemo(() => {
+    if (!normalizedRouteSlug) return null;
+    const pool = allCatalogBags.length > 0 ? allCatalogBags : bags;
+    // 1. Exact slug match on available bag first
+    const exactAvailable = pool.find(
+      (b) => getBagSlug(b) === normalizedRouteSlug && isBagAvailable(b)
+    );
+    if (exactAvailable) return exactAvailable;
+    // 2. Exact slug match on any bag (including sold out)
+    const exactAny = pool.find((b) => getBagSlug(b) === normalizedRouteSlug);
+    if (exactAny) return exactAny;
+    // 3. Base silhouette slug match (e.g. /boutique/sam-clutch matches "Sam Clutch — Red")
+    const baseAvailable = pool.find((b) => {
+      const basePart = slugifyBagName(String(b.name || '').split('—')[0].split('-')[0]);
+      const stylePart = slugifyBagName(String((b as any).style || ''));
+      return (basePart === normalizedRouteSlug || stylePart === normalizedRouteSlug) && isBagAvailable(b);
+    });
+    if (baseAvailable) return baseAvailable;
+    const baseAny = pool.find((b) => {
+      const basePart = slugifyBagName(String(b.name || '').split('—')[0].split('-')[0]);
+      const stylePart = slugifyBagName(String((b as any).style || ''));
+      return basePart === normalizedRouteSlug || stylePart === normalizedRouteSlug;
+    });
+    return baseAny || null;
+  }, [normalizedRouteSlug, allCatalogBags, bags]);
+
+  useEffect(() => {
+    setActivePhotoIndex(0);
+  }, [normalizedRouteSlug, matchedProductBag?.id]);
+
   // Dynamic SEO Head Injection & Schema.org ItemList / Product JSON-LD
   useEffect(() => {
     const prevTitle = document.title;
-    document.title = 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX';
 
     // Track elements created by this effect for clean teardown
     const createdElements: HTMLElement[] = [];
@@ -280,33 +348,6 @@ export default function Boutique() {
       element.setAttribute('content', content);
     };
 
-    // Primary Meta Tags with Local Dallas Targeting
-    const boutiqueDescription = 'Shop ready-to-ship handcrafted crochet bags, bespoke clutches, and purses in Dallas, TX 75219. Local Dallas studio pickup or insured delivery from Hook & Chain.';
-    setMetaTag('name', 'description', boutiqueDescription);
-    setMetaTag(
-      'name',
-      'keywords',
-      'ready to ship crochet bags Dallas, handcrafted clutches Dallas TX 75219, slow fashion boutique Dallas, handmade crochet purses, Hook and Chain Dallas, 1-of-1 artisan bags, Dallas studio pickup handbags'
-    );
-
-    // Geo-Targeting Tags for Dallas, TX Local SEO
-    setMetaTag('name', 'geo.region', 'US-TX');
-    setMetaTag('name', 'geo.placename', 'Dallas');
-    setMetaTag('name', 'geo.position', '32.8125;-96.8087');
-    setMetaTag('name', 'ICBM', '32.8125, -96.8087');
-
-    // OpenGraph Tags
-    setMetaTag('property', 'og:type', 'website');
-    setMetaTag('property', 'og:title', 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX');
-    setMetaTag('property', 'og:description', boutiqueDescription);
-    setMetaTag('property', 'og:url', 'https://hookandchain.co/boutique');
-    setMetaTag('property', 'og:site_name', 'Hook & Chain');
-
-    // Twitter Tags
-    setMetaTag('name', 'twitter:card', 'summary_large_image');
-    setMetaTag('name', 'twitter:title', 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX');
-    setMetaTag('name', 'twitter:description', boutiqueDescription);
-
     // Canonical Link
     let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
     let prevCanonical: string | null = null;
@@ -318,60 +359,12 @@ export default function Boutique() {
     } else {
       prevCanonical = canonicalEl.getAttribute('href');
     }
-    canonicalEl.setAttribute('href', 'https://hookandchain.co/boutique');
 
-    // In-Stock Inventory Product Schema (Schema.org ItemList with nested Product elements)
-    const inStockBags = bags.filter((b) => getBagStock(b) > 0);
-    const primaryImage = inStockBags.find((b) => b.imageUrl)?.imageUrl || 'https://hookandchain.co/ICON.jpg';
-    const formattedPrimaryImage = primaryImage.startsWith('http') 
-      ? primaryImage 
-      : `https://hookandchain.co${primaryImage.startsWith('/') ? '' : '/'}${primaryImage}`;
-    
-    setMetaTag('property', 'og:image', formattedPrimaryImage);
-    setMetaTag('name', 'twitter:image', formattedPrimaryImage);
-
-    const productSchema = {
-      '@context': 'https://schema.org',
-      '@type': 'ItemList',
-      name: 'Ready-to-Ship Handcrafted Crochet Purses | Hook & Chain',
-      description: 'One-of-a-kind handcrafted heirloom crochet bags, clutches, and totes available for immediate dispatch or Dallas studio pickup.',
-      url: 'https://hookandchain.co/boutique',
-      numberOfItems: inStockBags.length,
-      itemListElement: inStockBags.map((bag, index) => {
-        const bagPrice = getBagPrice(bag);
-        const bagImage = bag.imageUrl
-          ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
-          : 'https://hookandchain.co/ICON.jpg';
-        return {
-          '@type': 'ListItem',
-          position: index + 1,
-          item: {
-            '@type': 'Product',
-            name: bag.name,
-            description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`,
-            image: bagImage,
-            sku: `HC-${bag.id || index + 1}`,
-            brand: {
-              '@type': 'Brand',
-              name: 'Hook & Chain'
-            },
-            offers: {
-              '@type': 'Offer',
-              price: bagPrice.toFixed(2),
-              priceCurrency: 'USD',
-              availability: 'https://schema.org/InStock',
-              itemCondition: 'https://schema.org/NewCondition',
-              url: `https://hookandchain.co/boutique?bag=${bag.id}`,
-              seller: {
-                '@type': 'Organization',
-                name: 'Hook & Chain',
-                url: 'https://hookandchain.co'
-              }
-            }
-          }
-        };
-      })
-    };
+    // Geo-Targeting Tags for Dallas, TX Local SEO
+    setMetaTag('name', 'geo.region', 'US-TX');
+    setMetaTag('name', 'geo.placename', 'Dallas');
+    setMetaTag('name', 'geo.position', '32.8125;-96.8087');
+    setMetaTag('name', 'ICBM', '32.8125, -96.8087');
 
     let scriptEl = document.getElementById('hc-boutique-product-schema') as HTMLScriptElement | null;
     if (!scriptEl) {
@@ -380,7 +373,149 @@ export default function Boutique() {
       scriptEl.type = 'application/ld+json';
       document.head.appendChild(scriptEl);
     }
-    scriptEl.textContent = JSON.stringify(productSchema, null, 2);
+
+    if (normalizedRouteSlug && matchedProductBag) {
+      const bagPrice = getBagPrice(matchedProductBag);
+      const isAvail = isBagAvailable(matchedProductBag);
+      const bagSlug = getBagSlug(matchedProductBag);
+      const canonicalUrl = `https://hookandchain.co/boutique/${bagSlug}`;
+      const rawImg =
+        (matchedProductBag as any).photoUrl ||
+        matchedProductBag.imageUrl ||
+        (Array.isArray(matchedProductBag.photos) && matchedProductBag.photos.length > 0 ? matchedProductBag.photos[0] : '') ||
+        'https://hookandchain.co/ICON.jpg';
+      const formattedBagImg = rawImg.startsWith('http')
+        ? rawImg
+        : `https://hookandchain.co${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
+
+      const prodTitle = `${matchedProductBag.name}${bagPrice > 0 ? ` — $${bagPrice.toFixed(2)}` : ''} | Hook & Chain Boutique • Dallas, TX`;
+      const prodDesc =
+        matchedProductBag.description ||
+        `${matchedProductBag.name}${bagPrice > 0 ? ` ($${bagPrice.toFixed(2)})` : ''} — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. ${isAvail ? 'In stock' : 'Sold out'}. Free shipping or Dallas studio pickup.`;
+
+      document.title = prodTitle;
+      setMetaTag('name', 'description', prodDesc);
+      setMetaTag('property', 'og:type', 'product');
+      setMetaTag('property', 'og:title', prodTitle);
+      setMetaTag('property', 'og:description', prodDesc);
+      setMetaTag('property', 'og:url', canonicalUrl);
+      setMetaTag('property', 'og:site_name', 'Hook & Chain');
+      setMetaTag('property', 'og:image', formattedBagImg);
+      setMetaTag('name', 'twitter:card', 'summary_large_image');
+      setMetaTag('name', 'twitter:title', prodTitle);
+      setMetaTag('name', 'twitter:description', prodDesc);
+      setMetaTag('name', 'twitter:image', formattedBagImg);
+      canonicalEl.setAttribute('href', canonicalUrl);
+
+      const singleProductSchema = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: matchedProductBag.name,
+        description: prodDesc,
+        image: [formattedBagImg],
+        sku: `HC-${matchedProductBag.id || bagSlug}`,
+        category: 'Handbags & Clutches',
+        material: 'Premium T-Shirt Yarn',
+        brand: {
+          '@type': 'Brand',
+          name: 'Hook & Chain'
+        },
+        offers: {
+          '@type': 'Offer',
+          url: canonicalUrl,
+          price: bagPrice.toFixed(2),
+          priceCurrency: 'USD',
+          availability: isAvail ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          itemCondition: 'https://schema.org/NewCondition',
+          seller: {
+            '@type': 'Organization',
+            name: 'Hook & Chain',
+            url: 'https://hookandchain.co'
+          }
+        }
+      };
+      scriptEl.textContent = JSON.stringify(singleProductSchema, null, 2);
+    } else if (normalizedRouteSlug && !matchedProductBag && !isLoading) {
+      document.title = 'Bag Not Found | Hook & Chain Boutique • Dallas, TX';
+      setMetaTag('name', 'description', 'This ready-made bag could not be found in the Hook & Chain Dallas boutique.');
+    } else {
+      document.title = 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX';
+      const boutiqueDescription = 'Shop ready-to-ship handcrafted crochet bags, bespoke clutches, and purses in Dallas, TX 75219. Local Dallas studio pickup or insured delivery from Hook & Chain.';
+      setMetaTag('name', 'description', boutiqueDescription);
+      setMetaTag(
+        'name',
+        'keywords',
+        'ready to ship crochet bags Dallas, handcrafted clutches Dallas TX 75219, slow fashion boutique Dallas, handmade crochet purses, Hook and Chain Dallas, 1-of-1 artisan bags, Dallas studio pickup handbags'
+      );
+
+      // OpenGraph Tags
+      setMetaTag('property', 'og:type', 'website');
+      setMetaTag('property', 'og:title', 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX');
+      setMetaTag('property', 'og:description', boutiqueDescription);
+      setMetaTag('property', 'og:url', 'https://hookandchain.co/boutique');
+      setMetaTag('property', 'og:site_name', 'Hook & Chain');
+
+      // Twitter Tags
+      setMetaTag('name', 'twitter:card', 'summary_large_image');
+      setMetaTag('name', 'twitter:title', 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX');
+      setMetaTag('name', 'twitter:description', boutiqueDescription);
+
+      canonicalEl.setAttribute('href', 'https://hookandchain.co/boutique');
+
+      const inStockBags = bags.filter((b) => getBagStock(b) > 0);
+      const primaryImage = inStockBags.find((b) => b.imageUrl)?.imageUrl || 'https://hookandchain.co/ICON.jpg';
+      const formattedPrimaryImage = primaryImage.startsWith('http') 
+        ? primaryImage 
+        : `https://hookandchain.co${primaryImage.startsWith('/') ? '' : '/'}${primaryImage}`;
+      
+      setMetaTag('property', 'og:image', formattedPrimaryImage);
+      setMetaTag('name', 'twitter:image', formattedPrimaryImage);
+
+      const productSchema = {
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        name: 'Ready-to-Ship Handcrafted Crochet Purses | Hook & Chain',
+        description: 'One-of-a-kind handcrafted heirloom crochet bags, clutches, and totes available for immediate dispatch or Dallas studio pickup.',
+        url: 'https://hookandchain.co/boutique',
+        numberOfItems: inStockBags.length,
+        itemListElement: inStockBags.map((bag, index) => {
+          const bagPrice = getBagPrice(bag);
+          const bagSlug = getBagSlug(bag);
+          const bagImage = bag.imageUrl
+            ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
+            : 'https://hookandchain.co/ICON.jpg';
+          return {
+            '@type': 'ListItem',
+            position: index + 1,
+            item: {
+              '@type': 'Product',
+              name: bag.name,
+              description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`,
+              image: bagImage,
+              sku: `HC-${bag.id || index + 1}`,
+              brand: {
+                '@type': 'Brand',
+                name: 'Hook & Chain'
+              },
+              offers: {
+                '@type': 'Offer',
+                price: bagPrice.toFixed(2),
+                priceCurrency: 'USD',
+                availability: 'https://schema.org/InStock',
+                itemCondition: 'https://schema.org/NewCondition',
+                url: `https://hookandchain.co/boutique/${bagSlug}`,
+                seller: {
+                  '@type': 'Organization',
+                  name: 'Hook & Chain',
+                  url: 'https://hookandchain.co'
+                }
+              }
+            }
+          };
+        })
+      };
+      scriptEl.textContent = JSON.stringify(productSchema, null, 2);
+    }
 
     return () => {
       document.title = prevTitle;
@@ -407,7 +542,7 @@ export default function Boutique() {
         canonicalEl.setAttribute('href', prevCanonical);
       }
     };
-  }, [bags]);
+  }, [bags, normalizedRouteSlug, matchedProductBag, isLoading]);
 
   // Mount Square Web Payments SDK (Digital Wallets & Card) when selectedBag is active
   useEffect(() => {
@@ -843,12 +978,58 @@ export default function Boutique() {
 
   // Product Schema.org JSON-LD for Search Engine Rich Snippets (Prices & InStock availability)
   const productSchemaJson = useMemo(() => {
+    if (normalizedRouteSlug && matchedProductBag) {
+      const bagPrice = getBagPrice(matchedProductBag);
+      const isAvail = isBagAvailable(matchedProductBag);
+      const bagSlug = getBagSlug(matchedProductBag);
+      const rawImg =
+        (matchedProductBag as any).photoUrl ||
+        matchedProductBag.imageUrl ||
+        (Array.isArray(matchedProductBag.photos) && matchedProductBag.photos.length > 0 ? matchedProductBag.photos[0] : '') ||
+        'https://hookandchain.co/ICON.jpg';
+      const bagImage = rawImg.startsWith('http')
+        ? rawImg
+        : `https://hookandchain.co${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
+
+      return JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        '@id': `https://hookandchain.co/boutique/${bagSlug}#product`,
+        name: matchedProductBag.name || 'Handcrafted Crochet Bag',
+        description:
+          matchedProductBag.description ||
+          `${matchedProductBag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`,
+        image: [bagImage],
+        sku: `HC-${matchedProductBag.id || bagSlug}`,
+        category: 'Handbags & Clutches',
+        material: 'Premium T-Shirt Yarn',
+        brand: {
+          '@type': 'Brand',
+          name: 'Hook & Chain'
+        },
+        offers: {
+          '@type': 'Offer',
+          price: bagPrice.toFixed(2),
+          priceCurrency: 'USD',
+          availability: isAvail ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          itemCondition: 'https://schema.org/NewCondition',
+          url: `https://hookandchain.co/boutique/${bagSlug}`,
+          seller: {
+            '@type': 'Organization',
+            name: 'Hook & Chain',
+            url: 'https://hookandchain.co'
+          }
+        }
+      });
+    }
+
     const inStockBags = bags.filter((b) => getBagStock(b) > 0);
     const activeList = inStockBags.length > 0 ? inStockBags : bags;
 
     const items = activeList.map((bag, index) => {
       const bagPrice = getBagPrice(bag);
       const isAvailable = getBagStock(bag) > 0;
+      const bagSlug = getBagSlug(bag);
       const bagImage = bag.imageUrl
         ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
         : 'https://hookandchain.co/ICON.jpg';
@@ -858,7 +1039,7 @@ export default function Boutique() {
         position: index + 1,
         item: {
           '@type': 'Product',
-          '@id': `https://hookandchain.co/boutique#${bag.id || index + 1}`,
+          '@id': `https://hookandchain.co/boutique/${bagSlug}`,
           name: bag.name || 'Handcrafted Crochet Bag',
           description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219). Hand-stitched with premium T-shirt yarn.`,
           image: bagImage,
@@ -875,7 +1056,7 @@ export default function Boutique() {
             priceCurrency: 'USD',
             availability: isAvailable ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
             itemCondition: 'https://schema.org/NewCondition',
-            url: `https://hookandchain.co/boutique?bag=${encodeURIComponent(bag.id || String(index + 1))}`,
+            url: `https://hookandchain.co/boutique/${bagSlug}`,
             seller: {
               '@type': 'Organization',
               name: 'Hook & Chain',
@@ -895,7 +1076,7 @@ export default function Boutique() {
       numberOfItems: items.length,
       itemListElement: items
     });
-  }, [bags]);
+  }, [bags, normalizedRouteSlug, matchedProductBag]);
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white flex flex-col">
@@ -937,269 +1118,581 @@ export default function Boutique() {
           </div>
         )}
 
-        {/* Studio Hero Header */}
-        <section className="mb-10 sm:mb-14">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[#1C1917]/15 pb-8">
-            <div className="max-w-2xl">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#008080]"></span>
-                <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]">
-                  Slow-Fashion Atelier &bull; Dallas, TX 75219
-                </span>
-              </div>
-              <h1 className="text-3xl sm:text-5xl font-serif font-light tracking-tight text-[#1C1917] leading-tight">
-                Ready-Made Boutique
-              </h1>
-              <p className="mt-4 text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed">
-                Each piece below is an individually sculpted 1-of-1 original, hand-crocheted with structural tension and premium fiber cords in our Dallas workspace. Available for immediate studio pickup or prompt insured shipment.
+        {normalizedRouteSlug ? (
+          /* ==========================================================
+             PUBLIC PRODUCT PAGE VIEW (/boutique/<slug>)
+             ========================================================== */
+          isLoading ? (
+            <div className="py-24 text-center">
+              <div className="inline-block w-8 h-8 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin mb-4" />
+              <p className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/60">
+                Loading piece details...
               </p>
-              <div className="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 text-xs text-[#1C1917] font-mono font-medium shadow-2xs">
-                <Truck size={13} className="text-[#008080]" />
-                <span>Free shipping or Dallas studio pickup · Ships in 3–5 business days</span>
-              </div>
             </div>
-
-            {/* Atelier Transparency Badges */}
-            <div className="flex flex-wrap gap-4 text-xs text-[#1C1917] font-medium pt-2 lg:pt-0">
-              <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
-                <Sparkles size={14} className="text-[#008080]" />
-                <span>1-of-1 Heirloom Originals</span>
-              </div>
-              <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
-                <Truck size={14} className="text-amber-800" />
-                <span>Prompt Dispatch (1&ndash;2 Days)</span>
-              </div>
-              <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
-                <ShieldCheck size={14} className="text-stone-800" />
-                <span>Square 256-Bit SSL Checkout</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Controls Bar: Inventory Counts + Sleek Archive Toggle */}
-          <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3 text-xs text-[#1C1917]/80 font-medium">
-              <span>
-                <strong className="font-bold text-[#1C1917]">{availableCount}</strong>{' '}
-                {availableCount === 1 ? 'bag available' : 'bags available'} to ship
-              </span>
-              {soldOutCount > 0 && (
-                <>
-                  <span className="text-[#1C1917]/40">&bull;</span>
-                  <span>
-                    <strong className="font-bold text-[#1C1917]">{soldOutCount}</strong>{' '}
-                    archived in studio vault
-                  </span>
-                </>
-              )}
-            </div>
-
-            {/* Link to Dedicated Studio Archive */}
-            <Link
-              to="/archive"
-              id="view-archive-link"
-              className="group flex items-center gap-2.5 px-4 py-2.5 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] text-[#1C1917] text-xs tracking-wider uppercase transition-all duration-300 min-h-[44px] shadow-2xs"
+          ) : !matchedProductBag ? (
+            <div
+              data-testid="bag-not-found-view"
+              className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 sm:p-12 max-w-lg mx-auto shadow-2xs my-8"
             >
-              <Archive
-                size={14}
-                className="text-[#1C1917]/60 group-hover:scale-110 transition-transform duration-300"
-              />
-              <span className="font-medium text-[11px]">
-                View Studio Archive{soldOutCount > 0 ? ` (${soldOutCount} Sold)` : ''}
-              </span>
-              <ArrowRight size={13} className="text-[#1C1917]/40 group-hover:translate-x-0.5 transition-transform" />
-            </Link>
-          </div>
-        </section>
-
-        {/* Loading State */}
-        {isLoading && (
-          <div className="py-24 text-center">
-            <div className="inline-block w-8 h-8 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin mb-4" />
-            <p className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/60">
-              Loading bags...
-            </p>
-          </div>
-        )}
-
-        {/* Error State */}
-        {!isLoading && loadError && (
-          <div className="py-16 text-center bg-white border border-[#1C1917]/15 rounded-2xl p-8 max-w-md mx-auto shadow-2xs space-y-3">
-            <p className="font-serif text-lg text-[#1C1917]">Couldn't load bags, tap to retry</p>
-            <button
-              onClick={loadBoutiqueCatalog}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold uppercase tracking-wider hover:bg-[#008080] hover:border-[#008080] transition-all cursor-pointer"
-            >
-              Retry Catalog
-            </button>
-          </div>
-        )}
-
-        {/* Empty State: shown only when zero bags are Available */}
-        {!isLoading && !loadError && availableCount === 0 && (
-          <div className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 max-w-lg mx-auto shadow-2xs">
-            <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
-            <h3 className="font-serif text-xl text-[#1C1917] mb-2 font-normal">
-              All Ready-Made Pieces Currently Claimed
-            </h3>
-            <p className="text-xs sm:text-sm text-[#1C1917]/85 leading-relaxed mb-6 font-normal">
-              Every ready-to-ship piece has found a patron. You can view past creations in our archive or commission an heirloom made precisely to your specifications.
-            </p>
-            <div className="flex flex-col sm:flex-row justify-center gap-3">
+              <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
+              <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1917] mb-2 font-normal">
+                Bag not found
+              </h1>
+              <p className="text-xs sm:text-sm text-[#1C1917]/80 leading-relaxed mb-6 font-normal">
+                We couldn&apos;t find a ready-made piece matching &ldquo;{normalizedRouteSlug}&rdquo;. Explore our current ready-to-ship collection or commission a custom piece.
+              </p>
               <Link
-                to="/archive"
-                className="border border-[#1C1917]/30 px-6 py-3 text-xs uppercase tracking-widest hover:border-[#1C1917] transition-all inline-flex items-center justify-center min-h-[44px]"
+                to="/boutique"
+                data-testid="back-to-boutique-link"
+                className="bg-[#1C1917] text-[#FAF8F5] px-6 py-3.5 rounded-xl text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#008080] transition-all inline-flex items-center justify-center gap-2 min-h-[44px]"
               >
-                View Studio Archive
-              </Link>
-              <Link
-                to="/commission?model=Sam%20Clutch"
-                className="bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1917]/90 transition-all shadow-2xs inline-flex items-center justify-center min-h-[44px]"
-              >
-                Commission Bespoke Bag &rarr;
+                <ArrowLeft size={14} />
+                <span>Back to Boutique</span>
               </Link>
             </div>
-          </div>
-        )}
-
-        {/* Product Grid: 1 Col Mobile, 2 Col Tablet, 3 Col Desktop (Warm Studio Minimal) */}
-        {!isLoading && visibleBags.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
-            {visibleBags.map((bag) => {
+          ) : (
+            (() => {
+              const bag = matchedProductBag;
               const price = getBagPrice(bag);
-              const stock = getBagStock(bag);
-              const isSoldOut = !isBagAvailable(bag);
+              const isAvail = isBagAvailable(bag);
+              const galleryPhotos = (() => {
+                const rawList: string[] = [];
+                if (Array.isArray(bag.photos)) {
+                  bag.photos.forEach((p) => {
+                    if (typeof p === 'string' && p.trim()) rawList.push(p.trim());
+                  });
+                }
+                if ((bag as any).photoUrl && !rawList.includes((bag as any).photoUrl)) {
+                  rawList.unshift((bag as any).photoUrl);
+                }
+                if (bag.imageUrl && !rawList.includes(bag.imageUrl)) {
+                  rawList.push(bag.imageUrl);
+                }
+                return rawList.length > 0 ? rawList : [FALLBACK_BAG_IMAGE];
+              })();
+              const mainPhoto = galleryPhotos[Math.min(activePhotoIndex, galleryPhotos.length - 1)] || FALLBACK_BAG_IMAGE;
+              const dimensionsText = String((bag as any).dimensions || bag.specs || '').trim();
+              const styleText = String((bag as any).style || bag.category || 'Handcrafted Heirloom').trim();
+              const colorText = String((bag as any).color || '').trim();
+              const handleText = String((bag as any).handleStyle || '').trim();
+              const hardwareText = String((bag as any).hardwareColor || '').trim();
 
               return (
-                <article
-                  key={bag.id}
-                  id={`bag-card-${bag.id}`}
-                  className={`group relative flex flex-col bg-white border rounded-2xl overflow-hidden transition-all duration-300 ${
-                    isSoldOut
-                      ? 'border-[#1C1917]/10 opacity-90'
-                      : 'border-[#1C1917]/10 hover:border-[#1C1917]/30 shadow-xs hover:shadow-md'
-                  }`}
-                >
-                  {/* Bag Image Presentation Container */}
-                  <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden">
-                    <img
-                      src={optimizeCloudinaryUrl(
-                        (bag as any).photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || FALLBACK_BAG_IMAGE,
-                        'f_auto,q_auto,w_800'
-                      )}
-                      alt={bag.name}
-                      className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102 ${
-                        isSoldOut ? 'filter grayscale-25 opacity-80' : ''
-                      }`}
-                      loading="lazy"
-                      decoding="async"
-                      onError={(e) => {
-                        const img = e.currentTarget;
-                        if (!img.dataset.fallback) {
-                          img.dataset.fallback = 'true';
-                          img.src = FALLBACK_BAG_IMAGE;
-                          img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
-                        }
-                      }}
-                    />
+                <section data-testid="product-detail-page" className="mb-14">
+                  <div className="mb-6">
+                    <Link
+                      to="/boutique"
+                      data-testid="product-back-to-boutique"
+                      className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.18em] text-[#1C1917]/70 hover:text-[#008080] transition-colors py-2"
+                    >
+                      <ArrowLeft size={14} />
+                      <span>Back to Ready-Made Boutique</span>
+                    </Link>
+                  </div>
 
-                    {/* Minimalist Stock Tag for In-Stock Items */}
-                    {!isSoldOut && (
-                      <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10">
-                        <span className="bg-[#1C1917]/95 text-[#FAF8F5] text-xs font-mono uppercase tracking-[0.2em] px-3.5 py-1.5 rounded-full backdrop-blur-xs border border-white/20 shadow-2xs font-semibold">
-                          1-of-1 Atelier
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Refined Sold Out / Phased Out Dark Overlay & Banner */}
-                    {isSoldOut && (
-                      <div className="absolute inset-0 bg-[#1C1917]/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-20 transition-opacity duration-300">
-                        <div className="bg-[#1C1917]/95 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-2.5 rounded-full shadow-lg">
-                          <span className="font-sans font-bold text-xs uppercase tracking-[0.25em] text-[#FAF8F5]">
-                            {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out Edition' : 'Vault Archived \u2022 Sold'}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 bg-white border border-[#1C1917]/10 rounded-2xl p-6 sm:p-10 shadow-xs">
+                    {/* Left Column: Photo Gallery */}
+                    <div className="lg:col-span-6 space-y-4">
+                      <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] rounded-2xl overflow-hidden border border-[#1C1917]/10">
+                        <img
+                          src={optimizeCloudinaryUrl(mainPhoto, 'f_auto,q_auto,w_1000')}
+                          alt={bag.name}
+                          className={`w-full h-full object-cover object-center transition-all duration-300 ${
+                            !isAvail ? 'filter grayscale-25 opacity-85' : ''
+                          }`}
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (!img.dataset.fallback) {
+                              img.dataset.fallback = 'true';
+                              img.src = FALLBACK_BAG_IMAGE;
+                              img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
+                            }
+                          }}
+                        />
+                        <div className="absolute top-4 left-4 z-10">
+                          <span
+                            data-testid="product-availability-badge"
+                            className={`inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-[0.18em] px-3.5 py-1.5 rounded-full font-semibold shadow-2xs ${
+                              isAvail
+                                ? 'bg-emerald-900/95 text-[#FAF8F5] border border-emerald-400/30'
+                                : 'bg-stone-800/95 text-[#FAF8F5] border border-white/20'
+                            }`}
+                          >
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                isAvail ? 'bg-emerald-400' : 'bg-stone-400'
+                              }`}
+                            />
+                            <span>{isAvail ? 'In stock' : 'Sold out'}</span>
                           </span>
                         </div>
                       </div>
-                    )}
-                  </div>
 
-                  {/* Card Details Body (Editorial Serif & Space Grotesk Hierarchy) */}
-                  <div className="flex-1 flex flex-col justify-between p-6 sm:p-7 bg-white">
-                    <div>
-                      {/* Category or Spec Tag */}
-                      <div className="flex items-center justify-between mb-2.5">
-                        <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-semibold">
-                          {bag.category || 'Handcrafted Heirloom'}
-                        </span>
-                      </div>
-
-                      {/* Bag Name in Editorial Serif (Cormorant Garamond / Playfair Display feel) */}
-                      <h2 className="font-serif text-2xl font-normal text-[#1C1917] tracking-tight group-hover:text-[#008080] transition-colors duration-200 line-clamp-2 break-words">
-                        {bag.name}
-                      </h2>
-
-                      {/* Short Description or Materials Spec */}
-                      <p className="mt-2.5 text-xs sm:text-sm text-[#1C1917]/85 line-clamp-2 leading-relaxed font-normal">
-                        {bag.description ||
-                          (bag.specs
-                            ? bag.specs
-                            : 'Sculpted with dense crochet ribbing, durable hardware, and slow-crafted structural tension.')}
-                      </p>
-                    </div>
-
-                    {/* Pricing & Purchase Action Section */}
-                    <div className="mt-7 pt-5 border-t border-[#1C1917]/15 flex items-center justify-between gap-4">
-                      <div>
-                        <span className="block text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-bold font-mono">
-                          Artisan Price
-                        </span>
-                        {price > 0 ? (
-                          <span className="text-2xl font-mono font-bold text-[#1C1917] tracking-tight">
-                            ${price.toFixed(2)}
-                          </span>
-                        ) : (
-                          <span className="text-base font-serif italic font-normal text-[#1C1917]/70 tracking-tight">
-                            Price coming soon
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Primary Action Button */}
-                      {price <= 0 ? (
-                        <span className="text-xs font-mono uppercase tracking-wider text-stone-500 py-3.5 px-3">
-                          Price coming soon
-                        </span>
-                      ) : isSoldOut ? (
-                        <button
-                          type="button"
-                          disabled
-                          className="px-6 py-3.5 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.2em] cursor-not-allowed min-h-[44px]"
+                      {galleryPhotos.length > 1 && (
+                        <div
+                          data-testid="product-photo-gallery-thumbs"
+                          className="flex items-center gap-3 overflow-x-auto pb-1"
                         >
-                          {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out' : 'Sold Out'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          id={`purchase-btn-${bag.id}`}
-                          onClick={() => handleInitiateSquareCheckout(bag)}
-                          className="px-6 py-3.5 rounded-xl bg-[#1C1917] hover:bg-[#008080] active:scale-[0.98] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.2em] transition-all duration-300 shadow-2xs cursor-pointer min-h-[44px] flex items-center gap-2"
-                        >
-                          <span>Acquire</span>
-                          <ArrowRight size={14} />
-                        </button>
+                          {galleryPhotos.map((photoUrl, idx) => (
+                            <button
+                              key={`${photoUrl}-${idx}`}
+                              type="button"
+                              onClick={() => setActivePhotoIndex(idx)}
+                              className={`relative w-20 h-24 rounded-xl overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
+                                idx === activePhotoIndex
+                                  ? 'border-[#008080] ring-2 ring-[#008080]/20'
+                                  : 'border-[#1C1917]/10 opacity-70 hover:opacity-100'
+                              }`}
+                            >
+                              <img
+                                src={optimizeCloudinaryUrl(photoUrl, 'f_auto,q_auto,w_240')}
+                                alt={`${bag.name} view ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </div>
 
-                    <div className="mt-3.5 pt-2.5 border-t border-[#1C1917]/10 flex items-center gap-1.5 text-[11px] font-mono text-[#1C1917]/70">
-                      <Truck size={12} className="text-[#008080] shrink-0" />
-                      <span>Free shipping or Dallas studio pickup · Ships in 3–5 business days</span>
+                    {/* Right Column: Editorial Product Details & Acquire CTA */}
+                    <div className="lg:col-span-6 flex flex-col justify-between">
+                      <div className="space-y-6">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2.5 mb-3">
+                            <span className="text-xs uppercase tracking-[0.2em] text-[#008080] font-semibold font-mono">
+                              1-of-1 Ready-Made Original
+                            </span>
+                            <span className="text-[#1C1917]/30">•</span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold uppercase tracking-wider ${
+                                isAvail
+                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                  : 'bg-stone-100 text-stone-600 border border-stone-200'
+                              }`}
+                            >
+                              {isAvail ? 'In stock' : 'Sold out'}
+                            </span>
+                          </div>
+
+                          <h1
+                            data-testid="product-detail-title"
+                            className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight leading-tight"
+                          >
+                            {bag.name}
+                          </h1>
+
+                          <div className="mt-4 flex items-baseline gap-3">
+                            {price > 0 ? (
+                              <span
+                                data-testid="product-detail-price"
+                                className="text-3xl font-mono font-bold text-[#1C1917] tracking-tight"
+                              >
+                                ${price.toFixed(2)}
+                              </span>
+                            ) : (
+                              <span className="text-lg font-serif italic text-[#1C1917]/70">
+                                Price coming soon
+                              </span>
+                            )}
+                            <span className="text-xs font-mono text-[#1C1917]/60 uppercase tracking-wider">
+                              USD · Tax included where applicable
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Description */}
+                        <div className="pt-4 border-t border-[#1C1917]/10">
+                          <h2 className="text-xs font-mono uppercase tracking-[0.18em] text-[#1C1917]/60 font-semibold mb-2">
+                            Atelier Notes &amp; Description
+                          </h2>
+                          <p
+                            data-testid="product-detail-description"
+                            className="text-sm text-[#1C1917]/85 leading-relaxed font-normal"
+                          >
+                            {bag.description ||
+                              (bag.specs
+                                ? bag.specs
+                                : 'Individually sculpted by hand in our Dallas studio with dense structural crochet ribbing, premium T-shirt yarn, and heirloom hardware.')}
+                          </p>
+                        </div>
+
+                        {/* Dimensions & Specifications from Item Data */}
+                        <div className="pt-4 border-t border-[#1C1917]/10 space-y-3">
+                          <h2 className="text-xs font-mono uppercase tracking-[0.18em] text-[#1C1917]/60 font-semibold">
+                            Dimensions &amp; Specifications
+                          </h2>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10">
+                              <span className="block text-[10px] font-mono uppercase tracking-wider text-[#1C1917]/50">
+                                Silhouette
+                              </span>
+                              <span className="font-semibold text-[#1C1917] mt-0.5 block">
+                                {styleText}
+                              </span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10">
+                              <span className="block text-[10px] font-mono uppercase tracking-wider text-[#1C1917]/50">
+                                Dimensions / Specs
+                              </span>
+                              <span
+                                data-testid="product-detail-dimensions"
+                                className="font-mono font-semibold text-[#1C1917] mt-0.5 block"
+                              >
+                                {dimensionsText || 'Standard Atelier Proportions · Handcrafted 1-of-1'}
+                              </span>
+                            </div>
+                            {colorText && (
+                              <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10">
+                                <span className="block text-[10px] font-mono uppercase tracking-wider text-[#1C1917]/50">
+                                  Yarn Palette
+                                </span>
+                                <span className="font-semibold text-[#008080] mt-0.5 block">
+                                  {colorText}
+                                </span>
+                              </div>
+                            )}
+                            {(handleText || hardwareText) && (
+                              <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10">
+                                <span className="block text-[10px] font-mono uppercase tracking-wider text-[#1C1917]/50">
+                                  Hardware &amp; Handle
+                                </span>
+                                <span className="font-semibold text-[#1C1917] mt-0.5 block">
+                                  {[handleText, hardwareText].filter(Boolean).join(' • ')}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Fulfillment Badge & Primary Acquire Action */}
+                      <div className="mt-8 pt-6 border-t border-[#1C1917]/15 space-y-4">
+                        <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/15 text-xs font-mono text-[#1C1917]">
+                          <Truck size={15} className="text-[#008080] shrink-0" />
+                          <span className="font-medium">Free shipping or Dallas studio pickup</span>
+                        </div>
+
+                        {!isAvail ? (
+                          <button
+                            type="button"
+                            disabled
+                            data-testid="product-acquire-btn"
+                            className="w-full py-4 px-6 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.22em] cursor-not-allowed min-h-[48px]"
+                          >
+                            Sold out
+                          </button>
+                        ) : price <= 0 ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="w-full py-4 px-6 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.22em] cursor-not-allowed min-h-[48px]"
+                          >
+                            Price coming soon
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid="product-acquire-btn"
+                            onClick={() => handleInitiateSquareCheckout(bag)}
+                            className="w-full py-4 px-6 rounded-xl bg-[#1C1917] hover:bg-[#008080] active:scale-[0.99] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.22em] transition-all duration-300 shadow-sm cursor-pointer min-h-[48px] flex items-center justify-center gap-2"
+                          >
+                            <span>Acquire</span>
+                            <ArrowRight size={15} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </article>
+                </section>
               );
-            })}
-          </div>
+            })()
+          )
+        ) : (
+          <>
+            {/* Studio Hero Header */}
+            <section className="mb-10 sm:mb-14">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[#1C1917]/15 pb-8">
+                <div className="max-w-2xl">
+                  <div className="flex items-center gap-2 mb-3">
+                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#008080]"></span>
+                    <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]">
+                      Slow-Fashion Atelier &bull; Dallas, TX 75219
+                    </span>
+                  </div>
+                  <h1 className="text-3xl sm:text-5xl font-serif font-light tracking-tight text-[#1C1917] leading-tight">
+                    Ready-Made Boutique
+                  </h1>
+                  <p className="mt-4 text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed">
+                    Each piece below is an individually sculpted 1-of-1 original, hand-crocheted with structural tension and premium fiber cords in our Dallas workspace. Available for immediate studio pickup or prompt insured shipment.
+                  </p>
+                  <div className="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 text-xs text-[#1C1917] font-mono font-medium shadow-2xs">
+                    <Truck size={13} className="text-[#008080]" />
+                    <span>Free shipping or Dallas studio pickup · Ships in 3–5 business days</span>
+                  </div>
+                </div>
+
+                {/* Atelier Transparency Badges */}
+                <div className="flex flex-wrap gap-4 text-xs text-[#1C1917] font-medium pt-2 lg:pt-0">
+                  <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
+                    <Sparkles size={14} className="text-[#008080]" />
+                    <span>1-of-1 Heirloom Originals</span>
+                  </div>
+                  <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
+                    <Truck size={14} className="text-amber-800" />
+                    <span>Prompt Dispatch (1&ndash;2 Days)</span>
+                  </div>
+                  <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
+                    <ShieldCheck size={14} className="text-stone-800" />
+                    <span>Square 256-Bit SSL Checkout</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Controls Bar: Inventory Counts + Sleek Archive Toggle */}
+              <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3 text-xs text-[#1C1917]/80 font-medium">
+                  <span>
+                    <strong className="font-bold text-[#1C1917]">{availableCount}</strong>{' '}
+                    {availableCount === 1 ? 'bag available' : 'bags available'} to ship
+                  </span>
+                  {soldOutCount > 0 && (
+                    <>
+                      <span className="text-[#1C1917]/40">&bull;</span>
+                      <span>
+                        <strong className="font-bold text-[#1C1917]">{soldOutCount}</strong>{' '}
+                        archived in studio vault
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {/* Link to Dedicated Studio Archive */}
+                <Link
+                  to="/archive"
+                  id="view-archive-link"
+                  className="group flex items-center gap-2.5 px-4 py-2.5 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] text-[#1C1917] text-xs tracking-wider uppercase transition-all duration-300 min-h-[44px] shadow-2xs"
+                >
+                  <Archive
+                    size={14}
+                    className="text-[#1C1917]/60 group-hover:scale-110 transition-transform duration-300"
+                  />
+                  <span className="font-medium text-[11px]">
+                    View Studio Archive{soldOutCount > 0 ? ` (${soldOutCount} Sold)` : ''}
+                  </span>
+                  <ArrowRight size={13} className="text-[#1C1917]/40 group-hover:translate-x-0.5 transition-transform" />
+                </Link>
+              </div>
+            </section>
+
+            {/* Loading State */}
+            {isLoading && (
+              <div className="py-24 text-center">
+                <div className="inline-block w-8 h-8 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin mb-4" />
+                <p className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/60">
+                  Loading bags...
+                </p>
+              </div>
+            )}
+
+            {/* Error State */}
+            {!isLoading && loadError && (
+              <div className="py-16 text-center bg-white border border-[#1C1917]/15 rounded-2xl p-8 max-w-md mx-auto shadow-2xs space-y-3">
+                <p className="font-serif text-lg text-[#1C1917]">Couldn&apos;t load bags, tap to retry</p>
+                <button
+                  onClick={loadBoutiqueCatalog}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold uppercase tracking-wider hover:bg-[#008080] hover:border-[#008080] transition-all cursor-pointer"
+                >
+                  Retry Catalog
+                </button>
+              </div>
+            )}
+
+            {/* Empty State: shown only when zero bags are Available */}
+            {!isLoading && !loadError && availableCount === 0 && (
+              <div className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 max-w-lg mx-auto shadow-2xs">
+                <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
+                <h3 className="font-serif text-xl text-[#1C1917] mb-2 font-normal">
+                  All Ready-Made Pieces Currently Claimed
+                </h3>
+                <p className="text-xs sm:text-sm text-[#1C1917]/85 leading-relaxed mb-6 font-normal">
+                  Every ready-to-ship piece has found a patron. You can view past creations in our archive or commission an heirloom made precisely to your specifications.
+                </p>
+                <div className="flex flex-col sm:flex-row justify-center gap-3">
+                  <Link
+                    to="/archive"
+                    className="border border-[#1C1917]/30 px-6 py-3 text-xs uppercase tracking-widest hover:border-[#1C1917] transition-all inline-flex items-center justify-center min-h-[44px]"
+                  >
+                    View Studio Archive
+                  </Link>
+                  <Link
+                    to="/commission?model=Sam%20Clutch"
+                    className="bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1917]/90 transition-all shadow-2xs inline-flex items-center justify-center min-h-[44px]"
+                  >
+                    Commission Bespoke Bag &rarr;
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {/* Product Grid: 1 Col Mobile, 2 Col Tablet, 3 Col Desktop (Warm Studio Minimal) */}
+            {!isLoading && visibleBags.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
+                {visibleBags.map((bag) => {
+                  const price = getBagPrice(bag);
+                  const isSoldOut = !isBagAvailable(bag);
+                  const bagSlug = getBagSlug(bag);
+
+                  return (
+                    <article
+                      key={bag.id}
+                      id={`bag-card-${bag.id}`}
+                      onClick={() => navigate(`/boutique/${bagSlug}`)}
+                      className={`group relative flex flex-col bg-white border rounded-2xl overflow-hidden transition-all duration-300 cursor-pointer ${
+                        isSoldOut
+                          ? 'border-[#1C1917]/10 opacity-90'
+                          : 'border-[#1C1917]/10 hover:border-[#1C1917]/30 shadow-xs hover:shadow-md'
+                      }`}
+                    >
+                      {/* Bag Image Presentation Container */}
+                      <Link
+                        to={`/boutique/${bagSlug}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden block"
+                      >
+                        <img
+                          src={optimizeCloudinaryUrl(
+                            (bag as any).photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || FALLBACK_BAG_IMAGE,
+                            'f_auto,q_auto,w_800'
+                          )}
+                          alt={bag.name}
+                          className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102 ${
+                            isSoldOut ? 'filter grayscale-25 opacity-80' : ''
+                          }`}
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (!img.dataset.fallback) {
+                              img.dataset.fallback = 'true';
+                              img.src = FALLBACK_BAG_IMAGE;
+                              img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
+                            }
+                          }}
+                        />
+
+                        {/* Minimalist Stock Tag for In-Stock Items */}
+                        {!isSoldOut && (
+                          <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10">
+                            <span className="bg-[#1C1917]/95 text-[#FAF8F5] text-xs font-mono uppercase tracking-[0.2em] px-3.5 py-1.5 rounded-full backdrop-blur-xs border border-white/20 shadow-2xs font-semibold">
+                              1-of-1 Atelier
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Refined Sold Out / Phased Out Dark Overlay & Banner */}
+                        {isSoldOut && (
+                          <div className="absolute inset-0 bg-[#1C1917]/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-20 transition-opacity duration-300">
+                            <div className="bg-[#1C1917]/95 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-2.5 rounded-full shadow-lg">
+                              <span className="font-sans font-bold text-xs uppercase tracking-[0.25em] text-[#FAF8F5]">
+                                {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out Edition' : 'Vault Archived \u2022 Sold'}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </Link>
+
+                      {/* Card Details Body (Editorial Serif & Space Grotesk Hierarchy) */}
+                      <div className="flex-1 flex flex-col justify-between p-6 sm:p-7 bg-white">
+                        <div>
+                          {/* Category or Spec Tag */}
+                          <div className="flex items-center justify-between mb-2.5">
+                            <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-semibold">
+                              {bag.category || 'Handcrafted Heirloom'}
+                            </span>
+                            <span className="text-[11px] font-mono text-[#008080] font-semibold">
+                              In stock
+                            </span>
+                          </div>
+
+                          {/* Bag Name in Editorial Serif (Cormorant Garamond / Playfair Display feel) */}
+                          <h2 className="font-serif text-2xl font-normal text-[#1C1917] tracking-tight group-hover:text-[#008080] transition-colors duration-200 line-clamp-2 break-words">
+                            <Link
+                              to={`/boutique/${bagSlug}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="hover:underline"
+                            >
+                              {bag.name}
+                            </Link>
+                          </h2>
+
+                          {/* Short Description or Materials Spec */}
+                          <p className="mt-2.5 text-xs sm:text-sm text-[#1C1917]/85 line-clamp-2 leading-relaxed font-normal">
+                            {bag.description ||
+                              (bag.specs
+                                ? bag.specs
+                                : 'Sculpted with dense crochet ribbing, durable hardware, and slow-crafted structural tension.')}
+                          </p>
+                        </div>
+
+                        {/* Pricing & Purchase Action Section */}
+                        <div className="mt-7 pt-5 border-t border-[#1C1917]/15 flex items-center justify-between gap-4">
+                          <div>
+                            <span className="block text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-bold font-mono">
+                              Artisan Price
+                            </span>
+                            {price > 0 ? (
+                              <span className="text-2xl font-mono font-bold text-[#1C1917] tracking-tight">
+                                ${price.toFixed(2)}
+                              </span>
+                            ) : (
+                              <span className="text-base font-serif italic font-normal text-[#1C1917]/70 tracking-tight">
+                                Price coming soon
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Primary Action Button */}
+                          {price <= 0 ? (
+                            <span className="text-xs font-mono uppercase tracking-wider text-stone-500 py-3.5 px-3">
+                              Price coming soon
+                            </span>
+                          ) : isSoldOut ? (
+                            <button
+                              type="button"
+                              disabled
+                              onClick={(e) => e.stopPropagation()}
+                              className="px-6 py-3.5 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.2em] cursor-not-allowed min-h-[44px]"
+                            >
+                              {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out' : 'Sold Out'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              id={`purchase-btn-${bag.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleInitiateSquareCheckout(bag);
+                              }}
+                              className="px-6 py-3.5 rounded-xl bg-[#1C1917] hover:bg-[#008080] active:scale-[0.98] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.2em] transition-all duration-300 shadow-2xs cursor-pointer min-h-[44px] flex items-center gap-2"
+                            >
+                              <span>Acquire</span>
+                              <ArrowRight size={14} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="mt-3.5 pt-2.5 border-t border-[#1C1917]/10 flex items-center gap-1.5 text-[11px] font-mono text-[#1C1917]/70">
+                          <Truck size={12} className="text-[#008080] shrink-0" />
+                          <span>Free shipping or Dallas studio pickup · Ships in 3–5 business days</span>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
 
         {/* Studio Commission Callout Section */}
