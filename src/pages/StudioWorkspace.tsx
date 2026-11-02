@@ -37,7 +37,8 @@ import {
   Printer,
   Link2,
   Calculator,
-  FileText
+  FileText,
+  MoreHorizontal
 } from 'lucide-react';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
@@ -1960,6 +1961,34 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     });
   }, [orders, owedOrders, ordersFilter, ordersSearch, isOrderDonation]);
 
+  const ORDERS_PAGE_SIZE = 25;
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [openOrderMenuId, setOpenOrderMenuId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOrdersPage(1);
+  }, [ordersFilter, ordersSearch]);
+
+  useEffect(() => {
+    if (!openOrderMenuId) return;
+    const closeMenu = () => setOpenOrderMenuId(null);
+    window.addEventListener('click', closeMenu);
+    return () => window.removeEventListener('click', closeMenu);
+  }, [openOrderMenuId]);
+
+  const totalOrderPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PAGE_SIZE));
+  const safeOrdersPage = Math.min(ordersPage, totalOrderPages);
+  const paginatedOrders = useMemo(() => {
+    const startIdx = (safeOrdersPage - 1) * ORDERS_PAGE_SIZE;
+    return filteredOrders.slice(startIdx, startIdx + ORDERS_PAGE_SIZE);
+  }, [filteredOrders, safeOrdersPage]);
+
+  const totalBalanceDue = useMemo(() => {
+    return roundCurrency(
+      owedOrders.reduce((sum, o) => sum + normalizeOrderPayments(o).balanceDue, 0)
+    );
+  }, [owedOrders]);
+
   const formatOrderDate = useCallback((order: any): string => {
     const ts = getOrderTimestamp(order);
     if (ts > 0) {
@@ -2190,227 +2219,208 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         </div>
 
         {/* Navigation Tabs */}
-        <nav className="p-4 space-y-1 flex-1 overflow-y-auto">
-          <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'dashboard'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <LayoutDashboard size={16} />
-              <span>Studio Overview</span>
-            </div>
-          </button>
+        <nav className="p-4 space-y-5 flex-1 overflow-y-auto">
+          <div>
+            <button
+              onClick={() => setActiveTab('dashboard')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'dashboard'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <LayoutDashboard size={16} />
+                <span>Studio Overview</span>
+              </div>
+            </button>
+          </div>
 
-          <button
-            data-testid="nav-money-dashboard"
-            onClick={() => setActiveTab('money')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'money'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <DollarSign size={16} />
-              <span>Money Dashboard</span>
+          {/* Orders Group */}
+          <div className="space-y-1">
+            <div className="px-3.5 text-[10px] font-mono uppercase tracking-[0.18em] text-stone-400 font-semibold">
+              Orders
             </div>
-            {owedOrders.length > 0 && (
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                activeTab === 'money' ? 'bg-[#008080] text-white' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-              }`}>
-                {owedOrders.length} owed
+            <button
+              onClick={() => setActiveTab('orders')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'orders'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <ShoppingBag size={16} />
+                <span>Orders Queue</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('kanban')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'kanban'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Kanban size={16} />
+                <span>Production Kanban</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('quotes')}
+              data-testid="sidebar-quotes-tab"
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'quotes'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Calculator size={16} />
+                <span>Quotes &amp; Price Builder</span>
+              </div>
+            </button>
+          </div>
+
+          {/* Inventory Group */}
+          <div className="space-y-1">
+            <div className="px-3.5 text-[10px] font-mono uppercase tracking-[0.18em] text-stone-400 font-semibold">
+              Inventory
+            </div>
+            <button
+              onClick={() => setActiveTab('ready-made')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'ready-made'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Package size={16} />
+                <span>Ready-Made Items</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('materials')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'materials'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Layers size={16} />
+                <span>Materials &amp; Stock</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('recipes')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'recipes'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Sparkles size={16} />
+                <span>Recipe Matrix</span>
+              </div>
+            </button>
+          </div>
+
+          {/* Sales Group */}
+          <div className="space-y-1">
+            <div className="px-3.5 text-[10px] font-mono uppercase tracking-[0.18em] text-stone-400 font-semibold">
+              Sales
+            </div>
+            <button
+              onClick={() => setActiveTab('pos')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'pos'
+                  ? 'bg-[#008080] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-emerald-50 hover:text-emerald-900'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <CreditCard size={16} />
+                <span>POS Register</span>
+              </div>
+              <span className="text-[10px] px-1.5 py-0.5 bg-emerald-600 text-white rounded font-mono font-bold">
+                LIVE
               </span>
-            )}
-          </button>
+            </button>
 
-          <button
-            onClick={() => setActiveTab('orders')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'orders'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <ShoppingBag size={16} />
-              <span>Orders Queue</span>
-            </div>
-            {activeOrders.length > 0 && (
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                activeTab === 'orders' ? 'bg-[#008080] text-white' : 'bg-amber-100 text-amber-900 border border-amber-300'
-              }`}>
-                {activeOrders.length}
-              </span>
-            )}
-          </button>
+            <button
+              onClick={() => setActiveTab('markets')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'markets'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Compass size={16} />
+                <span>Markets &amp; Pop-ups</span>
+              </div>
+            </button>
+          </div>
 
-          <button
-            onClick={() => setActiveTab('quotes')}
-            data-testid="sidebar-quotes-tab"
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'quotes'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Calculator size={16} />
-              <span>Quotes &amp; Price Builder</span>
+          {/* Money Group */}
+          <div className="space-y-1">
+            <div className="px-3.5 text-[10px] font-mono uppercase tracking-[0.18em] text-stone-400 font-semibold">
+              Money
             </div>
-            <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-              activeTab === 'quotes' ? 'bg-[#008080] text-white' : 'bg-teal-50 text-[#0D5C63] border border-teal-200'
-            }`}>
-              Quote
-            </span>
-          </button>
+            <button
+              data-testid="nav-money-dashboard"
+              onClick={() => setActiveTab('money')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'money'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <DollarSign size={16} />
+                <span>Money Dashboard</span>
+              </div>
+            </button>
 
-          <button
-            onClick={() => setActiveTab('kanban')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'kanban'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Kanban size={16} />
-              <span>Production Kanban</span>
-            </div>
-            <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-              activeTab === 'kanban' ? 'bg-[#008080] text-white' : 'bg-stone-100 text-stone-600 border border-stone-200'
-            }`}>
-              Live
-            </span>
-          </button>
+            <button
+              onClick={() => setActiveTab('bookkeeping')}
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'bookkeeping'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Receipt size={16} />
+                <span>Bookkeeping &amp; Tax</span>
+              </div>
+            </button>
+          </div>
 
-          <button
-            onClick={() => setActiveTab('materials')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'materials'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Layers size={16} />
-              <span>Materials &amp; Stock</span>
-            </div>
-            {lowStockMaterials.length > 0 && (
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                activeTab === 'materials' ? 'bg-rose-500 text-white' : 'bg-rose-100 text-rose-800'
-              }`}>
-                {lowStockMaterials.length} reorder
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('recipes')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'recipes'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Sparkles size={16} />
-              <span>Recipe Matrix &amp; Costing</span>
-            </div>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('ready-made')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'ready-made'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Package size={16} />
-              <span>Ready-Made Items</span>
-            </div>
-            <span className="text-[10px] font-mono text-stone-400">
-              {readyMadeBags.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('markets')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'markets'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Compass size={16} />
-              <span>Markets &amp; Pop-ups</span>
-            </div>
-            {markets.length > 0 && (
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                activeTab === 'markets' ? 'bg-[#008080] text-white' : 'bg-stone-100 text-stone-600 border border-stone-200'
-              }`}>
-                {markets.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('pos')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'pos'
-                ? 'bg-[#008080] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-emerald-50 hover:text-emerald-900'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <CreditCard size={16} />
-              <span>POS Register</span>
-            </div>
-            <span className="text-[10px] px-1.5 py-0.5 bg-emerald-600 text-white rounded font-mono font-bold">
-              LIVE
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('bookkeeping')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'bookkeeping'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Receipt size={16} />
-              <span>Bookkeeping &amp; Tax</span>
-            </div>
-            {bookkeepingRecords.length > 0 && (
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                activeTab === 'bookkeeping' ? 'bg-[#008080] text-white' : 'bg-stone-100 text-stone-600 border border-stone-200'
-              }`}>
-                {bookkeepingRecords.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('settings')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-              activeTab === 'settings'
-                ? 'bg-[#1C1917] text-white shadow-sm font-semibold'
-                : 'text-stone-600 hover:bg-stone-100'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Settings size={16} />
-              <span>Studio Parameters</span>
-            </div>
-          </button>
+          {/* Studio Parameters at the bottom */}
+          <div className="pt-2 border-t border-stone-100">
+            <button
+              onClick={() => setActiveTab('settings')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'settings'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Settings size={16} />
+                <span>Studio Parameters</span>
+              </div>
+            </button>
+          </div>
         </nav>
 
         {/* Footer Actions */}
@@ -2482,88 +2492,60 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
         {activeTab === 'dashboard' && (
           <div className="p-6 sm:p-8 space-y-8 max-w-7xl">
-            {/* Atelier Operational Metrics */}
+            {/* ONE row of 4 KPI cards: Active orders, Ready-to-ship, Balance due, Shortage alerts */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs flex flex-col justify-between">
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Active Orders</span>
+              <div className="bg-white p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Active orders</span>
                 <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-3xl font-serif font-bold">{activeOrders.length}</span>
+                  <span className="text-3xl font-serif font-bold text-[#1C1917]">{activeOrders.length}</span>
                   <span className="text-xs text-stone-400 font-mono">in pipeline</span>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs flex flex-col justify-between">
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Raw Materials</span>
+              <div className="bg-white p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Ready-to-ship</span>
                 <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-3xl font-serif font-bold">{materials.length}</span>
-                  <span className="text-xs text-stone-400 font-mono">cataloged</span>
+                  <span className="text-3xl font-serif font-bold text-[#1C1917]">{activeReadyMadeBags.length}</span>
+                  <span className="text-xs text-stone-400 font-mono">in stock</span>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs flex flex-col justify-between">
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Ready-To-Ship</span>
+              <div className="bg-white p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Balance due</span>
                 <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-3xl font-serif font-bold">{activeReadyMadeBags.length}</span>
-                  <span className="text-xs text-stone-400 font-mono">active ({readyMadeBags.length} total)</span>
+                  <span className="text-3xl font-serif font-bold text-[#1C1917]">${totalBalanceDue.toFixed(2)}</span>
+                  <span className="text-xs text-stone-400 font-mono">{owedOrders.length} owed</span>
                 </div>
               </div>
 
-              <div className={`p-5 rounded-2xl border shadow-xs flex flex-col justify-between ${
-                lowStockMaterials.length > 0 ? 'bg-amber-50/80 border-amber-300' : 'bg-white border-stone-200'
+              <div className={`p-5 rounded-2xl border flex flex-col justify-between ${
+                lowStockMaterials.length > 0 ? 'bg-amber-50/70 border-amber-200' : 'bg-white border-stone-200/70'
               }`}>
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Order Shortage Alerts</span>
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Shortage alerts</span>
                 <div className="mt-2 flex items-baseline justify-between">
                   <span className={`text-3xl font-serif font-bold ${lowStockMaterials.length > 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
                     {lowStockMaterials.length}
                   </span>
                   <span className="text-xs text-stone-400 font-mono">
-                    {lowStockMaterials.length > 0 ? 'unmet order demand' : 'all orders stocked'}
+                    {lowStockMaterials.length > 0 ? 'unmet demand' : 'stocked'}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Quick Action Banner */}
-            <div className="bg-white rounded-2xl border border-stone-200 p-6 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h3 className="font-serif font-bold text-lg">Quick Atelier Navigation</h3>
-                <p className="text-xs text-stone-500 mt-0.5">Jump directly to your inventory tables, orders, or point-of-sale register.</p>
-              </div>
-              <div className="flex flex-wrap gap-2.5">
-                <button
-                  onClick={() => setActiveTab('materials')}
-                  className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-medium transition-colors"
-                >
-                  View Materials List &rarr;
-                </button>
-                <button
-                  onClick={() => setActiveTab('orders')}
-                  className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-medium transition-colors"
-                >
-                  Review Orders &rarr;
-                </button>
-                <button
-                  onClick={() => setActiveTab('pos')}
-                  className="px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-semibold transition-colors"
-                >
-                  Open Market POS &rarr;
-                </button>
-              </div>
-            </div>
-
             {/* Low Stock Reorder Watchlist - Active Order Demand */}
             {lowStockMaterials.length > 0 && (
-              <div className="bg-white rounded-2xl border border-amber-200 overflow-hidden shadow-xs">
-                <div className="bg-amber-50/80 px-6 py-4 border-b border-amber-200 flex items-center justify-between">
+              <div className="bg-white rounded-2xl border border-amber-200/80 overflow-hidden">
+                <div className="bg-amber-50/60 px-6 py-4 border-b border-amber-200/60 flex items-center justify-between">
                   <div className="flex items-center gap-2 text-amber-900 font-serif font-bold text-base">
                     <AlertCircle size={18} className="text-amber-600" />
-                    <span>Active Order Re-Order Alerts ({lowStockMaterials.length} Items with Shortage)</span>
+                    <span>Shortage Alerts ({lowStockMaterials.length})</span>
                   </div>
                   <button
                     onClick={() => setActiveTab('materials')}
-                    className="text-xs font-mono uppercase text-amber-800 hover:underline"
+                    className="text-xs font-mono uppercase text-amber-800 hover:underline cursor-pointer"
                   >
-                    View All Materials &rarr;
+                    Materials &rarr;
                   </button>
                 </div>
                 <div className="divide-y divide-stone-100">
@@ -2576,8 +2558,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             Short by {m.deficit} {m.unit || 'units'}
                           </span>
                         </div>
-                        <span className="text-xs text-stone-700 font-mono font-medium">
-                          Need {m.requiredForOrders} {m.unit || 'units'} across {m.orderCount} active order(s) &bull; Currently on hand: {m.stock || 0}
+                        <span className="text-xs text-stone-600 font-mono">
+                          Need {m.requiredForOrders} {m.unit || 'units'} across {m.orderCount} order(s) &bull; On hand: {m.stock || 0}
                         </span>
                       </div>
                       <div className="flex items-center gap-4">
@@ -2589,7 +2571,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             href={m.link}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-stone-500 hover:text-stone-900 text-xs flex items-center gap-1 font-medium bg-stone-100 px-2.5 py-1 rounded-lg border border-stone-200"
+                            className="text-stone-500 hover:text-stone-900 text-xs flex items-center gap-1 font-medium bg-stone-100 px-2.5 py-1 rounded-lg"
                           >
                             <span>Order More</span>
                             <ExternalLink size={12} />
@@ -2602,40 +2584,34 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </div>
             )}
 
-            {/* Embedded Order Distribution Chart */}
-            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-serif font-bold text-lg">Live Order Status Breakdown</h3>
-                <button
-                  onClick={() => setActiveTab('kanban')}
-                  className="px-3.5 py-1.5 rounded-xl bg-[#1C1917] hover:bg-[#008080] text-[#FAF8F5] text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                >
-                  <Kanban size={13} />
-                  <span>Production Kanban Board &rarr;</span>
-                </button>
-              </div>
-              <OrderStatusDashboard
-                orders={orders}
-                onNavigate={(tab) => {
-                  if (tab === 'materials') setActiveTab('materials');
-                  if (tab === 'orders') setActiveTab('orders');
-                  if (tab === 'kanban') setActiveTab('kanban');
-                }}
-                onOrderPaymentUpdated={(updated) => {
-                  if (updated && updated.id) {
-                    const normalizedUpdated = applyOrderPaymentFields(updated);
-                    setOrders((prev) =>
-                      prev.map((o) =>
-                        o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
-                          ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
-                          : o
-                      )
-                    );
-                    fetchStudioState();
-                  }
-                }}
-              />
-            </div>
+            {/* Compact Pipeline Strip & 5-Row Recent Orders */}
+            <OrderStatusDashboard
+              orders={orders}
+              onNavigate={(tab) => {
+                if (tab === 'materials') setActiveTab('materials');
+                if (tab === 'orders') setActiveTab('orders');
+                if (tab === 'kanban') setActiveTab('kanban');
+              }}
+              onSelectOrder={(orderId) => {
+                const found = orders.find(
+                  (o) => String(o.id || o.orderId) === String(orderId)
+                );
+                if (found) setEditOrderModalTarget(found);
+              }}
+              onOrderPaymentUpdated={(updated) => {
+                if (updated && updated.id) {
+                  const normalizedUpdated = applyOrderPaymentFields(updated);
+                  setOrders((prev) =>
+                    prev.map((o) =>
+                      o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
+                        ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
+                        : o
+                    )
+                  );
+                  fetchStudioState();
+                }
+              }}
+            />
           </div>
         )}
 
@@ -2843,15 +2819,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
-              {/* Orders Table (Dedicated Oldest-First Owed View when ordersFilter === 'owed', or Standard View) */}
+              {/* Orders Table (Paginated at 25 rows, with "..." row actions menu) */}
               {ordersFilter === 'owed' ? (
                 <div
                   data-testid="owed-orders-table-container"
-                  className="overflow-x-auto rounded-2xl border border-stone-200 bg-white"
+                  className="overflow-x-auto rounded-2xl border border-stone-200/70 bg-white"
                 >
                   <table className="w-full min-w-[960px] text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-stone-200 text-xs font-mono uppercase tracking-wider text-stone-700 font-semibold bg-amber-50/60">
+                      <tr className="border-b border-stone-200/70 text-[11px] font-mono uppercase tracking-wider text-stone-500 font-semibold bg-amber-50/40">
                         <th className="py-3 px-4">Customer</th>
                         <th className="py-3 px-4">Bag</th>
                         <th className="py-3 px-4 whitespace-nowrap">Total</th>
@@ -2864,17 +2840,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <tbody className="divide-y divide-stone-100 text-xs">
                       {filteredOrders.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-8 text-center text-stone-600 font-serif font-medium">
+                          <td colSpan={7} className="py-8 text-center text-stone-500 font-serif">
                             No orders currently have a remaining balance due.
                           </td>
                         </tr>
                       ) : (
-                        filteredOrders.map((o) => {
+                        paginatedOrders.map((o) => {
                           const paymentNorm = normalizeOrderPayments(o);
                           const baseModel = resolveOrderModel(o);
                           const paletteColor = resolveOrderColor(o);
                           const daysSince = getDaysSinceOrder(o);
                           const orderDate = formatOrderDate(o);
+                          const isRowMenuOpen = openOrderMenuId === String(o.id);
 
                           return (
                             <tr
@@ -2912,7 +2889,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 data-testid="owed-row-balance-due"
                                 className="py-3.5 px-4 font-mono font-bold text-amber-900 whitespace-nowrap"
                               >
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-300">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200">
                                   ${paymentNorm.balanceDue.toFixed(2)}
                                 </span>
                               </td>
@@ -2928,41 +2905,67 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 </span>
                               </td>
                               <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5 justify-end flex-wrap">
+                                <div className="relative inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
                                   <button
                                     type="button"
-                                    data-testid="owed-row-send-balance-link-btn"
-                                    onClick={() => setBalanceLinkOrder(o)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#008080] hover:bg-[#006666] text-white font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                                    data-testid={`owed-row-menu-btn-${o.id}`}
+                                    onClick={() => setOpenOrderMenuId(isRowMenuOpen ? null : String(o.id))}
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
+                                    title="Order actions"
                                   >
-                                    <Link2 size={12} />
-                                    <span>Send balance link</span>
+                                    <MoreHorizontal size={16} />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setRecordPaymentOrder(o)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-[#008080] text-white font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
-                                  >
-                                    <DollarSign size={12} />
-                                    <span>Record payment</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPrintInvoiceOrder(o)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
-                                  >
-                                    <Printer size={12} />
-                                    <span>Print invoice</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    data-testid="owed-row-edit-order-btn"
-                                    onClick={() => setEditOrderModalTarget(o)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-xl transition-colors cursor-pointer border border-stone-200"
-                                  >
-                                    <Edit3 size={12} />
-                                    <span>Edit order</span>
-                                  </button>
+
+                                  {isRowMenuOpen && (
+                                    <div className="absolute right-0 top-9 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-left text-xs">
+                                      <button
+                                        type="button"
+                                        data-testid="owed-row-edit-order-btn"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setEditOrderModalTarget(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Edit3 size={13} className="text-stone-500" />
+                                        <span>Edit order</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setRecordPaymentOrder(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <DollarSign size={13} className="text-[#008080]" />
+                                        <span>Record payment</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        data-testid="owed-row-send-balance-link-btn"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setBalanceLinkOrder(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Link2 size={13} className="text-[#008080]" />
+                                        <span>Send balance link</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setPrintInvoiceOrder(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Printer size={13} className="text-stone-500" />
+                                        <span>Print invoice</span>
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -2973,32 +2976,33 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   </table>
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+                <div className="overflow-x-auto rounded-2xl border border-stone-200/70 bg-white">
                   <table className="w-full min-w-[960px] text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-stone-200 text-xs font-mono uppercase tracking-wider text-stone-700 font-semibold bg-stone-50/50">
+                      <tr className="border-b border-stone-200/70 text-[11px] font-mono uppercase tracking-wider text-stone-500 font-semibold bg-stone-50/40">
                         <th className="py-3 px-4 w-[110px] whitespace-nowrap">Order / Date</th>
                         <th className="py-3 px-4 min-w-[170px] max-w-[210px]">Customer</th>
                         <th className="py-3 px-4 min-w-[160px] max-w-[200px]">Model &amp; Palette</th>
                         <th className="py-3 px-4 w-[100px] whitespace-nowrap">Total</th>
                         <th className="py-3 px-4 w-[120px] whitespace-nowrap">Delivery</th>
                         <th className="py-3 px-4 w-[150px] whitespace-nowrap">Current Status</th>
-                        <th className="py-3 px-4 w-[240px] text-right whitespace-nowrap">Actions</th>
+                        <th className="py-3 px-4 w-[90px] text-right whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100 text-xs">
                       {filteredOrders.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-8 text-center text-stone-600 font-serif font-medium">
+                          <td colSpan={7} className="py-8 text-center text-stone-500 font-serif">
                             No orders matching &quot;{ordersFilter}&quot; filter criteria.
                           </td>
                         </tr>
                       ) : (
-                        filteredOrders.map((o) => {
+                        paginatedOrders.map((o) => {
                           const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
                           const baseModel = resolveOrderModel(o);
                           const paletteColor = resolveOrderColor(o);
                           const orderDate = formatOrderDate(o);
+                          const isRowMenuOpen = openOrderMenuId === String(o.id);
 
                           return (
                             <tr key={o.id} className="hover:bg-stone-50/80 transition-colors">
@@ -3012,7 +3016,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </td>
                               <td className="py-3.5 px-4 min-w-[170px] max-w-[210px] break-words">
                                 <div className="font-medium text-stone-900 break-words">{o.customerName || 'Anonymous Collector'}</div>
-                                <div className="text-xs text-stone-700 font-mono font-medium truncate max-w-[190px]" title={o.customerEmail || o.customerContact || ''}>
+                                <div className="text-xs text-stone-500 font-mono truncate max-w-[190px]" title={o.customerEmail || o.customerContact || ''}>
                                   {o.customerEmail || o.customerContact || 'No contact email'}
                                 </div>
                               </td>
@@ -3056,6 +3060,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <OrderPaymentSummary
                                         order={o}
                                         compact
+                                        hideActionButtons
                                         onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                                         onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
                                         onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
@@ -3082,7 +3087,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                                   if (isOrderDonation) {
                                     return (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300">
                                         <Gift size={11} className="text-amber-700" />
                                         <span>Donated (Charity)</span>
                                       </span>
@@ -3111,70 +3116,113 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 })()}
                               </td>
                               <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5 justify-end flex-nowrap">
-                                  {o.customerEmail && (
-                                    <a
-                                      href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
-                                      className="inline-flex items-center gap-1 p-2 text-stone-400 hover:text-stone-800 hover:bg-stone-200/60 rounded-xl transition-colors min-w-[36px] min-h-[36px] justify-center"
-                                      title="Email Customer"
-                                    >
-                                      <Mail size={15} />
-                                    </a>
-                                  )}
-                                  {/* Move to Bookkeeping / In Bookkeeping Status */}
-                                  {(o.status === 'Completed' || o.status === 'Paid & Complete') && (
-                                    o.archivedToBookkeeping ? (
-                                      <span className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-mono font-medium text-emerald-800 bg-emerald-50 rounded-xl border border-emerald-200" title="Order is finalized in Bookkeeping">
-                                        <CheckCircle2 size={12} className="text-emerald-600" />
-                                        <span className="hidden sm:inline">In Bookkeeping</span>
-                                      </span>
-                                    ) : (
+                                <div className="relative inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+                                  <button
+                                    type="button"
+                                    data-testid={`order-row-menu-btn-${o.id}`}
+                                    onClick={() => setOpenOrderMenuId(isRowMenuOpen ? null : String(o.id))}
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
+                                    title="Order actions"
+                                  >
+                                    <MoreHorizontal size={16} />
+                                  </button>
+
+                                  {isRowMenuOpen && (
+                                    <div className="absolute right-0 top-9 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-left text-xs">
                                       <button
                                         type="button"
-                                        onClick={() => handleMoveOrderToBookkeeping(o.id)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-600 hover:text-white rounded-xl transition-colors cursor-pointer border border-emerald-200 hover:border-emerald-600 shadow-2xs"
-                                        title="Move this completed order to Bookkeeping Ledger"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setEditOrderModalTarget(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                                       >
-                                        <Receipt size={12} />
-                                        <span>To Ledger</span>
+                                        <Edit3 size={13} className="text-stone-500" />
+                                        <span>Edit order</span>
                                       </button>
-                                    )
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setRecordPaymentOrder(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <DollarSign size={13} className="text-[#008080]" />
+                                        <span>Record payment</span>
+                                      </button>
+                                      {normalizeOrderPayments(o).balanceDue > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenOrderMenuId(null);
+                                            setBalanceLinkOrder(o);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <Link2 size={13} className="text-[#008080]" />
+                                          <span>Send balance link</span>
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setPrintInvoiceOrder(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Printer size={13} className="text-stone-500" />
+                                        <span>Print invoice</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          handleOpenEditOrderModal(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <FileText size={13} className="text-stone-500" />
+                                        <span>Order details</span>
+                                      </button>
+                                      {(o.status === 'Completed' || o.status === 'Paid & Complete') && !o.archivedToBookkeeping && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenOrderMenuId(null);
+                                            handleMoveOrderToBookkeeping(o.id);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-left text-emerald-800 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <Receipt size={13} className="text-emerald-600" />
+                                          <span>Move to Ledger</span>
+                                        </button>
+                                      )}
+                                      {o.customerEmail && (
+                                        <a
+                                          href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
+                                          onClick={() => setOpenOrderMenuId(null)}
+                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <Mail size={13} className="text-stone-500" />
+                                          <span>Email customer</span>
+                                        </a>
+                                      )}
+                                      <div className="my-1 border-t border-stone-100" />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setOrderToDelete(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Trash2 size={13} className="text-rose-600" />
+                                        <span>Delete order</span>
+                                      </button>
+                                    </div>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={() => setPrintInvoiceOrder(o)}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-stone-200 rounded-xl transition-colors cursor-pointer border border-stone-200 shadow-2xs"
-                                    title="Print Invoice / Download PDF"
-                                  >
-                                    <Printer size={13} />
-                                    <span>Print invoice</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditOrderModalTarget(o)}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-xl transition-colors cursor-pointer border border-stone-200 hover:border-[#008080] shadow-2xs"
-                                    title="Edit Order Details & Adjust Final Price"
-                                  >
-                                    <Edit3 size={13} />
-                                    <span>Edit order</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEditOrderModal(o)}
-                                    className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-mono font-medium text-stone-600 bg-white hover:bg-stone-100 rounded-xl transition-colors cursor-pointer border border-stone-200 shadow-2xs"
-                                    title="View Order Detail & Status"
-                                  >
-                                    <span>Detail</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setOrderToDelete(o)}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold text-rose-700 bg-rose-50 hover:bg-rose-600 hover:text-white rounded-xl transition-colors cursor-pointer border border-rose-200 hover:border-rose-600 shadow-2xs"
-                                    title="Permanently Delete Order from Firestore"
-                                  >
-                                    <Trash2 size={13} />
-                                    <span>Delete</span>
-                                  </button>
                                 </div>
                               </td>
                             </tr>
@@ -3183,6 +3231,37 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       )}
                     </tbody>
                   </table>
+                </div>
+              )}
+
+              {/* 25-Row Pagination Controls */}
+              {filteredOrders.length > ORDERS_PAGE_SIZE && (
+                <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
+                  <span>
+                    Showing {(safeOrdersPage - 1) * ORDERS_PAGE_SIZE + 1}&ndash;
+                    {Math.min(safeOrdersPage * ORDERS_PAGE_SIZE, filteredOrders.length)} of {filteredOrders.length} orders
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safeOrdersPage <= 1}
+                      onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                    >
+                      Previous
+                    </button>
+                    <span className="font-mono text-stone-600 px-1">
+                      Page {safeOrdersPage} of {totalOrderPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeOrdersPage >= totalOrderPages}
+                      onClick={() => setOrdersPage((p) => Math.min(totalOrderPages, p + 1))}
+                      className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -3981,37 +4060,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab 8: STUDIO SETTINGS HUB */}
         {activeTab === 'settings' && (
           <div className="p-6 sm:p-8 max-w-7xl">
-            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+            <div className="bg-white rounded-2xl border border-stone-200/70 p-6">
               <StudioSettingsHub onClose={() => setActiveTab('dashboard')} />
             </div>
           </div>
         )}
-
-        {/* Workspace Bottom Utility Footer */}
-        <footer className="mt-auto border-t border-[#1C1917]/10 bg-white/70 backdrop-blur-xs px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-3 text-stone-500 font-mono text-[11px]">
-            <span>Hook &amp; Chain Atelier &bull; Dallas 75219</span>
-            <span>&bull;</span>
-            <span className="text-[#008080] font-semibold">Active Session</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-stone-200 rounded-lg text-stone-700 hover:border-stone-400 hover:bg-stone-50 transition-colors font-medium text-[11px]"
-            >
-              <ArrowLeft size={13} />
-              <span>Public Store</span>
-            </Link>
-            <button
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[11px] font-medium bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
-            >
-              <LogOut size={13} />
-              <span>Lock Studio Admin</span>
-            </button>
-          </div>
-        </footer>
       </main>
 
       {/* MODAL: ADD MATERIAL */}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Plus,
   Trash2,
@@ -20,7 +20,8 @@ import {
   Heart,
   AlertTriangle,
   Check,
-  Sparkles
+  Sparkles,
+  MoreHorizontal
 } from 'lucide-react';
 import {
   BookkeepingRecord,
@@ -511,6 +512,28 @@ export function BookkeepingLedger({
       return true;
     });
   }, [unifiedRecords, categoryFilter, searchQuery, deletedRecordIds]);
+
+  const BOOKKEEPING_PAGE_SIZE = 25;
+  const [currentPage, setCurrentPage] = useState(1);
+  const [openActionMenuKey, setOpenActionMenuKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [categoryFilter, searchQuery]);
+
+  useEffect(() => {
+    if (!openActionMenuKey) return;
+    const closeMenu = () => setOpenActionMenuKey(null);
+    window.addEventListener('click', closeMenu);
+    return () => window.removeEventListener('click', closeMenu);
+  }, [openActionMenuKey]);
+
+  const totalBookkeepingPages = Math.max(1, Math.ceil(filteredRecords.length / BOOKKEEPING_PAGE_SIZE));
+  const safeBookkeepingPage = Math.min(currentPage, totalBookkeepingPages);
+  const paginatedRecords = useMemo(() => {
+    const startIdx = (safeBookkeepingPage - 1) * BOOKKEEPING_PAGE_SIZE;
+    return filteredRecords.slice(startIdx, startIdx + BOOKKEEPING_PAGE_SIZE);
+  }, [filteredRecords, safeBookkeepingPage]);
 
   // Directive 3 & 4: Financial Metrics Separating Production COGS from Studio Operating Expenses
   const stats = useMemo(() => {
@@ -1073,7 +1096,7 @@ export function BookkeepingLedger({
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((entry, idx) => {
+                paginatedRecords.map((entry, idx) => {
                   const cat = String(entry.category || entry.type || '').toLowerCase();
                   const type = String(entry.type || '').toLowerCase();
                   const isDonation = cat === 'donation' || type.includes('donation');
@@ -1084,14 +1107,15 @@ export function BookkeepingLedger({
 
                   const displayValue = Number(entry.retailValue) || Number(entry.amount) || 0;
                   const displayQty = Number(entry.quantity) || 1;
+                  const rowKey = `${entry.sourceType}_${entry.id}_${idx}`;
+                  const isRowMenuOpen = openActionMenuKey === rowKey;
 
                   return (
-                    <tr key={`${entry.sourceType}_${entry.id}_${idx}`} className="hover:bg-stone-50/80 transition-colors">
+                    <tr key={rowKey} className="hover:bg-stone-50/80 transition-colors">
                       <td className="py-3.5 px-4 whitespace-nowrap font-mono text-stone-700 font-medium">
                         {entry.date}
                       </td>
                       <td className="py-3.5 px-4 min-w-[170px] max-w-[220px] break-words">
-                        {/* Display Customer / Client Name prominently if it's not a market or donation */}
                         {entry.customerName && entry.customerName.trim() && !isMarket && !isDonation ? (
                           <div>
                             <span className="font-semibold text-stone-900 block text-xs break-words">
@@ -1106,7 +1130,6 @@ export function BookkeepingLedger({
                             <span className="font-semibold text-stone-900 block break-words">
                               {entry.eventName}
                             </span>
-                            {/* If it's a market sale or other record with a recorded patron/client name */}
                             {entry.customerName && entry.customerName.trim() && entry.customerName.toLowerCase() !== 'walk-up customer' && entry.customerName.toLowerCase() !== 'walk-up patron' && (
                               <div className="text-[11px] font-medium text-stone-700 flex items-center gap-1 mt-0.5 flex-wrap">
                                 <span className="text-[10px] uppercase font-mono tracking-wider text-stone-400">Client:</span>
@@ -1166,7 +1189,6 @@ export function BookkeepingLedger({
                             {entry.description}
                           </p>
                         )}
-                        {/* Direct Bag Margin Pill for Completed Sales */}
                         {entry.orderCogs !== undefined && entry.orderCogs > 0 && entry.amount > 0 && (
                           <div className="flex items-center gap-1.5 mt-1 font-mono text-[10.5px] flex-wrap">
                             <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200" title="Direct raw yarn & hardware cost">
@@ -1208,56 +1230,74 @@ export function BookkeepingLedger({
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1.5 flex-nowrap">
-                          {entry.sourceType === 'manual' ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditModal(entry.rawRecord || (entry as any))}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-medium text-stone-700 bg-stone-100 hover:bg-[#008080] hover:text-white rounded-lg border border-stone-200 hover:border-[#008080] transition-colors cursor-pointer shadow-2xs"
-                                title="Edit Record in Firestore"
-                              >
-                                <Edit2 size={12} />
-                                <span>Edit</span>
-                              </button>
+                        <div className="relative inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            data-testid={`bookkeeping-row-menu-${entry.id}`}
+                            onClick={() => setOpenActionMenuKey(isRowMenuOpen ? null : rowKey)}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
+                            title="Row actions"
+                          >
+                            <MoreHorizontal size={16} />
+                          </button>
 
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRecord(entry)}
-                                disabled={isDeleting}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-medium text-rose-700 bg-rose-50 hover:bg-rose-600 hover:text-white rounded-lg border border-rose-200 hover:border-rose-600 transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
-                                title="Permanently Delete Record from Firestore"
-                              >
-                                <Trash2 size={12} />
-                                <span>{isDeleting ? 'Deleting...' : 'Delete'}</span>
-                              </button>
-                            </>
-                          ) : entry.sourceType === 'order' ? (
-                            <div className="flex items-center justify-end gap-1.5">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-medium text-teal-800 bg-teal-50 rounded-lg border border-teal-200/60" title="Synchronized live from studio orders">
-                                Orders Record
-                              </span>
-                              {onReopenOrder && (
-                                <button
-                                  type="button"
-                                  onClick={() => onReopenOrder(entry.id)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-mono font-medium text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 transition-colors cursor-pointer shadow-2xs"
-                                  title="Move this order back to active Orders queue to work on again"
-                                >
-                                  <RotateCcw size={12} />
-                                  <span>Work on Again</span>
-                                </button>
+                          {isRowMenuOpen && (
+                            <div className="absolute right-0 top-9 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-left text-xs">
+                              {entry.sourceType === 'manual' ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenActionMenuKey(null);
+                                      handleOpenEditModal(entry.rawRecord || (entry as any));
+                                    }}
+                                    className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Edit2 size={13} className="text-stone-500" />
+                                    <span>Edit record</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenActionMenuKey(null);
+                                      handleDeleteRecord(entry);
+                                    }}
+                                    disabled={isDeleting}
+                                    className="w-full px-3.5 py-2 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Trash2 size={13} className="text-rose-600" />
+                                    <span>{isDeleting ? 'Deleting...' : 'Delete record'}</span>
+                                  </button>
+                                </>
+                              ) : entry.sourceType === 'order' ? (
+                                <>
+                                  <div className="px-3.5 py-1.5 text-[10px] font-mono text-stone-400 uppercase tracking-wider">
+                                    Synced from Orders
+                                  </div>
+                                  {onReopenOrder && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenActionMenuKey(null);
+                                        onReopenOrder(entry.id);
+                                      }}
+                                      className="w-full px-3.5 py-2 text-left text-amber-900 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
+                                    >
+                                      <RotateCcw size={13} className="text-amber-700" />
+                                      <span>Work on Again</span>
+                                    </button>
+                                  )}
+                                </>
+                              ) : entry.sourceType === 'order_cogs' ? (
+                                <div className="px-3.5 py-2 text-[11px] font-mono text-stone-500">
+                                  Direct Order COGS (Auto)
+                                </div>
+                              ) : (
+                                <div className="px-3.5 py-2 text-[11px] font-mono text-stone-500">
+                                  Synced Inventory Stock
+                                </div>
                               )}
                             </div>
-                          ) : entry.sourceType === 'order_cogs' ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-medium text-indigo-800 bg-indigo-50 rounded-lg border border-indigo-200" title="Direct materials consumed from fulfilled order recipe">
-                              <Layers size={11} className="text-indigo-600" />
-                              Order COGS
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-medium text-stone-600 bg-stone-100 rounded-lg border border-stone-200" title="Synchronized from raw material inventory stock">
-                              Inventory Stock
-                            </span>
                           )}
                         </div>
                       </td>
@@ -1267,6 +1307,37 @@ export function BookkeepingLedger({
               )}
             </tbody>
           </table>
+
+          {/* 25-Row Pagination Controls */}
+          {filteredRecords.length > BOOKKEEPING_PAGE_SIZE && (
+            <div className="px-4 py-3 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500 bg-stone-50/40">
+              <span>
+                Showing {(safeBookkeepingPage - 1) * BOOKKEEPING_PAGE_SIZE + 1}&ndash;
+                {Math.min(safeBookkeepingPage * BOOKKEEPING_PAGE_SIZE, filteredRecords.length)} of {filteredRecords.length} records
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeBookkeepingPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                >
+                  Previous
+                </button>
+                <span className="font-mono text-stone-600 px-1">
+                  Page {safeBookkeepingPage} of {totalBookkeepingPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeBookkeepingPage >= totalBookkeepingPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalBookkeepingPages, p + 1))}
+                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

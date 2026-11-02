@@ -45,6 +45,7 @@ interface OrderPaymentSummaryProps {
   onOpenPrintInvoice?: (order: any) => void;
   onOpenEditOrder?: (order: any) => void;
   compact?: boolean;
+  hideActionButtons?: boolean;
 }
 
 export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
@@ -54,6 +55,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
   onOpenPrintInvoice,
   onOpenEditOrder,
   compact = false,
+  hideActionButtons = false,
 }) => {
   const isDonation =
     String(order?.status || '').toLowerCase().includes('donat') ||
@@ -346,7 +348,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       )}
 
       {/* Action Buttons: Edit order, Record payment, Send balance link & Print invoice */}
-      {(onOpenEditOrder || onOpenRecordPayment || onOpenBalanceLink || onOpenPrintInvoice) && (
+      {!hideActionButtons && (onOpenEditOrder || onOpenRecordPayment || onOpenBalanceLink || onOpenPrintInvoice) && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {onOpenEditOrder && (
             <button
