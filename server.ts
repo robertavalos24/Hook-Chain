@@ -4270,28 +4270,6 @@ async function findStudioOrderById(targetId: string): Promise<any | null> {
     }
   }
 
-  try {
-    const pubDb = await getAuthedClientFirestore();
-    if (pubDb) {
-      const directClientSnap = await getPublicDoc(publicDoc(pubDb, "orders", targetId));
-      if (directClientSnap.exists()) {
-        const rawOrder = { id: directClientSnap.id, ...(directClientSnap.data() as any) };
-        return applyOrderPaymentFields(rawOrder);
-      }
-      const allClientSnap = await getPublicDocs(publicCollection(pubDb, "orders"));
-      let matchedClient: any = null;
-      allClientSnap.forEach((d: any) => {
-        const data = d.data();
-        if (String(d.id) === String(targetId) || String(data?.orderId) === String(targetId)) {
-          matchedClient = { id: d.id, ...data };
-        }
-      });
-      if (matchedClient) {
-        return applyOrderPaymentFields(matchedClient);
-      }
-    }
-  } catch (_) {}
-
   const dbData = await getStoredDatabase();
   if (Array.isArray(dbData.orders)) {
     const found = dbData.orders.find((o: any) => String(o.id) === String(targetId) || String(o.orderId) === String(targetId));
@@ -4337,7 +4315,6 @@ async function syncStudioOrderLocalCache(updatedOrder: any): Promise<any> {
 async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
   const normalizedOrder = applyOrderPaymentFields(updatedOrder);
   const targetId = String(normalizedOrder.id || normalizedOrder.orderId);
-  let savedToFirestore = false;
   const db = getFirestoreInstance();
   if (db && targetId) {
     try {
@@ -4350,22 +4327,9 @@ async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
         }),
         { merge: true }
       );
-      savedToFirestore = true;
     } catch (err: any) {
       console.warn(`[Firestore] Order ${targetId} save notice:`, err.message);
     }
-  }
-  if (!savedToFirestore && targetId) {
-    try {
-      const pubDb = await getAuthedClientFirestore();
-      if (pubDb) {
-        const cleanPayload = { ...sanitizeForFirestore(normalizedOrder) };
-        delete cleanPayload.depositAmount;
-        delete cleanPayload.depositPaid;
-        delete cleanPayload.remainingBalance;
-        await setPublicDoc(publicDoc(pubDb, "orders", targetId), cleanPayload, { merge: true });
-      }
-    } catch (_) {}
   }
   return syncStudioOrderLocalCache(normalizedOrder);
 }
@@ -6202,42 +6166,6 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
         }
       }
     }
-
-    // Also delete from Firestore via authenticated client SDK fallback (if firebase-admin lacked IAM permissions)
-    try {
-      const pubDb = await getAuthedClientFirestore();
-      if (pubDb) {
-        const ordSnap = await getPublicDoc(publicDoc(pubDb, "orders", targetId)).catch(() => null);
-        if (ordSnap && ordSnap.exists()) {
-          const oData: any = ordSnap.data() || {};
-          if (oData.bookkeepingId) {
-            linkedBookkeepingId = String(oData.bookkeepingId);
-            deletedBookkeepingIdSet.add(linkedBookkeepingId);
-          }
-        }
-        await deletePublicDoc(publicDoc(pubDb, "orders", targetId)).catch(() => {});
-        const bkCols = ["bookkeeping", "Bookkeeping", "donations", "Donations", "expenses"];
-        for (const colName of bkCols) {
-          if (linkedBookkeepingId) {
-            await deletePublicDoc(publicDoc(pubDb, colName, linkedBookkeepingId)).catch(() => {});
-          }
-          await deletePublicDoc(publicDoc(pubDb, colName, targetId)).catch(() => {});
-          await deletePublicDoc(publicDoc(pubDb, colName, `order_sale_${targetId}`)).catch(() => {});
-          await deletePublicDoc(publicDoc(pubDb, colName, `order_cogs_${targetId}`)).catch(() => {});
-          try {
-            const bkSnap = await getPublicDocs(publicCollection(pubDb, colName));
-            for (const bkDoc of bkSnap.docs) {
-              const bkData = bkDoc.data() || {};
-              if (matchesOrderBookkeepingRecord(bkDoc.id, bkData)) {
-                deletedBookkeepingIdSet.add(bkDoc.id);
-                if (bkData.id) deletedBookkeepingIdSet.add(String(bkData.id));
-                await deletePublicDoc(publicDoc(pubDb, colName, bkDoc.id)).catch(() => {});
-              }
-            }
-          } catch (_) {}
-        }
-      }
-    } catch (_) {}
 
     // 3. Remove order and matching bookkeeping entries from stored local database
     if (Array.isArray(current.orders)) {

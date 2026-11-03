@@ -90,8 +90,8 @@ service cloud.firestore {
     }
 
     match /orders/{docId} {
-      allow create, read: if true;
-      allow update, delete: if isAdminUser();
+      allow create: if isAdminUser();
+      allow read, update, delete: if isAdminUser();
     }
 
     // Private studio collections (payments, quotes, customers, bookkeeping, donations, expenses, admin_sessions, backups, etc.)
