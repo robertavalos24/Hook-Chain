@@ -39,7 +39,8 @@ import {
   Calculator,
   FileText,
   MoreHorizontal,
-  Star
+  Star,
+  Menu
 } from 'lucide-react';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
@@ -95,9 +96,13 @@ import {
   roundCurrency,
   OrderPaymentEntry,
   OrderPaymentStatus,
+  SHIPPING_CARRIERS,
+  normalizeShippingCarrier,
+  isPickupOrder,
 } from '../lib/orderPayments';
 import {
   OrderPaymentSummary,
+  OrderTrackingAndPickupControl,
   RecordPaymentModal,
   SendBalanceLinkModal,
   EditOrderModal,
@@ -269,6 +274,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [materialToDelete, setMaterialToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isDeletingMaterial, setIsDeletingMaterial] = useState(false);
 
+  // Mobile Navigation Drawer State
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+
   // Orders Management Edit Modal State
   const [editingOrder, setEditingOrder] = useState<any | null>(null);
   const [isEditOrderModalOpen, setIsEditOrderModalOpen] = useState(false);
@@ -278,6 +286,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     deliveryMethod: 'shipping',
     shippingAddress: '',
     shippingFee: 0,
+    carrier: 'USPS',
     trackingNumber: '',
     customerName: '',
     customerEmail: '',
@@ -715,31 +724,66 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   };
 
-  // Confirmed Permanent Order Deletion (Firestore + Server + Inventory Restock)
+  // Confirmed Permanent Order Deletion (Firestore + Server + Matching Bookkeeping Entry — Never refunds Square or sends email)
   const handleConfirmDeleteOrder = async () => {
     if (!orderToDelete) return;
     const orderId = String(orderToDelete.id || orderToDelete.orderId);
+    const linkedBkId = orderToDelete.bookkeepingId ? String(orderToDelete.bookkeepingId) : '';
     setIsDeletingOrder(true);
     try {
-      // 1. Direct deleteDoc against Firestore single source of truth
-      try {
-        const orderDocRef = doc(db, 'orders', orderId);
-        await deleteDoc(orderDocRef);
-      } catch (fErr) {
-        console.warn('Firestore direct deleteDoc notice:', fErr);
-      }
-
-      // 2. Synchronize deletion with server state and stored database
-      await syncServerEntity('orders', orderId, null, 'delete');
+      // 1. Authenticated server DELETE /api/orders/:id (removes order + matching bookkeeping/tax entries via Admin SDK)
       await fetch(`/api/orders/${encodeURIComponent(orderId)}?restoreInventory=${restoreInventoryOnDelete ? 'true' : 'false'}`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ restoreInventory: restoreInventoryOnDelete })
       }).catch((sErr) => {
         console.warn('Server delete call notice:', sErr);
       });
 
-      // 3. Restore inventory if selected and associated item exists
+      // 2. Direct deleteDoc against Firestore order & matching bookkeeping collections
+      const candidateBkIds = Array.from(
+        new Set(
+          [
+            orderId,
+            linkedBkId,
+            `order_sale_${orderId}`,
+            `order_cogs_${orderId}`,
+            `cogs_${orderId}`,
+            ...bookkeepingRecords
+              .filter(
+                (r: any) =>
+                  String(r.id) === orderId ||
+                  String(r.orderId || '') === orderId ||
+                  (linkedBkId && String(r.id) === linkedBkId) ||
+                  String(r.description || '').includes(`Order #${orderId}`) ||
+                  String(r.notes || '').includes(`Order #${orderId}`)
+              )
+              .map((r) => String(r.id)),
+          ].filter(Boolean)
+        )
+      );
+
+      await Promise.allSettled([
+        deleteDoc(doc(db, 'orders', orderId)),
+        ...candidateBkIds.flatMap((bkId) => [
+          deleteDoc(doc(db, 'bookkeeping', bkId)),
+          deleteDoc(doc(db, 'Bookkeeping', bkId)),
+          deleteDoc(doc(db, 'donations', bkId)),
+          deleteDoc(doc(db, 'Donations', bkId)),
+          deleteDoc(doc(db, 'expenses', bkId)),
+          deleteDoc(doc(db, 'Expenses', bkId)),
+        ]),
+      ]);
+
+      // 3. Record deleted bookkeeping IDs locally so derived rows in BookkeepingLedger are suppressed immediately
+      try {
+        const rawDeleted = localStorage.getItem('hc_deleted_bookkeeping_ids');
+        const existingSet = new Set<string>(rawDeleted ? JSON.parse(rawDeleted) : []);
+        candidateBkIds.forEach((id) => existingSet.add(id));
+        localStorage.setItem('hc_deleted_bookkeeping_ids', JSON.stringify(Array.from(existingSet)));
+      } catch (_) {}
+
+      // 4. Restore inventory if selected and associated item exists
       if (restoreInventoryOnDelete && (orderToDelete.bagId || orderToDelete.materialId)) {
         const targetMaterialId = orderToDelete.bagId || orderToDelete.materialId;
         setMaterials(prev => prev.map(m => {
@@ -751,9 +795,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         }));
       }
 
-      // 4. Update client state immediately
+      // 5. Update client state immediately (both orders and bookkeepingRecords)
       setOrders(prev => prev.filter(o => String(o.id) !== orderId && String(o.orderId) !== orderId));
-      showToast(`Order #${orderId} permanently removed.`);
+      setBookkeepingRecords(prev =>
+        prev.filter(
+          (r: any) =>
+            !candidateBkIds.includes(String(r.id)) &&
+            String(r.orderId || '') !== orderId
+        )
+      );
+      showToast(`Order #${orderId} and its bookkeeping entry permanently deleted.`);
       setOrderToDelete(null);
     } catch (err: any) {
       console.error('Error deleting order:', err);
@@ -772,6 +823,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       deliveryMethod: normalized.deliveryMethod || 'shipping',
       shippingAddress: normalized.shippingAddress || '',
       shippingFee: Number(normalized.shippingFee || 0),
+      carrier: normalizeShippingCarrier(normalized.carrier) || 'USPS',
       trackingNumber: normalized.trackingNumber || '',
       customerName: normalized.customerName || '',
       customerEmail: normalized.customerEmail || normalized.customerContact || '',
@@ -803,13 +855,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           ? 'deposit_paid'
           : 'unpaid';
 
+      const isPickup = isPickupOrder({ deliveryMethod: editOrderForm.deliveryMethod });
+      const trimmedTracking = isPickup ? '' : editOrderForm.trackingNumber.trim();
+      const normalizedCarrier = isPickup
+        ? ''
+        : normalizeShippingCarrier(editOrderForm.carrier) || (trimmedTracking ? 'USPS' : '');
+      const effectiveStatus =
+        !isPickup && trimmedTracking && editOrderForm.status !== 'Shipped'
+          ? 'Shipped'
+          : editOrderForm.status;
+
       const updates = applyOrderPaymentFields({
         ...latestOrder,
-        status: editOrderForm.status,
+        status: effectiveStatus,
         deliveryMethod: editOrderForm.deliveryMethod,
         shippingAddress: editOrderForm.shippingAddress.trim(),
         shippingFee: Number(editOrderForm.shippingFee) || 0,
-        trackingNumber: editOrderForm.trackingNumber.trim(),
+        carrier: normalizedCarrier,
+        trackingNumber: trimmedTracking,
         customerName: editOrderForm.customerName.trim(),
         customerEmail: editOrderForm.customerEmail.trim(),
         customerContact: editOrderForm.customerEmail.trim(),
@@ -834,8 +897,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       try {
         const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
           method: 'PUT',
-          headers: getAdminAuthHeaders(),
-          body: JSON.stringify(updates)
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            ...updates,
+            saveTracking: Boolean(!isPickup && trimmedTracking),
+          })
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data?.order) {
@@ -2246,7 +2312,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // VIEW: AUTHENTICATED ATELIER WORKSPACE
   // ==========================================
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#008080] selection:text-white">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#008080] selection:text-white overflow-x-hidden">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-5 right-5 z-[99999] bg-[#1C1917] text-white text-xs px-4 py-3 rounded-xl shadow-2xl border border-white/10 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
@@ -2255,10 +2321,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         </div>
       )}
 
-      {/* Studio Sidebar Navigation (Sticky on Desktop) */}
-      <aside className="w-full md:w-64 bg-white border-r border-[#1C1917]/10 flex flex-col shrink-0 md:sticky md:top-0 md:h-screen md:overflow-hidden z-20">
-        {/* Brand Banner */}
-        <div className="p-6 border-b border-[#1C1917]/10 flex items-center justify-between shrink-0">
+      {/* Studio Sidebar Navigation (Compact Menu on Mobile, Sticky Sidebar on Desktop) */}
+      <aside className="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-[#1C1917]/10 flex flex-col shrink-0 md:sticky md:top-0 md:h-screen md:overflow-hidden z-30">
+        {/* Brand Banner + Mobile Compact Menu Toggle */}
+        <div className="px-4 py-3.5 md:p-6 border-b border-[#1C1917]/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <img src="/icon.svg" alt="Hook & Chain Monogram" className="w-8 h-8 rounded-full border border-[#1C1917]/10 object-cover" />
             <div>
@@ -2268,21 +2334,40 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </p>
             </div>
           </div>
-          <button
-            onClick={fetchStudioState}
-            title="Refresh Studio Database"
-            className="p-1.5 text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors"
-          >
-            <RefreshCw size={14} className={isLoading ? 'animate-spin text-[#008080]' : ''} />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={fetchStudioState}
+              title="Refresh Studio Database"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+            >
+              <RefreshCw size={15} className={isLoading ? 'animate-spin text-[#008080]' : ''} />
+            </button>
+            <button
+              type="button"
+              data-testid="mobile-admin-menu-toggle"
+              onClick={() => setIsMobileNavOpen((prev) => !prev)}
+              aria-expanded={isMobileNavOpen}
+              aria-label="Toggle admin navigation menu"
+              className="md:hidden min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 bg-[#FAF8F5] text-[#1C1917] text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              {isMobileNavOpen ? <X size={16} /> : <Menu size={16} />}
+              <span>Menu</span>
+            </button>
+          </div>
         </div>
 
         {/* Navigation Tabs */}
-        <nav className="p-4 space-y-5 flex-1 overflow-y-auto">
+        <nav
+          data-testid="admin-sidebar-nav"
+          className={`${isMobileNavOpen ? 'flex' : 'hidden'} md:flex flex-col p-4 space-y-5 flex-1 overflow-y-auto`}
+        >
           <div>
             <button
-              onClick={() => setActiveTab('dashboard')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('dashboard');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'dashboard'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2301,8 +2386,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               Orders
             </div>
             <button
-              onClick={() => setActiveTab('orders')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('orders');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'orders'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2315,8 +2403,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </button>
 
             <button
-              onClick={() => setActiveTab('kanban')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('kanban');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'kanban'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2329,9 +2420,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </button>
 
             <button
-              onClick={() => setActiveTab('quotes')}
+              onClick={() => {
+                setActiveTab('quotes');
+                setIsMobileNavOpen(false);
+              }}
               data-testid="sidebar-quotes-tab"
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'quotes'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2350,8 +2444,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               Inventory
             </div>
             <button
-              onClick={() => setActiveTab('ready-made')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('ready-made');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'ready-made'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2364,8 +2461,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </button>
 
             <button
-              onClick={() => setActiveTab('materials')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('materials');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'materials'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2378,8 +2478,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </button>
 
             <button
-              onClick={() => setActiveTab('recipes')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('recipes');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'recipes'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2398,8 +2501,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               Sales
             </div>
             <button
-              onClick={() => setActiveTab('pos')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('pos');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'pos'
                   ? 'bg-[#008080] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-emerald-50 hover:text-emerald-900'
@@ -2415,8 +2521,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </button>
 
             <button
-              onClick={() => setActiveTab('markets')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('markets');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'markets'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2429,9 +2538,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </button>
 
             <button
-              onClick={() => setActiveTab('reviews')}
+              onClick={() => {
+                setActiveTab('reviews');
+                setIsMobileNavOpen(false);
+              }}
               data-testid="sidebar-reviews-tab"
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'reviews'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2451,8 +2563,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </div>
             <button
               data-testid="nav-money-dashboard"
-              onClick={() => setActiveTab('money')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('money');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'money'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2465,8 +2580,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </button>
 
             <button
-              onClick={() => setActiveTab('bookkeeping')}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('bookkeeping');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'bookkeeping'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2482,8 +2600,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           {/* Studio Parameters at the bottom */}
           <div className="pt-2 border-t border-stone-100">
             <button
-              onClick={() => setActiveTab('settings')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+              onClick={() => {
+                setActiveTab('settings');
+                setIsMobileNavOpen(false);
+              }}
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -2498,17 +2619,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         </nav>
 
         {/* Footer Actions */}
-        <div className="p-4 border-t border-[#1C1917]/10 space-y-2">
+        <div className={`${isMobileNavOpen ? 'block' : 'hidden'} md:block p-4 border-t border-[#1C1917]/10 space-y-2`}>
           <Link
             to="/home"
-            className="w-full flex items-center justify-center gap-2 py-2.5 border border-[#1C1917]/20 rounded-xl text-xs font-medium hover:border-[#1C1917] transition-colors"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2.5 border border-[#1C1917]/20 rounded-xl text-xs font-medium hover:border-[#1C1917] transition-colors"
           >
             <ArrowLeft size={14} />
             <span>Public Storefront</span>
           </Link>
           <button
             onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 py-2 text-stone-400 hover:text-rose-600 text-xs transition-colors"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2 text-stone-400 hover:text-rose-600 text-xs transition-colors"
           >
             <LogOut size={14} />
             <span>Lock Studio</span>
@@ -2517,14 +2638,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       </aside>
 
       {/* Main Content Workspace */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <main className="flex-1 flex flex-col min-w-0 overflow-x-hidden overflow-y-auto">
         {/* Top Header Bar */}
-        <header className="bg-white border-b border-[#1C1917]/10 px-6 py-4 flex items-center justify-between sticky top-0 z-30">
-          <div>
-            <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#1C1917]/40">
+        <header className="bg-white border-b border-[#1C1917]/10 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-20">
+          <div className="min-w-0">
+            <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#1C1917]/40 block truncate">
               Slow Fashion Atelier &bull; Dallas 75219
             </span>
-            <h2 className="text-xl font-serif font-bold text-[#1C1917] capitalize">
+            <h2 className="text-lg sm:text-xl font-serif font-bold text-[#1C1917] capitalize truncate">
               {activeTab === 'dashboard' && 'Studio Overview'}
               {activeTab === 'money' && 'Money Dashboard & Payments Ledger'}
               {activeTab === 'orders' && 'Orders Management & Stages'}
@@ -2550,13 +2671,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono text-stone-500 bg-stone-100 border border-stone-200" title="Server sync active. Real-time Firestore stream inactive.">
                 <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
-                Live updates off, reload to refresh
+                Live updates off
               </span>
             )}
 
             <button
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200 hover:border-rose-200 transition-colors cursor-pointer"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200 hover:border-rose-200 transition-colors cursor-pointer"
               title="Lock Admin Workspace"
             >
               <LogOut size={12} />
@@ -2674,6 +2795,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 );
                 if (found) setEditOrderModalTarget(found);
               }}
+              onDeleteOrder={(ord) => setOrderToDelete(ord)}
               onOrderPaymentUpdated={(updated) => {
                 if (updated && updated.id) {
                   const normalizedUpdated = applyOrderPaymentFields(updated);
@@ -2768,28 +2890,28 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     onClick={handleOpenManualOrderModal}
-                    className="px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                    className="min-h-[44px] px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
                   >
                     <Plus size={14} />
                     <span>+ New Manual Order / Price Builder</span>
                   </button>
                   <button
                     onClick={() => setActiveTab('quotes')}
-                    className="px-4 py-2 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] border border-stone-300 rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[44px] px-4 py-2 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] border border-stone-300 rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Calculator size={14} className="text-[#0D5C63]" />
                     <span>Open Quote Tool</span>
                   </button>
                   <button
                     onClick={() => setActiveTab('kanban')}
-                    className="px-4 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
+                    className="min-h-[44px] px-4 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
                   >
                     <Kanban size={14} />
                     <span>Open Kanban Board &rarr;</span>
                   </button>
                   <button
                     onClick={fetchStudioState}
-                    className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-mono font-medium flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+                    className="min-h-[44px] px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-mono font-medium flex items-center gap-2 self-start sm:self-auto cursor-pointer"
                   >
                     <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
                     <span>Refresh Queue</span>
@@ -2803,7 +2925,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       onClick={() => setOrdersFilter('all')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                         ordersFilter === 'all'
                           ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                           : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -2813,7 +2935,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     </button>
                     <button
                       onClick={() => setOrdersFilter('active')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                         ordersFilter === 'active'
                           ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                           : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -2825,7 +2947,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="button"
                       data-testid="owed-filter-btn"
                       onClick={() => setOrdersFilter('owed')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                      className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                         ordersFilter === 'owed'
                           ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
                           : 'bg-rose-50 text-rose-900 hover:bg-rose-100 border border-rose-200'
@@ -2845,7 +2967,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     </button>
                     <button
                       onClick={() => setOrdersFilter('completed')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                         ordersFilter === 'completed'
                           ? 'bg-emerald-800 text-white shadow-xs font-semibold'
                           : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
@@ -2855,7 +2977,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     </button>
                     <button
                       onClick={() => setOrdersFilter('delayed')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                         ordersFilter === 'delayed'
                           ? 'bg-amber-800 text-white shadow-xs font-semibold'
                           : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
@@ -2865,7 +2987,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     </button>
                     <button
                       onClick={() => setOrdersFilter('donations')}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
                         ordersFilter === 'donations'
                           ? 'bg-amber-900 text-white shadow-xs font-semibold'
                           : 'bg-amber-50/90 text-amber-900 hover:bg-amber-100 border border-amber-300'
@@ -2885,7 +3007,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         type="button"
                         data-testid="orders-clear-filters-btn"
                         onClick={clearOrderFilters}
-                        className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 font-sans font-medium transition-colors cursor-pointer"
+                        className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 font-sans font-medium transition-colors cursor-pointer"
                       >
                         Clear filters
                       </button>
@@ -2903,13 +3025,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={ordersSearch}
                       onChange={(e) => setOrdersSearch(e.target.value)}
                       placeholder="Search customer name, email, order ID, bag name..."
-                      className="w-full pl-8 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                      className="w-full min-h-[44px] pl-8 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
                     />
                     {ordersSearch && (
                       <button
                         type="button"
                         onClick={() => setOrdersSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-700 cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-700 cursor-pointer p-1"
                       >
                         ✕
                       </button>
@@ -2921,7 +3043,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       data-testid="orders-status-filter-select"
                       value={ordersStatusFilter}
                       onChange={(e) => setOrdersStatusFilter(e.target.value)}
-                      className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080] cursor-pointer"
+                      className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080] cursor-pointer"
                     >
                       <option value="all">All Statuses</option>
                       <option value="Placed">Placed</option>
@@ -2929,6 +3051,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <option value="Delayed">Delayed / Hold</option>
                       <option value="Shipped">Shipped</option>
                       <option value="Pickup">Ready for Pickup</option>
+                      <option value="Picked Up">Picked Up</option>
                       <option value="Completed">Completed &amp; Paid</option>
                       <option value="Donated">Donated (Charity)</option>
                       <option value="Custom">Custom Orders Only</option>
@@ -2942,7 +3065,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       data-testid="orders-date-from-input"
                       value={ordersDateFrom}
                       onChange={(e) => setOrdersDateFrom(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+                      className="w-full min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
                     />
                   </div>
 
@@ -2953,7 +3076,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       data-testid="orders-date-to-input"
                       value={ordersDateTo}
                       onChange={(e) => setOrdersDateTo(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+                      className="w-full min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
                     />
                   </div>
                 </div>
@@ -3116,279 +3239,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         <Mail size={13} className="text-[#008080]" />
                                         <span>Resend confirmation</span>
                                       </button>
-                                    </div>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="overflow-x-auto rounded-2xl border border-stone-200/70 bg-white">
-                  <table className="w-full min-w-[960px] text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-stone-200/70 text-[11px] font-mono uppercase tracking-wider text-stone-500 font-semibold bg-stone-50/40">
-                        <th className="py-3 px-4 w-[110px] whitespace-nowrap">Order / Date</th>
-                        <th className="py-3 px-4 min-w-[170px] max-w-[210px]">Customer</th>
-                        <th className="py-3 px-4 min-w-[160px] max-w-[200px]">Model &amp; Palette</th>
-                        <th className="py-3 px-4 w-[100px] whitespace-nowrap">Total</th>
-                        <th className="py-3 px-4 w-[120px] whitespace-nowrap">Delivery</th>
-                        <th className="py-3 px-4 w-[150px] whitespace-nowrap">Current Status</th>
-                        <th className="py-3 px-4 w-[90px] text-right whitespace-nowrap">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100 text-xs">
-                      {filteredOrders.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="py-8 text-center text-stone-500 font-serif">
-                            No orders matching &quot;{ordersFilter}&quot; filter criteria.
-                          </td>
-                        </tr>
-                      ) : (
-                        paginatedOrders.map((o) => {
-                          const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
-                          const baseModel = resolveOrderModel(o);
-                          const paletteColor = resolveOrderColor(o);
-                          const orderDate = formatOrderDate(o);
-                          const isRowMenuOpen = openOrderMenuId === String(o.id);
-
-                          return (
-                            <tr key={o.id} className="hover:bg-stone-50/80 transition-colors">
-                              <td className="py-3.5 px-4 whitespace-nowrap">
-                                <div className="font-mono font-bold text-sm text-stone-900 tracking-tight" title={`ID: ${o.id || o.orderId}`}>
-                                  #{seqNumber}
-                                </div>
-                                <div className="text-[11px] text-stone-500 font-sans font-normal mt-0.5">
-                                  {orderDate}
-                                </div>
-                              </td>
-                              <td className="py-3.5 px-4 min-w-[170px] max-w-[210px] break-words">
-                                <div className="font-medium text-stone-900 break-words">{o.customerName || 'Anonymous Collector'}</div>
-                                <div className="text-xs text-stone-500 font-mono truncate max-w-[190px]" title={o.customerEmail || o.customerContact || ''}>
-                                  {o.customerEmail || o.customerContact || 'No contact email'}
-                                </div>
-                              </td>
-                              <td className="py-3.5 px-4 min-w-[160px] max-w-[200px] break-words">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-semibold text-stone-900 break-words">{baseModel}</span>
-                                  {(o.orderType === 'Custom' || o.isCustomOrder || o.category === 'Custom' || o.source === 'quote_conversion') && (
-                                    <span className="px-1.5 py-0.5 rounded bg-teal-50 text-[#0D5C63] border border-teal-200 text-[10px] font-mono font-bold uppercase">
-                                      Custom
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] text-[#008080] font-medium font-sans mt-0.5 break-words">
-                                  {paletteColor}
-                                  {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
-                                  {o.handleStyle ? ` • ${o.handleStyle}` : ''}
-                                </div>
-                                {(o.estimatedShipTime || o.estimatedTimeline) && (
-                                  <div className="text-[10px] font-mono text-stone-500 mt-0.5">
-                                    Est. ship: {o.estimatedShipTime || o.estimatedTimeline}
-                                  </div>
-                                )}
-                              </td>
-                              {/* Order Total / Deposit & Balance Summary / Donation FMV */}
-                              <td className="py-3.5 px-4 font-mono text-stone-900">
-                                {(() => {
-                                  const isOrderDonation =
-                                    String(o.status || '').toLowerCase().includes('donat') ||
-                                    String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
-                                    String(o.notes || '').toLowerCase().includes('donation') ||
-                                    String(o.notes || '').toLowerCase().includes('tax write-off') ||
-                                    String(o.customerName || '').toLowerCase().includes('(donation)');
-
-                                  const fmvMatch = String(o.notes || '').match(/fmv:\s*\$?([0-9.]+)/i);
-                                  const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
-                                  const donationFmv = Number(o.retailValue) || parsedFmv || 80;
-
-                                  if (isOrderDonation) {
-                                    return (
-                                      <div>
-                                        <span className="text-stone-400 text-xs">$0.00</span>
-                                        <span className="block text-[10px] font-mono font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5" title="Charitable Tax Deduction Fair Market Value">
-                                          ${donationFmv.toFixed(2)} FMV
-                                        </span>
-                                      </div>
-                                    );
-                                  }
-                                  const paymentNorm = normalizeOrderPayments(o);
-                                  return (
-                                    <div className="min-w-[200px]">
-                                      <div className="font-bold text-stone-900">
-                                        ${paymentNorm.total.toFixed(2)}
-                                      </div>
-                                      <OrderPaymentSummary
-                                        order={o}
-                                        compact
-                                        hideActionButtons
-                                        onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
-                                        onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
-                                        onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
-                                        onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
-                                      />
-                                    </div>
-                                  );
-                                })()}
-                              </td>
-                              <td className="py-3.5 px-4 whitespace-nowrap">
-                                <span className="inline-flex items-center gap-1 font-mono text-[11px] capitalize text-stone-600">
-                                  {o.deliveryMethod === 'shipping' ? <Truck size={12} /> : <Clock size={12} />}
-                                  {o.deliveryMethod || 'Studio Pickup'}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 whitespace-nowrap">
-                                {(() => {
-                                  const isOrderDonation =
-                                    String(o.status || '').toLowerCase().includes('donat') ||
-                                    String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
-                                    String(o.notes || '').toLowerCase().includes('donation') ||
-                                    String(o.notes || '').toLowerCase().includes('tax write-off') ||
-                                    String(o.customerName || '').toLowerCase().includes('(donation)');
-
-                                  if (isOrderDonation) {
-                                    return (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300">
-                                        <Gift size={11} className="text-amber-700" />
-                                        <span>Donated (Charity)</span>
-                                      </span>
-                                    );
-                                  }
-
-                                  return (
-                                    <select
-                                      value={o.status || 'Placed'}
-                                      onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                      className={`px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080] cursor-pointer ${
-                                        o.status === 'Completed' || o.status === 'Paid & Complete'
-                                          ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
-                                          : 'bg-stone-100 text-stone-800 border-stone-200'
-                                      }`}
-                                    >
-                                      <option value="Placed">Placed</option>
-                                      <option value="Crocheting">Crocheting</option>
-                                      <option value="Delayed">Delayed / Hold</option>
-                                      <option value="Shipped">Shipped</option>
-                                      <option value="Pickup">Ready for Pickup</option>
-                                      <option value="Completed">Completed &amp; Paid</option>
-                                      <option value="Donated">Donated (Charity)</option>
-                                    </select>
-                                  );
-                                })()}
-                              </td>
-                              <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                <div className="relative inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
-                                  <button
-                                    type="button"
-                                    data-testid={`order-row-menu-btn-${o.id}`}
-                                    onClick={() => setOpenOrderMenuId(isRowMenuOpen ? null : String(o.id))}
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
-                                    title="Order actions"
-                                  >
-                                    <MoreHorizontal size={16} />
-                                  </button>
-
-                                  {isRowMenuOpen && (
-                                    <div className="absolute right-0 top-9 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-left text-xs">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setEditOrderModalTarget(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Edit3 size={13} className="text-stone-500" />
-                                        <span>Edit order</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setRecordPaymentOrder(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <DollarSign size={13} className="text-[#008080]" />
-                                        <span>Record payment</span>
-                                      </button>
-                                      {normalizeOrderPayments(o).balanceDue > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenOrderMenuId(null);
-                                            setBalanceLinkOrder(o);
-                                          }}
-                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <Link2 size={13} className="text-[#008080]" />
-                                          <span>Send balance link</span>
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setPrintInvoiceOrder(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Printer size={13} className="text-stone-500" />
-                                        <span>Print invoice</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          handleOpenEditOrderModal(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <FileText size={13} className="text-stone-500" />
-                                        <span>Order details</span>
-                                      </button>
-                                      {(o.status === 'Completed' || o.status === 'Paid & Complete') && !o.archivedToBookkeeping && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenOrderMenuId(null);
-                                            handleMoveOrderToBookkeeping(o.id);
-                                          }}
-                                          className="w-full px-3.5 py-2 text-left text-emerald-800 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <Receipt size={13} className="text-emerald-600" />
-                                          <span>Move to Ledger</span>
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        data-testid={`order-row-resend-confirmation-btn-${o.id}`}
-                                        onClick={() => {
-                                          setOpenOrderMenuId(null);
-                                          setResendConfirmationOrder(o);
-                                        }}
-                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <Mail size={13} className="text-[#008080]" />
-                                        <span>Resend confirmation</span>
-                                      </button>
-                                      {o.customerEmail && (
-                                        <a
-                                          href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
-                                          onClick={() => setOpenOrderMenuId(null)}
-                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <Mail size={13} className="text-stone-500" />
-                                          <span>Email customer</span>
-                                        </a>
-                                      )}
                                       <div className="my-1 border-t border-stone-100" />
                                       <button
                                         type="button"
+                                        data-testid={`owed-row-delete-order-btn-${o.id}`}
                                         onClick={() => {
                                           setOpenOrderMenuId(null);
                                           setOrderToDelete(o);
@@ -3409,11 +3263,468 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     </tbody>
                   </table>
                 </div>
+              ) : (
+                <>
+                  {/* Mobile Stacked Order Cards (< md) */}
+                  <div
+                    data-testid="mobile-orders-card-list"
+                    className="md:hidden space-y-3"
+                  >
+                    {filteredOrders.length === 0 ? (
+                      <div className="p-6 text-center text-stone-500 font-serif bg-stone-50/60 rounded-2xl border border-stone-200">
+                        No orders matching &quot;{ordersFilter}&quot; filter criteria.
+                      </div>
+                    ) : (
+                      paginatedOrders.map((o) => {
+                        const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
+                        const baseModel = resolveOrderModel(o);
+                        const paletteColor = resolveOrderColor(o);
+                        const orderDate = formatOrderDate(o);
+                        const paymentNorm = normalizeOrderPayments(o);
+                        const isOrderDonation =
+                          String(o.status || '').toLowerCase().includes('donat') ||
+                          String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
+                          String(o.notes || '').toLowerCase().includes('donation') ||
+                          String(o.notes || '').toLowerCase().includes('tax write-off') ||
+                          String(o.customerName || '').toLowerCase().includes('(donation)');
+
+                        return (
+                          <div
+                            key={o.id}
+                            data-testid={`mobile-order-card-${o.id}`}
+                            className="p-4 rounded-2xl border border-stone-200 bg-[#FAF8F5]/70 space-y-3 shadow-2xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono font-bold text-sm text-stone-900">
+                                    #{seqNumber}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-stone-500">
+                                    {orderDate}
+                                  </span>
+                                  {(o.orderType === 'Custom' || o.isCustomOrder || o.category === 'Custom' || o.source === 'quote_conversion') && (
+                                    <span className="px-1.5 py-0.5 rounded bg-teal-50 text-[#0D5C63] border border-teal-200 text-[10px] font-mono font-bold uppercase">
+                                      Custom
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="font-semibold text-sm text-stone-900 mt-0.5">
+                                  {o.customerName || 'Anonymous Collector'}
+                                </div>
+                                <div className="text-xs text-stone-500 font-mono break-all">
+                                  {o.customerEmail || o.customerContact || 'No contact email'}
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span className="font-mono font-bold text-sm text-stone-900 block">
+                                  ${paymentNorm.total.toFixed(2)}
+                                </span>
+                                <span className="inline-flex items-center gap-1 font-mono text-[10px] capitalize text-stone-600 mt-0.5">
+                                  {isPickupOrder(o) ? <Clock size={11} /> : <Truck size={11} />}
+                                  {isPickupOrder(o) ? 'Studio Pickup' : 'Shipping'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="p-2.5 rounded-xl bg-white border border-stone-200/80 text-xs">
+                              <div className="font-semibold text-stone-900">{baseModel}</div>
+                              <div className="text-[11px] text-[#008080] font-medium mt-0.5">
+                                {paletteColor}
+                                {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
+                                {o.handleStyle ? ` • ${o.handleStyle}` : ''}
+                              </div>
+                            </div>
+
+                            {!isOrderDonation && (
+                              <OrderPaymentSummary
+                                order={o}
+                                onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                                onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                                onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                                onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
+                                onOrderUpdated={(updatedOrd) => {
+                                  if (updatedOrd && updatedOrd.id) {
+                                    const norm = applyOrderPaymentFields(updatedOrd);
+                                    setOrders((prev) =>
+                                      prev.map((item) =>
+                                        String(item.id || item.orderId) === String(norm.id)
+                                          ? applyOrderPaymentFields({ ...item, ...norm })
+                                          : item
+                                      )
+                                    );
+                                    showToast(`✅ Order #${String(norm.id).slice(-6)} updated (${norm.status || 'Saved'}).`);
+                                  }
+                                }}
+                              />
+                            )}
+
+                            <div className="grid grid-cols-1 gap-2 pt-1">
+                              {!isOrderDonation && (
+                                <select
+                                  aria-label={`Order status for ${o.id}`}
+                                  value={o.status || 'Placed'}
+                                  onChange={(e) => updateOrderStatus(o.id, e.target.value)}
+                                  className="w-full min-h-[44px] px-3 py-2 border border-stone-200 rounded-xl text-xs font-medium bg-white text-stone-800 focus:outline-none focus:border-[#008080]"
+                                >
+                                  <option value="Placed">Placed</option>
+                                  <option value="Crocheting">Crocheting</option>
+                                  <option value="Delayed">Delayed / Hold</option>
+                                  <option value="Shipped">Shipped</option>
+                                  <option value="Pickup">Ready for Pickup</option>
+                                  <option value="Picked Up">Picked Up</option>
+                                  <option value="Completed">Completed &amp; Paid</option>
+                                  <option value="Donated">Donated (Charity)</option>
+                                </select>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditOrderModal(o)}
+                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-800 text-xs font-mono font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <FileText size={13} />
+                                  <span>Details</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setResendConfirmationOrder(o)}
+                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-[#008080] text-xs font-mono font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <Mail size={13} />
+                                  <span>Resend Email</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`mobile-delete-order-btn-${o.id}`}
+                                  onClick={() => setOrderToDelete(o)}
+                                  className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-mono font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Delete order</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Desktop Table (>= md) */}
+                  <div className="hidden md:block overflow-x-auto rounded-2xl border border-stone-200/70 bg-white">
+                    <table className="w-full min-w-[960px] text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-stone-200/70 text-[11px] font-mono uppercase tracking-wider text-stone-500 font-semibold bg-stone-50/40">
+                          <th className="py-3 px-4 w-[110px] whitespace-nowrap">Order / Date</th>
+                          <th className="py-3 px-4 min-w-[170px] max-w-[210px]">Customer</th>
+                          <th className="py-3 px-4 min-w-[160px] max-w-[200px]">Model &amp; Palette</th>
+                          <th className="py-3 px-4 w-[100px] whitespace-nowrap">Total</th>
+                          <th className="py-3 px-4 w-[120px] whitespace-nowrap">Delivery</th>
+                          <th className="py-3 px-4 w-[150px] whitespace-nowrap">Current Status</th>
+                          <th className="py-3 px-4 w-[90px] text-right whitespace-nowrap">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 text-xs">
+                        {filteredOrders.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-8 text-center text-stone-500 font-serif">
+                              No orders matching &quot;{ordersFilter}&quot; filter criteria.
+                            </td>
+                          </tr>
+                        ) : (
+                          paginatedOrders.map((o) => {
+                            const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
+                            const baseModel = resolveOrderModel(o);
+                            const paletteColor = resolveOrderColor(o);
+                            const orderDate = formatOrderDate(o);
+                            const isRowMenuOpen = openOrderMenuId === String(o.id);
+
+                            return (
+                              <tr key={o.id} className="hover:bg-stone-50/80 transition-colors">
+                                <td className="py-3.5 px-4 whitespace-nowrap">
+                                  <div className="font-mono font-bold text-sm text-stone-900 tracking-tight" title={`ID: ${o.id || o.orderId}`}>
+                                    #{seqNumber}
+                                  </div>
+                                  <div className="text-[11px] text-stone-500 font-sans font-normal mt-0.5">
+                                    {orderDate}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 min-w-[170px] max-w-[210px] break-words">
+                                  <div className="font-medium text-stone-900 break-words">{o.customerName || 'Anonymous Collector'}</div>
+                                  <div className="text-xs text-stone-500 font-mono truncate max-w-[190px]" title={o.customerEmail || o.customerContact || ''}>
+                                    {o.customerEmail || o.customerContact || 'No contact email'}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 min-w-[160px] max-w-[200px] break-words">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-stone-900 break-words">{baseModel}</span>
+                                    {(o.orderType === 'Custom' || o.isCustomOrder || o.category === 'Custom' || o.source === 'quote_conversion') && (
+                                      <span className="px-1.5 py-0.5 rounded bg-teal-50 text-[#0D5C63] border border-teal-200 text-[10px] font-mono font-bold uppercase">
+                                        Custom
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-[#008080] font-medium font-sans mt-0.5 break-words">
+                                    {paletteColor}
+                                    {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
+                                    {o.handleStyle ? ` • ${o.handleStyle}` : ''}
+                                  </div>
+                                  {(o.estimatedShipTime || o.estimatedTimeline) && (
+                                    <div className="text-[10px] font-mono text-stone-500 mt-0.5">
+                                      Est. ship: {o.estimatedShipTime || o.estimatedTimeline}
+                                    </div>
+                                  )}
+                                </td>
+                                {/* Order Total / Deposit & Balance Summary / Donation FMV */}
+                                <td className="py-3.5 px-4 font-mono text-stone-900">
+                                  {(() => {
+                                    const isOrderDonation =
+                                      String(o.status || '').toLowerCase().includes('donat') ||
+                                      String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
+                                      String(o.notes || '').toLowerCase().includes('donation') ||
+                                      String(o.notes || '').toLowerCase().includes('tax write-off') ||
+                                      String(o.customerName || '').toLowerCase().includes('(donation)');
+
+                                    const fmvMatch = String(o.notes || '').match(/fmv:\s*\$?([0-9.]+)/i);
+                                    const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
+                                    const donationFmv = Number(o.retailValue) || parsedFmv || 80;
+
+                                    if (isOrderDonation) {
+                                      return (
+                                        <div>
+                                          <span className="text-stone-400 text-xs">$0.00</span>
+                                          <span className="block text-[10px] font-mono font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5" title="Charitable Tax Deduction Fair Market Value">
+                                            ${donationFmv.toFixed(2)} FMV
+                                          </span>
+                                        </div>
+                                      );
+                                    }
+                                    const paymentNorm = normalizeOrderPayments(o);
+                                    return (
+                                      <div className="min-w-[230px]">
+                                        <div className="font-bold text-stone-900">
+                                          ${paymentNorm.total.toFixed(2)}
+                                        </div>
+                                        <OrderPaymentSummary
+                                          order={o}
+                                          compact
+                                          hideActionButtons
+                                          onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                                          onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
+                                          onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                                          onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
+                                          onOrderUpdated={(updatedOrd) => {
+                                            if (updatedOrd && updatedOrd.id) {
+                                              const norm = applyOrderPaymentFields(updatedOrd);
+                                              setOrders((prev) =>
+                                                prev.map((item) =>
+                                                  String(item.id || item.orderId) === String(norm.id)
+                                                    ? applyOrderPaymentFields({ ...item, ...norm })
+                                                    : item
+                                                )
+                                              );
+                                              showToast(`✅ Order #${String(norm.id).slice(-6)} updated (${norm.status || 'Saved'}).`);
+                                            }
+                                          }}
+                                        />
+                                      </div>
+                                    );
+                                  })()}
+                                </td>
+                                <td className="py-3.5 px-4 whitespace-nowrap">
+                                  <span className="inline-flex items-center gap-1 font-mono text-[11px] capitalize text-stone-600">
+                                    {isPickupOrder(o) ? <Clock size={12} /> : <Truck size={12} />}
+                                    {o.deliveryMethod || 'Studio Pickup'}
+                                  </span>
+                                </td>
+                                <td className="py-3.5 px-4 whitespace-nowrap">
+                                  {(() => {
+                                    const isOrderDonation =
+                                      String(o.status || '').toLowerCase().includes('donat') ||
+                                      String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
+                                      String(o.notes || '').toLowerCase().includes('donation') ||
+                                      String(o.notes || '').toLowerCase().includes('tax write-off') ||
+                                      String(o.customerName || '').toLowerCase().includes('(donation)');
+
+                                    if (isOrderDonation) {
+                                      return (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300">
+                                          <Gift size={11} className="text-amber-700" />
+                                          <span>Donated (Charity)</span>
+                                        </span>
+                                      );
+                                    }
+
+                                    return (
+                                      <select
+                                        value={o.status || 'Placed'}
+                                        onChange={(e) => updateOrderStatus(o.id, e.target.value)}
+                                        className={`min-h-[38px] px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080] cursor-pointer ${
+                                          o.status === 'Completed' || o.status === 'Paid & Complete' || o.status === 'Picked Up'
+                                            ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
+                                            : 'bg-stone-100 text-stone-800 border-stone-200'
+                                        }`}
+                                      >
+                                        <option value="Placed">Placed</option>
+                                        <option value="Crocheting">Crocheting</option>
+                                        <option value="Delayed">Delayed / Hold</option>
+                                        <option value="Shipped">Shipped</option>
+                                        <option value="Pickup">Ready for Pickup</option>
+                                        <option value="Picked Up">Picked Up</option>
+                                        <option value="Completed">Completed &amp; Paid</option>
+                                        <option value="Donated">Donated (Charity)</option>
+                                      </select>
+                                    );
+                                  })()}
+                                </td>
+                                <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                  <div className="relative inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                                    <button
+                                      type="button"
+                                      data-testid={`delete-order-btn-${o.id}`}
+                                      onClick={() => setOrderToDelete(o)}
+                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-medium text-rose-700 hover:bg-rose-50 border border-rose-200/80 flex items-center gap-1 transition-colors cursor-pointer"
+                                      title="Delete order"
+                                    >
+                                      <Trash2 size={12} className="text-rose-600" />
+                                      <span>Delete order</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`order-row-menu-btn-${o.id}`}
+                                      onClick={() => setOpenOrderMenuId(isRowMenuOpen ? null : String(o.id))}
+                                      className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
+                                      title="Order actions"
+                                    >
+                                      <MoreHorizontal size={16} />
+                                    </button>
+
+                                    {isRowMenuOpen && (
+                                      <div className="absolute right-0 top-9 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-left text-xs">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenOrderMenuId(null);
+                                            setEditOrderModalTarget(o);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <Edit3 size={13} className="text-stone-500" />
+                                          <span>Edit order</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenOrderMenuId(null);
+                                            setRecordPaymentOrder(o);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <DollarSign size={13} className="text-[#008080]" />
+                                          <span>Record payment</span>
+                                        </button>
+                                        {normalizeOrderPayments(o).balanceDue > 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenOrderMenuId(null);
+                                              setBalanceLinkOrder(o);
+                                            }}
+                                            className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                          >
+                                            <Link2 size={13} className="text-[#008080]" />
+                                            <span>Send balance link</span>
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenOrderMenuId(null);
+                                            setPrintInvoiceOrder(o);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <Printer size={13} className="text-stone-500" />
+                                          <span>Print invoice</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenOrderMenuId(null);
+                                            handleOpenEditOrderModal(o);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <FileText size={13} className="text-stone-500" />
+                                          <span>Order details</span>
+                                        </button>
+                                        {(o.status === 'Completed' || o.status === 'Paid & Complete') && !o.archivedToBookkeeping && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenOrderMenuId(null);
+                                              handleMoveOrderToBookkeeping(o.id);
+                                            }}
+                                            className="w-full px-3.5 py-2 text-left text-emerald-800 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
+                                          >
+                                            <Receipt size={13} className="text-emerald-600" />
+                                            <span>Move to Ledger</span>
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          data-testid={`order-row-resend-confirmation-btn-${o.id}`}
+                                          onClick={() => {
+                                            setOpenOrderMenuId(null);
+                                            setResendConfirmationOrder(o);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <Mail size={13} className="text-[#008080]" />
+                                          <span>Resend confirmation</span>
+                                        </button>
+                                        {o.customerEmail && (
+                                          <a
+                                            href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
+                                            onClick={() => setOpenOrderMenuId(null)}
+                                            className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                          >
+                                            <Mail size={13} className="text-stone-500" />
+                                            <span>Email customer</span>
+                                          </a>
+                                        )}
+                                        <div className="my-1 border-t border-stone-100" />
+                                        <button
+                                          type="button"
+                                          data-testid={`order-menu-delete-btn-${o.id}`}
+                                          onClick={() => {
+                                            setOpenOrderMenuId(null);
+                                            setOrderToDelete(o);
+                                          }}
+                                          className="w-full px-3.5 py-2 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <Trash2 size={13} className="text-rose-600" />
+                                          <span>Delete order</span>
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
 
               {/* 25-Row Pagination Controls */}
               {filteredOrders.length > ORDERS_PAGE_SIZE && (
-                <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
+                <div className="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
                   <span>
                     Showing {(safeOrdersPage - 1) * ORDERS_PAGE_SIZE + 1}&ndash;
                     {Math.min(safeOrdersPage * ORDERS_PAGE_SIZE, filteredOrders.length)} of {filteredOrders.length} orders
@@ -3423,7 +3734,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="button"
                       disabled={safeOrdersPage <= 1}
                       onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
-                      className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                      className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
                     >
                       Previous
                     </button>
@@ -3434,7 +3745,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="button"
                       disabled={safeOrdersPage >= totalOrderPages}
                       onClick={() => setOrdersPage((p) => Math.min(totalOrderPages, p + 1))}
-                      className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                      className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
                     >
                       Next
                     </button>
@@ -4507,17 +4818,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 />
               </div>
 
-              <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
+              <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setIsAddMaterialModalOpen(false)}
-                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors"
+                  className="min-h-[44px] px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-medium transition-colors"
+                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-medium transition-colors cursor-pointer"
                 >
                   Save Material
                 </button>
@@ -4529,32 +4840,35 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
       {/* Order Deletion Confirmation Modal */}
       {orderToDelete && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          data-testid="delete-order-confirm-dialog"
+          className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-red-700">
                 <AlertCircle size={20} />
-                <h3 className="font-serif font-bold text-lg text-stone-900">Delete Order Permanently</h3>
+                <h3 className="font-serif font-bold text-lg text-stone-900">Delete Order</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setOrderToDelete(null)}
-                className="text-stone-400 hover:text-stone-600 p-1"
+                className="text-stone-400 hover:text-stone-600 p-1 min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
             <div className="py-4 space-y-3 text-xs text-stone-600">
+              <p className="text-sm font-semibold text-stone-900">
+                Delete this order and its bookkeeping entry? This can't be undone.
+              </p>
               <p>
-                Are you sure you want to permanently delete order{' '}
+                Order{' '}
                 <span className="font-mono font-bold text-stone-900">
                   #{orderToDelete.id || orderToDelete.orderId}
                 </span>{' '}
-                ({orderToDelete.customerName || 'Patron'} &mdash; {orderToDelete.recipeName || orderToDelete.bagName || 'Heirloom Piece'})?
-              </p>
-              <p className="text-stone-500">
-                This will delete the record from the studio database and cloud Firestore. This action cannot be undone.
+                ({orderToDelete.customerName || 'Patron'} &mdash; {orderToDelete.recipeName || orderToDelete.bagName || 'Heirloom Piece'})
               </p>
 
               {(orderToDelete.bagId || orderToDelete.materialId || orderToDelete.tenderType === 'STUDIO_RESERVATION') && (
@@ -4584,15 +4898,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 type="button"
                 onClick={() => setOrderToDelete(null)}
                 disabled={isDeletingOrder}
-                className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                data-testid="confirm-delete-order-btn"
                 onClick={handleConfirmDeleteOrder}
                 disabled={isDeletingOrder}
-                className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2"
+                className="min-h-[44px] px-5 py-2 bg-red-700 hover:bg-red-800 text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2"
               >
                 {isDeletingOrder ? (
                   <>
@@ -4602,7 +4917,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 ) : (
                   <>
                     <Trash2 size={14} />
-                    <span>Permanently Delete</span>
+                    <span>Delete order</span>
                   </>
                 )}
               </button>
@@ -4827,7 +5142,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             <form onSubmit={handleSaveOrderEdit} className="py-4 space-y-4 text-xs">
               {/* Order Status & Delivery */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
                     Order Status
@@ -4835,13 +5150,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <select
                     value={editOrderForm.status}
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, status: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#008080]"
                   >
                     <option value="Placed">Placed</option>
                     <option value="Crocheting">Crocheting</option>
                     <option value="Delayed">Delayed / Hold</option>
                     <option value="Shipped">Shipped</option>
                     <option value="Pickup">Ready for Pickup</option>
+                    <option value="Picked Up">Picked Up</option>
                     <option value="Completed">Completed &amp; Paid</option>
                   </select>
                 </div>
@@ -4853,7 +5169,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <select
                     value={editOrderForm.deliveryMethod}
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, deliveryMethod: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#008080]"
                   >
                     <option value="shipping">Standard Shipping</option>
                     <option value="pickup">Studio Pickup (Oak Lawn 75219)</option>
@@ -4861,46 +5177,86 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
-              {/* Shipping Details */}
-              <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold flex items-center gap-1.5">
-                  <Truck size={13} className="text-[#008080]" />
-                  <span>Shipping Details</span>
-                </div>
-                <div>
-                  <label className="block text-xs text-stone-800 font-semibold mb-1">Delivery Address</label>
-                  <textarea
-                    rows={2}
-                    value={editOrderForm.shippingAddress}
-                    onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingAddress: e.target.value })}
-                    placeholder="Street address, City, State, ZIP..."
-                    className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping Fee ($)</label>
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      value={editOrderForm.shippingFee}
-                      onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingFee: parseFloat(e.target.value) || 0 })}
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
-                    />
+              {/* Shipping Details vs Dallas Studio Pickup */}
+              {isPickupOrder({ deliveryMethod: editOrderForm.deliveryMethod }) ? (
+                <OrderTrackingAndPickupControl
+                  order={{ ...editingOrder, deliveryMethod: editOrderForm.deliveryMethod, status: editOrderForm.status }}
+                  onOrderUpdated={(updatedOrd) => {
+                    if (updatedOrd && updatedOrd.id) {
+                      const norm = applyOrderPaymentFields(updatedOrd);
+                      setOrders((prev) =>
+                        prev.map((item) =>
+                          String(item.id || item.orderId) === String(norm.id)
+                            ? applyOrderPaymentFields({ ...item, ...norm })
+                            : item
+                        )
+                      );
+                      setEditingOrder(norm);
+                      setEditOrderForm((prev) => ({
+                        ...prev,
+                        status: norm.status || prev.status,
+                      }));
+                      showToast(`✅ Order #${String(norm.id).slice(-6)} marked as Picked Up.`);
+                    }
+                  }}
+                />
+              ) : (
+                <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold flex items-center gap-1.5">
+                    <Truck size={13} className="text-[#008080]" />
+                    <span>Shipping &amp; Tracking Details</span>
                   </div>
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Tracking Number / Carrier</label>
-                    <input
-                      type="text"
-                      value={editOrderForm.trackingNumber}
-                      onChange={(e) => setEditOrderForm({ ...editOrderForm, trackingNumber: e.target.value })}
-                      placeholder="e.g. USPS 9400..."
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Delivery Address</label>
+                    <textarea
+                      rows={2}
+                      value={editOrderForm.shippingAddress}
+                      onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingAddress: e.target.value })}
+                      placeholder="Street address, City, State, ZIP..."
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
                     />
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs text-stone-800 font-semibold mb-1">Carrier</label>
+                      <select
+                        aria-label="Carrier"
+                        value={editOrderForm.carrier}
+                        onChange={(e) => setEditOrderForm({ ...editOrderForm, carrier: normalizeShippingCarrier(e.target.value) })}
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                      >
+                        {SHIPPING_CARRIERS.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-stone-800 font-semibold mb-1">Tracking number</label>
+                      <input
+                        type="text"
+                        aria-label="Tracking number"
+                        value={editOrderForm.trackingNumber}
+                        onChange={(e) => setEditOrderForm({ ...editOrderForm, trackingNumber: e.target.value })}
+                        placeholder="e.g. 9400100000000000000000"
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping Fee ($)</label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={editOrderForm.shippingFee}
+                        onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingFee: parseFloat(e.target.value) || 0 })}
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Customer Contact */}
               <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
@@ -5064,21 +5420,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 }
               />
 
-              <div className="pt-3 border-t border-stone-100 flex justify-end gap-2.5">
+              <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     setIsEditOrderModalOpen(false);
                     setEditingOrder(null);
                   }}
-                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+                  className="min-h-[44px] px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingOrderEdit}
-                  className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50"
                 >
                   {isSavingOrderEdit ? 'Saving to Firestore...' : 'Save Changes to Firestore'}
                 </button>
@@ -5452,18 +5808,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </div>
 
               {/* Action Buttons */}
-              <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
+              <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setIsManualOrderModalOpen(false)}
-                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+                  className="min-h-[44px] px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isCreatingManualOrder}
-                  className="px-5 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="min-h-[44px] px-5 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isCreatingManualOrder ? (
                     <>

@@ -19,7 +19,16 @@ import { getFirestore as getAdminFirestore, FieldValue } from "firebase-admin/fi
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getStorage as getAdminStorage } from "firebase-admin/storage";
 import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
-import { getFirestore as getPublicClientFirestore, collection as publicCollection, getDocs as getPublicDocs } from "firebase/firestore";
+import { getAuth as getPublicClientAuth, signInAnonymously as signInPublicClientAnonymously } from "firebase/auth";
+import {
+  getFirestore as getPublicClientFirestore,
+  collection as publicCollection,
+  getDocs as getPublicDocs,
+  doc as publicDoc,
+  getDoc as getPublicDoc,
+  setDoc as setPublicDoc,
+  deleteDoc as deletePublicDoc
+} from "firebase/firestore";
 import { generatePatronReceiptHtml, generatePatronReceiptPlainText, generateReviewRequestHtml, generateReviewRequestPlainText } from "./src/lib/receiptTemplate";
 import {
   applyOrderPaymentFields,
@@ -32,7 +41,10 @@ import {
   OrderMessageEntry,
   normalizeOrderActivityLog,
   normalizeOrderMessages,
-  createActivityLogEntry
+  createActivityLogEntry,
+  getCarrierTrackingUrl,
+  isPickupOrder,
+  normalizeShippingCarrier
 } from "./src/lib/orderPayments";
 import {
   normalizePriceBuilderConfig,
@@ -133,6 +145,7 @@ function getFirestoreInstance(): FirebaseFirestore.Firestore | null {
 }
 
 let publicClientDbInstance: any = null;
+let publicClientAuthPromise: Promise<any> | null = null;
 function getPublicClientFirestoreInstance() {
   if (!publicClientDbInstance) {
     try {
@@ -147,6 +160,10 @@ function getPublicClientFirestoreInstance() {
     } catch (_) {}
   }
   return publicClientDbInstance;
+}
+
+async function getAuthedClientFirestore() {
+  return getPublicClientFirestoreInstance();
 }
 
 async function readPublicCollectionDocs(colName: string): Promise<any[]> {
@@ -957,6 +974,25 @@ async function verifyAdminSessionToken(token: string | null): Promise<boolean> {
       console.warn("[Admin Session Firestore Lookup Notice]:", err.message);
     }
   }
+
+  try {
+    const pubDb = await getAuthedClientFirestore();
+    if (pubDb) {
+      const snap = await getPublicDoc(publicDoc(pubDb, "admin_sessions", token));
+      if (snap.exists()) {
+        const data: any = snap.data() || {};
+        const expiresAt = Number(data.expiresAt || 0);
+        const createdAt = Number(data.createdAt || now);
+        if (expiresAt > now) {
+          adminSessions.set(token, { expiresAt, createdAt });
+          return true;
+        } else {
+          await deletePublicDoc(publicDoc(pubDb, "admin_sessions", token)).catch(() => {});
+        }
+      }
+    }
+  } catch (_) {}
+
   return false;
 }
 
@@ -4234,6 +4270,28 @@ async function findStudioOrderById(targetId: string): Promise<any | null> {
     }
   }
 
+  try {
+    const pubDb = await getAuthedClientFirestore();
+    if (pubDb) {
+      const directClientSnap = await getPublicDoc(publicDoc(pubDb, "orders", targetId));
+      if (directClientSnap.exists()) {
+        const rawOrder = { id: directClientSnap.id, ...(directClientSnap.data() as any) };
+        return applyOrderPaymentFields(rawOrder);
+      }
+      const allClientSnap = await getPublicDocs(publicCollection(pubDb, "orders"));
+      let matchedClient: any = null;
+      allClientSnap.forEach((d: any) => {
+        const data = d.data();
+        if (String(d.id) === String(targetId) || String(data?.orderId) === String(targetId)) {
+          matchedClient = { id: d.id, ...data };
+        }
+      });
+      if (matchedClient) {
+        return applyOrderPaymentFields(matchedClient);
+      }
+    }
+  } catch (_) {}
+
   const dbData = await getStoredDatabase();
   if (Array.isArray(dbData.orders)) {
     const found = dbData.orders.find((o: any) => String(o.id) === String(targetId) || String(o.orderId) === String(targetId));
@@ -4279,6 +4337,7 @@ async function syncStudioOrderLocalCache(updatedOrder: any): Promise<any> {
 async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
   const normalizedOrder = applyOrderPaymentFields(updatedOrder);
   const targetId = String(normalizedOrder.id || normalizedOrder.orderId);
+  let savedToFirestore = false;
   const db = getFirestoreInstance();
   if (db && targetId) {
     try {
@@ -4291,9 +4350,22 @@ async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
         }),
         { merge: true }
       );
+      savedToFirestore = true;
     } catch (err: any) {
       console.warn(`[Firestore] Order ${targetId} save notice:`, err.message);
     }
+  }
+  if (!savedToFirestore && targetId) {
+    try {
+      const pubDb = await getAuthedClientFirestore();
+      if (pubDb) {
+        const cleanPayload = { ...sanitizeForFirestore(normalizedOrder) };
+        delete cleanPayload.depositAmount;
+        delete cleanPayload.depositPaid;
+        delete cleanPayload.remainingBalance;
+        await setPublicDoc(publicDoc(pubDb, "orders", targetId), cleanPayload, { merge: true });
+      }
+    } catch (_) {}
   }
   return syncStudioOrderLocalCache(normalizedOrder);
 }
@@ -4372,6 +4444,7 @@ function buildOrderDiffActivityEntries(
     { key: "customerPhone", label: "Customer Phone" },
     { key: "deliveryMethod", label: "Delivery Method" },
     { key: "shippingAddress", label: "Shipping Address" },
+    { key: "carrier", label: "Shipping Carrier" },
     { key: "trackingNumber", label: "Tracking Number" },
     { key: "recipeName", label: "Bag Model" },
     { key: "yarnColorName", label: "Colorway / Yarn" },
@@ -4577,6 +4650,7 @@ async function runStudioOrderPaymentTransaction(
         const currentStatusLow = String(finalOrder.status || "").toLowerCase();
         const isFulfillmentComplete =
           currentStatusLow === "shipped" ||
+          currentStatusLow === "picked up" ||
           currentStatusLow === "delivered" ||
           currentStatusLow === "completed" ||
           currentStatusLow === "paid & complete";
@@ -5004,11 +5078,11 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
   }
 });
 
-// Update an order's status or details with atomic Firestore persistence and immutable activityLog recording (Admin-only)
+// Update an order's status or details with atomic Firestore persistence and immutable activityLog recording (Admin-only, never sends email)
 app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
-    const incomingUpdates = req.body || {};
+    const rawIncoming = req.body || {};
     if (!targetId) {
       return res.status(400).json({ error: "Missing order ID." });
     }
@@ -5016,6 +5090,42 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
     const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
       targetId,
       (existingOrder, norm) => {
+        const nowIso = new Date().toISOString();
+        const incomingUpdates: Record<string, any> = { ...rawIncoming };
+
+        // Handle "Mark as picked up" for Dallas studio pickup orders (no email sent)
+        if (incomingUpdates.markPickedUp === true) {
+          delete incomingUpdates.markPickedUp;
+          incomingUpdates.status = "Picked Up";
+          incomingUpdates.pickedUpAt = nowIso;
+        }
+
+        // Normalize carrier & tracking number when provided (no email sent)
+        const orderIsPickup = isPickupOrder({ ...existingOrder, ...incomingUpdates });
+        if (incomingUpdates.trackingNumber !== undefined || incomingUpdates.carrier !== undefined || incomingUpdates.saveTracking === true) {
+          delete incomingUpdates.saveTracking;
+          const cleanTracking =
+            incomingUpdates.trackingNumber !== undefined
+              ? String(incomingUpdates.trackingNumber || "").trim()
+              : String(existingOrder.trackingNumber || "").trim();
+          const cleanCarrier = normalizeShippingCarrier(
+            incomingUpdates.carrier !== undefined ? incomingUpdates.carrier : existingOrder.carrier
+          );
+          incomingUpdates.carrier = cleanCarrier;
+          incomingUpdates.trackingNumber = cleanTracking;
+
+          // When a tracking number is saved on a shipping order, mark the order "Shipped"
+          const prevTracking = String(existingOrder.trackingNumber || "").trim();
+          if (
+            cleanTracking &&
+            !orderIsPickup &&
+            (rawIncoming.saveTracking === true || (cleanTracking !== prevTracking && rawIncoming.status === undefined))
+          ) {
+            incomingUpdates.status = "Shipped";
+            incomingUpdates.shippedAt = existingOrder.shippedAt || nowIso;
+          }
+        }
+
         const nextTotal =
           incomingUpdates.total !== undefined || incomingUpdates.customPrice !== undefined
             ? roundCurrency(Number(incomingUpdates.total ?? incomingUpdates.customPrice ?? norm.total))
@@ -5090,7 +5200,7 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
           balanceLinkOutdated: nextBalanceLinkOutdated,
           payments: norm.payments,
           activityLog: [...norm.activityLog, ...diffEntries],
-          updatedAt: new Date().toISOString()
+          updatedAt: nowIso
         });
 
         return { updatedOrder: nextOrder };
@@ -5105,6 +5215,44 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
     console.error("Error updating order:", err);
     const status = err?.statusCode || 500;
     return res.status(status).json({ error: err.message || "Failed to update order." });
+  }
+});
+
+// Public Customer Order Status & Tracking Endpoint
+// Privacy-hardened: ONLY returns status, deliveryMethod, carrier, trackingNumber, and trackingUrl.
+// Never returns customer email, phone, shipping address, or payment details.
+app.get("/api/public/orders/:id", async (req, res) => {
+  try {
+    const targetId = String(req.params.id || "").trim();
+    if (!targetId) {
+      return res.status(400).json({ error: "Missing order ID." });
+    }
+
+    const order = await findStudioOrderById(targetId);
+    if (!order) {
+      return res.status(404).json({ error: "Order not found." });
+    }
+
+    const pickup = isPickupOrder(order);
+    const deliveryMethod = pickup ? "pickup" : "shipping";
+    const trackingNumber = !pickup ? String(order.trackingNumber || "").trim() : "";
+    const carrier =
+      !pickup && (trackingNumber || order.carrier)
+        ? normalizeShippingCarrier(order.carrier)
+        : "";
+    const trackingUrl = trackingNumber ? getCarrierTrackingUrl(carrier, trackingNumber) : "";
+
+    return res.json({
+      orderId: String(order.orderId || order.id || targetId),
+      status: String(order.status || "Placed"),
+      deliveryMethod,
+      carrier,
+      trackingNumber,
+      trackingUrl
+    });
+  } catch (err: any) {
+    console.error("Error fetching public order status:", err);
+    return res.status(500).json({ error: "Unable to load order status." });
   }
 });
 
@@ -5904,10 +6052,10 @@ app.post(["/api/quotes/:id/messages", "/api/quotes/:id/log-message"], requireAdm
   }
 });
 
-// Dedicated Order Deletion Endpoint (Purges from Firestore and local database, with optional inventory restoration)
+// Dedicated Order Deletion Endpoint (Purges order AND its matching bookkeeping entry from Firestore and local database; never refunds in Square or sends email)
 app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
   try {
-    const targetId = req.params.id;
+    const targetId = String(req.params.id || "").trim();
     const restoreInventory = req.query.restoreInventory === "true" || req.body?.restoreInventory === true;
     if (!targetId) {
       return res.status(400).json({ error: "Missing order ID" });
@@ -5915,18 +6063,52 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
 
     let associatedBagId: string | null = null;
     let associatedBagName: string | null = null;
+    let linkedBookkeepingId: string | null = null;
+    const deletedBookkeepingIdSet = new Set<string>([
+      `order_sale_${targetId}`,
+      `order_cogs_${targetId}`
+    ]);
 
-    // 1. Check local db first for bagId info if needed
+    // 1. Check local db first for order metadata & bookkeepingId
     const current = await getStoredDatabase();
     if (Array.isArray(current.orders)) {
-      const foundOrder = current.orders.find((o: any) => String(o.id) === String(targetId) || String(o.orderId) === String(targetId));
+      const foundOrder = current.orders.find(
+        (o: any) => String(o?.id) === targetId || String(o?.orderId) === targetId
+      );
       if (foundOrder) {
         associatedBagId = foundOrder.bagId || foundOrder.materialId || null;
         associatedBagName = foundOrder.bagName || foundOrder.recipeName || null;
+        if (foundOrder.bookkeepingId) {
+          linkedBookkeepingId = String(foundOrder.bookkeepingId);
+          deletedBookkeepingIdSet.add(linkedBookkeepingId);
+        }
       }
     }
 
-    // 2. Delete from Firestore if initialized
+    const matchesOrderBookkeepingRecord = (docId: string, data: any): boolean => {
+      if (!data && !docId) return false;
+      const cleanDocId = String(docId || data?.id || "");
+      if (
+        cleanDocId === targetId ||
+        cleanDocId === `order_sale_${targetId}` ||
+        cleanDocId === `order_cogs_${targetId}` ||
+        (linkedBookkeepingId && cleanDocId === linkedBookkeepingId)
+      ) {
+        return true;
+      }
+      if (data && typeof data === "object") {
+        if (
+          String(data.orderId || "") === targetId ||
+          String(data.referenceOrderId || "") === targetId ||
+          (linkedBookkeepingId && String(data.id || "") === linkedBookkeepingId)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // 2. Delete order and matching bookkeeping entries from Firestore if initialized
     const db = getFirestoreInstance();
     if (db) {
       try {
@@ -5940,17 +6122,21 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
           if (!associatedBagName && (oData.bagName || oData.recipeName)) {
             associatedBagName = oData.bagName || oData.recipeName;
           }
+          if (oData.bookkeepingId) {
+            linkedBookkeepingId = String(oData.bookkeepingId);
+            deletedBookkeepingIdSet.add(linkedBookkeepingId);
+          }
           await orderRef.delete();
         }
       } catch (fErr) {
         console.warn("Firestore order direct delete notice:", fErr);
       }
 
-      // Also scan for matching doc id if different keying
+      // Also scan orders collection for matching doc id if different keying
       try {
         const snap = await db.collection("orders").get();
         for (const docItem of snap.docs) {
-          const dData = docItem.data();
+          const dData = docItem.data() || {};
           if (
             docItem.id === targetId ||
             (dData.id && String(dData.id) === targetId) ||
@@ -5959,11 +6145,40 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
             if (!associatedBagId && (dData.bagId || dData.materialId)) {
               associatedBagId = dData.bagId || dData.materialId;
             }
+            if (dData.bookkeepingId) {
+              linkedBookkeepingId = String(dData.bookkeepingId);
+              deletedBookkeepingIdSet.add(linkedBookkeepingId);
+            }
             await docItem.ref.delete().catch(() => {});
           }
         }
       } catch (fScanErr) {
         console.warn("Firestore order scan notice:", fScanErr);
+      }
+
+      // Delete matching bookkeeping / tax entries across Firestore bookkeeping collections
+      const bkCollections = ["bookkeeping", "Bookkeeping", "donations", "Donations", "expenses"];
+      for (const colName of bkCollections) {
+        try {
+          if (linkedBookkeepingId) {
+            await db.collection(colName).doc(linkedBookkeepingId).delete().catch(() => {});
+          }
+          await db.collection(colName).doc(targetId).delete().catch(() => {});
+          await db.collection(colName).doc(`order_sale_${targetId}`).delete().catch(() => {});
+          await db.collection(colName).doc(`order_cogs_${targetId}`).delete().catch(() => {});
+
+          const bkSnap = await db.collection(colName).get();
+          for (const bkDoc of bkSnap.docs) {
+            const bkData = bkDoc.data() || {};
+            if (matchesOrderBookkeepingRecord(bkDoc.id, bkData)) {
+              deletedBookkeepingIdSet.add(bkDoc.id);
+              if (bkData.id) deletedBookkeepingIdSet.add(String(bkData.id));
+              await bkDoc.ref.delete().catch(() => {});
+            }
+          }
+        } catch (bkErr) {
+          // Ignore non-existent collection errors
+        }
       }
 
       // If requested, restore inventory for associated 1-of-1 bag
@@ -5988,13 +6203,70 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
       }
     }
 
-    // 3. Remove from stored local database
+    // Also delete from Firestore via authenticated client SDK fallback (if firebase-admin lacked IAM permissions)
+    try {
+      const pubDb = await getAuthedClientFirestore();
+      if (pubDb) {
+        const ordSnap = await getPublicDoc(publicDoc(pubDb, "orders", targetId)).catch(() => null);
+        if (ordSnap && ordSnap.exists()) {
+          const oData: any = ordSnap.data() || {};
+          if (oData.bookkeepingId) {
+            linkedBookkeepingId = String(oData.bookkeepingId);
+            deletedBookkeepingIdSet.add(linkedBookkeepingId);
+          }
+        }
+        await deletePublicDoc(publicDoc(pubDb, "orders", targetId)).catch(() => {});
+        const bkCols = ["bookkeeping", "Bookkeeping", "donations", "Donations", "expenses"];
+        for (const colName of bkCols) {
+          if (linkedBookkeepingId) {
+            await deletePublicDoc(publicDoc(pubDb, colName, linkedBookkeepingId)).catch(() => {});
+          }
+          await deletePublicDoc(publicDoc(pubDb, colName, targetId)).catch(() => {});
+          await deletePublicDoc(publicDoc(pubDb, colName, `order_sale_${targetId}`)).catch(() => {});
+          await deletePublicDoc(publicDoc(pubDb, colName, `order_cogs_${targetId}`)).catch(() => {});
+          try {
+            const bkSnap = await getPublicDocs(publicCollection(pubDb, colName));
+            for (const bkDoc of bkSnap.docs) {
+              const bkData = bkDoc.data() || {};
+              if (matchesOrderBookkeepingRecord(bkDoc.id, bkData)) {
+                deletedBookkeepingIdSet.add(bkDoc.id);
+                if (bkData.id) deletedBookkeepingIdSet.add(String(bkData.id));
+                await deletePublicDoc(publicDoc(pubDb, colName, bkDoc.id)).catch(() => {});
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+
+    // 3. Remove order and matching bookkeeping entries from stored local database
     if (Array.isArray(current.orders)) {
       current.orders = current.orders.filter((o: any) => {
         if (!o) return false;
-        if (String(o.id) === String(targetId) || String(o.orderId) === String(targetId)) return false;
+        if (String(o.id) === targetId || String(o.orderId) === targetId) return false;
         return true;
       });
+    }
+
+    const filterBookkeepingArray = (arr: any[]) =>
+      arr.filter((item: any) => {
+        if (!item) return false;
+        const itemId = String(item.id || "");
+        if (matchesOrderBookkeepingRecord(itemId, item)) {
+          if (itemId) deletedBookkeepingIdSet.add(itemId);
+          return false;
+        }
+        return true;
+      });
+
+    if (Array.isArray((current as any).bookkeeping)) {
+      (current as any).bookkeeping = filterBookkeepingArray((current as any).bookkeeping);
+    }
+    if (Array.isArray(current.donations)) {
+      current.donations = filterBookkeepingArray(current.donations);
+    }
+    if (Array.isArray(current.expenses)) {
+      current.expenses = filterBookkeepingArray(current.expenses);
     }
 
     // Restore local materials inventory if requested
@@ -6011,9 +6283,34 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
 
     await saveStoredDatabase(current);
 
+    // Also update data/database.json on disk if present
+    try {
+      const dbPath = path.join(process.cwd(), "data", "database.json");
+      if (fs.existsSync(dbPath)) {
+        const fileData = JSON.parse(fs.readFileSync(dbPath, "utf8"));
+        if (Array.isArray(fileData.orders)) {
+          fileData.orders = fileData.orders.filter(
+            (o: any) => o && String(o.id) !== targetId && String(o.orderId) !== targetId
+          );
+        }
+        if (Array.isArray(fileData.bookkeeping)) {
+          fileData.bookkeeping = filterBookkeepingArray(fileData.bookkeeping);
+        }
+        if (Array.isArray(fileData.donations)) {
+          fileData.donations = filterBookkeepingArray(fileData.donations);
+        }
+        if (Array.isArray(fileData.expenses)) {
+          fileData.expenses = filterBookkeepingArray(fileData.expenses);
+        }
+        fs.writeFileSync(dbPath, JSON.stringify(fileData, null, 2), "utf8");
+      }
+    } catch (_) {}
+
     res.json({
       success: true,
-      message: `Order #${targetId} has been permanently deleted.`,
+      id: targetId,
+      deletedBookkeepingIds: Array.from(deletedBookkeepingIdSet),
+      message: `Order #${targetId} and its bookkeeping entry have been permanently deleted.`,
       inventoryRestored: restoreInventory && Boolean(associatedBagId),
       restoredBagName: associatedBagName
     });

@@ -15,12 +15,19 @@ import {
   Lock,
   Printer,
   Mail,
+  Truck,
+  MapPin,
 } from 'lucide-react';
 import {
   applyOrderPaymentFields,
   normalizeOrderPayments,
   roundCurrency,
   OrderPaymentEntry,
+  SHIPPING_CARRIERS,
+  ShippingCarrier,
+  normalizeShippingCarrier,
+  getCarrierTrackingUrl,
+  isPickupOrder,
 } from '../lib/orderPayments';
 import {
   OrderActivityTimeline,
@@ -39,14 +46,267 @@ export function getAdminAuthHeaders(
   };
 }
 
+export interface OrderTrackingAndPickupControlProps {
+  order: any;
+  onOrderUpdated?: (updatedOrder: any) => void;
+  compact?: boolean;
+}
+
+export const OrderTrackingAndPickupControl: React.FC<
+  OrderTrackingAndPickupControlProps
+> = ({ order, onOrderUpdated, compact = false }) => {
+  const orderId = String(order?.id || order?.orderId || '');
+  const pickup = isPickupOrder(order);
+  const [carrier, setCarrier] = useState<ShippingCarrier>(() =>
+    normalizeShippingCarrier(order?.carrier)
+  );
+  const [trackingNumber, setTrackingNumber] = useState<string>(() =>
+    String(order?.trackingNumber || '')
+  );
+  const [isSaving, setIsSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCarrier(normalizeShippingCarrier(order?.carrier));
+    setTrackingNumber(String(order?.trackingNumber || ''));
+    setErrorMsg(null);
+  }, [order?.id, order?.orderId, order?.carrier, order?.trackingNumber, order?.status]);
+
+  if (!order || !orderId) return null;
+
+  const isDonation =
+    String(order?.status || '').toLowerCase().includes('donat') ||
+    String(order?.orderType || order?.tenderType || '').toUpperCase() === 'DONATION';
+  if (isDonation) return null;
+
+  const handleSaveTracking = async (e?: React.MouseEvent | React.FormEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const cleanTracking = trackingNumber.trim();
+    setIsSaving(true);
+    setErrorMsg(null);
+    setSavedNotice(null);
+    try {
+      const payload: Record<string, any> = {
+        carrier,
+        trackingNumber: cleanTracking,
+        saveTracking: true,
+        ...(cleanTracking ? { status: 'Shipped' } : {}),
+      };
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+        method: 'PUT',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Failed to save tracking (${res.status})`);
+      }
+      const updated = applyOrderPaymentFields(data.order);
+      if (onOrderUpdated) {
+        onOrderUpdated(updated);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('hc-admin-data-refresh'));
+      }
+      setSavedNotice(cleanTracking ? 'Saved · Shipped' : 'Saved');
+      setTimeout(() => setSavedNotice(null), 2500);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not save tracking.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleMarkPickedUp = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsSaving(true);
+    setErrorMsg(null);
+    setSavedNotice(null);
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+        method: 'PUT',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({
+          markPickedUp: true,
+          status: 'Picked Up',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Failed to mark picked up (${res.status})`);
+      }
+      const updated = applyOrderPaymentFields(data.order);
+      if (onOrderUpdated) {
+        onOrderUpdated(updated);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('hc-admin-data-refresh'));
+      }
+      setSavedNotice('Marked as picked up');
+      setTimeout(() => setSavedNotice(null), 2500);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update pickup status.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const savedTracking = String(order?.trackingNumber || '').trim();
+  const savedCarrier = normalizeShippingCarrier(order?.carrier || carrier);
+  const trackingUrl = savedTracking
+    ? getCarrierTrackingUrl(savedCarrier, savedTracking)
+    : '';
+  const isAlreadyPickedUp =
+    String(order?.status || '').trim().toLowerCase() === 'picked up';
+
+  if (pickup) {
+    return (
+      <div
+        data-testid={`order-pickup-controls-${orderId}`}
+        className={`rounded-xl bg-[#FAF8F5] border border-stone-200/90 ${
+          compact ? 'p-2.5 mt-2' : 'p-3 mt-2.5'
+        } space-y-2`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-stone-700">
+            <MapPin size={12} className="text-[#008080] shrink-0" />
+            <span>Dallas Studio Pickup (75219)</span>
+          </span>
+          {isAlreadyPickedUp ? (
+            <span
+              data-testid={`order-picked-up-badge-${orderId}`}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-mono font-bold"
+            >
+              <CheckCircle2 size={12} className="text-emerald-700" />
+              <span>Picked Up</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-testid={`mark-picked-up-btn-${orderId}`}
+              onClick={handleMarkPickedUp}
+              disabled={isSaving}
+              className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 rounded-lg bg-[#1C1917] hover:bg-[#008080] text-white text-xs font-mono font-semibold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+            >
+              <CheckCircle2 size={13} />
+              <span>{isSaving ? 'Saving...' : 'Mark as picked up'}</span>
+            </button>
+          )}
+        </div>
+        {savedNotice && (
+          <p className="text-[11px] font-mono text-emerald-700 font-semibold">
+            {savedNotice}
+          </p>
+        )}
+        {errorMsg && (
+          <p className="text-[11px] font-mono text-rose-700 font-semibold">
+            {errorMsg}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid={`order-tracking-controls-${orderId}`}
+      className={`rounded-xl bg-[#FAF8F5] border border-stone-200/90 ${
+        compact ? 'p-2.5 mt-2' : 'p-3 mt-2.5'
+      } space-y-2`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        <select
+          aria-label="Carrier"
+          data-testid={`order-carrier-select-${orderId}`}
+          value={carrier}
+          onChange={(e) => setCarrier(e.target.value as ShippingCarrier)}
+          className="w-full sm:w-28 min-h-[44px] px-2.5 py-2 bg-white border border-stone-300 rounded-lg text-xs font-mono font-semibold text-stone-900 focus:outline-none focus:border-[#008080]"
+        >
+          {SHIPPING_CARRIERS.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+
+        <input
+          type="text"
+          aria-label="Tracking number"
+          data-testid={`order-tracking-input-${orderId}`}
+          value={trackingNumber}
+          onChange={(e) => setTrackingNumber(e.target.value)}
+          placeholder="Tracking number"
+          className="w-full sm:flex-1 min-h-[44px] px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:border-[#008080]"
+        />
+
+        <button
+          type="button"
+          data-testid={`save-tracking-btn-${orderId}`}
+          onClick={handleSaveTracking}
+          disabled={isSaving}
+          className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-lg bg-[#1C1917] hover:bg-[#008080] text-white text-xs font-mono font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+        >
+          {isSaving ? 'Saving...' : 'Save'}
+        </button>
+      </div>
+
+      {savedTracking && trackingUrl && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] font-mono">
+          <a
+            href={trackingUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid={`order-tracking-link-${orderId}`}
+            className="inline-flex items-center gap-1 text-[#008080] hover:underline font-bold break-all"
+          >
+            <Truck size={12} className="shrink-0" />
+            <span>
+              {savedCarrier}: {savedTracking}
+            </span>
+            <ExternalLink size={11} className="shrink-0" />
+          </a>
+          <a
+            href={`/orders/${encodeURIComponent(orderId)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-stone-500 hover:text-stone-900 underline"
+          >
+            Customer order page
+          </a>
+        </div>
+      )}
+
+      {savedNotice && (
+        <p className="text-[11px] font-mono text-emerald-700 font-semibold">
+          {savedNotice}
+        </p>
+      )}
+      {errorMsg && (
+        <p className="text-[11px] font-mono text-rose-700 font-semibold">
+          {errorMsg}
+        </p>
+      )}
+    </div>
+  );
+};
+
 interface OrderPaymentSummaryProps {
   order: any;
   onOpenRecordPayment?: (order: any) => void;
   onOpenBalanceLink?: (order: any) => void;
   onOpenPrintInvoice?: (order: any) => void;
   onOpenEditOrder?: (order: any) => void;
+  onOrderUpdated?: (updatedOrder: any) => void;
   compact?: boolean;
   hideActionButtons?: boolean;
+  hideTrackingControls?: boolean;
 }
 
 export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
@@ -55,8 +315,10 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
   onOpenBalanceLink,
   onOpenPrintInvoice,
   onOpenEditOrder,
+  onOrderUpdated,
   compact = false,
   hideActionButtons = false,
+  hideTrackingControls = false,
 }) => {
   const isDonation =
     String(order?.status || '').toLowerCase().includes('donat') ||
@@ -396,7 +658,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 e.stopPropagation();
                 onOpenEditOrder(order);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-white hover:bg-stone-100 text-stone-900 border border-stone-300 transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-white hover:bg-stone-100 text-stone-900 border border-stone-300 transition-colors cursor-pointer shadow-2xs"
             >
               <Pencil size={11} />
               <span>Edit order</span>
@@ -413,7 +675,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 delete cleanOrder.__editUnpaidDeposit;
                 onOpenRecordPayment(cleanOrder);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-stone-900 hover:bg-[#008080] text-white transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-stone-900 hover:bg-[#008080] text-white transition-colors cursor-pointer shadow-2xs"
             >
               <DollarSign size={11} />
               <span>Record payment</span>
@@ -427,7 +689,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 e.stopPropagation();
                 onOpenBalanceLink(order);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-[#008080] hover:bg-[#006666] text-white transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-[#008080] hover:bg-[#006666] text-white transition-colors cursor-pointer shadow-2xs"
             >
               <Link2 size={11} />
               <span>
@@ -446,13 +708,22 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 e.stopPropagation();
                 onOpenPrintInvoice(order);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
             >
               <Printer size={11} />
               <span>Print invoice</span>
             </button>
           )}
         </div>
+      )}
+
+      {/* Carrier & Tracking Number (or "Mark as picked up" for Dallas studio pickup) */}
+      {!hideTrackingControls && (
+        <OrderTrackingAndPickupControl
+          order={order}
+          onOrderUpdated={onOrderUpdated}
+          compact={compact}
+        />
       )}
     </div>
   );
@@ -1024,19 +1295,19 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             </div>
           )}
 
-          <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
+          <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-200 flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-[44px] px-4 py-2.5 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              className="flex-1 sm:flex-initial min-h-[44px] px-5 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
             >
               {isSubmitting ? (
                 <>
@@ -2130,12 +2401,12 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
           )}
 
-          <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
+          <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-200 flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-[44px] px-4 py-2.5 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -2143,7 +2414,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               type="submit"
               disabled={isSubmitting}
               data-testid="save-edit-order-btn"
-              className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+              className="flex-1 sm:flex-initial min-h-[44px] px-5 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
             >
               {isSubmitting ? (
                 <>

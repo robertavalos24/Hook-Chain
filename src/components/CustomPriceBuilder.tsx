@@ -1323,7 +1323,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             </div>
 
             {/* Action Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+            <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs pt-3 pb-2 border-t border-[#E7E5E4] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={isSubmitting}
@@ -1848,7 +1848,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     type="button"
                     onClick={() => handleCopyQuote(quote, 'text')}
                     data-testid={`copy-quote-btn-${quote.id}`}
-                    className="px-3 py-2 rounded-lg bg-white border border-[#D6D3D1] hover:border-[#1C1917] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 min-h-[40px] cursor-pointer"
+                    className="px-3 py-2 rounded-lg bg-white border border-[#D6D3D1] hover:border-[#1C1917] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 min-h-[44px] cursor-pointer"
                   >
                     <Copy size={13} />
                     <span>
@@ -1859,7 +1859,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => handleCopyQuote(quote, 'link')}
-                    className="px-2.5 py-2 rounded-lg bg-white border border-[#D6D3D1] hover:border-[#1C1917] text-xs text-[#57534E] flex items-center gap-1 min-h-[40px] cursor-pointer"
+                    className="px-2.5 py-2 rounded-lg bg-white border border-[#D6D3D1] hover:border-[#1C1917] text-xs text-[#57534E] flex items-center gap-1 min-h-[44px] cursor-pointer"
                     title="Copy shareable quote link"
                   >
                     <ExternalLink size={13} />
@@ -1874,7 +1874,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       disabled={convertingId === quote.id}
                       onClick={() => handleConvertToOrder(quote)}
                       data-testid={`convert-quote-btn-${quote.id}`}
-                      className="px-3.5 py-2 rounded-lg bg-[#0D5C63] hover:bg-[#094348] text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px] disabled:opacity-50 cursor-pointer"
+                      className="px-3.5 py-2 rounded-lg bg-[#0D5C63] hover:bg-[#094348] text-white text-xs font-semibold flex items-center gap-1.5 min-h-[44px] disabled:opacity-50 cursor-pointer"
                     >
                       <ArrowRight size={13} />
                       <span>
@@ -1886,7 +1886,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       type="button"
                       onClick={() => handleStatusChange(quote, 'accepted')}
                       data-testid={`accept-quote-btn-${quote.id}`}
-                      className="px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-medium flex items-center gap-1.5 min-h-[40px] cursor-pointer"
+                      className="px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-medium flex items-center gap-1.5 min-h-[44px] cursor-pointer"
                       title="Mark quote as Accepted to enable Convert to Order"
                     >
                       <Check size={13} />
@@ -1897,7 +1897,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDeleteQuote(quote.id)}
-                    className="p-2 rounded-lg text-[#78716C] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-[#78716C] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                     title="Delete quote"
                   >
                     <Trash2 size={14} />

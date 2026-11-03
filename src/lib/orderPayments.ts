@@ -478,12 +478,64 @@ export function normalizeOrderPayments(order: any): NormalizedOrderPayments {
   };
 }
 
+export type ShippingCarrier = 'USPS' | 'UPS' | 'FedEx' | 'Other';
+
+export const SHIPPING_CARRIERS: ShippingCarrier[] = ['USPS', 'UPS', 'FedEx', 'Other'];
+
+export function normalizeShippingCarrier(raw?: string | null): ShippingCarrier {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'ups') return 'UPS';
+  if (val === 'fedex' || val === 'fed ex') return 'FedEx';
+  if (val === 'other') return 'Other';
+  return 'USPS';
+}
+
+export function getCarrierTrackingUrl(carrier?: string | null, trackingNumber?: string | null): string {
+  const cleanTracking = String(trackingNumber || '').trim();
+  if (!cleanTracking) return '';
+  if (/^https?:\/\//i.test(cleanTracking)) {
+    return cleanTracking;
+  }
+  const normalizedCarrier = normalizeShippingCarrier(carrier);
+  const encoded = encodeURIComponent(cleanTracking);
+  switch (normalizedCarrier) {
+    case 'USPS':
+      return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${encoded}`;
+    case 'UPS':
+      return `https://www.ups.com/track?tracknum=${encoded}`;
+    case 'FedEx':
+      return `https://www.fedex.com/fedextrack/?trknbr=${encoded}`;
+    case 'Other':
+    default:
+      return `https://www.google.com/search?q=${encodeURIComponent(`${cleanTracking} package tracking`)}`;
+  }
+}
+
+export function isPickupOrder(order: any): boolean {
+  if (!order || typeof order !== 'object') return false;
+  const method = String(
+    order.deliveryMethod || order.fulfillmentMethod || order.shippingMethod || ''
+  )
+    .trim()
+    .toLowerCase();
+  if (method === 'pickup' || method.includes('pickup') || method.includes('pick up') || method.includes('studio pickup')) {
+    return true;
+  }
+  const addr = String(order.shippingAddress || '').trim().toLowerCase();
+  if (addr.includes('dallas studio pickup') || addr === 'studio pickup' || addr === 'local pickup') {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Returns an order object enriched with the unified payment fields and migrates away old
  * deposit fields (depositAmount, depositPaid, remainingBalance) into the payments list.
  */
 export function applyOrderPaymentFields<T extends Record<string, any>>(order: T): T & NormalizedOrderPayments {
   const normalized = normalizeOrderPayments(order);
+  const cleanTracking = String(order?.trackingNumber || '').trim();
+  const cleanCarrier = cleanTracking || order?.carrier ? normalizeShippingCarrier(order?.carrier) : '';
   const result: Record<string, any> = {
     ...order,
     total: normalized.total,
@@ -508,12 +560,11 @@ export function applyOrderPaymentFields<T extends Record<string, any>>(order: T)
     hourlyRate: normalized.hourlyRate,
     laborCost: normalized.laborCost,
     actualMaterialsCost: normalized.actualMaterialsCost,
+    ...(cleanCarrier ? { carrier: cleanCarrier } : {}),
+    ...(cleanTracking ? { trackingNumber: cleanTracking } : {}),
   };
   delete result.depositAmount;
   delete result.depositPaid;
   delete result.remainingBalance;
   return result as T & NormalizedOrderPayments;
 }
-
-
-

@@ -2084,6 +2084,15 @@ export default function Boutique() {
                   </div>
                 )}
 
+                {orderCompletedReceipt.orderId && (
+                  <Link
+                    to={`/orders/${encodeURIComponent(orderCompletedReceipt.orderId)}`}
+                    className="inline-flex items-center gap-1.5 text-xs text-[#008080] hover:underline font-bold"
+                  >
+                    View Order Status &amp; Tracking <ExternalLink size={13} />
+                  </Link>
+                )}
+
                 {orderCompletedReceipt.receiptUrl && (
                   <a
                     href={orderCompletedReceipt.receiptUrl}
@@ -2101,7 +2110,7 @@ export default function Boutique() {
                     setSelectedBag(null);
                     setOrderCompletedReceipt(null);
                   }}
-                  className="mt-4 px-8 py-3.5 bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.25em] rounded-xl hover:bg-[#008080] transition-colors cursor-pointer"
+                  className="mt-4 px-8 py-3.5 bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.25em] rounded-xl hover:bg-[#008080] transition-colors cursor-pointer min-h-[44px]"
                 >
                   Return to Boutique
                 </button>

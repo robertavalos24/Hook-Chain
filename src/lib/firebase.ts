@@ -326,7 +326,7 @@ export async function deleteFirestoreReadyMadePiece(id: string): Promise<boolean
 }
 
 /**
- * Permanently removes an order document via admin server endpoint
+ * Permanently removes an order document and its matching bookkeeping record via admin server endpoint
  */
 export async function deleteFirestoreOrder(orderId: string): Promise<boolean> {
   try {
@@ -339,6 +339,26 @@ export async function deleteFirestoreOrder(orderId: string): Promise<boolean> {
   } catch (err: any) {
     console.warn(`[Server Sync] Failed to delete order document ${orderId}:`, err);
     return false;
+  }
+}
+
+export async function deleteOrderAndBookkeeping(
+  orderId: string
+): Promise<{ ok: boolean; deletedBookkeepingIds: string[] }> {
+  try {
+    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+      method: 'DELETE',
+      headers: getClientAdminHeaders()
+    });
+    const json = await res.json().catch(() => ({}));
+    triggerAdminDataRefresh();
+    return {
+      ok: res.ok && json.success !== false,
+      deletedBookkeepingIds: Array.isArray(json.deletedBookkeepingIds) ? json.deletedBookkeepingIds : []
+    };
+  } catch (err: any) {
+    console.warn(`[Server Sync] Failed to delete order and bookkeeping for ${orderId}:`, err);
+    return { ok: false, deletedBookkeepingIds: [] };
   }
 }
 
@@ -370,6 +390,8 @@ export interface FirestoreOrderRecord {
   customerContact?: string;
   status: string;
   deliveryMethod?: 'shipping' | 'pickup' | string;
+  carrier?: 'USPS' | 'UPS' | 'FedEx' | 'Other' | string;
+  trackingNumber?: string;
   shippingFee?: number;
   shippingAddress?: string;
   recipeId?: string;

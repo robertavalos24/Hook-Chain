@@ -1,13 +1,14 @@
 import * as React from 'react';
 import { useState, useMemo, useEffect } from "react";
 import * as ReactDOM from "react-dom/client";
-import { MoreHorizontal, Pencil, DollarSign, Printer, Mail } from "lucide-react";
+import { MoreHorizontal, Pencil, DollarSign, Printer, Mail, Trash2 } from "lucide-react";
 import { applyOrderPaymentFields, normalizeOrderPayments, OrderPaymentEntry, OrderPaymentStatus } from "./lib/orderPayments";
 import {
   RecordPaymentModal,
   SendBalanceLinkModal,
   EditOrderModal,
   ResendConfirmationEmailModal,
+  OrderTrackingAndPickupControl,
 } from "./components/OrderPaymentActions";
 import { PrintableOrderInvoiceModal } from "./components/PrintableOrderInvoiceModal";
 
@@ -43,6 +44,7 @@ export interface OrderStatusDashboardProps {
   onNavigate?: (tab: string) => void;
   onSelectOrder?: (orderId: string) => void;
   onOrderPaymentUpdated?: (updatedOrder: any) => void;
+  onDeleteOrder?: (order: any) => void;
 }
 
 function resolveOrderItemLabel(order: OrderItem): string {
@@ -83,6 +85,7 @@ export function OrderStatusDashboard({
   onNavigate,
   onSelectOrder,
   onOrderPaymentUpdated,
+  onDeleteOrder,
 }: OrderStatusDashboardProps) {
   const [selectedStage, setSelectedStage] = useState<string | null>(null);
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
@@ -123,6 +126,12 @@ export function OrderStatusDashboard({
     }
     if (status === "delayed" || status === "on hold") {
       return "Delayed";
+    }
+    if (status === "picked up") {
+      return "Pickup";
+    }
+    if (status === "shipped") {
+      return "Shipped";
     }
     if (
       status === "paid & complete" ||
@@ -238,7 +247,7 @@ export function OrderStatusDashboard({
             <button
               type="button"
               onClick={() => onNavigate("kanban")}
-              className="text-xs font-mono font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
+              className="min-h-[44px] px-2 text-xs font-mono font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
             >
               Production Kanban &rarr;
             </button>
@@ -253,7 +262,7 @@ export function OrderStatusDashboard({
                 key={item.stage}
                 type="button"
                 onClick={() => setSelectedStage(isSelected ? null : item.stage)}
-                className={`px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer flex items-center justify-between ${
+                className={`min-h-[44px] px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer flex items-center justify-between ${
                   isSelected
                     ? "bg-[#1C1917] text-white shadow-xs"
                     : "bg-[#FAF8F5] hover:bg-stone-100/80 text-[#1C1917]"
@@ -288,7 +297,7 @@ export function OrderStatusDashboard({
               <button
                 type="button"
                 onClick={() => setSelectedStage(null)}
-                className="text-xs font-mono text-stone-500 hover:text-[#1C1917] underline cursor-pointer"
+                className="min-h-[44px] px-2 text-xs font-mono text-stone-500 hover:text-[#1C1917] underline cursor-pointer"
               >
                 Clear filter
               </button>
@@ -298,7 +307,7 @@ export function OrderStatusDashboard({
             <button
               type="button"
               onClick={() => onNavigate("orders")}
-              className="text-xs font-mono font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
+              className="min-h-[44px] px-2 text-xs font-mono font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
             >
               All orders &rarr;
             </button>
@@ -326,99 +335,150 @@ export function OrderStatusDashboard({
               return (
                 <div
                   key={order.id}
-                  onClick={() => {
-                    setEditOrderTarget(order);
-                    if (onSelectOrder) onSelectOrder(order.id);
-                  }}
-                  className="py-3.5 px-2 -mx-2 rounded-xl hover:bg-[#FAF8F5] transition-colors flex items-center justify-between gap-4 cursor-pointer"
+                  className="py-3.5 px-2 -mx-2 rounded-xl hover:bg-[#FAF8F5] transition-colors space-y-2"
                 >
-                  <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-12 items-center gap-2 sm:gap-4">
-                    <div className="sm:col-span-4 font-medium text-sm text-[#1C1917] truncate">
-                      {order.customerName || "Customer Order"}
+                  <div
+                    onClick={() => {
+                      setEditOrderTarget(order);
+                      if (onSelectOrder) onSelectOrder(order.id);
+                    }}
+                    className="flex items-center justify-between gap-4 cursor-pointer"
+                  >
+                    <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-12 items-center gap-2 sm:gap-4">
+                      <div className="sm:col-span-4 font-medium text-sm text-[#1C1917] truncate">
+                        {order.customerName || "Customer Order"}
+                      </div>
+                      <div className="sm:col-span-5 text-xs text-stone-500 truncate">
+                        {itemLabel}
+                      </div>
+                      <div className="sm:col-span-3 flex items-center sm:justify-end gap-3">
+                        <span className="text-xs font-mono font-semibold text-[#1C1917]">
+                          ${price.toFixed(2)}
+                        </span>
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                            stageConfig?.badgeClass || "bg-stone-100 text-stone-700 border-stone-200"
+                          }`}
+                        >
+                          {order.status || stage}
+                        </span>
+                      </div>
                     </div>
-                    <div className="sm:col-span-5 text-xs text-stone-500 truncate">
-                      {itemLabel}
-                    </div>
-                    <div className="sm:col-span-3 flex items-center sm:justify-end gap-3">
-                      <span className="text-xs font-mono font-semibold text-[#1C1917]">
-                        ${price.toFixed(2)}
-                      </span>
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-                          stageConfig?.badgeClass || "bg-stone-100 text-stone-700 border-stone-200"
-                        }`}
+
+                    {/* "..." Row Actions Menu */}
+                    <div
+                      className="relative shrink-0 flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {onDeleteOrder && (
+                        <button
+                          type="button"
+                          data-testid={`recent-order-delete-btn-${order.id}`}
+                          onClick={() => onDeleteOrder(order)}
+                          className="min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-mono text-rose-700 hover:bg-rose-50 border border-rose-200/80 flex items-center gap-1 transition-colors cursor-pointer"
+                          title="Delete order"
+                        >
+                          <Trash2 size={12} className="text-rose-600" />
+                          <span className="hidden sm:inline">Delete order</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid={`recent-order-menu-btn-${order.id}`}
+                        onClick={() =>
+                          setOpenMenuOrderId(isMenuOpen ? null : order.id)
+                        }
+                        className="w-11 h-11 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
+                        title="Order actions"
                       >
-                        {order.status || stage}
-                      </span>
+                        <MoreHorizontal size={16} />
+                      </button>
+
+                      {isMenuOpen && (
+                        <div className="absolute right-0 top-11 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuOrderId(null);
+                              setEditOrderTarget(order);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Pencil size={13} className="text-stone-500" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuOrderId(null);
+                              setRecordPaymentOrder(order);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                          >
+                            <DollarSign size={13} className="text-[#008080]" />
+                            <span>Record payment</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenuOrderId(null);
+                              setPrintInvoiceOrder(order);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Printer size={13} className="text-stone-500" />
+                            <span>Print invoice</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`recent-order-resend-confirmation-btn-${order.id}`}
+                            onClick={() => {
+                              setOpenMenuOrderId(null);
+                              setResendConfirmationOrder(order);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Mail size={13} className="text-[#008080]" />
+                            <span>Resend confirmation</span>
+                          </button>
+                          {onDeleteOrder && (
+                            <>
+                              <div className="my-1 border-t border-stone-100" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuOrderId(null);
+                                  onDeleteOrder(order);
+                                }}
+                                className="w-full px-3.5 py-2.5 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                              >
+                                <Trash2 size={13} className="text-rose-600" />
+                                <span>Delete order</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* "..." Row Actions Menu */}
-                  <div
-                    className="relative shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      data-testid={`recent-order-menu-btn-${order.id}`}
-                      onClick={() =>
-                        setOpenMenuOrderId(isMenuOpen ? null : order.id)
-                      }
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
-                      title="Order actions"
-                    >
-                      <MoreHorizontal size={16} />
-                    </button>
-
-                    {isMenuOpen && (
-                      <div className="absolute right-0 mt-1 w-44 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuOrderId(null);
-                            setEditOrderTarget(order);
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                        >
-                          <Pencil size={13} className="text-stone-500" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuOrderId(null);
-                            setRecordPaymentOrder(order);
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                        >
-                          <DollarSign size={13} className="text-[#008080]" />
-                          <span>Record payment</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuOrderId(null);
-                            setPrintInvoiceOrder(order);
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                        >
-                          <Printer size={13} className="text-stone-500" />
-                          <span>Print invoice</span>
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`recent-order-resend-confirmation-btn-${order.id}`}
-                          onClick={() => {
-                            setOpenMenuOrderId(null);
-                            setResendConfirmationOrder(order);
-                          }}
-                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                        >
-                          <Mail size={13} className="text-[#008080]" />
-                          <span>Resend confirmation</span>
-                        </button>
-                      </div>
-                    )}
+                  {/* Inline Carrier & Tracking / Pickup Control */}
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <OrderTrackingAndPickupControl
+                      order={order}
+                      compact
+                      onOrderUpdated={(updatedOrder) => {
+                        if (updatedOrder && updatedOrder.id) {
+                          setLocalOrderOverrides((prev) => ({
+                            ...prev,
+                            [updatedOrder.id]: updatedOrder,
+                          }));
+                        }
+                        if (onOrderPaymentUpdated) {
+                          onOrderPaymentUpdated(updatedOrder);
+                        }
+                      }}
+                    />
                   </div>
                 </div>
               );

@@ -1174,8 +1174,70 @@ export function BookkeepingLedger({
           </div>
         </div>
 
+        {/* Mobile Stacked Bookkeeping Cards (< md) */}
+        <div className="md:hidden space-y-3 mb-4" data-testid="mobile-bookkeeping-card-list">
+          {filteredRecords.length === 0 ? (
+            <div className="p-6 text-center text-stone-400 font-serif bg-stone-50/60 rounded-2xl border border-stone-200">
+              No bookkeeping records match the "{categoryFilter.toUpperCase()}" filter.
+            </div>
+          ) : (
+            paginatedRecords.map((entry, idx) => {
+              const cat = String(entry.category || entry.type || '').toLowerCase();
+              const type = String(entry.type || '').toLowerCase();
+              const isDonation = cat === 'donation' || type.includes('donation');
+              const isExpense = cat === 'expense' || type.includes('cogs') || type.includes('expense');
+              const displayValue = Number(entry.retailValue) || Number(entry.amount) || 0;
+              const isDeleting = isDeletingId === entry.id;
+
+              return (
+                <div
+                  key={`mob_${entry.sourceType}_${entry.id}_${idx}`}
+                  className="p-4 rounded-2xl border border-stone-200 bg-[#FAF8F5]/70 space-y-2 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="font-mono text-[11px] text-stone-500">{entry.date}</span>
+                      <div className="font-semibold text-stone-900">{entry.itemName}</div>
+                      <div className="text-[11px] text-stone-600">{entry.customerName || entry.eventName}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className={`font-mono font-bold text-sm block ${
+                        isDonation ? 'text-amber-900' : isExpense ? 'text-rose-700' : 'text-stone-900'
+                      }`}>
+                        ${displayValue.toFixed(2)}
+                      </span>
+                      <span className="text-[10px] font-mono uppercase text-stone-500">{entry.category}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-200/70">
+                    {entry.sourceType === 'manual' && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(entry.rawRecord || (entry as any))}
+                        className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-700 font-mono text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Edit2 size={13} />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={() => handleDeleteRecord(entry)}
+                      className="min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-mono text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 size={13} />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
         {/* Bookkeeping Table */}
-        <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+        <div className="hidden md:block overflow-x-auto rounded-2xl border border-stone-200 bg-white">
           <table className="w-full min-w-[960px] text-left border-collapse">
             <thead>
               <tr className="border-b border-stone-200 text-[11px] font-mono uppercase tracking-wider text-stone-400 bg-stone-50/50">
@@ -1589,21 +1651,21 @@ export function BookkeepingLedger({
                 />
               </div>
 
-              <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
+              <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     setIsEditModalOpen(false);
                     setEditingRecord(null);
                   }}
-                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-5 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="min-h-[44px] px-5 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isSaving ? (
                     <>
@@ -2025,18 +2087,18 @@ export function BookkeepingLedger({
                 />
               </div>
 
-              <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
+              <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+                  className="min-h-[44px] px-4 py-2 border border-stone-200 rounded-xl text-stone-600 hover:bg-stone-50 transition-colors cursor-pointer text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
                 >
                   {isSaving ? 'Writing to Firestore...' : formState.category === 'donation' ? 'Save Donation Record' : 'Write Record to Firestore'}
                 </button>

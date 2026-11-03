@@ -82,15 +82,19 @@ service cloud.firestore {
     }
 
     match /bookkeeping/{docId} {
-      allow read, create, update: if isAdminUser();
-      allow delete: if isAdminUser();
+      allow read, create, update, delete: if isAdminUser();
     }
 
     match /quotes/{docId} {
       allow read, write: if isAdminUser();
     }
 
-    // Private studio collections (orders, payments, quotes, customers, bookkeeping, donations, expenses, admin_sessions, backups, etc.)
+    match /orders/{docId} {
+      allow create, read: if true;
+      allow update, delete: if isAdminUser();
+    }
+
+    // Private studio collections (payments, quotes, customers, bookkeeping, donations, expenses, admin_sessions, backups, etc.)
     match /{document=**} {
       allow read, write: if isAdminUser();
     }

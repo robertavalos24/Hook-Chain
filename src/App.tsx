@@ -9,6 +9,7 @@ import Policies from './pages/Policies';
 import About from './pages/About';
 import Contact from './pages/Contact';
 import PosRegisterPage from './pages/PosRegisterPage';
+import CustomerOrderPage from './pages/CustomerOrderPage';
 import NotFound from './pages/NotFound';
 
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
@@ -78,6 +79,8 @@ export default function App() {
           <Route path="/commission" element={<CommissionBuilder />} />
           <Route path="/boutique" element={<Boutique />} />
           <Route path="/boutique/:slug" element={<Boutique />} />
+          <Route path="/orders/:orderId" element={<CustomerOrderPage />} />
+          <Route path="/order/:orderId" element={<CustomerOrderPage />} />
           <Route path="/archive" element={<Archive />} />
           <Route path="/policies" element={<Policies />} />
           <Route path="/about" element={<About />} />

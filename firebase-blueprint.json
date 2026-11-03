@@ -104,6 +104,15 @@
         },
         "waitlistPosition": {
           "type": "number"
+        },
+        "deliveryMethod": {
+          "type": "string"
+        },
+        "carrier": {
+          "type": "string"
+        },
+        "trackingNumber": {
+          "type": "string"
         }
       },
       "required": [
