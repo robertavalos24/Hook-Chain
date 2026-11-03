@@ -14,14 +14,28 @@ import {
   ExternalLink,
   Lock,
   Layers,
-  Info
+  Info,
+  Star
 } from 'lucide-react';
 import { ReadyMadeBag } from '../lib/firebase';
 import { initializeSquarePayments } from '../utils/squarePayment';
-import { optimizeCloudinaryUrl } from '../utils/cloudinary';
+import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+
+export interface ProductReviewItem {
+  id: string;
+  bagId: string;
+  bagName?: string;
+  bagSlug?: string;
+  rating: number;
+  customerFirstName: string;
+  text: string;
+  photoUrl?: string;
+  approved: boolean;
+  createdAt?: string;
+}
 
 export function slugifyBagName(name: string): string {
   return String(name || 'handcrafted-crochet-bag')
@@ -50,6 +64,7 @@ export default function Boutique() {
   // State Management
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
   const [allCatalogBags, setAllCatalogBags] = useState<ReadyMadeBag[]>([]);
+  const [publicReviews, setPublicReviews] = useState<ProductReviewItem[]>([]);
   const [activePhotoIndex, setActivePhotoIndex] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<boolean>(false);
@@ -179,6 +194,9 @@ export default function Boutique() {
         if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
           const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
           if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+        }
+        if (Array.isArray(json?.data?.reviews)) {
+          setPublicReviews(json.data.reviews.filter((r: any) => r && r.approved === true));
         }
       })
       .catch((err) => {
@@ -327,6 +345,28 @@ export default function Boutique() {
     setActivePhotoIndex(0);
   }, [normalizedRouteSlug, matchedProductBag?.id]);
 
+  // Approved reviews assigned to the currently viewed product page bag
+  const matchedBagReviews = useMemo(() => {
+    if (!matchedProductBag) return [];
+    const bagId = String(matchedProductBag.id || '').trim();
+    const bagSlug = getBagSlug(matchedProductBag);
+    const bagBaseSlug = slugifyBagName(String(matchedProductBag.name || '').split('—')[0].split('-')[0]);
+    const bagNameLower = String(matchedProductBag.name || '')
+      .replace(/^The\s+/i, '')
+      .toLowerCase()
+      .trim();
+
+    return publicReviews.filter((r) => {
+      if (!r || r.approved !== true) return false;
+      if (bagId && String(r.bagId || '').trim() === bagId) return true;
+      const rSlug = String(r.bagSlug || '').toLowerCase().trim();
+      if (rSlug && (rSlug === bagSlug || (bagBaseSlug && rSlug === bagBaseSlug))) return true;
+      const rName = String(r.bagName || '').replace(/^The\s+/i, '').toLowerCase().trim();
+      if (rName && bagNameLower && rName === bagNameLower) return true;
+      return false;
+    });
+  }, [matchedProductBag, publicReviews]);
+
   // Dynamic SEO Head Injection & Schema.org ItemList / Product JSON-LD
   useEffect(() => {
     const prevTitle = document.title;
@@ -407,7 +447,7 @@ export default function Boutique() {
       setMetaTag('name', 'twitter:image', formattedBagImg);
       canonicalEl.setAttribute('href', canonicalUrl);
 
-      const singleProductSchema = {
+      const singleProductSchema: Record<string, any> = {
         '@context': 'https://schema.org',
         '@type': 'Product',
         name: matchedProductBag.name,
@@ -434,6 +474,36 @@ export default function Boutique() {
           }
         }
       };
+
+      if (matchedBagReviews.length > 0) {
+        const avgRating = (
+          matchedBagReviews.reduce((acc, r) => acc + Math.min(5, Math.max(1, Number(r.rating) || 5)), 0) /
+          matchedBagReviews.length
+        ).toFixed(1);
+        singleProductSchema.aggregateRating = {
+          '@type': 'AggregateRating',
+          ratingValue: avgRating,
+          reviewCount: String(matchedBagReviews.length),
+          bestRating: '5',
+          worstRating: '1'
+        };
+        singleProductSchema.review = matchedBagReviews.map((r) => ({
+          '@type': 'Review',
+          author: {
+            '@type': 'Person',
+            name: String(r.customerFirstName || 'Patron')
+          },
+          datePublished: String(r.createdAt || new Date().toISOString()).split('T')[0],
+          reviewBody: String(r.text || ''),
+          reviewRating: {
+            '@type': 'Rating',
+            ratingValue: String(Math.min(5, Math.max(1, Number(r.rating) || 5))),
+            bestRating: '5',
+            worstRating: '1'
+          }
+        }));
+      }
+
       scriptEl.textContent = JSON.stringify(singleProductSchema, null, 2);
     } else if (normalizedRouteSlug && !matchedProductBag && !isLoading) {
       document.title = 'Bag Not Found | Hook & Chain Boutique • Dallas, TX';
@@ -542,7 +612,7 @@ export default function Boutique() {
         canonicalEl.setAttribute('href', prevCanonical);
       }
     };
-  }, [bags, normalizedRouteSlug, matchedProductBag, isLoading]);
+  }, [bags, normalizedRouteSlug, matchedProductBag, matchedBagReviews, isLoading]);
 
   // Mount Square Web Payments SDK (Digital Wallets & Card) when selectedBag is active
   useEffect(() => {
@@ -991,7 +1061,7 @@ export default function Boutique() {
         ? rawImg
         : `https://hookandchain.co${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
 
-      return JSON.stringify({
+      const productSchemaObj: Record<string, any> = {
         '@context': 'https://schema.org',
         '@type': 'Product',
         '@id': `https://hookandchain.co/boutique/${bagSlug}#product`,
@@ -1020,7 +1090,38 @@ export default function Boutique() {
             url: 'https://hookandchain.co'
           }
         }
-      });
+      };
+
+      if (matchedBagReviews.length > 0) {
+        const avgRating = (
+          matchedBagReviews.reduce((acc, r) => acc + Math.min(5, Math.max(1, Number(r.rating) || 5)), 0) /
+          matchedBagReviews.length
+        ).toFixed(1);
+        productSchemaObj.aggregateRating = {
+          '@type': 'AggregateRating',
+          ratingValue: avgRating,
+          reviewCount: String(matchedBagReviews.length),
+          bestRating: '5',
+          worstRating: '1'
+        };
+        productSchemaObj.review = matchedBagReviews.map((r) => ({
+          '@type': 'Review',
+          author: {
+            '@type': 'Person',
+            name: String(r.customerFirstName || 'Patron')
+          },
+          datePublished: String(r.createdAt || new Date().toISOString()).split('T')[0],
+          reviewBody: String(r.text || ''),
+          reviewRating: {
+            '@type': 'Rating',
+            ratingValue: String(Math.min(5, Math.max(1, Number(r.rating) || 5))),
+            bestRating: '5',
+            worstRating: '1'
+          }
+        }));
+      }
+
+      return JSON.stringify(productSchemaObj);
     }
 
     const inStockBags = bags.filter((b) => getBagStock(b) > 0);
@@ -1076,7 +1177,7 @@ export default function Boutique() {
       numberOfItems: items.length,
       itemListElement: items
     });
-  }, [bags, normalizedRouteSlug, matchedProductBag]);
+  }, [bags, normalizedRouteSlug, matchedProductBag, matchedBagReviews]);
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white flex flex-col">
@@ -1194,21 +1295,46 @@ export default function Boutique() {
                     {/* Left Column: Photo Gallery */}
                     <div className="lg:col-span-6 space-y-4">
                       <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] rounded-2xl overflow-hidden border border-[#1C1917]/10">
-                        <img
-                          src={optimizeCloudinaryUrl(mainPhoto, 'f_auto,q_auto,w_1000')}
-                          alt={bag.name}
-                          className={`w-full h-full object-cover object-center transition-all duration-300 ${
-                            !isAvail ? 'filter grayscale-25 opacity-85' : ''
-                          }`}
-                          onError={(e) => {
-                            const img = e.currentTarget;
-                            if (!img.dataset.fallback) {
-                              img.dataset.fallback = 'true';
-                              img.src = FALLBACK_BAG_IMAGE;
-                              img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
-                            }
-                          }}
-                        />
+                        {(() => {
+                          const mainImgProps = getResponsiveImageProps(mainPhoto, {
+                            width: 1000,
+                            height: 1250,
+                            sizes: '(max-width: 1024px) 100vw, 50vw'
+                          });
+                          return (
+                            <picture className="block w-full h-full">
+                              {mainImgProps.webpSrcSet && (
+                                <source
+                                  type="image/webp"
+                                  srcSet={mainImgProps.webpSrcSet}
+                                  sizes={mainImgProps.sizes}
+                                />
+                              )}
+                              <img
+                                src={mainImgProps.src || optimizeCloudinaryUrl(mainPhoto, 'f_auto,q_auto,w_1000')}
+                                srcSet={mainImgProps.srcSet}
+                                sizes={mainImgProps.sizes}
+                                width={mainImgProps.width}
+                                height={mainImgProps.height}
+                                loading="eager"
+                                {...({ fetchpriority: "high" } as Record<string, string>)}
+                                decoding="async"
+                                alt={bag.name}
+                                className={`w-full h-full object-cover object-center transition-all duration-300 ${
+                                  !isAvail ? 'filter grayscale-25 opacity-85' : ''
+                                }`}
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  if (!img.dataset.fallback) {
+                                    img.dataset.fallback = 'true';
+                                    img.src = FALLBACK_BAG_IMAGE;
+                                    img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
+                                  }
+                                }}
+                              />
+                            </picture>
+                          );
+                        })()}
                         <div className="absolute top-4 left-4 z-10">
                           <span
                             data-testid="product-availability-badge"
@@ -1245,7 +1371,11 @@ export default function Boutique() {
                               }`}
                             >
                               <img
-                                src={optimizeCloudinaryUrl(photoUrl, 'f_auto,q_auto,w_240')}
+                                src={optimizeCloudinaryUrl(photoUrl, 'f_webp,q_auto,w_240')}
+                                width={80}
+                                height={96}
+                                loading="lazy"
+                                decoding="async"
                                 alt={`${bag.name} view ${idx + 1}`}
                                 className="w-full h-full object-cover"
                               />
@@ -1404,6 +1534,128 @@ export default function Boutique() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Product Reviews Section — Shown ONLY when approved reviews exist for this bag */}
+                  {matchedBagReviews.length > 0 && (
+                    <div
+                      data-testid="product-reviews-section"
+                      className="mt-10 bg-white border border-[#1C1917]/10 rounded-2xl p-6 sm:p-10 shadow-xs"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#1C1917]/10">
+                        <div>
+                          <span className="text-xs font-mono uppercase tracking-[0.2em] text-[#008080] font-semibold block mb-1">
+                            Verified Collector Notes
+                          </span>
+                          <h2 className="font-serif text-2xl sm:text-3xl font-normal text-[#1C1917]">
+                            Reviews
+                          </h2>
+                        </div>
+                        <div className="flex items-center gap-3 bg-[#FAF8F5] px-4 py-2.5 rounded-xl border border-[#1C1917]/10">
+                          <div className="flex items-center gap-0.5 text-amber-500">
+                            {[1, 2, 3, 4, 5].map((starIdx) => {
+                              const avg =
+                                matchedBagReviews.reduce(
+                                  (sum, r) => sum + Math.min(5, Math.max(1, Number(r.rating) || 5)),
+                                  0
+                                ) / matchedBagReviews.length;
+                              return (
+                                <Star
+                                  key={starIdx}
+                                  size={15}
+                                  className={
+                                    starIdx <= Math.round(avg)
+                                      ? 'fill-amber-500 text-amber-500'
+                                      : 'text-stone-300'
+                                  }
+                                />
+                              );
+                            })}
+                          </div>
+                          <span className="font-mono text-sm font-bold text-[#1C1917]">
+                            {(
+                              matchedBagReviews.reduce(
+                                (sum, r) => sum + Math.min(5, Math.max(1, Number(r.rating) || 5)),
+                                0
+                              ) / matchedBagReviews.length
+                            ).toFixed(1)}
+                          </span>
+                          <span className="text-xs text-[#1C1917]/60 font-mono">
+                            ({matchedBagReviews.length}{' '}
+                            {matchedBagReviews.length === 1 ? 'review' : 'reviews'})
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {matchedBagReviews.map((rev) => {
+                          const stars = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5)));
+                          const revImgProps = rev.photoUrl
+                            ? getResponsiveImageProps(rev.photoUrl, {
+                                width: 320,
+                                height: 320,
+                                sizes: '120px'
+                              })
+                            : null;
+                          return (
+                            <article
+                              key={rev.id}
+                              data-testid={`product-review-card-${rev.id}`}
+                              className="p-5 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10 flex flex-col justify-between gap-4"
+                            >
+                              <div className="space-y-3">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1 text-amber-500" aria-label={`${stars} out of 5 stars`}>
+                                    {[1, 2, 3, 4, 5].map((s) => (
+                                      <Star
+                                        key={s}
+                                        size={14}
+                                        className={
+                                          s <= stars
+                                            ? 'fill-amber-500 text-amber-500'
+                                            : 'text-stone-300'
+                                        }
+                                      />
+                                    ))}
+                                  </div>
+                                  <span className="text-xs font-semibold text-[#1C1917]">
+                                    {rev.customerFirstName}
+                                  </span>
+                                </div>
+                                <p className="text-sm text-[#1C1917]/85 leading-relaxed font-normal">
+                                  {rev.text}
+                                </p>
+                              </div>
+
+                              {rev.photoUrl && revImgProps && (
+                                <div className="pt-2">
+                                  <picture className="inline-block">
+                                    {revImgProps.webpSrcSet && (
+                                      <source
+                                        type="image/webp"
+                                        srcSet={revImgProps.webpSrcSet}
+                                        sizes={revImgProps.sizes}
+                                      />
+                                    )}
+                                    <img
+                                      src={revImgProps.src}
+                                      srcSet={revImgProps.srcSet}
+                                      sizes={revImgProps.sizes}
+                                      width={96}
+                                      height={96}
+                                      loading="lazy"
+                                      decoding="async"
+                                      alt={`Review photo by ${rev.customerFirstName}`}
+                                      className="w-24 h-24 rounded-lg object-cover border border-[#1C1917]/15"
+                                    />
+                                  </picture>
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </section>
               );
             })()
@@ -1560,26 +1812,50 @@ export default function Boutique() {
                         onClick={(e) => e.stopPropagation()}
                         className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden block"
                       >
-                        <img
-                          src={optimizeCloudinaryUrl(
-                            (bag as any).photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || FALLBACK_BAG_IMAGE,
-                            'f_auto,q_auto,w_800'
-                          )}
-                          alt={bag.name}
-                          className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102 ${
-                            isSoldOut ? 'filter grayscale-25 opacity-80' : ''
-                          }`}
-                          loading="lazy"
-                          decoding="async"
-                          onError={(e) => {
-                            const img = e.currentTarget;
-                            if (!img.dataset.fallback) {
-                              img.dataset.fallback = 'true';
-                              img.src = FALLBACK_BAG_IMAGE;
-                              img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
-                            }
-                          }}
-                        />
+                        {(() => {
+                          const rawCardImg =
+                            (bag as any).photoUrl ||
+                            bag.imageUrl ||
+                            (Array.isArray(bag.photos) ? bag.photos[0] : '') ||
+                            FALLBACK_BAG_IMAGE;
+                          const cardImgProps = getResponsiveImageProps(rawCardImg, {
+                            width: 800,
+                            height: 1000,
+                            sizes: '(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw'
+                          });
+                          return (
+                            <picture className="block w-full h-full">
+                              {cardImgProps.webpSrcSet && (
+                                <source
+                                  type="image/webp"
+                                  srcSet={cardImgProps.webpSrcSet}
+                                  sizes={cardImgProps.sizes}
+                                />
+                              )}
+                              <img
+                                src={cardImgProps.src || optimizeCloudinaryUrl(rawCardImg, 'f_auto,q_auto,w_800')}
+                                srcSet={cardImgProps.srcSet}
+                                sizes={cardImgProps.sizes}
+                                width={cardImgProps.width}
+                                height={cardImgProps.height}
+                                alt={bag.name}
+                                className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102 ${
+                                  isSoldOut ? 'filter grayscale-25 opacity-80' : ''
+                                }`}
+                                loading="lazy"
+                                decoding="async"
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  if (!img.dataset.fallback) {
+                                    img.dataset.fallback = 'true';
+                                    img.src = FALLBACK_BAG_IMAGE;
+                                    img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
+                                  }
+                                }}
+                              />
+                            </picture>
+                          );
+                        })()}
 
                         {/* Minimalist Stock Tag for In-Stock Items */}
                         {!isSoldOut && (

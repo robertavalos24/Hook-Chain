@@ -497,32 +497,6 @@ export async function updateOrderFirestoreStatus(orderId: string, newStatus: str
       });
     }
 
-    const normStatus = newStatus.toLowerCase().trim();
-    const isPaid =
-      normStatus === 'paid' ||
-      normStatus === 'paid & complete' ||
-      normStatus === 'completed' ||
-      normStatus === 'paid in full';
-    if (isPaid) {
-      await fetch('/api/orders/send-receipt', {
-        method: 'POST',
-        headers: getClientAdminHeaders(),
-        body: JSON.stringify({ orderId })
-      }).catch(() => {});
-
-      const isDeliveredOrComplete =
-        normStatus === 'delivered' ||
-        normStatus === 'completed' ||
-        normStatus === 'paid & complete';
-      if (isDeliveredOrComplete) {
-        await fetch('/api/orders/send-review', {
-          method: 'POST',
-          headers: getClientAdminHeaders(),
-          body: JSON.stringify({ orderId })
-        }).catch(() => {});
-      }
-    }
-
     triggerAdminDataRefresh();
     return true;
   } catch (err: any) {

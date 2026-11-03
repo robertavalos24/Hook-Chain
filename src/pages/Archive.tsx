@@ -11,7 +11,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { ReadyMadeBag } from '../lib/firebase';
-import { optimizeCloudinaryUrl } from '../utils/cloudinary';
+import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
@@ -318,24 +318,53 @@ export default function Archive() {
                 >
                   {/* Bag Image Presentation Container */}
                   <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden">
-                    <img
-                      src={optimizeCloudinaryUrl(
-                        (bag as any).photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || FALLBACK_BAG_IMAGE,
-                        'f_auto,q_auto,w_600,c_limit'
-                      )}
-                      alt={bag.name}
-                      className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102"
-                      loading="lazy"
-                      decoding="async"
-                      onError={(e) => {
-                        const img = e.currentTarget;
-                        if (!img.dataset.fallback) {
-                          img.dataset.fallback = 'true';
-                          img.src = FALLBACK_BAG_IMAGE;
-                          img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
-                        }
-                      }}
-                    />
+                    {(() => {
+                      const rawBagUrl =
+                        (bag as any).photoUrl ||
+                        bag.imageUrl ||
+                        (Array.isArray(bag.photos) ? bag.photos[0] : '') ||
+                        FALLBACK_BAG_IMAGE;
+                      const archResponsive = getResponsiveImageProps(rawBagUrl, {
+                        widths: [400, 600, 900],
+                        defaultWidth: 600,
+                        width: 600,
+                        height: 750,
+                        sizes: '(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw',
+                      });
+                      return (
+                        <picture className="block w-full h-full">
+                          {archResponsive.webpSrcSet && (
+                            <source
+                              type="image/webp"
+                              srcSet={archResponsive.webpSrcSet}
+                              sizes={archResponsive.sizes}
+                            />
+                          )}
+                          <img
+                            src={
+                              archResponsive.src ||
+                              optimizeCloudinaryUrl(rawBagUrl, 'f_auto,q_auto,w_600,c_limit')
+                            }
+                            srcSet={archResponsive.srcSet}
+                            sizes={archResponsive.sizes}
+                            width={archResponsive.width}
+                            height={archResponsive.height}
+                            alt={bag.name}
+                            className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102"
+                            loading="lazy"
+                            decoding="async"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (!img.dataset.fallback) {
+                                img.dataset.fallback = 'true';
+                                img.src = FALLBACK_BAG_IMAGE;
+                                img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
+                              }
+                            }}
+                          />
+                        </picture>
+                      );
+                    })()}
 
                     {/* Archived Status Tag */}
                     <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10">

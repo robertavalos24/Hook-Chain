@@ -38,7 +38,8 @@ import {
   Link2,
   Calculator,
   FileText,
-  MoreHorizontal
+  MoreHorizontal,
+  Star
 } from 'lucide-react';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
@@ -100,15 +101,17 @@ import {
   RecordPaymentModal,
   SendBalanceLinkModal,
   EditOrderModal,
+  ResendConfirmationEmailModal,
   getAdminAuthHeaders,
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
+import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
 
 interface StudioWorkspaceProps {
-  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings';
+  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'pos' | 'bookkeeping' | 'settings';
 }
 
 export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {}) {
@@ -177,12 +180,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, []);
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'pos' | 'bookkeeping' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'pos' | 'bookkeeping' | 'settings'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const tabParam = urlParams.get('tab') as any;
-      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
+      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
         return tabParam;
       }
     }
@@ -292,6 +295,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
   const [editOrderModalTarget, setEditOrderModalTarget] = useState<any | null>(null);
+  const [resendConfirmationOrder, setResendConfirmationOrder] = useState<any | null>(null);
+  const [studioReviews, setStudioReviews] = useState<StudioReviewItem[]>([]);
   const [manualOrderForm, setManualOrderForm] = useState<{
     customerName: string;
     customerEmail: string;
@@ -431,6 +436,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               try {
                 localStorage.setItem('hc_markets', JSON.stringify(json.data.markets));
               } catch (_) {}
+            }
+
+            if (Array.isArray(json.data.reviews)) {
+              setStudioReviews(json.data.reviews);
             }
 
             setAppSettings(json.data.appSettings || {});
@@ -2418,6 +2427,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <span>Markets &amp; Pop-ups</span>
               </div>
             </button>
+
+            <button
+              onClick={() => setActiveTab('reviews')}
+              data-testid="sidebar-reviews-tab"
+              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'reviews'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Star size={16} />
+                <span>Reviews</span>
+              </div>
+            </button>
           </div>
 
           {/* Money Group */}
@@ -2509,6 +2533,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {activeTab === 'materials' && 'Raw Materials & Hardware Catalog'}
               {activeTab === 'recipes' && 'Master Silhouette Recipes & Margins'}
               {activeTab === 'ready-made' && 'Ready-To-Ship Bags & Inventory'}
+              {activeTab === 'markets' && 'Markets & Pop-up Events'}
+              {activeTab === 'reviews' && 'Product Reviews'}
               {activeTab === 'pos' && 'Live In-Person POS Register'}
               {activeTab === 'bookkeeping' && 'Studio Bookkeeping & Fiscal Tax Ledger'}
               {activeTab === 'settings' && 'Studio Hub & Policies'}
@@ -3078,6 +3104,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         <Printer size={13} className="text-stone-500" />
                                         <span>Print invoice</span>
                                       </button>
+                                      <button
+                                        type="button"
+                                        data-testid="owed-row-resend-confirmation-btn"
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setResendConfirmationOrder(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Mail size={13} className="text-[#008080]" />
+                                        <span>Resend confirmation</span>
+                                      </button>
                                     </div>
                                   )}
                                 </div>
@@ -3326,6 +3364,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                           <span>Move to Ledger</span>
                                         </button>
                                       )}
+                                      <button
+                                        type="button"
+                                        data-testid={`order-row-resend-confirmation-btn-${o.id}`}
+                                        onClick={() => {
+                                          setOpenOrderMenuId(null);
+                                          setResendConfirmationOrder(o);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Mail size={13} className="text-[#008080]" />
+                                        <span>Resend confirmation</span>
+                                      </button>
                                       {o.customerEmail && (
                                         <a
                                           href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
@@ -4173,6 +4223,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               onOpenPosWithMarket={(marketId, marketName) => {
                 setActiveTab('pos');
               }}
+              showToast={showToast}
+            />
+          </div>
+        )}
+
+        {/* Tab: REVIEWS (Sales -> Reviews) */}
+        {activeTab === 'reviews' && (
+          <div className="p-6 sm:p-8 max-w-7xl">
+            <StudioReviewsManager
+              readyMadeBags={readyMadePieces}
+              recipes={recipes}
+              initialReviews={studioReviews}
+              onReviewsChange={setStudioReviews}
               showToast={showToast}
             />
           </div>
@@ -5513,6 +5576,32 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               ).toFixed(2)}`
             );
           }
+        }}
+      />
+
+      {/* Resend Order Confirmation Email Modal */}
+      <ResendConfirmationEmailModal
+        order={resendConfirmationOrder}
+        onClose={() => setResendConfirmationOrder(null)}
+        onResent={(updatedOrder, msg) => {
+          if (updatedOrder && updatedOrder.id) {
+            const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
+            setOrders((prev) =>
+              prev.map((o) =>
+                o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
+                  ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
+                  : o
+              )
+            );
+            setEditingOrder((prev: any) =>
+              prev &&
+              String(prev.id || prev.orderId) === String(normalizedUpdated.id)
+                ? applyOrderPaymentFields({ ...prev, ...normalizedUpdated })
+                : prev
+            );
+            fetchStudioState();
+          }
+          showToast(`✅ ${msg}`);
         }}
       />
     </div>

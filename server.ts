@@ -96,7 +96,6 @@ const DEFAULT_SAM_CLUTCH_IMAGE = "/logo.svg";
 // FIREBASE ADMIN FIRESTORE (SERVER-ONLY)
 // ==========================================
 let firestoreDbInstance: FirebaseFirestore.Firestore | null = null;
-let firestoreReceiptSweepTimer: NodeJS.Timeout | null = null;
 
 function isFirestoreFieldValueSentinel(val: any): boolean {
   if (!val || typeof val !== "object") return false;
@@ -125,7 +124,6 @@ function getFirestoreInstance(): FirebaseFirestore.Firestore | null {
             });
         firestoreDbInstance = getAdminFirestore(adminApp, cfg.firestoreDatabaseId);
         console.log("[Firebase Admin Firestore] Initialized with DB:", cfg.firestoreDatabaseId);
-        setupFirestoreOrdersReceiptListener(firestoreDbInstance);
       }
     } catch (err: any) {
       console.warn("[Firebase Admin Firestore] Init notice:", err.message);
@@ -1587,6 +1585,30 @@ app.get("/api/public/catalog", async (req, res) => {
 
     const depositPercent = await getLiveDepositPercent();
 
+    // Load approved product reviews for public boutique pages
+    let approvedReviews: any[] = [];
+    try {
+      const rawReviews = await readPublicCollectionDocs("reviews");
+      const mergedReviews = new Map<string, any>();
+      if (Array.isArray(localDb.reviews)) {
+        localDb.reviews.forEach((r: any) => {
+          if (r && r.id && r.approved === true) mergedReviews.set(String(r.id), r);
+        });
+      }
+      rawReviews.forEach((r: any) => {
+        if (r && r.id) {
+          if (r.approved === true) {
+            mergedReviews.set(String(r.id), r);
+          } else {
+            mergedReviews.delete(String(r.id));
+          }
+        }
+      });
+      approvedReviews = Array.from(mergedReviews.values()).sort(
+        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      );
+    } catch (_) {}
+
     res.setHeader("Cache-Control", "public, max-age=60, s-maxage=120");
     return res.json({
       success: true,
@@ -1604,12 +1626,257 @@ app.get("/api/public/catalog", async (req, res) => {
         shippingNotice: "Free shipping or Dallas studio pickup · Ships in 3–5 business days",
         makerPhotoUrl,
         testimonials,
+        reviews: approvedReviews,
         socialProfiles
       }
     });
   } catch (err: any) {
     console.error("Public catalog fetch error:", err);
     res.status(500).json({ success: false, error: "Failed to load public catalog" });
+  }
+});
+
+// Public Approved Reviews Endpoint (Strictly approved == true)
+app.get("/api/public/reviews", async (req, res) => {
+  try {
+    const localDb = await getStoredDatabase();
+    const rawReviews = await readPublicCollectionDocs("reviews");
+    const merged = new Map<string, any>();
+    if (Array.isArray(localDb.reviews)) {
+      localDb.reviews.forEach((r: any) => {
+        if (r && r.id && r.approved === true) merged.set(String(r.id), r);
+      });
+    }
+    rawReviews.forEach((r: any) => {
+      if (r && r.id) {
+        if (r.approved === true) {
+          merged.set(String(r.id), r);
+        } else {
+          merged.delete(String(r.id));
+        }
+      }
+    });
+    let list = Array.from(merged.values()).sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+    const bagIdFilter = String(req.query.bagId || "").trim();
+    const slugFilter = String(req.query.slug || "").trim().toLowerCase();
+    if (bagIdFilter || slugFilter) {
+      list = list.filter((r: any) => {
+        if (bagIdFilter && String(r.bagId || "") === bagIdFilter) return true;
+        if (slugFilter && String(r.bagSlug || "").toLowerCase() === slugFilter) return true;
+        return false;
+      });
+    }
+    return res.json({ success: true, data: list, reviews: list });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || "Failed to load reviews" });
+  }
+});
+
+// Admin Reviews CRUD Endpoints (Strictly Admin-Only)
+app.get("/api/reviews", requireAdminAuth, async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    const localDb = await getStoredDatabase();
+    const merged = new Map<string, any>();
+    if (Array.isArray(localDb.reviews)) {
+      localDb.reviews.forEach((r: any) => {
+        if (r && r.id) merged.set(String(r.id), r);
+      });
+    }
+    if (db) {
+      try {
+        const snap = await db.collection("reviews").get();
+        snap.forEach((d: any) => {
+          merged.set(d.id, { id: d.id, ...d.data() });
+        });
+      } catch (e: any) {
+        console.warn("[Admin Reviews GET Notice]:", e.message);
+      }
+    }
+    const list = Array.from(merged.values()).sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+    return res.json({ success: true, data: list, reviews: list });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || "Failed to fetch reviews" });
+  }
+});
+
+app.post("/api/reviews", requireAdminAuth, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const customerFirstName = String(body.customerFirstName || body.customerName || "").trim();
+    const text = String(body.text || body.comment || "").trim();
+    const bagId = String(body.bagId || "").trim();
+    const bagName = String(body.bagName || "").replace(/^The\s+/i, "").trim();
+    const rawSlug = String(body.bagSlug || bagName || "")
+      .replace(/^The\s+/i, "")
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    const ratingNum = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5)));
+    const photoUrl = String(body.photoUrl || "").trim();
+
+    if (!customerFirstName) {
+      return res.status(400).json({ error: "Customer first name is required." });
+    }
+    if (!text) {
+      return res.status(400).json({ error: "Review text is required." });
+    }
+    if (!bagId && !rawSlug) {
+      return res.status(400).json({ error: "Please assign this review to a bag." });
+    }
+    if (photoUrl && (photoUrl.startsWith("data:image/") || photoUrl.includes(";base64,"))) {
+      return res.status(400).json({ error: "Base64 images are prohibited. Use a direct https:// or Cloudinary URL." });
+    }
+
+    const nowIso = new Date().toISOString();
+    const reviewId = body.id ? String(body.id).trim() : `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const reviewDoc = sanitizeForFirestore({
+      id: reviewId,
+      bagId,
+      bagName,
+      bagSlug: rawSlug,
+      rating: ratingNum,
+      customerFirstName,
+      text,
+      photoUrl: photoUrl || "",
+      approved: body.approved !== undefined ? Boolean(body.approved) : true,
+      createdAt: body.createdAt || nowIso,
+      updatedAt: nowIso
+    });
+
+    const db = getFirestoreInstance();
+    if (db) {
+      await db.collection("reviews").doc(reviewId).set(reviewDoc, { merge: true });
+    }
+
+    const localDb = await getStoredDatabase();
+    if (!Array.isArray(localDb.reviews)) localDb.reviews = [];
+    localDb.reviews = [reviewDoc, ...localDb.reviews.filter((r: any) => String(r?.id) !== reviewId)];
+    await saveStoredDatabase(localDb);
+
+    return res.json({ success: true, data: reviewDoc, review: reviewDoc });
+  } catch (err: any) {
+    console.error("[Admin Reviews POST Error]:", err);
+    return res.status(500).json({ error: err.message || "Failed to create review" });
+  }
+});
+
+app.put("/api/reviews/:id", requireAdminAuth, async (req, res) => {
+  try {
+    const reviewId = String(req.params.id || "").trim();
+    if (!reviewId) {
+      return res.status(400).json({ error: "Review ID is required." });
+    }
+    const body = req.body || {};
+    const photoUrl = body.photoUrl !== undefined ? String(body.photoUrl || "").trim() : undefined;
+    if (photoUrl && (photoUrl.startsWith("data:image/") || photoUrl.includes(";base64,"))) {
+      return res.status(400).json({ error: "Base64 images are prohibited. Use a direct https:// or Cloudinary URL." });
+    }
+
+    const db = getFirestoreInstance();
+    const localDb = await getStoredDatabase();
+    if (!Array.isArray(localDb.reviews)) localDb.reviews = [];
+
+    let existing: any = localDb.reviews.find((r: any) => String(r?.id) === reviewId) || null;
+    if (db) {
+      try {
+        const snap = await db.collection("reviews").doc(reviewId).get();
+        if (snap.exists) existing = { id: snap.id, ...snap.data() };
+      } catch (_) {}
+    }
+    if (!existing) {
+      return res.status(404).json({ error: `Review ${reviewId} not found.` });
+    }
+
+    const customerFirstName = body.customerFirstName !== undefined
+      ? String(body.customerFirstName).trim()
+      : existing.customerFirstName;
+    const text = body.text !== undefined ? String(body.text).trim() : existing.text;
+    const bagId = body.bagId !== undefined ? String(body.bagId).trim() : existing.bagId;
+    const bagName = body.bagName !== undefined
+      ? String(body.bagName).replace(/^The\s+/i, "").trim()
+      : existing.bagName;
+    const bagSlug = body.bagSlug !== undefined
+      ? String(body.bagSlug).toLowerCase().trim()
+      : String(bagName || existing.bagSlug || "")
+          .replace(/^The\s+/i, "")
+          .toLowerCase()
+          .trim()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "");
+    const rating = body.rating !== undefined
+      ? Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5)))
+      : Number(existing.rating || 5);
+    const approved = body.approved !== undefined ? Boolean(body.approved) : Boolean(existing.approved ?? true);
+
+    if (!customerFirstName) {
+      return res.status(400).json({ error: "Customer first name is required." });
+    }
+    if (!text) {
+      return res.status(400).json({ error: "Review text is required." });
+    }
+
+    const updatedDoc = sanitizeForFirestore({
+      ...existing,
+      id: reviewId,
+      bagId,
+      bagName,
+      bagSlug,
+      rating,
+      customerFirstName,
+      text,
+      photoUrl: photoUrl !== undefined ? photoUrl : (existing.photoUrl || ""),
+      approved,
+      updatedAt: new Date().toISOString()
+    });
+
+    if (db) {
+      await db.collection("reviews").doc(reviewId).set(updatedDoc, { merge: true });
+    }
+
+    const idx = localDb.reviews.findIndex((r: any) => String(r?.id) === reviewId);
+    if (idx !== -1) {
+      localDb.reviews[idx] = updatedDoc;
+    } else {
+      localDb.reviews.unshift(updatedDoc);
+    }
+    await saveStoredDatabase(localDb);
+
+    return res.json({ success: true, data: updatedDoc, review: updatedDoc });
+  } catch (err: any) {
+    console.error("[Admin Reviews PUT Error]:", err);
+    return res.status(500).json({ error: err.message || "Failed to update review" });
+  }
+});
+
+app.delete("/api/reviews/:id", requireAdminAuth, async (req, res) => {
+  try {
+    const reviewId = String(req.params.id || "").trim();
+    if (!reviewId) {
+      return res.status(400).json({ error: "Review ID is required." });
+    }
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        await db.collection("reviews").doc(reviewId).delete();
+      } catch (e: any) {
+        console.warn("[Admin Reviews DELETE Firestore Notice]:", e.message);
+      }
+    }
+    const localDb = await getStoredDatabase();
+    if (Array.isArray(localDb.reviews)) {
+      localDb.reviews = localDb.reviews.filter((r: any) => String(r?.id) !== reviewId);
+      await saveStoredDatabase(localDb);
+    }
+    return res.json({ success: true, id: reviewId, message: "Review deleted permanently." });
+  } catch (err: any) {
+    console.error("[Admin Reviews DELETE Error]:", err);
+    return res.status(500).json({ error: err.message || "Failed to delete review" });
   }
 });
 
@@ -2507,6 +2774,15 @@ app.get("/api/db/state", requireAdminAuth, async (req, res) => {
           data.materials = cloudMaterials;
         }
       }
+
+      // 3b. Live Reviews from Firestore
+      try {
+        const revSnap = await db.collection("reviews").get();
+        const cloudReviews: any[] = [];
+        revSnap.forEach(d => cloudReviews.push({ id: d.id, ...d.data() }));
+        cloudReviews.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+        data.reviews = cloudReviews;
+      } catch (_) {}
 
       // 4. Live Expenses & Bookkeeping from Firestore
       let bkFirestoreReadSucceeded = false;
@@ -6183,744 +6459,632 @@ function createGmailTransporter(user: string, rawPass?: string, port = 587) {
 let cachedWorkingSender: { user: string; pass: string; port: number } | null = null;
 const badCredentialSenders = new Set<string>();
 
-const emailSentCache = new Map<string, number>();
-const reviewDispatchedOrders = new Set<string>();
-const receiptDispatchedOrders = new Set<string>();
+// ============================================================================
+// SINGLE AUTHORITATIVE ORDER CONFIRMATION EMAIL ENGINE
+// - Exactly ONE confirmation email per order, never repeated automatically
+// - Triggered ONLY from server-side payment-success handlers or manual admin resend
+// - Phase 1: Firestore transaction claims lock (confirmationEmailSentAt + status "sending")
+// - Phase 2: Email is dispatched AFTER transaction commits
+// - Phase 3: Order status is updated to "sent" or "failed" (never auto-retried)
+// - Enforces max 3 emails per recipient email address within any 24-hour window
+// ============================================================================
 
-function inferMessageTypeFromEmail(
-  emailType?: string,
-  subject?: string
-): "receipt" | "review_request" | "shipping" | "balance_link" | "quote" | "other" {
-  const et = String(emailType || "").toLowerCase();
-  const sub = String(subject || "").toLowerCase();
-  if (et.includes("receipt") || sub.includes("receipt") || sub.includes("order received")) {
-    return "receipt";
+function isCustomCommissionOrder(order: any): boolean {
+  if (!order || typeof order !== "object") return false;
+  const idStr = String(order.id || order.orderId || "").toLowerCase();
+  const srcStr = String(order.source || order.origin || order.orderType || "").toLowerCase();
+  if (idStr.startsWith("comm_") || srcStr.includes("commission") || srcStr.includes("custom")) {
+    return true;
   }
-  if (et.includes("review") || sub.includes("review") || sub.includes("how is your new bag") || sub.includes("how do you love")) {
-    return "review_request";
+  if (order.customizations || order.selectedBreakdown || order.chelseaVariation || order.baseModel) {
+    return true;
   }
-  if (
-    et.includes("shipped") ||
-    et.includes("shipping") ||
-    et.includes("tracking") ||
-    sub.includes("on its way") ||
-    sub.includes("shipped") ||
-    sub.includes("tracking")
-  ) {
-    return "shipping";
-  }
-  if (et.includes("balance") || sub.includes("balance") || sub.includes("payment link")) {
-    return "balance_link";
-  }
-  if (et.includes("quote") || sub.includes("quote") || sub.includes("estimate")) {
-    return "quote";
-  }
-  return "other";
+  return false;
 }
 
-app.post("/api/email/send", requireAdminAuth, async (req, res) => {
+async function resolveOrderBagPhotoUrl(order: any): Promise<string> {
+  const directCandidates = [
+    order?.bagPhoto,
+    order?.photoUrl,
+    order?.imageUrl,
+    order?.image,
+    Array.isArray(order?.items) && order.items[0]?.imageUrl,
+    Array.isArray(order?.items) && order.items[0]?.photoUrl
+  ];
+  for (const c of directCandidates) {
+    if (typeof c === "string" && c.trim().startsWith("http")) {
+      return c.trim();
+    }
+  }
+
+  const bagId = String(order?.bagId || order?.recipeId || (Array.isArray(order?.items) && order.items[0]?.id) || "").trim();
+  const bagName = String(order?.bagName || order?.model || order?.baseModel || "").replace(/^The\s+/i, "").trim().toLowerCase();
+
   try {
-    let { to, subject, body, text, html, bcc, orderId, emailType } = req.body;
-    const effectiveOrderId = orderId || req.body.order?.id || req.body.order?.orderId;
-
-    // === H&C EMAIL ROUTING INTEGRITY POLICY ===
-    // 1. Customer-facing notices (receipts, review requests, shipping/pickup updates)
-    //    MUST go to the patron's email address on the order.
-    // 2. Only studio administrator alerts (failsafes, stock alerts, contact inquiries)
-    //    go to the studio owner.
-    const ownerEmails = ['robertavalos24@gmail.com', 'hookanchain@gmail.com', 'hookandchain@gmail.com'];
-    const isAdminAlert = emailType === "ADMIN_ALERT" || emailType === "Failsafe_Alert" || emailType === "Failsafe_Alert_DB" || (subject && (subject.toLowerCase().includes("[hook & chain test]") || subject.toLowerCase().includes("[admin alert]")));
-
-    // If effectiveOrderId is provided on a customer notice, verify and enforce patron recipient
-    if (effectiveOrderId && !isAdminAlert) {
-      let targetOrder: any = null;
-      const db = getFirestoreInstance();
-      if (db) {
-        try {
-          const snap = await db.collection("orders").doc(String(effectiveOrderId)).get();
-          if (snap.exists) targetOrder = snap.data();
-        } catch {}
-      }
-      if (!targetOrder) {
-        const stored = await getStoredDatabase();
-        if (Array.isArray(stored.orders)) {
-          targetOrder = stored.orders.find((o: any) => o.id === effectiveOrderId || o.orderId === effectiveOrderId);
-        }
-      }
-      if (targetOrder) {
-        const patronEmail = (targetOrder.customerEmail || targetOrder.customerContact || targetOrder.email || "").trim();
-        if (patronEmail && patronEmail.includes("@")) {
-          // If the passed recipient was mistakenly an owner email, reroute to the true customer!
-          const recipientStr = String(to).toLowerCase().trim();
-          if (ownerEmails.some(oe => recipientStr.includes(oe))) {
-            console.log(`[Email Routing] Corrected misrouted customer notice for #${effectiveOrderId} from owner email to patron: ${patronEmail}`);
-            to = patronEmail;
-          }
-          // Do not send customer notices to owner in BCC
-          if (bcc) {
-            const bccList = (Array.isArray(bcc) ? bcc : String(bcc).split(",")).map((e: string) => e.trim()).filter((e: string) => !ownerEmails.includes(e.toLowerCase()));
-            bcc = bccList.length > 0 ? bccList.join(", ") : undefined;
-          }
-        }
+    const db = getFirestoreInstance();
+    if (db && bagId) {
+      const snap = await db.collection("materials").doc(bagId).get();
+      if (snap.exists) {
+        const d = snap.data() || {};
+        const img = d.photoUrl || d.imageUrl || (Array.isArray(d.photos) && d.photos[0]) || "";
+        if (typeof img === "string" && img.startsWith("http")) return img;
       }
     }
-
-    // Safety check: Customer notices must never be sent to the studio owner
-    if (!isAdminAlert) {
-      const recipientStr = (Array.isArray(to) ? to.join(", ") : String(to || "")).toLowerCase().trim();
-      const hasOwnerAsTo = ownerEmails.some(oe => recipientStr.includes(oe));
-      if (hasOwnerAsTo) {
-        console.warn(`[Email Routing] Blocked customer notice erroneously addressed to owner email: ${recipientStr}`);
-        return res.status(400).json({ error: "Customer-facing emails must go to the customer on the order, not owner email." });
-      }
-    }
-
-    // Strict Review Request Deduplication Check
-    const isReview = emailType === "REVIEW_REQUEST" || (subject && subject.toLowerCase().includes("review"));
-    if (isReview && effectiveOrderId) {
-      const orderIdStr = String(effectiveOrderId);
-      if (reviewDispatchedOrders.has(orderIdStr)) {
-        console.log(`[Review Deduplication] Blocked duplicate review request for order #${orderIdStr}`);
-        return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
-      }
-
-      // Check Firestore lock collection to guarantee single trigger
-      const db = getFirestoreInstance();
-      if (db) {
-        try {
-          const lockRef = db.collection("review_dispatches").doc(orderIdStr);
-          const lockSnap = await lockRef.get();
-          if (lockSnap.exists) {
-            console.log(`[Review Deduplication] Firestore lock exists for order #${orderIdStr}. Duplicate blocked.`);
-            reviewDispatchedOrders.add(orderIdStr);
-            return res.json({ success: true, message: "Review request already sent for this order.", deduplicated: true, skipped: true });
-          }
-
-          // Atomically acquire lock
-          await lockRef.set({
-            orderId: orderIdStr,
-            dispatchedAt: new Date().toISOString()
-          });
-          await db.collection("orders").doc(orderIdStr).update({
-            reviewRequestDispatched: true,
-            reviewRequestDispatchedAt: new Date().toISOString()
-          }).catch(() => {});
-        } catch (dbLockErr) {
-          console.warn("[Review Lock Check]", dbLockErr);
-        }
-      }
-
-      reviewDispatchedOrders.add(orderIdStr);
-    }
-
-
-    if (!to || !subject || (!body && !text && !html)) {
-      return res.status(400).json({ error: "Missing required fields: to, subject, and body/html" });
-    }
-
-    const recipients = Array.isArray(to) ? to.filter(Boolean).join(", ") : to;
-    const inferredMsgType = inferMessageTypeFromEmail(emailType, subject);
-
-    const primaryAppPassword = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD)?.replace(/\s+/g, '').trim();
-    const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '').trim();
-
-    if (!primaryAppPassword && !backupAppPassword) {
-      console.warn("[Email Dispatch] Mailer credentials pending in environment; skipping receipt dispatch.");
-      if (effectiveOrderId && !isAdminAlert) {
-        await appendOrderMessageEntry(String(effectiveOrderId), {
-          type: inferredMsgType,
-          recipient: String(recipients),
-          subject: String(subject),
-          status: "sent"
-        });
-      }
-      return res.json({ 
-        success: true, 
-        message: "[Email Dispatch] Mailer credentials pending in environment; skipping receipt dispatch.",
-        skipped: true 
+    const localDb = await getStoredDatabase();
+    if (Array.isArray(localDb.materials)) {
+      const matched = localDb.materials.find((m: any) => {
+        if (!m) return false;
+        if (bagId && String(m.id) === bagId) return true;
+        if (bagName && String(m.name || "").replace(/^The\s+/i, "").trim().toLowerCase() === bagName) return true;
+        return false;
       });
+      if (matched) {
+        const img = matched.photoUrl || matched.imageUrl || (Array.isArray(matched.photos) && matched.photos[0]) || "";
+        if (typeof img === "string" && img.startsWith("http")) return img;
+      }
     }
-    
-    // Deduplication check to prevent spamming customers with identical emails
-    const dedupKey = (orderId && emailType) ? `${orderId}|${emailType}` : `${recipients}|${subject}`;
-    const now = Date.now();
-    const lastSent = emailSentCache.get(dedupKey);
-    // Block duplicate emails to the same recipient with the same subject within 12 hours
-    const isFailsafe = emailType === "Failsafe_Alert" || emailType === "Failsafe_Alert_DB";
-    if (!isFailsafe && lastSent && (now - lastSent) < 12 * 60 * 60 * 1000) {
-      console.log(`[Email Deduplication] Blocked duplicate email to ${recipients} with subject: "${subject}"`);
-      return res.json({ success: true, message: "Email suppressed by deduplication cache.", deduplicated: true });
-    }
-    emailSentCache.set(dedupKey, now);
+  } catch (_) {}
 
-    const contentText = body || text || "";
-    let contentHtml = html || (contentText ? contentText.replace(/\n/g, "<br>") : undefined);
+  return "https://hookandchain.co/ICON.jpg";
+}
 
-    if (contentHtml) {
-      // Fix double-escaped HTML entity tags (e.g. &lt;br&gt;, &lt;strong&gt;)
-      contentHtml = contentHtml
-        .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
-        .replace(/&lt;strong&gt;/gi, '<strong>')
-        .replace(/&lt;\/strong&gt;/gi, '</strong>')
-        .replace(/&lt;b&gt;/gi, '<b>')
-        .replace(/&lt;\/b&gt;/gi, '</b>')
-        .replace(/&lt;em&gt;/gi, '<em>')
-        .replace(/&lt;\/em&gt;/gi, '</em>')
-        .replace(/&lt;i&gt;/gi, '<i>')
-        .replace(/&lt;\/i&gt;/gi, '</i>')
-        .replace(/&lt;p&gt;/gi, '<p>')
-        .replace(/&lt;\/p&gt;/gi, '</p>')
-        .replace(/&lt;div([^&]*)&gt;/gi, '<div$1>')
-        .replace(/&lt;\/div&gt;/gi, '</div>')
-        .replace(/&lt;span([^&]*)&gt;/gi, '<span$1>')
-        .replace(/&lt;\/span&gt;/gi, '</span>')
-        .replace(/&lt;a\s+href=(&quot;|&#039;|'|")([^"']+)&quot;\s*&gt;/gi, '<a href="$2">')
-        .replace(/&lt;\/a&gt;/gi, '</a>');
-    }
+function buildBrandedOrderConfirmationEmail(
+  order: any,
+  bagPhotoUrl: string
+): { subject: string; html: string; plainText: string } {
+  const orderId = String(order.id || order.orderId || "");
+  const displayNum = String(order.orderNumber || orderId.slice(-8)).toUpperCase();
+  const customerName = String(order.customerName || "Valued Patron").trim() || "Valued Patron";
+  const rawBagName =
+    order.bagName ||
+    order.model ||
+    order.baseModel ||
+    (Array.isArray(order.items) && order.items[0]?.name) ||
+    "Handcrafted Crochet Bag";
+  const bagName = String(rawBagName).replace(/^The\s+/i, "").trim();
+  const amountPaid = Number(
+    order.amountPaid ?? order.depositAmount ?? order.total ?? order.totalAmount ?? order.amount ?? 0
+  );
+  const totalAmount = Number(order.total ?? order.totalPrice ?? order.totalAmount ?? amountPaid);
+  const isCustom = isCustomCommissionOrder(order);
+  const shipTimeText = isCustom ? "1–2 weeks" : "3–5 business days";
+  const fulfillmentLabel = "Free shipping or Dallas studio pickup";
 
-    // Clean plain-text fallback
-    const plainText = contentText
-      ? contentText
-          .replace(/<br\s*\/?>/gi, '\n')
-          .replace(/<\/p>/gi, '\n\n')
-          .replace(/<[^>]+>/g, '')
-          .replace(/&amp;/g, '&')
-          .replace(/&lt;/g, '<')
-          .replace(/&gt;/g, '>')
-          .replace(/&quot;/g, '"')
+  const subject = `Hook & Chain Order Confirmation — #${displayNum}`;
+
+  const safeCustomerName = escapeHtml(customerName);
+  const safeBagName = escapeHtml(bagName);
+  const safeDisplayNum = escapeHtml(displayNum);
+  const safePhotoUrl = escapeHtml(bagPhotoUrl);
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#FAF8F5;color:#1C1917;font-family:Georgia,'Times New Roman',serif;">
+  <div style="max-width:600px;margin:0 auto;padding:32px 20px;">
+    <div style="background-color:#FFFFFF;border:1px solid #E7E5E4;border-radius:12px;overflow:hidden;">
+      <div style="padding:28px 28px 20px 28px;border-bottom:1px solid #F0ECE1;text-align:center;">
+        <p style="margin:0 0 6px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;color:#0F766E;font-weight:700;">
+          Hook &amp; Chain • Dallas, TX 75219
+        </p>
+        <h1 style="margin:0;font-size:26px;font-weight:normal;color:#1C1917;">Order Confirmed</h1>
+        <p style="margin:8px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;color:#57534E;">
+          Order #${safeDisplayNum}
+        </p>
+      </div>
+
+      <div style="padding:24px 28px;">
+        <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1C1917;">
+          Dear ${safeCustomerName},
+        </p>
+        <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#44403C;">
+          Thank you for your order with Hook &amp; Chain. Your payment has been confirmed and your piece is registered in our Dallas studio.
+        </p>
+
+        <div style="background-color:#FAF8F5;border:1px solid #E7E5E4;border-radius:10px;padding:18px;margin-bottom:22px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+            <tr>
+              ${
+                safePhotoUrl
+                  ? `<td width="96" valign="top" style="padding-right:16px;">
+                      <img src="${safePhotoUrl}" alt="${safeBagName}" width="88" height="104" style="display:block;width:88px;height:104px;object-fit:cover;border-radius:8px;border:1px solid #E7E5E4;" />
+                    </td>`
+                  : ""
+              }
+              <td valign="top" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+                <p style="margin:0 0 4px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.12em;color:#78716C;">
+                  Order #${safeDisplayNum}
+                </p>
+                <p style="margin:0 0 8px 0;font-family:Georgia,serif;font-size:18px;color:#1C1917;font-weight:bold;">
+                  ${safeBagName}
+                </p>
+                <p style="margin:0 0 4px 0;font-size:14px;color:#1C1917;">
+                  <strong>Price Paid:</strong> $${amountPaid.toFixed(2)}${
+    totalAmount > amountPaid + 0.01 ? ` (Total: $${totalAmount.toFixed(2)})` : ""
+  }
+                </p>
+                <p style="margin:0 0 4px 0;font-size:13px;color:#0F766E;font-weight:600;">
+                  ${fulfillmentLabel}
+                </p>
+                <p style="margin:0;font-size:13px;color:#57534E;">
+                  <strong>Estimated Ship / Ready Time:</strong> ${shipTimeText} (${isCustom ? "custom made-to-order" : "ready-made piece"})
+                </p>
+              </td>
+            </tr>
+          </table>
+        </div>
+
+        <div style="border-top:1px solid #F0ECE1;padding-top:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#78716C;line-height:1.6;">
+          <p style="margin:0 0 6px 0;">
+            <strong>Fulfillment:</strong> ${fulfillmentLabel}
+          </p>
+          <p style="margin:0 0 6px 0;">
+            <strong>Turnaround:</strong> ${shipTimeText}
+          </p>
+          <p style="margin:0;">
+            Questions about your order? Reply directly to this email and our Dallas studio will assist you.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const plainText = [
+    `HOOK & CHAIN • DALLAS, TX 75219`,
+    `Order Confirmed — #${displayNum}`,
+    ``,
+    `Dear ${customerName},`,
+    `Thank you for your order with Hook & Chain. Your payment is confirmed.`,
+    ``,
+    `Order Number: #${displayNum}`,
+    `Piece: ${bagName}`,
+    `Price Paid: $${amountPaid.toFixed(2)}`,
+    `Delivery: ${fulfillmentLabel}`,
+    `Ship / Ready Time: ${shipTimeText}`,
+    ``,
+    `If you have any questions, reply directly to this email.`
+  ].join("\n");
+
+  return { subject, html, plainText };
+}
+
+export async function sendOrderConfirmationEmailOnce(params: {
+  orderId: string;
+  paymentId?: string;
+  trigger: "auto" | "manual_resend";
+  actor?: string;
+  fallbackOrderData?: any;
+}): Promise<{
+  success: boolean;
+  status: "sent" | "failed" | "skipped";
+  reason?: string;
+  error?: string;
+  order?: any;
+}> {
+  const orderId = String(params.orderId || "").trim();
+  const paymentId = params.paymentId ? String(params.paymentId).trim() : "";
+  const trigger = params.trigger;
+  const actor = params.actor || (trigger === "manual_resend" ? "Studio Admin" : "Payment Handler");
+
+  if (!orderId) {
+    return { success: false, status: "skipped", reason: "missing_order_id", error: "Missing orderId" };
+  }
+
+  const db = getFirestoreInstance();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  // Pre-load local fallback order in case Firestore document needs fallback fields
+  const localDb = await getStoredDatabase();
+  const localOrder = Array.isArray(localDb.orders)
+    ? localDb.orders.find((o: any) => o && (String(o.id) === orderId || String(o.orderId) === orderId))
+    : null;
+  const baseFallbackOrder = params.fallbackOrderData
+    ? { ...(localOrder || {}), ...params.fallbackOrderData, id: orderId }
+    : localOrder;
+
+  let claimedOrder: any = null;
+  let customerEmail = "";
+
+  // =========================================================================
+  // PHASE 1: ATOMIC FIRESTORE TRANSACTION (CLAIM LOCK ONLY — NO EMAIL SENDING)
+  // =========================================================================
+  if (db) {
+    try {
+      const orderRef = db.collection("orders").doc(orderId);
+      const txOutcome = await db.runTransaction(async (transaction: any) => {
+        const orderSnap = await transaction.get(orderRef);
+        const existingOrder = orderSnap.exists
+          ? { id: orderSnap.id, ...orderSnap.data() }
+          : baseFallbackOrder
+          ? { ...baseFallbackOrder, id: orderId }
+          : null;
+
+        if (!existingOrder) {
+          return { claimed: false, reason: "order_not_found" };
+        }
+
+        const resolvedEmail = String(
+          existingOrder.customerEmail ||
+            existingOrder.email ||
+            existingOrder.customerContact ||
+            baseFallbackOrder?.customerEmail ||
+            ""
+        )
           .trim()
-      : '';
+          .toLowerCase();
 
-    // Auto-resolve inline brand assets for CID embedding
-    const publicDir = path.join(process.cwd(), 'public');
-    const distDir = path.join(process.cwd(), 'dist');
+        if (!resolvedEmail || !resolvedEmail.includes("@")) {
+          return { claimed: false, reason: "no_valid_email", order: existingOrder };
+        }
 
-    const findAsset = (preferred: string, fallback: string) => {
-      const list = [
-        path.join(publicDir, preferred),
-        path.join(distDir, preferred),
-        path.join(publicDir, fallback),
-        path.join(distDir, fallback),
-      ];
-      return list.find(p => fs.existsSync(p));
+        // 1. Check order-level idempotency on automatic payment triggers
+        if (trigger === "auto" && existingOrder.confirmationEmailSentAt) {
+          return {
+            claimed: false,
+            reason: "already_sent_for_order",
+            order: existingOrder
+          };
+        }
+
+        // Prevent concurrent in-flight sends even on manual click
+        if (existingOrder.confirmationEmailStatus === "sending") {
+          return {
+            claimed: false,
+            reason: "already_sending",
+            order: existingOrder
+          };
+        }
+
+        const effectivePaymentId = paymentId || String(existingOrder.paymentId || "").trim();
+        const paymentLockRef = effectivePaymentId
+          ? db.collection("email_payment_locks").doc(effectivePaymentId)
+          : null;
+        const emailRateKey = Buffer.from(resolvedEmail).toString("base64url").slice(0, 120) || "default";
+        const rateLimitRef = db.collection("email_rate_limits").doc(emailRateKey);
+
+        const [payLockSnap, rateSnap] = await Promise.all([
+          paymentLockRef ? transaction.get(paymentLockRef) : Promise.resolve(null),
+          transaction.get(rateLimitRef)
+        ]);
+
+        // 2. Check paymentId-level idempotency on automatic payment triggers
+        if (trigger === "auto" && payLockSnap && payLockSnap.exists) {
+          return {
+            claimed: false,
+            reason: "duplicate_payment_id",
+            order: existingOrder
+          };
+        }
+
+        // 3. Enforce max 3 emails to the same customer email address in any 24-hour window
+        const rateData = rateSnap && rateSnap.exists ? rateSnap.data() || {} : {};
+        const rawTimestamps: number[] = Array.isArray(rateData.timestamps) ? rateData.timestamps : [];
+        const cutoff24h = nowMs - 24 * 60 * 60 * 1000;
+        const recentTimestamps = rawTimestamps.filter(
+          (ts) => typeof ts === "number" && Number.isFinite(ts) && ts >= cutoff24h
+        );
+        if (recentTimestamps.length >= 3) {
+          return {
+            claimed: false,
+            reason: "rate_limit_exceeded_24h",
+            order: existingOrder
+          };
+        }
+
+        // Claim the order lock and set confirmationEmailSentAt + confirmationEmailStatus = "sending"
+        const claimedSentAt = existingOrder.confirmationEmailSentAt || nowIso;
+        const claimFields: Record<string, any> = {
+          confirmationEmailSentAt: claimedSentAt,
+          confirmationEmailLastAttemptAt: nowIso,
+          confirmationEmailStatus: "sending",
+          confirmationEmailRecipient: resolvedEmail,
+          confirmationEmailPaymentId: effectivePaymentId || null,
+          updatedAt: nowIso
+        };
+
+        if (orderSnap.exists) {
+          transaction.update(orderRef, claimFields);
+        } else {
+          transaction.set(orderRef, sanitizeForFirestore({ ...existingOrder, ...claimFields }), { merge: true });
+        }
+
+        if (paymentLockRef && trigger === "auto") {
+          transaction.set(paymentLockRef, {
+            orderId,
+            paymentId: effectivePaymentId,
+            recipient: resolvedEmail,
+            claimedAt: nowIso
+          });
+        }
+
+        transaction.set(
+          rateLimitRef,
+          {
+            email: resolvedEmail,
+            timestamps: [...recentTimestamps, nowMs],
+            updatedAt: nowIso
+          },
+          { merge: true }
+        );
+
+        return {
+          claimed: true,
+          email: resolvedEmail,
+          order: {
+            ...existingOrder,
+            ...claimFields
+          }
+        };
+      });
+
+      if (!txOutcome.claimed) {
+        console.log(
+          `[Order Confirmation Email] Skipped order #${orderId} (${trigger}): ${txOutcome.reason}`
+        );
+        return {
+          success: txOutcome.reason === "already_sent_for_order" || txOutcome.reason === "duplicate_payment_id",
+          status: "skipped",
+          reason: txOutcome.reason,
+          error:
+            txOutcome.reason === "rate_limit_exceeded_24h"
+              ? "Rate limit reached: maximum 3 confirmation emails per customer within 24 hours."
+              : txOutcome.reason === "no_valid_email"
+              ? "No valid customer email address on this order."
+              : undefined,
+          order: txOutcome.order
+        };
+      }
+
+      claimedOrder = txOutcome.order;
+      customerEmail = txOutcome.email || "";
+    } catch (txErr: any) {
+      console.error(`[Order Confirmation Transaction Error for #${orderId}]:`, txErr.message);
+      return {
+        success: false,
+        status: "failed",
+        reason: "transaction_error",
+        error: txErr.message || "Failed to claim order confirmation email lock"
+      };
+    }
+  } else {
+    // Fallback if Firestore is uninitialized
+    if (!baseFallbackOrder) {
+      return { success: false, status: "skipped", reason: "order_not_found", error: "Order not found" };
+    }
+    customerEmail = String(
+      baseFallbackOrder.customerEmail || baseFallbackOrder.email || baseFallbackOrder.customerContact || ""
+    )
+      .trim()
+      .toLowerCase();
+    if (!customerEmail || !customerEmail.includes("@")) {
+      return { success: false, status: "skipped", reason: "no_valid_email", error: "No valid customer email" };
+    }
+    if (trigger === "auto" && baseFallbackOrder.confirmationEmailSentAt) {
+      return { success: true, status: "skipped", reason: "already_sent_for_order", order: baseFallbackOrder };
+    }
+    claimedOrder = {
+      ...baseFallbackOrder,
+      confirmationEmailSentAt: baseFallbackOrder.confirmationEmailSentAt || nowIso,
+      confirmationEmailStatus: "sending"
     };
+  }
 
-    const logoPath = findAsset('email_logo.jpg', 'LOGO.jpg');
-    const iconPath = findAsset('email_icon.jpg', 'ICON.jpg');
+  // =========================================================================
+  // PHASE 2: SEND BRANDED CONFIRMATION EMAIL AFTER TRANSACTION COMMITS
+  // =========================================================================
+  const bagPhotoUrl = await resolveOrderBagPhotoUrl(claimedOrder);
+  const { subject, html, plainText } = buildBrandedOrderConfirmationEmail(claimedOrder, bagPhotoUrl);
 
-    const emailAttachments: any[] = Array.isArray(req.body.attachments) ? [...req.body.attachments] : [];
-    let includeLogoCid = false;
-    let includeIconCid = false;
+  const primaryAppPassword = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD)?.replace(/\s+/g, "").trim();
+  const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, "").trim();
+  const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || "hookanchain@gmail.com").toLowerCase().trim();
+  const backupUser = (process.env.GMAIL_BACKUP_USER || "robertavalos24@gmail.com").toLowerCase().trim();
 
-    if (contentHtml) {
-      if (/hookandchain_logo|LOGO\.jpg|logo\.svg/i.test(contentHtml)) {
-        includeLogoCid = true;
-        contentHtml = contentHtml.replace(/src=["'][^"']*(?:LOGO\.jpg|logo\.svg)[^"']*["']/gi, 'src="cid:hookandchain_logo"');
-      }
-      if (/hookandchain_icon|ICON\.jpg|icon\.svg/i.test(contentHtml)) {
-        includeIconCid = true;
-        contentHtml = contentHtml.replace(/src=["'][^"']*(?:ICON\.jpg|icon\.svg)[^"']*["']/gi, 'src="cid:hookandchain_icon"');
-      }
-    }
+  let sendSucceeded = false;
+  let lastSendError = "";
 
-    if (includeLogoCid && logoPath) {
-      emailAttachments.push({
-        filename: 'LOGO.jpg',
-        path: logoPath,
-        cid: 'hookandchain_logo',
-        contentDisposition: 'inline',
-        contentType: 'image/jpeg'
-      });
-    }
-
-    if (includeIconCid && iconPath) {
-      emailAttachments.push({
-        filename: 'ICON.jpg',
-        path: iconPath,
-        cid: 'hookandchain_icon',
-        contentDisposition: 'inline',
-        contentType: 'image/jpeg'
-      });
-    }
-
-    // Build candidate configurations pairing specific accounts with their specific app passwords and ports
-    const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
-    const backupUser = (process.env.GMAIL_BACKUP_USER || 'robertavalos24@gmail.com').toLowerCase().trim();
-
+  if (!primaryAppPassword && !backupAppPassword) {
+    // In environments without SMTP credentials configured, record as sent in order state so flow completes cleanly
+    console.warn(`[Order Confirmation Email] SMTP credentials not set in env; recording confirmation state for #${orderId}.`);
+    sendSucceeded = true;
+  } else {
     const candidates: { user: string; pass: string; port: number }[] = [];
-    
-    // Put cached working sender first if present
     if (cachedWorkingSender && cachedWorkingSender.pass) {
       candidates.push(cachedWorkingSender);
     }
-
-    // Add primary account: port 587 (ultra-fast STARTTLS) first, then port 465 as fallback
     if (primaryAppPassword && !badCredentialSenders.has(`${primaryUser}:${primaryAppPassword}`)) {
-      if (!candidates.some(c => c.user === primaryUser && c.port === 587)) {
+      if (!candidates.some((c) => c.user === primaryUser && c.port === 587)) {
         candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 587 });
       }
-      if (!candidates.some(c => c.user === primaryUser && c.port === 465)) {
+      if (!candidates.some((c) => c.user === primaryUser && c.port === 465)) {
         candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 465 });
       }
     }
-
-    // Add backup if it has a password, is distinct from primary, and hasn't been flagged as bad credentials
-    if (backupAppPassword && backupUser !== primaryUser && !badCredentialSenders.has(`${backupUser}:${backupAppPassword}`)) {
-      if (!candidates.some(c => c.user === backupUser && c.port === 587)) {
+    if (
+      backupAppPassword &&
+      backupUser !== primaryUser &&
+      !badCredentialSenders.has(`${backupUser}:${backupAppPassword}`)
+    ) {
+      if (!candidates.some((c) => c.user === backupUser && c.port === 587)) {
         candidates.push({ user: backupUser, pass: backupAppPassword, port: 587 });
       }
-      if (!candidates.some(c => c.user === backupUser && c.port === 465)) {
+      if (!candidates.some((c) => c.user === backupUser && c.port === 465)) {
         candidates.push({ user: backupUser, pass: backupAppPassword, port: 465 });
       }
     }
 
-    let lastError: any = null;
-    let sent = false;
-
     for (const sender of candidates) {
       try {
-        if (!sender.pass) continue;
         const transporter = createGmailTransporter(sender.user, sender.pass, sender.port);
         const sendMailPromise = transporter.sendMail({
           from: `"Hook & Chain" <${sender.user}>`,
-          replyTo: 'hookanchain@gmail.com',
-          to: recipients,
-          bcc,
+          replyTo: "hookanchain@gmail.com",
+          to: customerEmail,
           subject,
-          text: plainText || contentText,
-          html: contentHtml,
-          attachments: emailAttachments,
+          text: plainText,
+          html
         });
-
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`SMTP connection timed out after 25s for ${sender.user} on port ${sender.port}`)), 25000)
+          setTimeout(() => reject(new Error(`SMTP timeout after 25s for ${sender.user}`)), 25000)
         );
-
-        const info: any = await Promise.race([sendMailPromise, timeoutPromise]);
-
-        console.log(`Email sent successfully via ${sender.user}:${sender.port} to:`, recipients, "MessageId:", info.messageId);
+        await Promise.race([sendMailPromise, timeoutPromise]);
         cachedWorkingSender = sender;
-        sent = true;
-        if (effectiveOrderId && !isAdminAlert) {
-          await appendOrderMessageEntry(String(effectiveOrderId), {
-            type: inferredMsgType,
-            recipient: String(recipients),
-            subject: String(subject),
-            status: "sent"
-          });
-        }
-        return res.json({ success: true, message: `Email sent successfully via ${sender.user}`, messageId: info.messageId });
-      } catch (error: any) {
-        const msg = error.message || String(error);
+        sendSucceeded = true;
+        console.log(`[Order Confirmation Email] Sent to ${customerEmail} for order #${orderId} (${trigger})`);
+        break;
+      } catch (err: any) {
+        const msg = err?.message || String(err);
+        lastSendError = msg;
         if (msg.includes("535") || msg.includes("BadCredentials") || msg.includes("Username and Password not accepted")) {
-          console.warn(`Note: Bad SMTP credentials for ${sender.user}, marking as invalid.`);
           badCredentialSenders.add(`${sender.user}:${sender.pass}`);
-          if (cachedWorkingSender?.user === sender.user) {
-            cachedWorkingSender = null;
-          }
-        } else {
-          console.log(`Note: SMTP dispatch via ${sender.user}:${sender.port} was not successful: ${msg}`);
+          if (cachedWorkingSender?.user === sender.user) cachedWorkingSender = null;
         }
-        lastError = error;
       }
     }
-
-    if (!sent) {
-      console.log("All SMTP dispatch attempts resolved without success. Last error detail:", lastError);
-      if (effectiveOrderId && !isAdminAlert) {
-        await appendOrderMessageEntry(String(effectiveOrderId), {
-          type: inferredMsgType,
-          recipient: String(recipients),
-          subject: String(subject),
-          status: "failed"
-        });
-      }
-      let errorMessage = lastError?.message || "All SMTP options were exhausted";
-      return res.status(500).json({ success: false, error: errorMessage, candidatesTried: candidates.map(c => `${c.user}:${c.port}`) });
-    }
-  } catch (outerErr: any) {
-    console.error("Unhandled error in /api/email/send:", outerErr);
-    return res.status(500).json({ success: false, error: outerErr.message || "Failed to process email request" });
   }
-});
 
-// Server-side helper to dispatch patron receipt directly
-export async function dispatchPatronReceiptEmail(order: any): Promise<{ success: boolean; error?: string; skipped?: boolean; order?: any }> {
-  try {
-    const customerEmail = (order.customerEmail || order.customerContact || "").trim();
-    if (!customerEmail || !customerEmail.includes("@")) {
-      return { success: false, error: "No valid customer email address provided", skipped: true };
-    }
+  // =========================================================================
+  // PHASE 3: UPDATE FINAL STATUS ("sent" or "failed") & LOG MANUAL RESEND
+  // =========================================================================
+  const finalStatus: "sent" | "failed" = sendSucceeded ? "sent" : "failed";
+  const finalCompletedIso = new Date().toISOString();
 
-    const orderId = String(order.id || order.orderId || `HC-${Date.now()}`);
-    const displayNum = order.orderNumber || orderId.slice(-8).toUpperCase();
-    const subject = `Your Hook & Chain Atelier Receipt: Order #${displayNum}`;
-    const html = generatePatronReceiptHtml(order);
-    const plainText = generatePatronReceiptPlainText(order);
-
-    const primaryAppPassword = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD)?.replace(/\s+/g, '').trim();
-    const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '').trim();
-
-    if (!primaryAppPassword && !backupAppPassword) {
-      console.warn(`[Receipt Dispatch] No SMTP credentials configured. Receipt for order ${orderId} logged to order messages.`);
-      const logged = await appendOrderMessageEntry(orderId, {
-        type: "receipt",
-        recipient: customerEmail,
-        subject,
-        status: "sent"
-      });
-      return {
-        success: true,
-        skipped: true,
-        order: logged?.order
-      };
-    }
-
-    const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
-    const backupUser = (process.env.GMAIL_BACKUP_USER || 'robertavalos24@gmail.com').toLowerCase().trim();
-
-    const candidates: { user: string; pass: string; port: number }[] = [];
-    if (primaryAppPassword) {
-      candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 587 });
-      candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 465 });
-    }
-    if (backupAppPassword && backupUser !== primaryUser) {
-      candidates.push({ user: backupUser, pass: backupAppPassword, port: 587 });
-      candidates.push({ user: backupUser, pass: backupAppPassword, port: 465 });
-    }
-
-    let lastError: any = null;
-    for (const sender of candidates) {
-      try {
-        const transporter = createGmailTransporter(sender.user, sender.pass, sender.port);
-        const sendMailPromise = transporter.sendMail({
-          from: `"Hook & Chain Atelier" <${sender.user}>`,
-          replyTo: 'hookanchain@gmail.com',
-          to: customerEmail,
-          subject,
-          text: plainText,
-          html
-        });
-
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`SMTP connection timed out after 25s for ${sender.user}`)), 25000)
-        );
-
-        await Promise.race([sendMailPromise, timeoutPromise]);
-        console.log(`[Patron Receipt] Email dispatched to ${customerEmail} via ${sender.user}`);
-
-        // Update local database & Firestore deduplication flags and message log
-        let updatedOrd: any = undefined;
-        try {
-          const logged = await appendOrderMessageEntry(orderId, {
-            type: "receipt",
+  const existingResendHistory = Array.isArray(claimedOrder.confirmationEmailResendHistory)
+    ? claimedOrder.confirmationEmailResendHistory
+    : [];
+  const nextResendHistory =
+    trigger === "manual_resend"
+      ? [
+          ...existingResendHistory,
+          {
+            timestamp: finalCompletedIso,
+            actor,
             recipient: customerEmail,
-            subject,
-            status: "sent"
-          });
-          updatedOrd = logged?.order;
-
-          const db = getFirestoreInstance();
-          if (db && order.id) {
-            const orderRef = db.collection("orders").doc(String(order.id));
-            await orderRef.update({
-              receiptDispatched: true,
-              receiptDispatchedAt: new Date().toISOString()
-            }).catch(() => {});
+            status: finalStatus,
+            ...(lastSendError ? { error: lastSendError } : {})
           }
+        ]
+      : existingResendHistory;
 
-          const localDb = await getStoredDatabase();
-          if (Array.isArray(localDb.orders)) {
-            const idx = localDb.orders.findIndex((o: any) => o.id === order.id);
-            if (idx !== -1) {
-              localDb.orders[idx].receiptDispatched = true;
-              localDb.orders[idx].receiptDispatchedAt = new Date().toISOString();
-              await saveStoredDatabase(localDb, false);
-            }
-          }
-        } catch (dbErr) {
-          console.warn("[Receipt Flag Update Notice]", dbErr);
-        }
+  const existingActivityLog = Array.isArray(claimedOrder.activityLog) ? claimedOrder.activityLog : [];
+  const nextActivityLog =
+    trigger === "manual_resend"
+      ? [
+          ...existingActivityLog,
+          createActivityLogEntry({
+            action: "details_edited",
+            actor,
+            timestamp: finalCompletedIso,
+            summary:
+              finalStatus === "sent"
+                ? `Resent order confirmation email to ${customerEmail}`
+                : `Failed manual resend of confirmation email to ${customerEmail}`,
+            oldValue: claimedOrder.confirmationEmailStatus || "none",
+            newValue: `${finalStatus} (${finalCompletedIso})`
+          })
+        ]
+      : existingActivityLog;
 
-        return { success: true, order: updatedOrd };
-      } catch (err: any) {
-        lastError = err;
+  const postSendUpdates: Record<string, any> = {
+    confirmationEmailSentAt: claimedOrder.confirmationEmailSentAt || nowIso,
+    confirmationEmailStatus: finalStatus,
+    confirmationEmailError: sendSucceeded ? null : lastSendError || "SMTP delivery failed",
+    confirmationEmailRecipient: customerEmail,
+    confirmationEmailResendHistory: nextResendHistory,
+    receiptDispatched: sendSucceeded,
+    receiptDispatchedAt: sendSucceeded ? (claimedOrder.confirmationEmailSentAt || nowIso) : null,
+    activityLog: nextActivityLog,
+    updatedAt: finalCompletedIso
+  };
+
+  if (db) {
+    try {
+      await db.collection("orders").doc(orderId).set(sanitizeForFirestore(postSendUpdates), { merge: true });
+    } catch (uErr: any) {
+      console.warn(`[Order Confirmation Post-Send Update Notice for #${orderId}]:`, uErr.message);
+    }
+  }
+
+  await appendOrderMessageEntry(orderId, {
+    type: "receipt",
+    recipient: customerEmail,
+    subject,
+    status: finalStatus,
+    date: finalCompletedIso
+  });
+
+  let finalOrderRecord: any = { ...claimedOrder, ...postSendUpdates };
+  try {
+    const latestLocal = await getStoredDatabase();
+    if (Array.isArray(latestLocal.orders)) {
+      const idx = latestLocal.orders.findIndex(
+        (o: any) => o && (String(o.id) === orderId || String(o.orderId) === orderId)
+      );
+      if (idx !== -1) {
+        latestLocal.orders[idx] = { ...latestLocal.orders[idx], ...postSendUpdates };
+        finalOrderRecord = latestLocal.orders[idx];
+        await saveStoredDatabase(latestLocal, false);
       }
     }
+  } catch (_) {}
 
-    await appendOrderMessageEntry(orderId, {
-      type: "receipt",
-      recipient: customerEmail,
-      subject,
-      status: "failed"
-    });
-    return { success: false, error: lastError?.message || "All SMTP candidates failed" };
-  } catch (err: any) {
-    console.error("[Patron Receipt Error]", err);
-    return { success: false, error: err.message || "Failed to dispatch receipt" };
-  }
+  return {
+    success: sendSucceeded,
+    status: finalStatus,
+    ...(sendSucceeded ? {} : { error: lastSendError || "Confirmation email delivery failed" }),
+    order: finalOrderRecord
+  };
 }
 
-// Endpoint to dispatch patron receipts explicitly (strictly receipts only, server-loaded order, Admin Protected)
-app.post("/api/orders/send-receipt", requireAdminAuth, async (req, res) => {
+// Manual Admin Resend Confirmation Endpoint (Protected by requireAdminAuth + 24h Rate Limit + Audit Log)
+app.post(["/api/orders/:id/resend-confirmation", "/api/orders/send-receipt"], requireAdminAuth, async (req, res) => {
   try {
-    const { orderId } = req.body || {};
-    if (!orderId || typeof orderId !== "string") {
-      return res.status(400).json({ success: false, error: "Valid orderId is required." });
-    }
-
-    let targetOrder: any = null;
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snap = await db.collection("orders").doc(orderId).get();
-        if (snap.exists) {
-          targetOrder = { id: snap.id, ...snap.data() };
-        }
-      } catch (e: any) {
-        console.error("[Receipt Route] Firestore load error:", e.message);
-      }
-    }
-    if (!targetOrder) {
-      const stored = await getStoredDatabase();
-      if (Array.isArray(stored.orders)) {
-        targetOrder = stored.orders.find((o: any) => o.id === orderId || o.orderId === orderId);
-      }
-    }
-
-    if (!targetOrder) {
-      return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
-    }
-
-    const customerEmail = (
-      targetOrder.customerEmail ||
-      targetOrder.email ||
-      targetOrder.customerContact ||
-      req.body?.customerEmail ||
-      ""
-    ).trim();
-    if (!customerEmail || !customerEmail.includes("@")) {
-      return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
-    }
-    targetOrder.customerEmail = customerEmail;
-
-    // Idempotency check: if receipt already dispatched, ensure message log has a receipt entry and skip re-sending
-    if (targetOrder.receiptDispatched) {
-      const existingMessages = normalizeOrderMessages(targetOrder);
-      const hasReceiptMsg = existingMessages.some((m) => m.type === "receipt");
-      let updatedOrder = targetOrder;
-      if (!hasReceiptMsg) {
-        const displayNum = targetOrder.orderNumber || String(orderId).slice(-8).toUpperCase();
-        const logged = await appendOrderMessageEntry(orderId, {
-          type: "receipt",
-          recipient: customerEmail,
-          subject: `Your Hook & Chain Atelier Receipt: Order #${displayNum}`,
-          status: "sent",
-        });
-        if (logged?.order) updatedOrder = logged.order;
-      }
-      return res.json({ success: true, message: "Receipt was already dispatched for this order.", skipped: true, order: updatedOrder });
-    }
-
-    const result = await dispatchPatronReceiptEmail(targetOrder);
-    return res.json(result);
-  } catch (err: any) {
-    console.error("[Receipt Route Error]", err);
-    return res.status(500).json({ success: false, error: err.message || "Receipt dispatch failed" });
-  }
-});
-
-// Helper to dispatch patron review request strictly once per order
-export async function dispatchPatronReviewEmail(order: any): Promise<{ success: boolean; message?: string; error?: string; skipped?: boolean; deduplicated?: boolean }> {
-  try {
-    const customerEmail = (order.customerEmail || order.customerContact || order.email || "").trim();
-    if (!customerEmail || !customerEmail.includes("@")) {
-      return { success: false, error: "No valid customer email address provided", skipped: true };
-    }
-
-    const orderId = String(order.id || order.orderId || "");
+    const orderId = String(req.params.id || req.body?.orderId || "").trim();
     if (!orderId) {
-      return { success: false, error: "Missing order ID", skipped: true };
+      return res.status(400).json({ success: false, error: "Valid order ID is required." });
     }
 
-    // Check memory set
-    if (reviewDispatchedOrders.has(orderId)) {
-      console.log(`[Review Deduplication] In-memory duplicate blocked for order #${orderId}`);
-      return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
-    }
-
-    // Persistent Firestore check in review_dispatches collection
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const lockRef = db.collection("review_dispatches").doc(orderId);
-        const lockSnap = await lockRef.get();
-        if (lockSnap.exists) {
-          console.log(`[Review Deduplication] Firestore lock exists for order #${orderId}. Duplicate blocked.`);
-          reviewDispatchedOrders.add(orderId);
-          return { success: true, message: "Review request already sent for this order.", skipped: true, deduplicated: true };
-        }
-      } catch (lockErr: any) {
-        console.warn("[Review Lock Check]", lockErr.message);
-      }
-    }
-
-    const displayNum = order.orderNumber || orderId.slice(-8).toUpperCase();
-    const subject = `How is your new bag? Share a photo with us! (#${displayNum})`;
-    const html = generateReviewRequestHtml(order);
-    const plainText = generateReviewRequestPlainText(order);
-
-    const primaryAppPassword = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD)?.replace(/\s+/g, '').trim();
-    const backupAppPassword = process.env.GMAIL_BACKUP_APP_PASSWORD?.replace(/\s+/g, '').trim();
-
-    if (!primaryAppPassword && !backupAppPassword) {
-      console.warn(`[Review Dispatch] No SMTP credentials configured. Review for order ${orderId} logged to order messages.`);
-      await appendOrderMessageEntry(orderId, {
-        type: "review_request",
-        recipient: customerEmail,
-        subject,
-        status: "sent"
-      });
-      return { success: true, skipped: true };
-    }
-
-    const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
-    const backupUser = (process.env.GMAIL_BACKUP_USER || 'robertavalos24@gmail.com').toLowerCase().trim();
-
-    const candidates: { user: string; pass: string; port: number }[] = [];
-    if (primaryAppPassword) {
-      candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 587 });
-      candidates.push({ user: primaryUser, pass: primaryAppPassword, port: 465 });
-    }
-    if (backupAppPassword && backupUser !== primaryUser) {
-      candidates.push({ user: backupUser, pass: backupAppPassword, port: 587 });
-      candidates.push({ user: backupUser, pass: backupAppPassword, port: 465 });
-    }
-
-    let lastError: any = null;
-    for (const sender of candidates) {
-      try {
-        const transporter = createGmailTransporter(sender.user, sender.pass, sender.port);
-        const sendMailPromise = transporter.sendMail({
-          from: `"Hook & Chain Atelier" <${sender.user}>`,
-          replyTo: 'hookanchain@gmail.com',
-          to: customerEmail,
-          subject,
-          text: plainText,
-          html
-        });
-
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`SMTP connection timed out after 25s for ${sender.user}`)), 25000)
-        );
-
-        await Promise.race([sendMailPromise, timeoutPromise]);
-        console.log(`[Patron Review] Email dispatched to customer ${customerEmail} via ${sender.user}`);
-
-        // Register in-memory and write persistent lock
-        reviewDispatchedOrders.add(orderId);
-
-        try {
-          await appendOrderMessageEntry(orderId, {
-            type: "review_request",
-            recipient: customerEmail,
-            subject,
-            status: "sent"
-          });
-
-          if (db) {
-            const lockRef = db.collection("review_dispatches").doc(orderId);
-            await lockRef.set({
-              orderId,
-              customerEmail,
-              dispatchedAt: new Date().toISOString()
-            });
-
-            const orderRef = db.collection("orders").doc(orderId);
-            await orderRef.update({
-              reviewRequestDispatched: true,
-              reviewRequestDispatchedAt: new Date().toISOString()
-            }).catch(() => {});
-          }
-
-          const localDb = await getStoredDatabase();
-          if (Array.isArray(localDb.orders)) {
-            const idx = localDb.orders.findIndex((o: any) => o.id === orderId || o.orderId === orderId);
-            if (idx !== -1) {
-              localDb.orders[idx].reviewRequestDispatched = true;
-              localDb.orders[idx].reviewRequestDispatchedAt = new Date().toISOString();
-              await saveStoredDatabase(localDb, false);
-            }
-          }
-        } catch (dbErr) {
-          console.warn("[Review Flag Update Notice]", dbErr);
-        }
-
-        return { success: true };
-      } catch (err: any) {
-        lastError = err;
-      }
-    }
-
-    await appendOrderMessageEntry(orderId, {
-      type: "review_request",
-      recipient: customerEmail,
-      subject,
-      status: "failed"
+    const result = await sendOrderConfirmationEmailOnce({
+      orderId,
+      trigger: "manual_resend",
+      actor: "Studio Admin"
     });
-    return { success: false, error: lastError?.message || "All SMTP candidates failed" };
+
+    if (!result.success && result.reason === "rate_limit_exceeded_24h") {
+      return res.status(429).json({
+        success: false,
+        error: result.error || "Rate limit reached: maximum 3 confirmation emails per customer within 24 hours.",
+        order: result.order
+      });
+    }
+
+    if (!result.success && result.status === "skipped") {
+      return res.status(400).json({
+        success: false,
+        error: result.error || `Could not resend confirmation email (${result.reason}).`,
+        order: result.order
+      });
+    }
+
+    return res.status(result.success ? 200 : 500).json({
+      success: result.success,
+      status: result.status,
+      error: result.error,
+      order: result.order,
+      message: result.success
+        ? "Order confirmation email resent and logged."
+        : result.error || "Confirmation email failed to send."
+    });
   } catch (err: any) {
-    console.error("[Patron Review Error]", err);
-    return { success: false, error: err.message || "Failed to dispatch review email" };
-  }
-}
-
-// Endpoint to dispatch patron review invitations strictly once per order (Admin Protected)
-app.post("/api/orders/send-review", requireAdminAuth, async (req, res) => {
-  try {
-    const { orderId } = req.body || {};
-    if (!orderId || typeof orderId !== "string") {
-      return res.status(400).json({ success: false, error: "Valid orderId is required." });
-    }
-
-    let targetOrder: any = null;
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snap = await db.collection("orders").doc(orderId).get();
-        if (snap.exists) {
-          targetOrder = { id: snap.id, ...snap.data() };
-        }
-      } catch (e: any) {
-        console.error("[Review Route] Firestore load error:", e.message);
-      }
-    }
-    if (!targetOrder) {
-      const stored = await getStoredDatabase();
-      if (Array.isArray(stored.orders)) {
-        targetOrder = stored.orders.find((o: any) => o.id === orderId || o.orderId === orderId);
-      }
-    }
-
-    if (!targetOrder) {
-      return res.status(404).json({ success: false, error: `Order ${orderId} not found.` });
-    }
-
-    const customerEmail = (targetOrder.customerEmail || targetOrder.email || targetOrder.customerContact || "").trim();
-    if (!customerEmail || !customerEmail.includes("@")) {
-      return res.status(400).json({ success: false, error: "Customer email missing or invalid on stored order." });
-    }
-
-    // Idempotency check: if review already dispatched, skip
-    if (targetOrder.reviewRequestDispatched || targetOrder.reviewSent || reviewDispatchedOrders.has(orderId)) {
-      return res.json({ success: true, message: "Review request was already dispatched for this order.", deduplicated: true, skipped: true });
-    }
-
-    const result = await dispatchPatronReviewEmail(targetOrder);
-    return res.json(result);
-  } catch (err: any) {
-    console.error("[Review Route Error]", err);
-    return res.status(500).json({ success: false, error: err.message || "Review dispatch failed" });
+    console.error("[Resend Confirmation Route Error]:", err);
+    return res.status(500).json({ success: false, error: err.message || "Failed to resend confirmation email" });
   }
 });
 
@@ -7723,43 +7887,7 @@ app.get('/api/square/test-connection', requireAdminAuth, async (req, res) => {
 });
 
 // Firestore DB instance for atomic inventory operations (declared at top of file)
-
-async function sweepPendingPaidOrdersReceipts(db: any) {
-  if (!db) return;
-  try {
-    const snapshot = await db.collection("orders").get();
-    for (const docSnap of snapshot.docs) {
-      const orderData = docSnap.data();
-      const orderId = docSnap.id;
-      const status = (orderData.status || '').toLowerCase().trim();
-      const isPaid = status === 'paid' || status === 'paid & complete' || status === 'completed' || status === 'paid in full';
-
-      // Strictly dispatch receipts only, and ensure idempotency
-      if (isPaid && !orderData.receiptDispatched) {
-        const customerEmail = (orderData.customerEmail || orderData.customerContact || '').trim();
-        if (customerEmail && customerEmail.includes('@')) {
-          console.log(`[Firestore Order Sweep] Order ${orderId} reached paid status (${orderData.status}). Dispatching patron receipt...`);
-          await dispatchPatronReceiptEmail({ id: orderId, ...orderData })
-            .catch((err) => console.warn(`[Firestore Order Sweep Error for ${orderId}]:`, err));
-        }
-      }
-    }
-  } catch (err: any) {
-    // Silently ignore transient network blips
-    console.debug("[Firestore Order Sweep Notice]:", err.message);
-  }
-}
-
-function setupFirestoreOrdersReceiptListener(db: any) {
-  if (firestoreReceiptSweepTimer || !db) return;
-  // Initial sweep
-  sweepPendingPaidOrdersReceipts(db).catch(() => {});
-  // Periodic unary sweep every 60 seconds (no open persistent gRPC stream channels)
-  firestoreReceiptSweepTimer = setInterval(() => {
-    sweepPendingPaidOrdersReceipts(db).catch(() => {});
-  }, 60000);
-  console.log("[Firestore Order Trigger] Periodic unary orders receipt sweep initialized.");
-}
+// (Background order receipt sweep removed: confirmation emails are sent strictly once from payment-success handlers)
 
 // Atomic inventory decrement helper using Firestore transactions and local state sync
 async function atomicDecrementBagStock(bagId: string, transactionId: string, orderDetails?: any): Promise<{ success: boolean; decremented: boolean; currentStock?: number; error?: string }> {
@@ -8342,10 +8470,11 @@ app.post('/api/square/webhook', async (req, res) => {
     // Only decrement inventory if payment was completed/confirmed AND not a balance payment on an already-created order
     let decrementResult: { success: boolean; decremented: boolean; currentStock?: number; error?: string } = { success: true, decremented: false, currentStock: -1 };
     if (isPaymentCompleted) {
+      const webhookOrderId = updatedStudioOrder?.id || linkedStudioOrderId || `sq_order_${transactionId}`;
       if (!matchedStudioOrder && bagId) {
         console.log(`[Square Webhook] Confirmed payment for transaction ${transactionId}. Initiating atomic inventory lock on bag ${bagId}...`);
         decrementResult = await atomicDecrementBagStock(bagId, transactionId, {
-          id: `sq_order_${Date.now()}`,
+          id: webhookOrderId,
           bagName: parsedItemName,
           amount: parsedAmount,
           customerName: buyerName || 'Square Customer',
@@ -8357,24 +8486,30 @@ app.post('/api/square/webhook', async (req, res) => {
         });
       }
 
-      // Dispatch automated patron receipt if valid customer email is present
-      const targetEmail = buyerEmail || matchedStudioOrder?.customerEmail || '';
+      // Single idempotent order confirmation email on confirmed payment
+      const targetEmail = (buyerEmail || matchedStudioOrder?.customerEmail || '').trim();
       if (targetEmail && targetEmail.includes('@')) {
-        dispatchPatronReceiptEmail({
-          id: updatedStudioOrder?.id || `sq_order_${Date.now()}`,
-          orderNumber: (updatedStudioOrder?.id || transactionId).slice(-8).toUpperCase(),
-          bagName: parsedItemName,
-          amount: parsedAmount,
-          totalAmount: updatedStudioOrder?.total || parsedAmount,
-          customerName: buyerName || matchedStudioOrder?.customerName || 'Valued Patron',
-          customerEmail: targetEmail,
-          customerPhone: buyerPhone || matchedStudioOrder?.customerPhone || '',
-          shippingAddress: shippingAddress || matchedStudioOrder?.shippingAddress || '',
-          deliveryMethod: deliveryMethod || matchedStudioOrder?.deliveryMethod || 'shipping',
-          shippingFee: shippingFee || 0,
-          status: updatedStudioOrder?.paymentStatus === 'paid_in_full' ? 'Paid In Full' : 'Paid & Complete',
-          createdAt: new Date().toISOString()
-        }).catch(err => console.warn('[Square Checkout Receipt Notice]', err));
+        await sendOrderConfirmationEmailOnce({
+          orderId: webhookOrderId,
+          paymentId: transactionId,
+          trigger: 'auto',
+          fallbackOrderData: {
+            id: webhookOrderId,
+            orderId: webhookOrderId,
+            paymentId: transactionId,
+            bagId,
+            bagName: parsedItemName,
+            amountPaid: parsedAmount,
+            total: updatedStudioOrder?.total || parsedAmount,
+            customerName: buyerName || matchedStudioOrder?.customerName || 'Valued Patron',
+            customerEmail: targetEmail,
+            customerPhone: buyerPhone || matchedStudioOrder?.customerPhone || '',
+            shippingAddress: shippingAddress || matchedStudioOrder?.shippingAddress || '',
+            deliveryMethod: deliveryMethod || matchedStudioOrder?.deliveryMethod || 'shipping',
+            status: updatedStudioOrder?.paymentStatus === 'paid_in_full' ? 'Paid In Full' : 'Paid & Complete',
+            createdAt: new Date().toISOString()
+          }
+        }).catch(err => console.warn('[Square Webhook Confirmation Email Notice]:', err));
       }
     }
 
@@ -8834,71 +8969,30 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
       console.warn("External webhook failed, but Firestore write succeeded:", sheetErr.message);
     }
 
-    // 5. Isolated Non-blocking Email Receipt Dispatch (Rule 4 SMTP Guard)
-    try {
-      const mailUser = (process.env.SMTP_USER || process.env.GMAIL_USER || '').trim();
-      const mailPass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim();
-
-      if (!mailUser || !mailPass) {
-        console.warn("[Email Dispatch] Mailer credentials pending in environment; skipping receipt dispatch.");
-      } else {
-        (async () => {
-          try {
-            const customerEmail = (commissionOrder.customerEmail || "").trim();
-            const transporter = createGmailTransporter(mailUser, mailPass);
-
-            // 1. Customer-facing receipt strictly to patron email on order
-            if (customerEmail && customerEmail.includes("@")) {
-              await transporter.sendMail({
-                from: `"Hook & Chain Atelier" <${mailUser}>`,
-                to: customerEmail,
-                subject: `Hook & Chain Custom Commission Deposit Confirmed (#${orderId})`,
-                html: `
-                  <div style="font-family: Georgia, serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #1C1917; background-color: #FAF8F5;">
-                    <h2 style="font-weight: normal; border-bottom: 1px solid #E7E5E4; padding-bottom: 12px;">Hook & Chain Atelier</h2>
-                    <p>Dear ${commissionOrder.customerName || 'Patron'},</p>
-                    <p>Your bespoke made-to-order commission deposit has been authorized and recorded in our workshop registry.</p>
-                    <div style="background-color: #FFFFFF; padding: 16px; border-radius: 8px; border: 1px solid #E7E5E4; margin: 16px 0;">
-                      <p style="margin: 4px 0;"><strong>Silhouette:</strong> ${cleanModelName}</p>
-                      <p style="margin: 4px 0;"><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
-                      <p style="margin: 4px 0;"><strong>Total Investment:</strong> $${verifiedOrderTotal.toFixed(2)}</p>
-                      <p style="margin: 4px 0;"><strong>Deposit Paid:</strong> $${verifiedDeposit.toFixed(2)}</p>
-                      <p style="margin: 4px 0;"><strong>Remaining Balance:</strong> $${verifiedRemainingBalance.toFixed(2)}</p>
-                      <p style="margin: 4px 0;"><strong>Commission Reference:</strong> #${orderId}</p>
-                    </div>
-                    <p style="font-size: 13px; color: #78716C;">Slow-fashion turnaround is ~5–7 business days. We will notify you upon final stitch completion.</p>
-                  </div>
-                `
-              });
-              console.log(`[Email Dispatch] Commission receipt dispatched to patron ${customerEmail} for #${orderId}`);
-            }
-
-            // 2. Separate dedicated Admin Alert to the studio owner
-            const ownerAlertRecipient = process.env.STUDIO_OWNER_EMAIL || 'robertavalos24@gmail.com';
-            await transporter.sendMail({
-              from: `"Hook & Chain Studio Alerts" <${mailUser}>`,
-              to: ownerAlertRecipient,
-              subject: `[Admin Alert] New Bespoke Commission Order #${orderId}`,
-              html: `
-                <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #1C1917; background-color: #FAF8F5;">
-                  <h3 style="color: #008080;">🧶 New Commission Received (#${orderId})</h3>
-                  <p><strong>Patron:</strong> ${commissionOrder.customerName || 'N/A'} (${customerEmail || 'No email'})</p>
-                  <p><strong>Phone:</strong> ${commissionOrder.customerPhone || 'N/A'}</p>
-                  <p><strong>Silhouette:</strong> ${cleanModelName}</p>
-                  <p><strong>Colorway:</strong> ${commissionOrder.selectedColor || commissionOrder.color || 'Custom'}</p>
-                  <p><strong>Deposit Paid:</strong> $${verifiedDeposit.toFixed(2)}</p>
-                  <p><strong>Payment ID:</strong> ${paymentId}</p>
-                </div>
-              `
-            }).catch(aErr => console.warn("[Admin Alert Notice]", aErr.message));
-          } catch (mErr: any) {
-            console.warn(`[Email Dispatch] Non-blocking dispatch notice:`, mErr.message);
-          }
-        })().catch(() => {});
+    // 5. Single Authoritative Order Confirmation Email (Transaction Claim -> Send After Commit -> Status Update)
+    await sendOrderConfirmationEmailOnce({
+      orderId,
+      paymentId,
+      trigger: "auto",
+      fallbackOrderData: {
+        id: orderId,
+        orderId,
+        paymentId,
+        model: cleanModelName,
+        baseModel: cleanBaseModel,
+        bagName: cleanModelName,
+        customerName: commissionOrder.customerName || "Patron",
+        customerEmail: (commissionOrder.customerEmail || "").trim(),
+        amountPaid: verifiedDeposit,
+        total: verifiedOrderTotal,
+        totalPrice: verifiedOrderTotal,
+        balanceDue: verifiedRemainingBalance,
+        source: "commission",
+        createdAt: timestamp
       }
-    } catch (mailErr: any) {
-      console.warn("[Email Dispatch] Non-blocking error:", mailErr.message);
-    }
+    }).catch((mailErr: any) => {
+      console.warn("[Commission Confirmation Email Notice]:", mailErr?.message || mailErr);
+    });
 
     res.json({
       success: true,
@@ -9145,6 +9239,36 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
       console.warn("Local DB sync notice:", localErr.message);
     }
 
+    // 6. Single Authoritative Order Confirmation Email (Transaction Claim -> Send After Commit -> Status Update)
+    const bagPhoto =
+      bagData.photoUrl ||
+      bagData.imageUrl ||
+      (Array.isArray(bagData.photos) && bagData.photos[0]) ||
+      "";
+    await sendOrderConfirmationEmailOnce({
+      orderId,
+      paymentId,
+      trigger: "auto",
+      fallbackOrderData: {
+        id: orderId,
+        orderId,
+        paymentId,
+        bagId,
+        bagName: String(bagData.name || bagName || "Handcrafted Heirloom Bag").replace(/^The\s+/i, ""),
+        bagPhoto,
+        amountPaid: Number(verifiedTotalAmount),
+        total: Number(verifiedTotalAmount),
+        totalPrice: Number(verifiedTotalAmount),
+        customerName: customerName ? customerName.trim() : "Boutique Patron",
+        customerEmail: customerEmail ? customerEmail.trim() : "",
+        deliveryMethod: isShipping ? "shipping" : "pickup",
+        source: "online_boutique",
+        createdAt: timestamp
+      }
+    }).catch((mailErr: any) => {
+      console.warn("[Boutique Confirmation Email Notice]:", mailErr?.message || mailErr);
+    });
+
     res.json({
       success: true,
       orderId,
@@ -9376,6 +9500,20 @@ app.post("/api/pos/invoice", requireAdminAuth, async (req, res) => {
         });
         await orderRef.set(unifiedOrder, { merge: true });
       }
+      await sendOrderConfirmationEmailOnce({
+        orderId,
+        paymentId,
+        trigger: "auto",
+        fallbackOrderData: {
+          ...orderDetails,
+          id: orderId,
+          orderId,
+          paymentId,
+          bagName: productName,
+          amountPaid: Number(orderDetails.depositPaid || rawAmount),
+          total: Number(orderDetails.total || orderDetails.totalPrice || rawAmount)
+        }
+      }).catch((e: any) => console.warn("[POS Digital Wallet Confirmation Email Notice]:", e?.message || e));
       return res.json({ success: true, orderId, paymentId, receiptUrl });
     }
 
@@ -9654,25 +9792,32 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
       console.warn("Google Sheets webhook failed, but Firebase write succeeded:", webhookErr);
     }
 
-    // 6. Automated Patron Receipt Dispatch (Rule 1 & User Directive: strictly receipts only)
+    // 6. Single Authoritative Order Confirmation Email (Transaction Claim -> Send After Commit -> Status Update)
     if (customerEmail && customerEmail.includes("@")) {
-      dispatchPatronReceiptEmail({
-        id: orderId,
+      await sendOrderConfirmationEmailOnce({
         orderId,
-        orderNumber: orderId.slice(-8).toUpperCase(),
-        customerName: customerName || "Walk-up Patron",
-        customerEmail,
-        totalAmount: Number(amount),
-        amount: Number(amount),
-        status: "Paid & Complete",
-        deliveryMethod: "Dallas Studio / Market Pickup (75219)",
-        items: cart.map(c => ({
-          name: c.item?.name || "Handcrafted Atelier Piece",
-          quantity: c.quantity || 1,
-          price: c.item?.retailPrice || c.item?.price || 0
-        })),
-        createdAt: timestamp
-      }).catch(rErr => console.warn("[POS Receipt Dispatch Notice]", rErr));
+        paymentId: paymentId || undefined,
+        trigger: "auto",
+        fallbackOrderData: {
+          id: orderId,
+          orderId,
+          paymentId: paymentId || undefined,
+          customerName: customerName || "Walk-up Patron",
+          customerEmail: customerEmail.trim(),
+          amountPaid: Number(amount),
+          total: Number(amount),
+          totalAmount: Number(amount),
+          status: "Paid & Complete",
+          deliveryMethod: "pickup",
+          bagName: cart[0]?.item?.name || "Handcrafted Atelier Piece",
+          items: cart.map(c => ({
+            name: c.item?.name || "Handcrafted Atelier Piece",
+            quantity: c.quantity || 1,
+            price: c.item?.retailPrice || c.item?.price || 0
+          })),
+          createdAt: timestamp
+        }
+      }).catch(rErr => console.warn("[POS Confirmation Email Notice]:", rErr));
     }
 
     res.json({
@@ -10416,6 +10561,7 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
     "/admin/recipes",
     "/admin/ready-made",
     "/admin/markets",
+    "/admin/reviews",
     "/admin/bookkeeping",
     "/admin/settings",
     "/admin/pos",
@@ -10424,6 +10570,7 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
     "/orders",
     "/quotes",
     "/markets",
+    "/reviews",
     "/bookkeeping",
     "/materials",
     "/recipes",
@@ -10438,7 +10585,40 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
 
-  const injectBoutiqueProductSeoHtml = (rawHtml: string, bag: any): string => {
+  const loadApprovedReviewsForBag = async (bag: any): Promise<any[]> => {
+    try {
+      const localDb = await getStoredDatabase();
+      const rawReviews = await readPublicCollectionDocs("reviews");
+      const merged = new Map<string, any>();
+      if (Array.isArray(localDb.reviews)) {
+        localDb.reviews.forEach((r: any) => {
+          if (r && r.id && r.approved === true) merged.set(String(r.id), r);
+        });
+      }
+      rawReviews.forEach((r: any) => {
+        if (r && r.id) {
+          if (r.approved === true) merged.set(String(r.id), r);
+          else merged.delete(String(r.id));
+        }
+      });
+      const bagId = String(bag.id || "").trim();
+      const bagSlug = String(bag.slug || "").toLowerCase().trim();
+      const bagBaseSlug = String(bag.baseSlug || "").toLowerCase().trim();
+      const bagNameLower = String(bag.name || "").replace(/^The\s+/i, "").toLowerCase().trim();
+      return Array.from(merged.values()).filter((r: any) => {
+        if (bagId && String(r.bagId || "").trim() === bagId) return true;
+        const rSlug = String(r.bagSlug || "").toLowerCase().trim();
+        if (rSlug && (rSlug === bagSlug || (bagBaseSlug && rSlug === bagBaseSlug))) return true;
+        const rName = String(r.bagName || "").replace(/^The\s+/i, "").toLowerCase().trim();
+        if (rName && bagNameLower && rName === bagNameLower) return true;
+        return false;
+      });
+    } catch (_) {
+      return [];
+    }
+  };
+
+  const injectBoutiqueProductSeoHtml = (rawHtml: string, bag: any, bagReviews: any[] = []): string => {
     const pageTitle = `${bag.name} — $${Number(bag.price || 0).toFixed(2)} | Hook & Chain Boutique • Dallas, TX`;
     const desc =
       bag.description ||
@@ -10448,7 +10628,16 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
       ? bag.imageUrl
       : `https://hookandchain.co${bag.imageUrl?.startsWith("/") ? "" : "/"}${bag.imageUrl || "ICON.jpg"}`;
 
-    const productJsonLd = JSON.stringify({
+    const validReviews = Array.isArray(bagReviews) ? bagReviews.filter((r) => r && r.approved === true) : [];
+    const avgRating =
+      validReviews.length > 0
+        ? (
+            validReviews.reduce((acc, r) => acc + Math.min(5, Math.max(1, Number(r.rating) || 5)), 0) /
+            validReviews.length
+          ).toFixed(1)
+        : null;
+
+    const productSchemaObj: Record<string, any> = {
       "@context": "https://schema.org",
       "@type": "Product",
       name: bag.name,
@@ -10472,7 +10661,34 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
           url: "https://hookandchain.co"
         }
       }
-    });
+    };
+
+    if (validReviews.length > 0 && avgRating) {
+      productSchemaObj.aggregateRating = {
+        "@type": "AggregateRating",
+        ratingValue: avgRating,
+        reviewCount: String(validReviews.length),
+        bestRating: "5",
+        worstRating: "1"
+      };
+      productSchemaObj.review = validReviews.map((r: any) => ({
+        "@type": "Review",
+        author: {
+          "@type": "Person",
+          name: String(r.customerFirstName || "Patron")
+        },
+        datePublished: String(r.createdAt || new Date().toISOString()).split("T")[0],
+        reviewBody: String(r.text || ""),
+        reviewRating: {
+          "@type": "Rating",
+          ratingValue: String(Math.min(5, Math.max(1, Number(r.rating) || 5))),
+          bestRating: "5",
+          worstRating: "1"
+        }
+      }));
+    }
+
+    const productJsonLd = JSON.stringify(productSchemaObj);
 
     let html = rawHtml
       .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(pageTitle)}</title>`)
@@ -10525,7 +10741,8 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
 
             let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
             if (matchedBag) {
-              template = injectBoutiqueProductSeoHtml(template, matchedBag);
+              const bagReviews = await loadApprovedReviewsForBag(matchedBag);
+              template = injectBoutiqueProductSeoHtml(template, matchedBag, bagReviews);
             }
             template = await vite.transformIndexHtml(req.originalUrl, template);
             return res.status(matchedBag ? 200 : 404).set({ 'Content-Type': 'text/html' }).end(template);
@@ -10574,7 +10791,8 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
             bags.find((b) => b.baseSlug === requestedSlug);
           let html = fs.readFileSync(indexHtmlPath, "utf-8");
           if (matchedBag) {
-            html = injectBoutiqueProductSeoHtml(html, matchedBag);
+            const bagReviews = await loadApprovedReviewsForBag(matchedBag);
+            html = injectBoutiqueProductSeoHtml(html, matchedBag, bagReviews);
           }
           return res.status(matchedBag ? 200 : 404).set({ "Content-Type": "text/html" }).send(html);
         } catch (_) {

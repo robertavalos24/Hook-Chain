@@ -47,7 +47,7 @@ service cloud.firestore {
     }
 
     match /reviews/{docId} {
-      allow get, list: if true;
+      allow get, list: if resource.data.approved == true || isAdminUser();
       allow create, update, delete: if isAdminUser();
     }
 

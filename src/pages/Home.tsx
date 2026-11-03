@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ArrowRight, Sparkles, Compass, ShieldCheck, Heart, Camera, Settings as SettingsIcon } from 'lucide-react';
-import { optimizeCloudinaryUrl } from '../utils/cloudinary';
+import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
@@ -452,21 +452,46 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
             <div className="lg:col-span-6 2xl:col-span-7">
               <div className="relative p-3 sm:p-5 2xl:p-7 bg-white border border-[#1C1917]/10 rounded-3xl 2xl:rounded-4xl shadow-sm overflow-hidden group">
                 <div className="relative aspect-[4/3] 2xl:aspect-[16/11] rounded-2xl 2xl:rounded-3xl overflow-hidden bg-[#FAF8F5]">
-                  <img
-                    src={optimizeCloudinaryUrl(heroShowcase.imageUrl, "f_auto,q_auto,w_1200")}
-                    alt={`Hook & Chain Handcrafted ${heroShowcase.title}`}
-                    loading="eager"
-                    decoding="async"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-1000"
-                    onError={(e) => {
-                      const img = e.currentTarget;
-                      if (!img.dataset.fallback) {
-                        img.dataset.fallback = 'true';
-                        img.src = FALLBACK_BAG_IMAGE;
-                        img.className = 'w-full h-full object-contain p-12 opacity-40 bg-stone-100';
-                      }
-                    }}
-                  />
+                  {(() => {
+                    const heroResponsive = getResponsiveImageProps(heroShowcase.imageUrl, {
+                      widths: [600, 900, 1200],
+                      defaultWidth: 1200,
+                      width: 1200,
+                      height: 900,
+                      sizes: '(max-width: 1024px) 100vw, 55vw',
+                    });
+                    return (
+                      <picture className="block w-full h-full">
+                        {heroResponsive.webpSrcSet && (
+                          <source
+                            type="image/webp"
+                            srcSet={heroResponsive.webpSrcSet}
+                            sizes={heroResponsive.sizes}
+                          />
+                        )}
+                        <img
+                          src={heroResponsive.src || optimizeCloudinaryUrl(heroShowcase.imageUrl, "f_auto,q_auto,w_1200")}
+                          srcSet={heroResponsive.srcSet}
+                          sizes={heroResponsive.sizes}
+                          width={heroResponsive.width}
+                          height={heroResponsive.height}
+                          alt={`Hook & Chain Handcrafted ${heroShowcase.title}`}
+                          loading="eager"
+                          {...({ fetchpriority: "high" } as Record<string, string>)}
+                          decoding="async"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-1000"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            if (!img.dataset.fallback) {
+                              img.dataset.fallback = 'true';
+                              img.src = FALLBACK_BAG_IMAGE;
+                              img.className = 'w-full h-full object-contain p-12 opacity-40 bg-stone-100';
+                            }
+                          }}
+                        />
+                      </picture>
+                    );
+                  })()}
                   <div className="absolute inset-0 bg-gradient-to-t from-[#1C1917]/50 via-transparent to-transparent pointer-events-none" />
                   
                   {/* Subtle Studio Atelier Shortcut Button (When authenticated admin) */}
@@ -599,21 +624,45 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               >
                 <div>
                   <div className="relative aspect-square w-full rounded-xl 2xl:rounded-2xl overflow-hidden bg-[#FAF8F5] border border-[#1C1917]/10 mb-4 2xl:mb-6">
-                    <img
-                      src={optimizeCloudinaryUrl(silhouette.image, "f_auto,q_auto,w_800")}
-                      alt={silhouette.modelName}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                      onError={(e) => {
-                        const img = e.currentTarget;
-                        if (!img.dataset.fallback) {
-                          img.dataset.fallback = 'true';
-                          img.src = FALLBACK_BAG_IMAGE;
-                          img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
-                        }
-                      }}
-                    />
+                    {(() => {
+                      const silResponsive = getResponsiveImageProps(silhouette.image, {
+                        widths: [400, 600, 800],
+                        defaultWidth: 800,
+                        width: 800,
+                        height: 800,
+                        sizes: '(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw',
+                      });
+                      return (
+                        <picture className="block w-full h-full">
+                          {silResponsive.webpSrcSet && (
+                            <source
+                              type="image/webp"
+                              srcSet={silResponsive.webpSrcSet}
+                              sizes={silResponsive.sizes}
+                            />
+                          )}
+                          <img
+                            src={silResponsive.src || optimizeCloudinaryUrl(silhouette.image, "f_auto,q_auto,w_800")}
+                            srcSet={silResponsive.srcSet}
+                            sizes={silResponsive.sizes}
+                            width={silResponsive.width}
+                            height={silResponsive.height}
+                            alt={silhouette.modelName}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (!img.dataset.fallback) {
+                                img.dataset.fallback = 'true';
+                                img.src = FALLBACK_BAG_IMAGE;
+                                img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
+                              }
+                            }}
+                          />
+                        </picture>
+                      );
+                    })()}
                     <span className="absolute top-2.5 left-2.5 2xl:top-3.5 2xl:left-3.5 bg-[#FAF8F5]/95 backdrop-blur-md px-3 py-1 rounded-full border border-[#1C1917]/15 text-xs font-mono uppercase tracking-widest text-[#1C1917] font-bold">
                       {silhouette.badge}
                     </span>

@@ -14,6 +14,7 @@ import {
   Trash2,
   Lock,
   Printer,
+  Mail,
 } from 'lucide-react';
 import {
   applyOrderPaymentFields,
@@ -129,6 +130,43 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
           Total deposit paid: ${amountPaid.toFixed(2)}
         </span>
       </div>
+
+      {/* Confirmation Email Sent Status Indicator */}
+      {(order?.confirmationEmailStatus || order?.confirmationEmailSentAt) && (
+        <div
+          data-testid="order-confirmation-email-status"
+          className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono text-stone-600"
+        >
+          <span className="inline-flex items-center gap-1">
+            <Mail size={10} className="text-[#008080] shrink-0" />
+            <span>
+              Confirmation email:{' '}
+              <strong
+                className={
+                  order.confirmationEmailStatus === 'sent'
+                    ? 'text-emerald-800'
+                    : order.confirmationEmailStatus === 'failed'
+                    ? 'text-rose-700'
+                    : 'text-amber-800'
+                }
+              >
+                {order.confirmationEmailStatus === 'sent'
+                  ? 'Sent'
+                  : order.confirmationEmailStatus === 'failed'
+                  ? 'Failed'
+                  : order.confirmationEmailStatus === 'sending'
+                  ? 'Sending'
+                  : 'Logged'}
+              </strong>
+            </span>
+          </span>
+          {order.confirmationEmailSentAt && (
+            <span className="text-stone-400">
+              {String(order.confirmationEmailSentAt).slice(0, 16).replace('T', ' ')}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Estimate vs Final Price adjustment badge */}
       {hasPriceAdjustment && estimatedPrice !== null && (
@@ -2043,6 +2081,43 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
           </div>
 
+          {/* Confirmation Email Audit Status in Order Details */}
+          <div
+            data-testid="edit-order-confirmation-email-box"
+            className="p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+          >
+            <div className="flex items-center gap-2">
+              <Mail size={14} className="text-[#008080]" />
+              <span className="text-stone-700">
+                Confirmation Email:{' '}
+                <strong
+                  className={
+                    order.confirmationEmailStatus === 'sent'
+                      ? 'text-emerald-800'
+                      : order.confirmationEmailStatus === 'failed'
+                      ? 'text-rose-700'
+                      : 'text-stone-800'
+                  }
+                >
+                  {order.confirmationEmailStatus === 'sent'
+                    ? 'Sent'
+                    : order.confirmationEmailStatus === 'failed'
+                    ? 'Failed (manual resend available in ··· menu)'
+                    : order.confirmationEmailStatus === 'sending'
+                    ? 'Sending'
+                    : order.confirmationEmailSentAt
+                    ? 'Sent'
+                    : 'Not sent yet'}
+                </strong>
+              </span>
+            </div>
+            {order.confirmationEmailSentAt && (
+              <span className="text-[11px] text-stone-500">
+                Sent at {String(order.confirmationEmailSentAt).slice(0, 19).replace('T', ' ')} UTC
+              </span>
+            )}
+          </div>
+
           {/* 5. Order Activity Log & Customer Messages */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             <OrderActivityTimeline order={order} />
@@ -2085,5 +2160,194 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     </div>
   );
 };
+
+interface ResendConfirmationEmailModalProps {
+  order: any | null;
+  onClose: () => void;
+  onResent?: (updatedOrder: any, message: string) => void;
+}
+
+export const ResendConfirmationEmailModal: React.FC<
+  ResendConfirmationEmailModalProps
+> = ({ order, onClose, onResent }) => {
+  const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setError(null);
+    setIsSending(false);
+  }, [order]);
+
+  if (!order) return null;
+
+  const orderId = String(order.id || order.orderId || '');
+  const recipientEmail = String(
+    order.customerEmail ||
+      (String(order.customerContact || '').includes('@')
+        ? order.customerContact
+        : '')
+  ).trim();
+  const bagLabel = String(
+    order.bagName || order.recipeName || order.model || 'Handcrafted Piece'
+  );
+
+  const handleConfirmResend = async () => {
+    if (!orderId) return;
+    if (!recipientEmail || !recipientEmail.includes('@')) {
+      setError('This order does not have a valid customer email address.');
+      return;
+    }
+
+    setIsSending(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(orderId)}/resend-confirmation`,
+        {
+          method: 'POST',
+          headers: getAdminAuthHeaders(),
+          body: JSON.stringify({ actor: 'Studio Admin' }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(
+          data.error ||
+            data.reason ||
+            `Failed to resend confirmation email (${res.status})`
+        );
+      }
+
+      const updatedOrder = data.order
+        ? applyOrderPaymentFields(data.order)
+        : applyOrderPaymentFields({
+            ...order,
+            confirmationEmailSentAt:
+              data.confirmationEmailSentAt || new Date().toISOString(),
+            confirmationEmailStatus: data.confirmationEmailStatus || 'sent',
+          });
+
+      if (onResent) {
+        onResent(
+          updatedOrder,
+          `Confirmation email resent to ${recipientEmail}`
+        );
+      }
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Could not resend confirmation email.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        data-testid="resend-confirmation-modal"
+        className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+          <div className="flex items-center gap-2 text-[#1C1917]">
+            <div className="p-2 rounded-xl bg-teal-50 text-[#008080] border border-teal-100">
+              <Mail size={18} />
+            </div>
+            <div>
+              <h3 className="font-serif font-bold text-lg text-[#1C1917]">
+                Resend Confirmation Email
+              </h3>
+              <p className="text-[11px] font-mono text-stone-500">
+                Order #{orderId}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSending}
+            className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="py-4 space-y-3 text-xs text-stone-700">
+          <p className="text-sm font-medium text-[#1C1917]">
+            Send a fresh order confirmation email for{' '}
+            <strong>{bagLabel}</strong> to{' '}
+            <span className="font-mono font-semibold text-[#008080]">
+              {recipientEmail || 'No email on file'}
+            </span>
+            ?
+          </p>
+
+          {order.confirmationEmailSentAt && (
+            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-stone-200 font-mono text-[11px] text-stone-600">
+              <div>
+                Previous status:{' '}
+                <strong className="text-stone-900">
+                  {order.confirmationEmailStatus || 'sent'}
+                </strong>
+              </div>
+              <div>
+                Last sent:{' '}
+                {String(order.confirmationEmailSentAt)
+                  .slice(0, 19)
+                  .replace('T', ' ')}{' '}
+                UTC
+              </div>
+            </div>
+          )}
+
+          <p className="text-stone-500">
+            This manual resend will be logged in the order&apos;s activity log
+            with timestamp and recipient.
+          </p>
+
+          {error && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+              {error}
+            </div>
+          )}
+        </div>
+
+        <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSending}
+            className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            data-testid="confirm-resend-email-btn"
+            onClick={handleConfirmResend}
+            disabled={isSending || !recipientEmail}
+            className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5 text-xs"
+          >
+            {isSending ? (
+              <>
+                <RefreshCw size={13} className="animate-spin" />
+                <span>Sending...</span>
+              </>
+            ) : (
+              <>
+                <Mail size={13} />
+                <span>Resend Confirmation</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 
 

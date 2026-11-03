@@ -93,6 +93,7 @@ export default function App() {
           <Route path="/admin/recipes" element={<StudioWorkspace initialTab="recipes" />} />
           <Route path="/admin/ready-made" element={<StudioWorkspace initialTab="ready-made" />} />
           <Route path="/admin/markets" element={<StudioWorkspace initialTab="markets" />} />
+          <Route path="/admin/reviews" element={<StudioWorkspace initialTab="reviews" />} />
           <Route path="/admin/bookkeeping" element={<StudioWorkspace initialTab="bookkeeping" />} />
           <Route path="/admin/settings" element={<StudioWorkspace initialTab="settings" />} />
           <Route path="/admin/pos" element={<StudioWorkspace initialTab="pos" />} />
@@ -102,6 +103,7 @@ export default function App() {
           <Route path="/register" element={<Navigate to="/admin/pos" replace />} />
           <Route path="/orders" element={<Navigate to="/admin/orders" replace />} />
           <Route path="/markets" element={<Navigate to="/admin/markets" replace />} />
+          <Route path="/reviews" element={<Navigate to="/admin/reviews" replace />} />
           <Route path="/bookkeeping" element={<Navigate to="/admin/bookkeeping" replace />} />
           <Route path="/materials" element={<Navigate to="/admin/materials" replace />} />
           <Route path="/recipes" element={<Navigate to="/admin/recipes" replace />} />

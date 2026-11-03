@@ -95,3 +95,86 @@ export function validateDirectImageUrl(input: string, allowEmpty = true): ImageV
     errorMessage: 'Invalid image format. Must be an http://, https://, or Cloudinary URL.'
   };
 }
+
+export interface ResponsiveImageProps {
+  src: string;
+  srcSet?: string;
+  webpSrcSet?: string;
+  sizes: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * Generates responsive WebP srcSet + fallback src and explicit width/height attributes
+ * to compress images and prevent cumulative layout shift (CLS) without altering visual layout.
+ */
+export function getResponsiveImageProps(
+  urlOrPublicId: string,
+  options: { width?: number; height?: number; sizes?: string } = {}
+): ResponsiveImageProps {
+  const width = options.width || 800;
+  const height = options.height || 1000;
+  const sizes = options.sizes || '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw';
+
+  if (!urlOrPublicId || !urlOrPublicId.trim()) {
+    return { src: '', sizes, width, height };
+  }
+
+  const clean = urlOrPublicId.trim();
+  const widths = [400, 800, 1200];
+
+  // Cloudinary URL or public ID
+  if (clean.includes('res.cloudinary.com') && clean.includes('/image/upload/')) {
+    const stripped = clean.replace(/\/image\/upload\/[^/]*?(f_auto|q_auto|w_\d+|f_webp)[^/]*\//, '/image/upload/');
+    const uploadIndex = stripped.indexOf('/image/upload/');
+    const prefix = stripped.substring(0, uploadIndex + '/image/upload/'.length);
+    const suffix = stripped.substring(uploadIndex + '/image/upload/'.length);
+
+    const webpSrcSet = widths
+      .map((w) => `${prefix}f_webp,q_auto:good,w_${w},c_limit/${suffix} ${w}w`)
+      .join(', ');
+    const fallbackSrcSet = widths
+      .map((w) => `${prefix}f_auto,q_auto:good,w_${w},c_limit/${suffix} ${w}w`)
+      .join(', ');
+    const fallbackSrc = `${prefix}f_auto,q_auto:good,w_${width},c_limit/${suffix}`;
+
+    return {
+      src: fallbackSrc,
+      srcSet: fallbackSrcSet,
+      webpSrcSet,
+      sizes,
+      width,
+      height,
+    };
+  }
+
+  // Unsplash URL
+  if (clean.includes('images.unsplash.com')) {
+    const baseUrl = clean.split('?')[0];
+    const webpSrcSet = widths
+      .map((w) => `${baseUrl}?auto=format&fit=crop&fm=webp&q=80&w=${w} ${w}w`)
+      .join(', ');
+    const fallbackSrcSet = widths
+      .map((w) => `${baseUrl}?auto=format&fit=crop&q=80&w=${w} ${w}w`)
+      .join(', ');
+    const fallbackSrc = `${baseUrl}?auto=format&fit=crop&q=80&w=${width}`;
+
+    return {
+      src: fallbackSrc,
+      srcSet: fallbackSrcSet,
+      webpSrcSet,
+      sizes,
+      width,
+      height,
+    };
+  }
+
+  return {
+    src: optimizeCloudinaryUrl(clean),
+    sizes,
+    width,
+    height,
+  };
+}
+

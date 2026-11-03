@@ -1,12 +1,13 @@
 import * as React from 'react';
 import { useState, useMemo, useEffect } from "react";
 import * as ReactDOM from "react-dom/client";
-import { MoreHorizontal, Pencil, DollarSign, Printer } from "lucide-react";
+import { MoreHorizontal, Pencil, DollarSign, Printer, Mail } from "lucide-react";
 import { applyOrderPaymentFields, normalizeOrderPayments, OrderPaymentEntry, OrderPaymentStatus } from "./lib/orderPayments";
 import {
   RecordPaymentModal,
   SendBalanceLinkModal,
   EditOrderModal,
+  ResendConfirmationEmailModal,
 } from "./components/OrderPaymentActions";
 import { PrintableOrderInvoiceModal } from "./components/PrintableOrderInvoiceModal";
 
@@ -88,6 +89,7 @@ export function OrderStatusDashboard({
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
   const [editOrderTarget, setEditOrderTarget] = useState<any | null>(null);
+  const [resendConfirmationOrder, setResendConfirmationOrder] = useState<any | null>(null);
   const [openMenuOrderId, setOpenMenuOrderId] = useState<string | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
@@ -403,6 +405,18 @@ export function OrderStatusDashboard({
                           <Printer size={13} className="text-stone-500" />
                           <span>Print invoice</span>
                         </button>
+                        <button
+                          type="button"
+                          data-testid={`recent-order-resend-confirmation-btn-${order.id}`}
+                          onClick={() => {
+                            setOpenMenuOrderId(null);
+                            setResendConfirmationOrder(order);
+                          }}
+                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                        >
+                          <Mail size={13} className="text-[#008080]" />
+                          <span>Resend confirmation</span>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -458,6 +472,23 @@ export function OrderStatusDashboard({
         order={editOrderTarget}
         onClose={() => setEditOrderTarget(null)}
         onOrderUpdated={(updatedOrder) => {
+          if (updatedOrder && updatedOrder.id) {
+            setLocalOrderOverrides((prev) => ({
+              ...prev,
+              [updatedOrder.id]: updatedOrder,
+            }));
+          }
+          if (onOrderPaymentUpdated) {
+            onOrderPaymentUpdated(updatedOrder);
+          }
+        }}
+      />
+
+      {/* Resend Order Confirmation Email Modal */}
+      <ResendConfirmationEmailModal
+        order={resendConfirmationOrder}
+        onClose={() => setResendConfirmationOrder(null)}
+        onResent={(updatedOrder) => {
           if (updatedOrder && updatedOrder.id) {
             setLocalOrderOverrides((prev) => ({
               ...prev,
