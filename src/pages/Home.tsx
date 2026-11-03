@@ -5,6 +5,7 @@ import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudin
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { isItemPublished } from '../lib/publishedFilter';
 
 export interface SilhouetteVariationItem {
   name: string;
@@ -26,63 +27,16 @@ export interface NamesakeSilhouette {
   variations?: SilhouetteVariationItem[];
 }
 
-const NAMESAKE_SILHOUETTES: NamesakeSilhouette[] = [
-  {
-    id: 'sam-clutch',
-    modelName: 'Sam Clutch',
-    category: 'Signature Evening Envelope',
-    badge: 'Foundational Heirloom',
-    startingPrice: 80,
-    specs: 'Approx. 9.5" × 5.5" • Inlaid Closure • Rigid Structural Weave',
-    description:
-      'The cornerstone of our atelier. Sculpted with a crisp envelope fold, hidden magnetic closure, and dense ribbing designed for effortless formal carriage.',
-    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg',
-    fallbackImage: FALLBACK_BAG_IMAGE,
-    optionsList: ['Inlaid Handle', 'No Handle (Pouch)', 'Top Handles']
-  },
-  {
-    id: 'chelsea',
-    modelName: 'Chelsea',
-    category: 'Flagship Structured Tote',
-    badge: 'Patron Favorite',
-    startingPrice: 80,
-    specs: 'Approx. 12" × 10" • Seamless Gusset • Daily Essential Carry',
-    description:
-      'The quintessential slow-fashion everyday companion. Handcrafted with an ergonomic shoulder drape, balanced ribbing tension, and configurable proportion variations.',
-    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg',
-    fallbackImage: FALLBACK_BAG_IMAGE,
-    variations: [
-      { name: 'Regular', price: 80, key: 'regular' },
-      { name: 'Mini', price: 60, key: 'mini' },
-      { name: 'Double', price: 180, key: 'double' }
-    ]
-  },
-  {
-    id: 'recipe-custom-1789791904605',
-    modelName: 'Ella B',
-    category: 'Artisan Studio Shoulder Carry',
-    badge: 'Artisan Studio',
-    startingPrice: 80,
-    specs: 'Approx. 11" × 9" • Structured Base • Everyday Shoulder Carry',
-    description:
-      'Handcrafted bespoke crochet shoulder bag featuring artisanal cord structure, seamless base gusset, and customizable handle configurations.',
-    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-    fallbackImage: FALLBACK_BAG_IMAGE,
-    optionsList: ['Inlayed Handle', 'Inlayed Handle with Fringe']
-  }
-];
-
 export default function Home() {
   const navigate = useNavigate();
 
 // Helper to strictly evaluate whether a recipe is an active LIVE bag in the studio catalog
 function isLiveBagRecipe(r: any): boolean {
-  if (!r || !r.name || r.isHidden) return false;
-  // Exclude drafts - only live bags appear on customer storefront
-  if (r.isProductionReady === false || r.status === "draft" || r.isDraft) return false;
-  if (r.category && r.category !== "Bags") return false;
+  if (!isItemPublished(r)) return false;
+  if (!r.name && !r.modelName) return false;
+  if (r.category && r.category !== "Bags" && !r.modelName) return false;
 
-  const n = String(r.name).toLowerCase().trim();
+  const n = String(r.name || r.modelName).toLowerCase().trim();
   if (n === "top handle" || n === "braided handle" || n.includes("strap only") || n.includes("handle only")) return false;
   if (n.includes("- test") || n.includes("old") || n.includes("test item")) return false;
   if (r.retailPrice !== undefined && Number(r.retailPrice) <= 5) return false;
@@ -112,67 +66,32 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
   return live.map(convertRecipeToArchival);
 }
 
-  // Dynamic Archival Silhouettes synced with Atelier Recipes
-  const [archivalSilhouettes, setArchivalSilhouettes] = useState<NamesakeSilhouette[]>(() => {
-    try {
-      const cached = localStorage.getItem("hc_recipes");
-      if (cached) {
-        const raw = JSON.parse(cached);
-        if (Array.isArray(raw)) {
-          const live = buildArchivalFromLiveRecipes(raw);
-          if (live.length > 0) return live;
-        }
-      }
-    } catch (_) {}
-    return NAMESAKE_SILHOUETTES;
-  });
-
+  // Dynamic Archival Silhouettes loaded strictly from /api/public/catalog
+  const [archivalSilhouettes, setArchivalSilhouettes] = useState<NamesakeSilhouette[]>([]);
   const [shippingPrice, setShippingPrice] = useState<number>(0);
 
   useEffect(() => {
-    const handleRecipeList = (recipesList: any[]) => {
-      if (!Array.isArray(recipesList)) return;
-      const live = buildArchivalFromLiveRecipes(recipesList);
-      if (live.length > 0) {
-        setArchivalSilhouettes(live);
-        try {
-          localStorage.setItem("hc_recipes", JSON.stringify(recipesList));
-        } catch (_) {}
-      }
+    const loadCatalogSilhouettes = () => {
+      fetch(`/api/public/catalog?_t=${Date.now()}`, { cache: 'no-store' })
+        .then(res => res.json())
+        .then(json => {
+          if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
+            const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
+            if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
+          }
+          const catalogSilhouettes = json?.data?.silhouettes;
+          if (Array.isArray(catalogSilhouettes)) {
+            const publishedList = buildArchivalFromLiveRecipes(catalogSilhouettes);
+            setArchivalSilhouettes(publishedList);
+          }
+        })
+        .catch(console.warn);
     };
 
-    fetch(`/api/public/catalog?_t=${Date.now()}`)
-      .then(res => res.json())
-      .then(json => {
-        if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
-          const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
-          if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
-        }
-        const catalogSilhouettes = json?.data?.silhouettes;
-        if (Array.isArray(catalogSilhouettes) && catalogSilhouettes.length > 0) {
-          const normalized = catalogSilhouettes.map(convertRecipeToArchival);
-          setArchivalSilhouettes(normalized);
-          try {
-            localStorage.setItem("hc_recipes", JSON.stringify(catalogSilhouettes));
-          } catch (_) {}
-          return;
-        }
-        const raw = Array.isArray(json) ? json : (json?.data || []);
-        if (Array.isArray(raw) && raw.length > 0) {
-          handleRecipeList(raw);
-        }
-      })
-      .catch(console.warn);
+    loadCatalogSilhouettes();
 
-    const onStorageOrCustomEvent = (e: any) => {
-      if (e?.detail && Array.isArray(e.detail)) {
-        handleRecipeList(e.detail);
-      } else {
-        try {
-          const raw = localStorage.getItem("hc_recipes");
-          if (raw) handleRecipeList(JSON.parse(raw));
-        } catch (_) {}
-      }
+    const onRecipesUpdated = () => {
+      loadCatalogSilhouettes();
     };
 
     const handleSettingsUpdated = (e: any) => {
@@ -182,12 +101,10 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       }
     };
 
-    window.addEventListener("hc_recipes_updated", onStorageOrCustomEvent);
-    window.addEventListener("storage", onStorageOrCustomEvent);
+    window.addEventListener("hc_recipes_updated", onRecipesUpdated);
     window.addEventListener("hc_settings_updated", handleSettingsUpdated);
     return () => {
-      window.removeEventListener("hc_recipes_updated", onStorageOrCustomEvent);
-      window.removeEventListener("storage", onStorageOrCustomEvent);
+      window.removeEventListener("hc_recipes_updated", onRecipesUpdated);
       window.removeEventListener("hc_settings_updated", handleSettingsUpdated);
     };
   }, []);
@@ -603,7 +520,11 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
             </Link>
           </div>
 
-          {/* Adaptive grid: When 2 silhouettes exist, show an expansive balanced 2-column spread instead of leaving 2 empty columns */}
+          {archivalSilhouettes.length === 0 ? (
+            <div className="bg-white border border-[#1C1917]/15 rounded-2xl p-10 text-center max-w-xl mx-auto">
+              <p className="font-serif text-xl text-[#1C1917]">Styles are loading, please refresh</p>
+            </div>
+          ) : (
           <div
             className={
               archivalSilhouettes.length === 1
@@ -698,6 +619,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               </article>
             ))}
           </div>
+          )}
         </section>
 
         {/* 4. DEDICATED CALL TO ACTION FOOTER BANNER */}

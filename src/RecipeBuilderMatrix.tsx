@@ -4,6 +4,7 @@ import * as ReactDOM from "react-dom/client";
 import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl } from "./utils/cloudinary";
 import { updateFirestoreRecipe, deleteFirestoreRecipe } from "./lib/firebase";
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "./lib/constants";
+import { isItemPublished } from "./lib/publishedFilter";
 
 export interface MaterialItem {
   id: string;
@@ -52,6 +53,8 @@ export interface RecipeItem {
   defaultVariation?: string;
   isHidden?: boolean;
   isProductionReady?: boolean;
+  isDraft?: boolean;
+  status?: string;
   isLocked?: boolean;
   notes?: string;
   tags?: string[];
@@ -729,7 +732,7 @@ export function RecipeBuilderMatrix({
       setEditDescription(recipe.description || "");
       setEditCoverImageOverride(recipe.coverImageOverride || "");
       setEditDefaultVariation(recipe.defaultVariation || "");
-      setEditIsProductionReady(recipe.isProductionReady !== undefined ? !!recipe.isProductionReady : false);
+      setEditIsProductionReady(isItemPublished(recipe));
       
       let primary = (typeof recipe.imageUrl === "string" && recipe.imageUrl.trim() !== "") ? recipe.imageUrl : "";
       
@@ -1120,6 +1123,9 @@ export function RecipeBuilderMatrix({
       yarnVariants: generatedVariants,
       isMasterRecipe: true,
       isProductionReady: editIsProductionReady,
+      isDraft: !editIsProductionReady,
+      isHidden: false,
+      status: editIsProductionReady ? "Live" : "Draft",
       materials: [
         { materialId: editBaselineYarnId, quantity: editBaselineSkeins, notes: `Baseline ${editBaselineSkeins} skeins (Customer selects color and tier à la carte)` },
         ...editMaterials
@@ -1157,6 +1163,9 @@ export function RecipeBuilderMatrix({
             variationPhotos: cleanedPhotos,
             yarnVariants: generatedVariants,
             isProductionReady: updatedRecipe.isProductionReady,
+            isDraft: !updatedRecipe.isProductionReady,
+            isHidden: false,
+            status: updatedRecipe.isProductionReady ? "Live" : "Draft",
             materials: updatedRecipe.materials,
           };
         }
@@ -1283,7 +1292,13 @@ export function RecipeBuilderMatrix({
       e.preventDefault();
       e.stopPropagation();
     }
-    const nextVal = !recipe.isProductionReady;
+    const nextVal = !isItemPublished(recipe);
+    const publishFields = {
+      isProductionReady: nextVal,
+      isDraft: !nextVal,
+      isHidden: false,
+      status: nextVal ? "Live" : "Draft"
+    };
 
     // 1. Update in local storage for the recipe and all its variations in the silhouette
     try {
@@ -1293,12 +1308,12 @@ export function RecipeBuilderMatrix({
       stored = stored.map((r) => {
         if (isSameSilhouette(recipe, r)) {
           matchedCount++;
-          return { ...r, isProductionReady: nextVal };
+          return { ...r, ...publishFields };
         }
         return r;
       });
       if (matchedCount === 0) {
-        stored.push({ ...recipe, isProductionReady: nextVal });
+        stored.push({ ...recipe, ...publishFields });
       }
       localStorage.setItem("hc_recipes", JSON.stringify(stored));
       setStorageVersion((v) => v + 1);
@@ -1316,13 +1331,20 @@ export function RecipeBuilderMatrix({
         affectedRecipes.push(recipe);
       }
 
+      const adminTok = sessionStorage.getItem("hc_admin_token") || localStorage.getItem("hc_admin_token") || "";
+      const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
+      if (adminTok) {
+        reqHeaders["Authorization"] = `Bearer ${adminTok}`;
+        reqHeaders["x-admin-token"] = adminTok;
+      }
+
       for (const affected of affectedRecipes) {
         if (!affected.id) continue;
-        updateFirestoreRecipe(affected.id, { isProductionReady: nextVal }).catch(console.warn);
+        updateFirestoreRecipe(affected.id, publishFields).catch(console.warn);
         fetch(`/api/recipes/${encodeURIComponent(affected.id)}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ isProductionReady: nextVal }),
+          headers: reqHeaders,
+          body: JSON.stringify(publishFields),
         }).catch(() => {});
       }
     } catch (err) {
@@ -1332,7 +1354,7 @@ export function RecipeBuilderMatrix({
     // 3. Propagate to AppContext
     if (onUpdateRecipe) {
       try {
-        onUpdateRecipe(recipe.id, { isProductionReady: nextVal });
+        onUpdateRecipe(recipe.id, publishFields);
       } catch (err) {
         console.error("onUpdateRecipe error:", err);
       }
@@ -1341,7 +1363,7 @@ export function RecipeBuilderMatrix({
     // 4. Update modal state if this recipe or its silhouette is currently open in modal
     if (editingRecipe && isSameSilhouette(recipe, editingRecipe)) {
       setEditIsProductionReady(nextVal);
-      setEditingRecipe((prev) => (prev ? { ...prev, isProductionReady: nextVal } : null));
+      setEditingRecipe((prev) => (prev ? { ...prev, ...publishFields } : null));
     }
 
     showToast(
@@ -1977,15 +1999,15 @@ export function RecipeBuilderMatrix({
                     <button
                       type="button"
                       onClick={(e) => handleToggleProductionReady(row.recipe, e)}
-                      title={row.recipe.isProductionReady ? "Live on storefront. Click to set as Draft." : "Hidden draft. Click to make Live for storefront."}
+                      title={isItemPublished(row.recipe) ? "Live on storefront. Click to set as Draft." : "Hidden draft. Click to make Live for storefront."}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider transition-all duration-300 cursor-pointer ${
-                        row.recipe.isProductionReady
+                        isItemPublished(row.recipe)
                           ? "bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100"
                           : "bg-stone-100 text-stone-600 border border-stone-300 hover:bg-stone-200"
                       }`}
                     >
-                      <span className={`w-2 h-2 rounded-full ${row.recipe.isProductionReady ? "bg-emerald-500 animate-pulse" : "bg-stone-400"}`} />
-                      <span>{row.recipe.isProductionReady ? "Live" : "Draft"}</span>
+                      <span className={`w-2 h-2 rounded-full ${isItemPublished(row.recipe) ? "bg-emerald-500 animate-pulse" : "bg-stone-400"}`} />
+                      <span>{isItemPublished(row.recipe) ? "Live" : "Draft"}</span>
                     </button>
                   </td>
 

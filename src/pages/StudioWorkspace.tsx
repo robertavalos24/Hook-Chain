@@ -45,6 +45,7 @@ import {
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { isItemPublished, normalizePublishFields } from '../lib/publishedFilter';
 import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
 import { ReadyMadeBuilderModal } from '../ReadyMadeBuilderModal';
 import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
@@ -1282,10 +1283,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   };
 
   // Save Edited Ready-Made Bag to Firestore and server
-  const handleSaveEditedReadyMadeBag = async (updatedBag: any) => {
+  const handleSaveEditedReadyMadeBag = async (rawUpdatedBag: any) => {
+    const updatedBag = normalizePublishFields(rawUpdatedBag);
     try {
       await updateFirestoreMaterial(updatedBag.id, updatedBag);
       await syncServerEntity('materials', updatedBag.id, updatedBag);
+      await fetch(`/api/materials/${encodeURIComponent(updatedBag.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+        body: JSON.stringify(updatedBag)
+      }).catch(() => {});
       setMaterials(prev => prev.map(m => m.id === updatedBag.id ? { ...m, ...updatedBag } : m));
       showToast(`Ready-made piece "${updatedBag.name}" updated ($${Number(updatedBag.retailPrice || updatedBag.price || 0).toFixed(2)}).`);
     } catch (err: any) {
@@ -1294,6 +1301,37 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       await syncServerEntity('materials', updatedBag.id, updatedBag);
       setMaterials(prev => prev.map(m => m.id === updatedBag.id ? { ...m, ...updatedBag } : m));
       showToast(`Ready-made piece "${updatedBag.name}" updated via server sync.`);
+    }
+  };
+
+  // Toggle Live / Draft Status for Ready-Made Bag
+  const handleToggleDraftReadyMade = async (bag: any) => {
+    const currentlyPublished = isItemPublished(bag);
+    const nextPublished = !currentlyPublished;
+    const isPhased = isBagPhasedOut(bag);
+    const updates = normalizePublishFields({
+      isProductionReady: nextPublished,
+      isDraft: !nextPublished,
+      isHidden: false,
+      status: nextPublished ? (isPhased ? 'Phased Out' : 'Available') : 'Draft',
+      updatedAt: new Date().toISOString()
+    }, bag);
+
+    setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...updates } : m)));
+
+    try {
+      await updateFirestoreMaterial(bag.id, updates);
+      await syncServerEntity('materials', bag.id, updates);
+      await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+        body: JSON.stringify(updates)
+      }).catch(() => {});
+      showToast(nextPublished ? `"${bag.name}" is now Live on the public storefront.` : `"${bag.name}" set to Draft (hidden from public).`);
+    } catch (err: any) {
+      console.error('Error toggling ready-made bag draft status:', err);
+      await syncServerEntity('materials', bag.id, updates);
+      showToast(`Draft status updated via server sync.`);
     }
   };
 
@@ -1448,7 +1486,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       await syncServerEntity('materials', bag.id, updates);
       await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
         body: JSON.stringify(updates)
       }).catch(() => {});
       showToast(willPhaseOut ? `Piece "${bag.name}" moved to Phased Out / Vault Archive.` : `Piece "${bag.name}" reactivated in Atelier Catalog.`);
@@ -1482,7 +1520,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       await syncServerEntity('materials', bag.id, updates);
       await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
         body: JSON.stringify(updates)
       }).catch(() => {});
       showToast(`Updated "${bag.name}" stock to ${newStock}.`);
@@ -4231,6 +4269,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               {(() => {
                                 const donInfo = getBagDonationInfo(bag);
                                 const isDonated = isBagDonated(bag);
+                                const isDraftBag = !isItemPublished(bag);
+
+                                if (isDraftBag) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-stone-800/90 text-stone-200 border border-white/20 backdrop-blur-xs shadow-2xs">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
+                                      <span>Draft &bull; Hidden</span>
+                                    </span>
+                                  );
+                                }
 
                                 if (isDonated) {
                                   return (
@@ -4376,9 +4424,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             </div>
                           </div>
 
-                          {/* Admin Action Buttons: Edit, Phase Out / Reactivate, Donate, Delete */}
+                          {/* Admin Action Buttons: Edit, Live/Draft Toggle, Phase Out / Reactivate, Donate, Delete */}
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               {/* Edit Button */}
                               <button
                                 type="button"
@@ -4388,6 +4436,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               >
                                 <Edit3 size={12} />
                                 <span>Edit</span>
+                              </button>
+
+                              {/* Live / Draft Toggle */}
+                              <button
+                                type="button"
+                                onClick={() => handleToggleDraftReadyMade(bag)}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer shadow-2xs ${
+                                  isItemPublished(bag)
+                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-stone-100 text-stone-600 border border-stone-300 hover:bg-stone-200'
+                                }`}
+                                title={isItemPublished(bag) ? 'Live on storefront. Click to set as Draft.' : 'Draft (hidden from public). Click to make Live.'}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${isItemPublished(bag) ? 'bg-emerald-500' : 'bg-stone-400'}`} />
+                                <span>{isItemPublished(bag) ? 'Live' : 'Draft'}</span>
                               </button>
 
                               {/* Phase Out / Reactivate Toggle */}

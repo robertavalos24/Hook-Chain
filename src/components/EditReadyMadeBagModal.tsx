@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { isItemPublished } from '../lib/publishedFilter';
 
 export interface EditReadyMadeBagModalProps {
   isOpen: boolean;
@@ -25,6 +26,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     photoUrl: string;
     notes: string;
     isPhasedOut: boolean;
+    isDraft: boolean;
   }>({
     name: '',
     retailPrice: '',
@@ -34,7 +36,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     colorway: '',
     photoUrl: '',
     notes: '',
-    isPhasedOut: false
+    isPhasedOut: false,
+    isDraft: false
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +55,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         colorway: bag.colorway || bag.color || '',
         photoUrl: bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || bag.galleryImages?.[0] || '',
         notes: bag.notes || bag.description || '',
-        isPhasedOut: Boolean(bag.isPhasedOut || bag.status === 'phased-out' || bag.status === 'archived')
+        isPhasedOut: Boolean(bag.isPhasedOut || bag.status === 'phased-out' || bag.status === 'archived'),
+        isDraft: !isItemPublished(bag)
       });
       setError(null);
     }
@@ -95,7 +99,10 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         notes: formData.notes.trim(),
         description: formData.notes.trim(),
         isPhasedOut: formData.isPhasedOut,
-        status: formData.isPhasedOut ? 'phased-out' : 'active',
+        isProductionReady: !formData.isDraft,
+        isDraft: formData.isDraft,
+        isHidden: false,
+        status: formData.isDraft ? 'Draft' : (formData.isPhasedOut ? 'phased-out' : 'active'),
         category: bag.category || 'Ready-Made Items',
         isReadyMade: true,
         type: 'ready-made',
@@ -243,7 +250,18 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-2 pt-6">
+            <div className="flex flex-col justify-center gap-2 pt-4">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formData.isDraft}
+                  onChange={e => setFormData({ ...formData, isDraft: e.target.checked })}
+                  className="w-4 h-4 rounded border-stone-300 text-[#008080] focus:ring-[#008080]"
+                />
+                <span className="font-mono text-xs text-stone-700 font-medium">
+                  Draft (Hide from Public)
+                </span>
+              </label>
               <label className="flex items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"

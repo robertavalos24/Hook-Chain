@@ -20,6 +20,7 @@ import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getStorage as getAdminStorage } from "firebase-admin/storage";
 import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
 import { getAuth as getPublicClientAuth, signInAnonymously as signInPublicClientAnonymously } from "firebase/auth";
+import { isItemPublished, normalizePublishFields, filterPublishedPricing } from "./src/lib/publishedFilter";
 import {
   getFirestore as getPublicClientFirestore,
   collection as publicCollection,
@@ -99,6 +100,68 @@ console.error = function(...args: any[]) {
 };
 
 dotenv.config();
+
+// Server-only rotated key kept strictly in environment variables, never sent to the browser or saved in Firestore
+const STUDIO_SERVER_KEY = (
+  process.env.STUDIO_SERVER_KEY ||
+  process.env.SRV_KEY ||
+  crypto.randomBytes(24).toString("hex")
+).trim();
+
+const SERVER_SECRET_KEY_PATTERNS = [
+  /^_/i,
+  /^srvkey$/i,
+  /^_srvkey$/i,
+  /^serverkey$/i,
+  /^studioserverkey$/i,
+  /^studio_server_key$/i,
+  /^adminpin$/i,
+  /^admin_pin$/i,
+  /^adminpassword$/i,
+  /^admin_password$/i,
+  /^studioadminpassword$/i,
+  /^studio_admin_password$/i,
+  /^smtppass$/i,
+  /^smtp_pass$/i,
+  /^gmailapppassword$/i,
+  /^gmail_app_password$/i,
+  /^squareaccesstoken$/i,
+  /^square_access_token$/i,
+  /^stripesecretkey$/i,
+  /^stripe_secret_key$/i,
+  /^webhooksignaturekey$/i,
+  /^square_webhook_signature_key$/i,
+  /^privatekey$/i,
+  /^clientsecret$/i,
+  /^apisecret$/i
+];
+
+function isServerSecretFieldKey(key: string): boolean {
+  const k = String(key || "").trim();
+  if (!k) return false;
+  return SERVER_SECRET_KEY_PATTERNS.some((rx) => rx.test(k));
+}
+
+function stripServerSecretsFromPublicData(val: any): any {
+  if (val === null || val === undefined) return val;
+  if (Array.isArray(val)) {
+    return val.map(stripServerSecretsFromPublicData);
+  }
+  if (typeof val === "object" && !(val instanceof Date) && !Buffer.isBuffer(val)) {
+    const clean: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (isServerSecretFieldKey(k)) {
+        continue;
+      }
+      if (typeof v === "string" && (v === "hc_admin_srv_v1_8954_dallas" || (STUDIO_SERVER_KEY && v === STUDIO_SERVER_KEY))) {
+        continue;
+      }
+      clean[k] = stripServerSecretsFromPublicData(v);
+    }
+    return clean;
+  }
+  return val;
+}
 
 const DEFAULT_SAM_CLUTCH_IMAGE = "/logo.svg";
 
@@ -188,6 +251,36 @@ async function readPublicCollectionDocs(colName: string): Promise<any[]> {
   return [];
 }
 
+function mergeCollectionWithLocal(cloudDocs: any[], localDocs: any[]): any[] {
+  const merged = new Map<string, any>();
+  if (Array.isArray(cloudDocs)) {
+    cloudDocs.forEach((doc) => {
+      if (doc && doc.id) {
+        merged.set(String(doc.id), doc);
+      }
+    });
+  }
+  if (Array.isArray(localDocs)) {
+    localDocs.forEach((localDoc) => {
+      if (!localDoc || !localDoc.id) return;
+      const key = String(localDoc.id);
+      const existing = merged.get(key);
+      if (!existing) {
+        if (!Array.isArray(cloudDocs) || cloudDocs.length === 0 || Boolean(localDoc.updatedAt)) {
+          merged.set(key, localDoc);
+        }
+        return;
+      }
+      const localTs = localDoc.updatedAt ? new Date(localDoc.updatedAt).getTime() : 0;
+      const cloudTs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+      if (localTs > 0 && localTs >= cloudTs) {
+        merged.set(key, { ...existing, ...localDoc });
+      }
+    });
+  }
+  return Array.from(merged.values());
+}
+
 function extractBagPrice(b: any): number {
   if (!b) return 0;
   const candidates = [
@@ -229,6 +322,7 @@ function isBagDonated(b: any, donatedKeys?: Set<string>): boolean {
 
 function isBagBuyable(b: any, donatedKeys?: Set<string>): boolean {
   if (!b) return false;
+  if (!isItemPublished(b)) return false;
   if (isBagDonated(b, donatedKeys)) return false;
 
   const stock = Number(b.stock ?? b.Current_Stock ?? b.quantity ?? 0);
@@ -368,6 +462,15 @@ app.use((req, res, next) => {
   if (req.method === "OPTIONS") {
     return res.sendStatus(200);
   }
+  next();
+});
+
+// Global API Response Guard: Never allow _srvKey or any server-only secret key to be sent in any JSON response
+app.use((req, res, next) => {
+  const originalJson = res.json.bind(res);
+  res.json = function (body: any) {
+    return originalJson(stripServerSecretsFromPublicData(body));
+  };
   next();
 });
 
@@ -779,7 +882,7 @@ function sanitizeForFirestore(obj: any): any {
   if (typeof obj === "object" && !(obj instanceof Date)) {
     const clean: Record<string, any> = {};
     for (const [k, v] of Object.entries(obj)) {
-      if (v !== undefined) {
+      if (v !== undefined && !isServerSecretFieldKey(k)) {
         clean[k] = sanitizeForFirestore(v);
       }
     }
@@ -1209,7 +1312,10 @@ app.get("/api/public/catalog", async (req, res) => {
           if (item && item.id) merged.set(String(item.id), item);
         });
       });
-      rawMaterials = Array.from(merged.values());
+      rawMaterials = mergeCollectionWithLocal(
+        Array.from(merged.values()),
+        Array.isArray(stored.materials) ? stored.materials : []
+      );
     } catch (err: any) {
       console.warn("[CATALOG] Materials read notice:", err.message);
     }
@@ -1364,6 +1470,9 @@ app.get("/api/public/catalog", async (req, res) => {
         Current_Stock: rawStock,
         isBuyable: buyable,
         phasedOut: isPhased,
+        isProductionReady: b.isProductionReady !== false,
+        isHidden: Boolean(b.isHidden),
+        isDraft: Boolean(b.isDraft),
         description: String(b.notes || b.description || ""),
         dimensions: String(b.dimensions || b.specs || ""),
         specs: String(b.specs || b.dimensions || "")
@@ -1372,16 +1481,22 @@ app.get("/api/public/catalog", async (req, res) => {
 
     const allReadyMadeBags = rawMaterials
       .filter(isReadyMadeItemRecord)
+      .filter(isItemPublished)
       .filter(b => !isBagDonated(b, donatedBagKeys))
       .map(mapPublicBagRecord);
 
     // Filter to ready-made item records:
+    // - Only published items (isItemPublished)
     // - Hide donated bags (including donation ledger)
     // - Hide phased-out bags and zero-stock bags
-    const readyMadeBags = allReadyMadeBags.filter(b => b.isBuyable);
+    const readyMadeBags = allReadyMadeBags.filter(b => isItemPublished(b) && b.isBuyable);
 
     // 2. Namesake Silhouettes (Public Models Only)
-    let rawRecipes: any[] = await readPublicCollectionDocs("recipes");
+    const cloudRecipes: any[] = await readPublicCollectionDocs("recipes");
+    let rawRecipes: any[] = mergeCollectionWithLocal(
+      cloudRecipes,
+      Array.isArray(stored.recipes) ? stored.recipes : []
+    );
     if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
       rawRecipes = stored.recipes;
     }
@@ -1390,7 +1505,7 @@ app.get("/api/public/catalog", async (req, res) => {
 
     const silhouettes = rawRecipes
       .filter(r => {
-        if (!r || r.isProductionReady === false || r.status === "draft" || r.isDraft) return false;
+        if (!isItemPublished(r)) return false;
         const name = String(r.name || "").toLowerCase().trim();
         // Exclude strap-only or test items
         if (name === "top handle" || name === "braided handle" || name.includes("strap only") || name.includes("handle only") || name.includes("i cord handle")) {
@@ -1420,9 +1535,10 @@ app.get("/api/public/catalog", async (req, res) => {
           resolvedStartingPrice = adminPricing.chelsea;
         }
 
-        const rawVariants = Array.isArray(r.variants) && r.variants.length > 0
+        const rawVariants = (Array.isArray(r.variants) && r.variants.length > 0
           ? r.variants
-          : (Array.isArray(r.yarnVariants) ? r.yarnVariants : []);
+          : (Array.isArray(r.yarnVariants) ? r.yarnVariants : [])
+        ).filter(isItemPublished);
         const mappedVariants = rawVariants.map((v: any) => {
           const cleanVarName = String(v.name || "").trim().replace(/^The\s+/i, "");
           const vName = cleanVarName.toLowerCase();
@@ -1645,7 +1761,9 @@ app.get("/api/public/catalog", async (req, res) => {
       );
     } catch (_) {}
 
-    res.setHeader("Cache-Control", "public, max-age=60, s-maxage=120");
+    const publicPricing = filterPublishedPricing(adminPricing, silhouettes);
+
+    res.setHeader("Cache-Control", "no-cache, max-age=0, must-revalidate");
     return res.json({
       success: true,
       data: {
@@ -1653,8 +1771,8 @@ app.get("/api/public/catalog", async (req, res) => {
         allReadyMadeBags,
         silhouettes,
         palette,
-        pricing: adminPricing,
-        startingPricing: adminPricing,
+        pricing: publicPricing,
+        startingPricing: publicPricing,
         depositPercent,
         shippingFee,
         shippingPrice: shippingFee,
@@ -2356,23 +2474,40 @@ app.get("/api/config/general", async (req, res) => {
     const depositPercent = await getLiveDepositPercent();
     const laborRate = await getLiveLaborRate();
     const localDb = await getStoredDatabase();
-    let general = localDb?.appSettings?.general || {};
+    let rawGeneral: Record<string, any> = { ...(localDb?.appSettings?.general || {}) };
     const db = getFirestoreInstance();
     if (db) {
       try {
         const snap = await db.collection("settings").doc("general").get();
         if (snap.exists) {
-          general = { ...general, ...snap.data() };
+          rawGeneral = { ...rawGeneral, ...(snap.data() || {}) };
+        }
+      } catch (_) {}
+    } else {
+      try {
+        const pubDb = getPublicClientFirestoreInstance();
+        if (pubDb) {
+          const snap = await getPublicDoc(publicDoc(pubDb, "settings", "general"));
+          if (snap.exists()) {
+            rawGeneral = { ...rawGeneral, ...(snap.data() as any) };
+          }
         }
       } catch (_) {}
     }
+
+    const sanitizedGeneral = stripServerSecretsFromPublicData({
+      storeName: typeof rawGeneral.storeName === "string" && rawGeneral.storeName.trim() ? rawGeneral.storeName.trim() : "Hook & Chain",
+      defaultBaseBag: typeof rawGeneral.defaultBaseBag === "string" && rawGeneral.defaultBaseBag.trim() ? rawGeneral.defaultBaseBag.trim() : "Sam Clutch",
+      maxCommissionSlots: Number.isFinite(Number(rawGeneral.maxCommissionSlots)) ? Number(rawGeneral.maxCommissionSlots) : 10,
+      acceptingCommissions: rawGeneral.acceptingCommissions !== undefined ? Boolean(rawGeneral.acceptingCommissions) : true,
+      depositPercent,
+      ...(laborRate !== null ? { laborRate } : (Number.isFinite(Number(rawGeneral.laborRate)) ? { laborRate: Number(rawGeneral.laborRate) } : {})),
+      ...(typeof rawGeneral.updatedAt === "string" ? { updatedAt: rawGeneral.updatedAt } : {})
+    });
+
     res.json({
       success: true,
-      data: {
-        ...general,
-        depositPercent,
-        ...(laborRate !== null ? { laborRate } : {})
-      }
+      data: sanitizedGeneral
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load general studio settings" });
@@ -2381,7 +2516,7 @@ app.get("/api/config/general", async (req, res) => {
 
 app.post("/api/config/general", requireAdminAuth, async (req, res) => {
   try {
-    const body = req.body || {};
+    const body = stripServerSecretsFromPublicData(req.body || {});
     const rawPct = Number(body.depositPercent ?? body.defaultDepositPercent ?? 50);
     const depositPercent = Number.isFinite(rawPct) && rawPct > 0 && rawPct <= 100 ? Math.round(rawPct) : 50;
     const rawLaborRate = body.laborRate !== undefined && body.laborRate !== null && body.laborRate !== ""
@@ -2390,19 +2525,33 @@ app.post("/api/config/general", requireAdminAuth, async (req, res) => {
     const laborRate = rawLaborRate !== null && Number.isFinite(rawLaborRate) && rawLaborRate >= 0
       ? roundCurrency(rawLaborRate)
       : undefined;
-    const payload = {
+    const payload = stripServerSecretsFromPublicData({
       ...body,
       depositPercent,
       ...(laborRate !== undefined ? { laborRate } : {}),
       updatedAt: new Date().toISOString()
-    };
+    });
 
     const db = getFirestoreInstance();
     if (db) {
       try {
-        await db.collection("settings").doc("general").set(payload, { merge: true });
+        await db.collection("settings").doc("general").set(
+          {
+            ...payload,
+            _srvKey: FieldValue.delete(),
+            adminPin: FieldValue.delete()
+          },
+          { merge: true }
+        );
         if (laborRate !== undefined) {
-          await db.collection("settings").doc("priceBuilder").set({ hourlyRate: laborRate, updatedAt: payload.updatedAt }, { merge: true });
+          await db.collection("settings").doc("priceBuilder").set(
+            {
+              hourlyRate: laborRate,
+              updatedAt: payload.updatedAt,
+              _srvKey: FieldValue.delete()
+            },
+            { merge: true }
+          );
         }
       } catch (fErr: any) {
         console.warn("Firestore general config write notice:", fErr.message);
@@ -2418,7 +2567,10 @@ app.post("/api/config/general", requireAdminAuth, async (req, res) => {
         localDb.appSettings.priceBuilderConfig.hourlyRate = laborRate;
       }
     }
-    localDb.appSettings.general = { ...(localDb.appSettings.general || {}), ...payload };
+    localDb.appSettings.general = stripServerSecretsFromPublicData({
+      ...(localDb.appSettings.general || {}),
+      ...payload
+    });
     await saveStoredDatabase(localDb);
 
     res.json({ success: true, data: payload });
@@ -2431,7 +2583,22 @@ app.post("/api/config/general", requireAdminAuth, async (req, res) => {
 app.get("/api/config/pricing", async (req, res) => {
   try {
     const pricing = await getLiveAdminPricing();
-    res.json({ success: true, data: pricing });
+    const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
+    if (isAuth) {
+      return res.json({ success: true, data: pricing });
+    }
+    const cloudRecipes: any[] = await readPublicCollectionDocs("recipes");
+    const stored = await getStoredDatabase();
+    let rawRecipes: any[] = mergeCollectionWithLocal(
+      cloudRecipes,
+      Array.isArray(stored.recipes) ? stored.recipes : []
+    );
+    if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
+      rawRecipes = stored.recipes;
+    }
+    const publishedRecipes = rawRecipes.filter(isItemPublished);
+    const filteredPricing = filterPublishedPricing(pricing, publishedRecipes);
+    return res.json({ success: true, data: filteredPricing });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load pricing config" });
   }
@@ -2472,43 +2639,40 @@ app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
 app.get("/api/materials", async (req, res) => {
   try {
     const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
-    let items: any[] = [];
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snapshot = await db.collection("materials").get();
-        snapshot.forEach(docSnap => {
-          items.push({ id: docSnap.id, ...docSnap.data() });
-        });
-      } catch (_) {}
-    }
+    const cloudMaterials = await readPublicCollectionDocs("materials");
+    const localDb = await getStoredDatabase();
+    let items: any[] = mergeCollectionWithLocal(
+      cloudMaterials,
+      Array.isArray(localDb.materials) ? localDb.materials : []
+    );
     if (items.length === 0) {
-      const localDb = await getStoredDatabase();
       items = localDb.materials || [];
     }
 
     if (!isAuth) {
-      items = items.map(m => {
-        const clean = { ...m };
-        const costKeywords = ["cost", "wholesale", "supplier", "purchase", "cogs", "usedmaterial"];
-        Object.keys(clean).forEach(k => {
-          const lowerKey = k.toLowerCase();
-          if (costKeywords.some(kw => lowerKey.includes(kw))) {
-            delete clean[k];
-          }
+      items = items
+        .filter(isItemPublished)
+        .map(m => {
+          const clean = { ...m };
+          const costKeywords = ["cost", "wholesale", "supplier", "purchase", "cogs", "usedmaterial"];
+          Object.keys(clean).forEach(k => {
+            const lowerKey = k.toLowerCase();
+            if (costKeywords.some(kw => lowerKey.includes(kw))) {
+              delete clean[k];
+            }
+          });
+          delete clean.unitCost;
+          delete clean.unit_cost;
+          delete clean.cost;
+          delete clean.costPerSkein;
+          delete clean.pricePerSkein;
+          delete clean.wholesaleCost;
+          delete clean.supplierPrice;
+          delete clean.purchasePrice;
+          delete clean.usedMaterials;
+          delete clean.used_materials;
+          return clean;
         });
-        delete clean.unitCost;
-        delete clean.unit_cost;
-        delete clean.cost;
-        delete clean.costPerSkein;
-        delete clean.pricePerSkein;
-        delete clean.wholesaleCost;
-        delete clean.supplierPrice;
-        delete clean.purchasePrice;
-        delete clean.usedMaterials;
-        delete clean.used_materials;
-        return clean;
-      });
     }
 
     return res.json({ success: true, data: items });
@@ -2520,23 +2684,21 @@ app.get("/api/materials", async (req, res) => {
 app.get("/api/bags", async (req, res) => {
   try {
     const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
-    let materials: any[] = [];
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snapshot = await db.collection("materials").get();
-        snapshot.forEach(docSnap => {
-          materials.push({ id: docSnap.id, ...docSnap.data() });
-        });
-      } catch (_) {}
-    }
-
+    const cloudMaterials = await readPublicCollectionDocs("materials");
+    const localDb = await getStoredDatabase();
+    let materials: any[] = mergeCollectionWithLocal(
+      cloudMaterials,
+      Array.isArray(localDb.materials) ? localDb.materials : []
+    );
     if (materials.length === 0) {
-      const localDb = await getStoredDatabase();
       materials = localDb.materials || [];
     }
 
-    const bags = materials.filter(isReadyMadeItemRecord).map(b => {
+    const filteredReadyMade = materials
+      .filter(isReadyMadeItemRecord)
+      .filter(b => isAuth || isItemPublished(b));
+
+    const bags = filteredReadyMade.map(b => {
       const stock = Number(b.stock ?? b.Current_Stock ?? 0);
       const buyable = isBagBuyable(b);
       const isPhasedOut = !buyable;
@@ -3440,7 +3602,11 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
             await db.collection(colName).doc(targetOrderId).set(cleanData, { merge: true });
             data.activityLog = normalizedPayload.activityLog;
           } else {
-            const cleanData = sanitizeForFirestore(data);
+            const payloadToSave =
+              colName === "recipes" || colName === "materials" || colName === "bags"
+                ? normalizePublishFields(data)
+                : data;
+            const cleanData = sanitizeForFirestore(payloadToSave);
             await db.collection(colName).doc(String(id || data.id)).set({
               ...cleanData,
               id: String(id || data.id),
@@ -3480,13 +3646,17 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
           }
           const mergedItem = colName === "orders"
             ? applyOrderPaymentFields({ ...existingItem, ...data })
-            : { ...existingItem, ...data };
+            : (colName === "recipes" || colName === "materials" || colName === "bags"
+                ? { ...existingItem, ...normalizePublishFields(data, existingItem) }
+                : { ...existingItem, ...data });
           current[colName][idx] = mergedItem;
           if (colName === "orders") syncedOrderRecord = mergedItem;
         } else {
           const createdItem = colName === "orders"
             ? applyOrderPaymentFields({ ...data, id: id || data.id })
-            : { ...data, id: id || data.id };
+            : (colName === "recipes" || colName === "materials" || colName === "bags"
+                ? { ...normalizePublishFields(data), id: id || data.id }
+                : { ...data, id: id || data.id });
           current[colName].unshift(createdItem);
           if (colName === "orders") syncedOrderRecord = createdItem;
         }
@@ -4055,7 +4225,8 @@ app.put(["/api/materials/:id", "/api/bags/:id", "/api/ready-made/:id"], requireA
   try {
     const targetId = req.params.id;
     if (!targetId) return res.status(400).json({ error: "Missing material or bag ID" });
-    const updates = req.body || {};
+    const rawUpdates = req.body || {};
+    const updates = normalizePublishFields(rawUpdates);
     const cleanUpdates = sanitizeForFirestore(updates);
 
     // 1. Update in Firestore if available
@@ -7928,28 +8099,21 @@ app.post("/api/waitlists", async (req, res) => {
 app.get("/api/recipes", async (req, res) => {
   try {
     const { productionOnly } = req.query;
-    const db = getFirestoreInstance();
-    let recipes: any[] = [];
-
-    if (db) {
-      try {
-        const snapshot = await db.collection("recipes").get();
-        snapshot.forEach((docSnap: any) => {
-          recipes.push({ id: docSnap.id, ...docSnap.data() });
-        });
-      } catch (err) {
-        console.warn("Firestore recipes load notice, falling back to stored db:", err);
-      }
-    }
+    const cloudRecipes = await readPublicCollectionDocs("recipes");
+    const current = await getStoredDatabase();
+    let recipes: any[] = mergeCollectionWithLocal(
+      cloudRecipes,
+      Array.isArray(current.recipes) ? current.recipes : []
+    );
 
     if (recipes.length === 0) {
-      const current = await getStoredDatabase();
       recipes = Array.isArray(current.recipes) ? current.recipes : [];
     }
 
-    // Filter by isProductionReady if productionOnly query param is true
-    if (productionOnly === "true") {
-      recipes = recipes.filter(r => r.isProductionReady === true);
+    const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
+    // Filter by isItemPublished if productionOnly query param is true or caller is unauthenticated public
+    if (productionOnly === "true" || !isAuth) {
+      recipes = recipes.filter(isItemPublished);
     }
 
     res.json({ success: true, data: recipes });
@@ -7962,7 +8126,8 @@ app.get("/api/recipes", async (req, res) => {
 app.put("/api/recipes/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const nowIso = new Date().toISOString();
+    const updates = { ...normalizePublishFields(req.body || {}), updatedAt: nowIso };
     const db = getFirestoreInstance();
 
     // 1. Update in Firestore if available (merge updates safely)
@@ -7980,9 +8145,11 @@ app.put("/api/recipes/:id", requireAdminAuth, async (req, res) => {
     current.recipes = Array.isArray(current.recipes) ? current.recipes : [];
     const idx = current.recipes.findIndex((r: any) => String(r.id) === String(id));
     if (idx >= 0) {
-      current.recipes[idx] = { ...current.recipes[idx], ...updates, id };
+      current.recipes[idx] = { ...current.recipes[idx], ...normalizePublishFields(updates, current.recipes[idx]), id, updatedAt: nowIso };
     } else {
-      current.recipes.push({ id, ...updates });
+      const cloudRecipes = await readPublicCollectionDocs("recipes");
+      const cloudMatch = cloudRecipes.find((r: any) => String(r.id) === String(id));
+      current.recipes.push({ ...(cloudMatch || {}), id, ...updates, updatedAt: nowIso });
     }
     await saveStoredDatabase(current);
 
@@ -10640,6 +10807,7 @@ app.post(
 
     return rawMaterials
       .filter(isReadyMadeItemRecord)
+      .filter(isItemPublished)
       .filter((b) => !isBagDonated(b, donatedBagKeys))
       .map((b) => {
         const cleanName = String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, "");

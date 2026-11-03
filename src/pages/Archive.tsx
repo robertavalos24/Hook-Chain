@@ -15,6 +15,7 @@ import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudin
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { isItemPublished } from '../lib/publishedFilter';
 
 export default function Archive() {
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
@@ -56,6 +57,7 @@ export default function Archive() {
   // Helper to determine if a bag is available (for sale)
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
     if (!bag) return false;
+    if (!isItemPublished(bag)) return false;
     if (isBagDonated(bag)) return false;
     const stock = getBagStock(bag);
     if (stock < 1) return false;
@@ -91,11 +93,11 @@ export default function Archive() {
         return res.json();
       })
       .then((json) => {
-        const publicBags = json?.data?.readyMadeBags;
+        const publicBags = json?.data?.allReadyMadeBags || json?.data?.readyMadeBags;
         if (Array.isArray(publicBags)) {
           setBags(
             publicBags
-              .filter((b: any) => !isBagDonated(b))
+              .filter((b: any) => isItemPublished(b) && !isBagDonated(b))
               .map((b: any) => ({
                 ...b,
                 name: String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '')
@@ -116,9 +118,9 @@ export default function Archive() {
     loadArchiveCatalog();
   }, [loadArchiveCatalog]);
 
-  // Filter ONLY sold / archived pieces (excluding donated pieces)
+  // Filter ONLY published sold / archived pieces (excluding donated or draft pieces)
   const archivedBags = useMemo(() => {
-    return bags.filter((b) => !isBagAvailable(b));
+    return bags.filter((b) => isItemPublished(b) && !isBagAvailable(b));
   }, [bags]);
 
   // SEO metadata for /archive

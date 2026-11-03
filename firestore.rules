@@ -42,8 +42,9 @@ service cloud.firestore {
     }
 
     match /settings/{docId} {
-      allow get, list: if true;
-      allow create, update, delete: if isAdminUser();
+      allow get, list: if (docId in ['config', 'pricing', 'shipping', 'socials', 'hero', 'story', 'general', 'priceBuilder'] && !('_srvKey' in resource.data) && !('adminPin' in resource.data)) || isAdminUser();
+      allow create, update: if isAdminUser() && !('_srvKey' in request.resource.data) && !('adminPin' in request.resource.data);
+      allow delete: if isAdminUser();
     }
 
     match /reviews/{docId} {

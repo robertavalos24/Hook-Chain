@@ -8,6 +8,7 @@ import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { isItemPublished } from '../lib/publishedFilter';
 
 declare global {
   interface Window {
@@ -69,135 +70,16 @@ interface ColorSwatch {
 export const SAM_BEIGE_MASTER = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg';
 export const CHELSEA_BEIGE_MASTER = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg';
 
-const BASE_SILHOUETTES: BaseSilhouette[] = [
-  {
-    id: 'sam-clutch',
-    name: 'Sam Clutch',
-    badge: 'Foundational Heirloom',
-    price: 80,
-    specs: 'Approx. 9.5" × 5.5" • Inlaid Closure • Rigid Structural Weave',
-    description: 'The cornerstone of our atelier. Sculpted with a crisp envelope fold, hidden magnetic closure, and dense ribbing designed for effortless formal carriage.',
-    image: SAM_BEIGE_MASTER,
-    fallbackImage: FALLBACK_BAG_IMAGE,
-    variants: [
-      {
-        id: 'var_top_handles',
-        name: 'Top Handles',
-        retailPrice: 90,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789683571/IMG_2393.jpg',
-        isDefault: false
-      },
-      {
-        id: 'var_pouch_no_handle_',
-        name: 'Pouch (No Handle)',
-        retailPrice: 80,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg',
-        isDefault: false
-      },
-      {
-        id: 'var_standard',
-        name: 'Standard',
-        retailPrice: 80,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265013/IMG_2331.jpg',
-        isDefault: true
-      }
-    ],
-    variationPhotos: {
-      'Top Handles': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789683571/IMG_2393.jpg',
-      'Pouch (No Handle)': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg',
-      'Standard': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265013/IMG_2331.jpg'
-    },
-    galleryImages: [
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265013/IMG_2331.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789683571/IMG_2393.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2401.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789679597/IMG_2390.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789683571/IMG_2395.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265103/IMG_2304.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265097/IMG_2309.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265007/IMG_2340.jpg'
-    ]
-  },
-  {
-    id: 'chelsea',
-    name: 'Chelsea',
-    badge: 'Patron Favorite',
-    price: 80,
-    specs: 'Approx. 12" × 10" • Seamless Gusset • Daily Essential Carry',
-    description: 'The quintessential slow-fashion everyday companion. Handcrafted with an ergonomic shoulder drape, balanced ribbing tension, and reinforced bottom gusset.',
-    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg',
-    fallbackImage: FALLBACK_BAG_IMAGE,
-    variants: [
-      {
-        id: 'var_chelsea_regular',
-        name: 'Regular',
-        retailPrice: 80,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg',
-        isDefault: true
-      },
-      {
-        id: 'var_chelsea_mini',
-        name: 'Mini',
-        retailPrice: 60,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-        isDefault: false
-      },
-      {
-        id: 'var_chelsea_double',
-        name: 'Double',
-        retailPrice: 180,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
-        isDefault: false
-      }
-    ],
-    variationPhotos: {
-      'Regular': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg',
-      'Chelsea': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg',
-      'Mini': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-      'Chelsea Mini': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-      'Double': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
-      'Chelsea Double': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg'
-    },
-    galleryImages: [
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg'
-    ]
-  },
-  {
-    id: 'ella-b',
-    name: 'Ella B',
-    badge: 'Artisan Studio',
-    price: 80,
-    specs: 'Approx. 11" × 9" • Structured Base • Everyday Shoulder Carry',
-    description: 'Handcrafted bespoke crochet shoulder bag featuring artisanal cord structure, seamless base gusset, and customizable handle configurations.',
-    image: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-    fallbackImage: FALLBACK_BAG_IMAGE,
-    variants: [
-      {
-        id: 'var_inlayed_handle',
-        name: 'Inlayed Handle',
-        retailPrice: 80,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-        isDefault: true
-      },
-      {
-        id: 'var_inlayed_handle_with_fringe',
-        name: 'Inlayed Handle with Fringe',
-        retailPrice: 80,
-        imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2428.jpg',
-        isDefault: false
-      }
-    ],
-    variationPhotos: {
-      'Inlayed Handle': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-      'Inlayed Handle with Fringe': 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2428.jpg'
-    },
-    galleryImages: [
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-      'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2428.jpg'
-    ]
-  }
-];
+const EMPTY_PLACEHOLDER_MODEL: BaseSilhouette = {
+  id: '',
+  name: '',
+  badge: '',
+  price: 0,
+  specs: '',
+  description: '',
+  image: FALLBACK_BAG_IMAGE,
+  fallbackImage: FALLBACK_BAG_IMAGE
+};
 
 export interface YarnMaterial {
   id: string;
@@ -600,12 +482,11 @@ interface CommissionBuilderProps {
 
 // Helper to strictly evaluate whether a recipe is an active LIVE bag in the studio catalog
 function isLiveBagRecipe(r: any): boolean {
-  if (!r || !r.name || r.isHidden) return false;
-  // Exclude drafts - only live bags appear on customer storefront
-  if (r.isProductionReady === false || r.status === "draft" || r.isDraft) return false;
-  if (r.category && r.category !== "Bags") return false;
+  if (!isItemPublished(r)) return false;
+  if (!r.name && !r.modelName) return false;
+  if (r.category && r.category !== "Bags" && !r.modelName) return false;
 
-  const n = String(r.name).toLowerCase().trim();
+  const n = String(r.name || r.modelName).toLowerCase().trim();
   if (n === "top handle" || n === "braided handle" || n.includes("strap only") || n.includes("handle only")) return false;
   if (n.includes("- test") || n.includes("old") || n.includes("test item")) return false;
   // Standalone Chelsea Mini and Chelsea Double are selected in Step 2 (Chelsea Variation) after picking Chelsea
@@ -625,9 +506,10 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
   const photo = r.imageUrl || r.photoUrl || r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos)[0] : '') || FALLBACK_BAG_IMAGE;
 
   let variants: SilhouetteVariant[] | undefined = undefined;
-  const rawVariants = Array.isArray(r.yarnVariants) && r.yarnVariants.length > 0
+  const rawVariants = (Array.isArray(r.yarnVariants) && r.yarnVariants.length > 0
     ? r.yarnVariants
-    : (Array.isArray(r.variants) && r.variants.length > 0 ? r.variants : []);
+    : (Array.isArray(r.variants) && r.variants.length > 0 ? r.variants : [])
+  ).filter(isItemPublished);
 
   if (isChelsea) {
     const regVar = rawVariants.find((v: any) => {
@@ -641,7 +523,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
       {
         id: regVar?.id || 'var_chelsea_regular',
         name: 'Regular',
-        retailPrice: 80,
+        retailPrice: Number(regVar?.retailPrice) || 80,
         imageUrl: regVar?.imageUrl || String(photo),
         yarnQuantity: regVar?.yarnQuantity,
         description: regVar?.description ? String(regVar.description).trim() : undefined,
@@ -651,7 +533,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
       {
         id: miniVar?.id || 'var_chelsea_mini',
         name: 'Mini',
-        retailPrice: 60,
+        retailPrice: Number(miniVar?.retailPrice) || 60,
         imageUrl: miniVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
         yarnQuantity: miniVar?.yarnQuantity,
         description: miniVar?.description ? String(miniVar.description).trim() : undefined,
@@ -661,7 +543,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
       {
         id: doubleVar?.id || 'var_chelsea_double',
         name: 'Double',
-        retailPrice: 180,
+        retailPrice: Number(doubleVar?.retailPrice) || 180,
         imageUrl: doubleVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
         yarnQuantity: doubleVar?.yarnQuantity,
         description: doubleVar?.description ? String(doubleVar.description).trim() : undefined,
@@ -686,19 +568,6 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
     });
   }
 
-  // Fallback to BASE_SILHOUETTES variants if recipe variants were not defined
-  if (!variants || variants.length === 0) {
-    const baseMatch = BASE_SILHOUETTES.find(b =>
-      b.id === r.id ||
-      b.name.toLowerCase() === lower ||
-      (isChelsea && b.id === 'chelsea') ||
-      (isSam && b.id === 'sam-clutch')
-    );
-    if (baseMatch?.variants) {
-      variants = baseMatch.variants;
-    }
-  }
-
   const variationPhotos: Record<string, string> = {};
   if (r.variationPhotos && typeof r.variationPhotos === 'object') {
     Object.entries(r.variationPhotos).forEach(([k, val]) => {
@@ -719,7 +588,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
 
   let gallery = Array.isArray(r.galleryImages) && r.galleryImages.length > 0
     ? [...r.galleryImages]
-    : [String(photo)];
+    : (Array.isArray(r.galleryPhotos) && r.galleryPhotos.length > 0 ? [...r.galleryPhotos] : [String(photo)]);
 
   // Ensure structured baseplate angle with rivets is accessible in gallery for Sam Clutch
   if (isSam) {
@@ -731,10 +600,10 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
 
   return {
     id: r.id,
-    name: rName, // Exact name from recipe list (e.g. Chelsea, Sam Clutch)
+    name: rName,
     badge: r.collection || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
-    price: parseFloat(String(r.retailPrice)) || 80,
-    specs: r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
+    price: parseFloat(String(r.retailPrice || r.startingPrice)) || 80,
+    specs: r.dimensions || r.specs || 'Handcrafted • Tension-calibrated cord weave',
     description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
     image: String(photo),
     fallbackImage: FALLBACK_BAG_IMAGE,
@@ -746,125 +615,97 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
 
 function buildSilhouettesFromLiveRecipes(recipes: any[]): BaseSilhouette[] {
   const live = recipes.filter(isLiveBagRecipe);
-  const silhouettes = live.map(convertRecipeToSilhouette);
-
-  // Ensure Ella B is always available as a custom style in the commission builder
-  const ellaModel = BASE_SILHOUETTES.find(s => s.id === 'ella-b' || s.name.toLowerCase().includes('ella'));
-  const hasElla = silhouettes.some(s => s.name.toLowerCase().includes('ella') || s.id.includes('ella'));
-  if (!hasElla && ellaModel) {
-    silhouettes.push(ellaModel);
-  }
-
-  return silhouettes;
+  return live.map(convertRecipeToSilhouette);
 }
 
 export default function CommissionBuilder({ initialModelName }: CommissionBuilderProps = {}) {
   const location = useLocation();
 
-  // Initialize availableSilhouettes from cached live recipes if present, otherwise initial baseline
-  const [availableSilhouettes, setAvailableSilhouettes] = useState<BaseSilhouette[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = localStorage.getItem("hc_recipes");
-        if (cached) {
-          const list = JSON.parse(cached);
-          if (Array.isArray(list)) {
-            const built = buildSilhouettesFromLiveRecipes(list);
-            if (built.length > 0) return built;
-          }
-        }
-      } catch (_) {}
-    }
-    return BASE_SILHOUETTES;
-  });
+  // Initialize availableSilhouettes strictly from /api/public/catalog (never hard-coded or localStorage)
+  const [availableSilhouettes, setAvailableSilhouettes] = useState<BaseSilhouette[]>([]);
+  const [isCatalogLoaded, setIsCatalogLoaded] = useState<boolean>(false);
+  const [unavailableModelRequested, setUnavailableModelRequested] = useState<boolean>(false);
 
   const [shippingPrice, setShippingPrice] = useState<number>(0);
 
-  // Dynamically synchronize live recipes from the atelier recipe list
+  // Dynamically synchronize live recipes from /api/public/catalog
   useEffect(() => {
-    const handleRecipeList = (recipesList: any[]) => {
-      if (!Array.isArray(recipesList)) return;
-      const liveSilhouettes = buildSilhouettesFromLiveRecipes(recipesList);
-      if (liveSilhouettes.length > 0) {
-        setAvailableSilhouettes(liveSilhouettes);
-        try {
-          localStorage.setItem("hc_recipes", JSON.stringify(recipesList));
-        } catch (_) {}
-
-        // Keep selectedModel synchronized with updated recipe names, descriptions, and photos
-        setSelectedModel(prev => {
-          const fresh = liveSilhouettes.find(m => 
-            m.id === prev.id || 
-            m.name.toLowerCase() === prev.name.toLowerCase() ||
-            m.name.toLowerCase().replace(/^the\s+/, '') === prev.name.toLowerCase().replace(/^the\s+/, '')
-          ) || liveSilhouettes[0];
-          if (fresh.variants && fresh.variants.length > 0) {
-            setSelectedVariant(curV => {
-              if (!curV) return fresh.variants!.find(v => v.isDefault) || fresh.variants![0];
-              const matchV = fresh.variants!.find(v => 
-                v.id === curV.id || 
-                v.name.toLowerCase() === curV.name.toLowerCase() ||
-                v.name.toLowerCase().replace(/^the\s+/, '') === curV.name.toLowerCase().replace(/^the\s+/, '')
-              );
-              return matchV || fresh.variants![0];
-            });
-          } else {
-            setSelectedVariant(null);
+    const loadFromPublicCatalog = () => {
+      fetch(`/api/public/catalog?_t=${Date.now()}`, { cache: "no-store" })
+        .then(res => res.json())
+        .then(data => {
+          if (data?.data?.shippingFee !== undefined || data?.data?.shippingPrice !== undefined) {
+            const fee = Number(data.data.shippingFee ?? data.data.shippingPrice);
+            if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
           }
-          return fresh;
+          const adminPrices = data?.data?.pricing || data?.data?.startingPricing;
+          const rawSilhouettes = Array.isArray(data?.data?.silhouettes)
+            ? data.data.silhouettes
+            : [];
+          let liveSilhouettes = buildSilhouettesFromLiveRecipes(rawSilhouettes);
+
+          if (adminPrices) {
+            liveSilhouettes = liveSilhouettes.map(s => {
+              const low = s.name.toLowerCase();
+              let newPrice = s.price;
+              if (low.includes('mini') && adminPrices.chelseaMini !== undefined) newPrice = Number(adminPrices.chelseaMini) || s.price;
+              else if (low.includes('double') && adminPrices.chelseaDouble !== undefined) newPrice = Number(adminPrices.chelseaDouble) || s.price;
+              else if (low.includes('clutch') && adminPrices.samClutch !== undefined) newPrice = Number(adminPrices.samClutch) || s.price;
+              else if (low.includes('ella') && adminPrices.ellaB !== undefined) newPrice = Number(adminPrices.ellaB) || s.price;
+              else if (low.includes('chelsea') && adminPrices.chelsea !== undefined) newPrice = Number(adminPrices.chelsea) || s.price;
+
+              const updatedVariants = s.variants ? s.variants.map(v => {
+                const vLow = v.name.toLowerCase();
+                let vp = v.retailPrice;
+                if (vLow.includes('mini') && adminPrices.chelseaMini !== undefined) vp = Number(adminPrices.chelseaMini) || v.retailPrice;
+                else if (vLow.includes('double') && adminPrices.chelseaDouble !== undefined) vp = Number(adminPrices.chelseaDouble) || v.retailPrice;
+                else if ((vLow.includes('ella') || low.includes('ella')) && adminPrices.ellaB !== undefined) vp = Number(adminPrices.ellaB) || v.retailPrice;
+                else if ((vLow.includes('clutch') || vLow === 'standard' || vLow.includes('pouch')) && adminPrices.samClutch !== undefined) vp = Number(adminPrices.samClutch) || v.retailPrice;
+                else if ((vLow.includes('chelsea') || vLow === 'regular') && adminPrices.chelsea !== undefined) vp = Number(adminPrices.chelsea) || v.retailPrice;
+                return { ...v, retailPrice: vp };
+              }) : s.variants;
+
+              return { ...s, price: newPrice, variants: updatedVariants };
+            });
+          }
+
+          setAvailableSilhouettes(liveSilhouettes);
+          setIsCatalogLoaded(true);
+
+          if (liveSilhouettes.length > 0) {
+            setSelectedModel(prev => {
+              const fresh = liveSilhouettes.find(m =>
+                m.id === prev.id ||
+                m.name.toLowerCase() === prev.name.toLowerCase() ||
+                m.name.toLowerCase().replace(/^the\s+/, '') === prev.name.toLowerCase().replace(/^the\s+/, '')
+              ) || liveSilhouettes[0];
+              if (fresh.variants && fresh.variants.length > 0) {
+                setSelectedVariant(curV => {
+                  if (!curV) return fresh.variants!.find(v => v.isDefault) || fresh.variants![0];
+                  const matchV = fresh.variants!.find(v =>
+                    v.id === curV.id ||
+                    v.name.toLowerCase() === curV.name.toLowerCase() ||
+                    v.name.toLowerCase().replace(/^the\s+/, '') === curV.name.toLowerCase().replace(/^the\s+/, '')
+                  );
+                  return matchV || fresh.variants![0];
+                });
+              } else {
+                setSelectedVariant(null);
+              }
+              return fresh;
+            });
+          }
+        })
+        .catch(err => {
+          console.warn("Could not load dynamic recipes in CommissionBuilder:", err);
+          setIsCatalogLoaded(true);
         });
-      }
     };
 
-    fetch(`/api/public/catalog?_t=${Date.now()}`, { cache: "no-store" })
-      .then(res => res.json())
-      .then(data => {
-        if (data?.data?.shippingFee !== undefined || data?.data?.shippingPrice !== undefined) {
-          const fee = Number(data.data.shippingFee ?? data.data.shippingPrice);
-          if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
-        }
-        const adminPrices = data.data?.pricing || data.data?.startingPricing;
-        if (data.success && Array.isArray(data.data?.silhouettes) && data.data.silhouettes.length > 0) {
-          handleRecipeList(data.data.silhouettes);
-        } else if (data.success && Array.isArray(data.data)) {
-          handleRecipeList(data.data);
-        }
-        if (adminPrices) {
-          setAvailableSilhouettes(prev => prev.map(s => {
-            const low = s.name.toLowerCase();
-            let newPrice = s.price;
-            if (low.includes('mini')) newPrice = Number(adminPrices.chelseaMini) || s.price;
-            else if (low.includes('double')) newPrice = Number(adminPrices.chelseaDouble) || s.price;
-            else if (low.includes('clutch')) newPrice = Number(adminPrices.samClutch) || s.price;
-            else if (low.includes('ella')) newPrice = Number(adminPrices.ellaB) || s.price;
-            else if (low.includes('chelsea')) newPrice = Number(adminPrices.chelsea) || s.price;
+    loadFromPublicCatalog();
 
-            const updatedVariants = s.variants ? s.variants.map(v => {
-              const vLow = v.name.toLowerCase();
-              let vp = v.retailPrice;
-              if (vLow.includes('mini')) vp = Number(adminPrices.chelseaMini) || v.retailPrice;
-              else if (vLow.includes('double')) vp = Number(adminPrices.chelseaDouble) || v.retailPrice;
-              else if (vLow.includes('ella') || low.includes('ella')) vp = Number(adminPrices.ellaB) || v.retailPrice;
-              else if (vLow.includes('clutch') || vLow === 'standard' || vLow.includes('pouch')) vp = Number(adminPrices.samClutch) || v.retailPrice;
-              else if (vLow.includes('chelsea') || vLow === 'regular') vp = Number(adminPrices.chelsea) || v.retailPrice;
-              return { ...v, retailPrice: vp };
-            }) : s.variants;
-
-            return { ...s, price: newPrice, variants: updatedVariants };
-          }));
-        }
-      })
-      .catch(err => console.warn("Could not load dynamic recipes in CommissionBuilder:", err));
-
-    const onStorageOrCustomEvent = (e: any) => {
-      if (e?.detail && Array.isArray(e.detail)) {
-        handleRecipeList(e.detail);
-      } else {
-        try {
-          const raw = localStorage.getItem("hc_recipes");
-          if (raw) handleRecipeList(JSON.parse(raw));
-        } catch (_) {}
-      }
+    const onRecipesUpdated = () => {
+      loadFromPublicCatalog();
     };
 
     const handleSettingsUpdated = (e: any) => {
@@ -874,12 +715,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       }
     };
 
-    window.addEventListener("hc_recipes_updated", onStorageOrCustomEvent);
-    window.addEventListener("storage", onStorageOrCustomEvent);
+    window.addEventListener("hc_recipes_updated", onRecipesUpdated);
     window.addEventListener("hc_settings_updated", handleSettingsUpdated);
     return () => {
-      window.removeEventListener("hc_recipes_updated", onStorageOrCustomEvent);
-      window.removeEventListener("storage", onStorageOrCustomEvent);
+      window.removeEventListener("hc_recipes_updated", onRecipesUpdated);
       window.removeEventListener("hc_settings_updated", handleSettingsUpdated);
     };
   }, []);
@@ -890,25 +729,11 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   }, [availableSilhouettes]);
 
   const [selectedModel, setSelectedModel] = useState<BaseSilhouette>(() => {
-    const list = availableSilhouettes;
-    if (initialModelName) {
-      const clean = initialModelName.toLowerCase().trim();
-      const found = list.find((m) => {
-        const n = m.name.toLowerCase();
-        const id = m.id.toLowerCase();
-        return n === clean || id === clean ||
-          (clean.includes('clutch') && (id.includes('clutch') || n.includes('clutch'))) ||
-          (clean.includes('chelsea') && (id.includes('chelsea') || n.includes('chelsea'))) ||
-          (clean.includes('ella') && (id.includes('ella') || n.includes('ella')));
-      });
-      if (found) return found;
-    }
-    return list[0] || BASE_SILHOUETTES[0];
+    return availableSilhouettes[0] || EMPTY_PLACEHOLDER_MODEL;
   });
 
   const [selectedVariant, setSelectedVariant] = useState<SilhouetteVariant | null>(() => {
-    const list = availableSilhouettes;
-    const initModel = list[0] || BASE_SILHOUETTES[0];
+    const initModel = availableSilhouettes[0];
     if (initModel?.variants && initModel.variants.length > 0) {
       return initModel.variants.find(v => v.isDefault) || initModel.variants[0];
     }
@@ -1283,6 +1108,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     const modelParam = params.get('model') || params.get('bag') || params.get('base') || initialModelName;
     const variationParam = params.get('variation') || params.get('var') || params.get('size');
     if (modelParam) {
+      if (!isCatalogLoaded) return;
       const cleanParam = decodeURIComponent(modelParam).toLowerCase().trim();
       const matched = sortedSilhouettes.find((m) => {
         const nameLower = m.name.toLowerCase();
@@ -1291,10 +1117,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           nameLower === cleanParam ||
           idLower === cleanParam ||
           (cleanParam.includes('clutch') && (idLower.includes('clutch') || nameLower.includes('clutch'))) ||
-          (cleanParam.includes('chelsea') && (idLower.includes('chelsea') || nameLower.includes('chelsea')))
+          (cleanParam.includes('chelsea') && (idLower.includes('chelsea') || nameLower.includes('chelsea'))) ||
+          (cleanParam.includes('ella') && (idLower.includes('ella') || nameLower.includes('ella')))
         );
       });
       if (matched) {
+        setUnavailableModelRequested(false);
         setSelectedModel(matched);
         if (matched.variants && matched.variants.length > 0) {
           const varSearch = (variationParam || cleanParam).toLowerCase();
@@ -1316,12 +1144,15 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           hasAutoAdvancedRef.current = true;
           setCurrentStepIndex(1);
         }
+      } else {
+        setUnavailableModelRequested(true);
       }
     } else {
+      setUnavailableModelRequested(false);
       // Direct navigation to /commission without model parameter starts cleanly at Foundation flow
       setCurrentStepIndex(0);
     }
-  }, [location.search, initialModelName, sortedSilhouettes]);
+  }, [location.search, initialModelName, sortedSilhouettes, isCatalogLoaded]);
 
   // Dynamic SEO Metadata and JSON-LD Schema for Bespoke Commission Builder
   useEffect(() => {
@@ -2544,6 +2375,50 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       setIsProcessingPayment(false);
     }
   };
+
+  if (unavailableModelRequested) {
+    return (
+      <div className="bg-[#FAF8F5] text-[#1C1917] min-h-screen flex flex-col font-sans antialiased">
+        <StudioHeader />
+        <main className="flex-grow flex items-center justify-center px-6 py-24">
+          <div className="max-w-md w-full bg-white border border-[#1C1917]/15 rounded-2xl p-8 sm:p-10 text-center space-y-5 shadow-2xs">
+            <h1 className="text-2xl sm:text-3xl font-serif font-light text-[#1C1917]">
+              This item isn't available
+            </h1>
+            <p className="text-sm text-[#1C1917]/75 leading-relaxed">
+              This style is currently unavailable for commission.
+            </p>
+            <div className="pt-2">
+              <Link
+                to="/commission"
+                onClick={() => setUnavailableModelRequested(false)}
+                className="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-[#1C1917] text-[#FAF8F5] text-xs font-mono uppercase tracking-widest font-semibold hover:bg-[#008080] transition-colors min-h-[44px]"
+              >
+                View Available Styles
+              </Link>
+            </div>
+          </div>
+        </main>
+        <StudioFooter />
+      </div>
+    );
+  }
+
+  if (sortedSilhouettes.length === 0) {
+    return (
+      <div className="bg-[#FAF8F5] text-[#1C1917] min-h-screen flex flex-col font-sans antialiased">
+        <StudioHeader />
+        <main className="flex-grow flex items-center justify-center px-6 py-24">
+          <div className="max-w-md w-full bg-white border border-[#1C1917]/15 rounded-2xl p-8 sm:p-10 text-center space-y-4 shadow-2xs">
+            <h1 className="text-2xl sm:text-3xl font-serif font-light text-[#1C1917]">
+              Styles are loading, please refresh
+            </h1>
+          </div>
+        </main>
+        <StudioFooter />
+      </div>
+    );
+  }
 
   return (
     <div className="bg-[#FAF8F5] text-[#1C1917] min-h-screen flex flex-col font-sans antialiased">

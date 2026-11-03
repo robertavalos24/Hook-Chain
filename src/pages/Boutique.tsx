@@ -23,6 +23,7 @@ import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudin
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { isItemPublished } from '../lib/publishedFilter';
 
 export interface ProductReviewItem {
   id: string;
@@ -167,7 +168,7 @@ export default function Boutique() {
         const allPublicBags = json?.data?.allReadyMadeBags || publicBags;
         if (Array.isArray(publicBags)) {
           const normalizedActive = publicBags
-            .filter((b: any) => !isBagDonated(b))
+            .filter((b: any) => isItemPublished(b) && !isBagDonated(b))
             .map((b: any) => {
               const cleanName = String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '');
               return {
@@ -180,7 +181,7 @@ export default function Boutique() {
         }
         if (Array.isArray(allPublicBags)) {
           const normalizedAll = allPublicBags
-            .filter((b: any) => !isBagDonated(b))
+            .filter((b: any) => isItemPublished(b) && !isBagDonated(b))
             .map((b: any) => {
               const cleanName = String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '');
               return {
@@ -256,6 +257,7 @@ export default function Boutique() {
   // Phased Out, Donated, Archived, Sold, missing price, or quantity 0 means it isn't for sale.
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
     if (!bag) return false;
+    if (!isItemPublished(bag)) return false;
     if (isBagDonated(bag)) return false;
     const stock = getBagStock(bag);
     if (stock < 1) return false;
@@ -314,16 +316,16 @@ export default function Boutique() {
     return sortedBags.filter(isBagAvailable);
   }, [sortedBags]);
 
-  // Resolve product page bag when /boutique/:slug is active (checks both active and sold-out ready-made bags)
+  // Resolve product page bag when /boutique/:slug is active (checks published active and sold-out ready-made bags)
   const matchedProductBag = useMemo(() => {
     if (!normalizedRouteSlug) return null;
-    const pool = allCatalogBags.length > 0 ? allCatalogBags : bags;
+    const pool = (allCatalogBags.length > 0 ? allCatalogBags : bags).filter(isItemPublished);
     // 1. Exact slug match on available bag first
     const exactAvailable = pool.find(
       (b) => getBagSlug(b) === normalizedRouteSlug && isBagAvailable(b)
     );
     if (exactAvailable) return exactAvailable;
-    // 2. Exact slug match on any bag (including sold out)
+    // 2. Exact slug match on any published bag (including sold out)
     const exactAny = pool.find((b) => getBagSlug(b) === normalizedRouteSlug);
     if (exactAny) return exactAny;
     // 3. Base silhouette slug match (e.g. /boutique/sam-clutch matches "Sam Clutch — Red")
@@ -1230,17 +1232,17 @@ export default function Boutique() {
                 Loading piece details...
               </p>
             </div>
-          ) : !matchedProductBag ? (
+          ) : !matchedProductBag || !isItemPublished(matchedProductBag) ? (
             <div
               data-testid="bag-not-found-view"
               className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 sm:p-12 max-w-lg mx-auto shadow-2xs my-8"
             >
               <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
               <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1917] mb-2 font-normal">
-                Bag not found
+                This item isn't available
               </h1>
               <p className="text-xs sm:text-sm text-[#1C1917]/80 leading-relaxed mb-6 font-normal">
-                We couldn&apos;t find a ready-made piece matching &ldquo;{normalizedRouteSlug}&rdquo;. Explore our current ready-to-ship collection or commission a custom piece.
+                This item isn&apos;t available right now. Explore our current ready-to-ship collection or commission a custom piece.
               </p>
               <Link
                 to="/boutique"
