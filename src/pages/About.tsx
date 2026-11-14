@@ -216,10 +216,10 @@ export const About: React.FC = () => {
 
             <div className="space-y-4 text-base sm:text-lg text-[#1C1917]/90 leading-relaxed font-normal">
               <p>
-                Hook &amp; Chain started the way a lot of good things do, with a little boredom and a ball of yarn. I picked up crochet to fill the quiet hours at work, and before long I was making bags.
+                Hook &amp; Chain started the way a lot of good things do, with a little boredom and a ball of yarn. I picked up crochet to fill the quiet hours, and before long I was making bags.
               </p>
               <p>
-                One day a coworker spotted the purse I was working on and fell in love with it. She bought it on the spot, before I'd even thought about selling anything. That first sale turned a hobby into Hook &amp; Chain.
+                One day a friend spotted the purse I was working on and fell in love with it. She bought it on the spot, before I'd even thought about selling anything. That first sale turned a hobby into Hook &amp; Chain.
               </p>
             </div>
           </div>
@@ -275,7 +275,7 @@ export const About: React.FC = () => {
 
             <div className="space-y-4 text-base sm:text-lg text-[#1C1917]/90 leading-relaxed font-normal">
               <p>
-                Every Hook &amp; Chain silhouette is named after the person who bought the very first one. When someone takes home the first version of a new base bag, that design carries their name from then on. Sam Clutch and Chelsea are named for real people who believed in this studio early on, many of them coworkers who became my first customers. Our newest silhouette, Ella B, arrives this week.
+                Every Hook &amp; Chain silhouette is named after the person who bought the very first one. When someone takes home the first version of a new base bag, that design carries their name from then on. Sam Clutch and Chelsea are named for real people who believed in this studio early on, many of them early supporters who became my first customers. Our newest silhouette, Ella B, arrives this week.
               </p>
               <p>
                 So when you carry one of these bags, you're carrying a little piece of that story, handmade stitch by stitch in Dallas.
