@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 
 // Specific obsolete test/duplicate IDs identified from database analysis
 const OBSOLETE_RECIPE_IDS = new Set([
-  "r1787629292060", // The Sam Clutch $5 placeholder
+  "r1787629292060", // Sam Clutch $5 placeholder
   "r1789714210701", // Malformed untitled recipe
   "r1787630717232", // Sam Clutch - No Handle $5 test
   "r1787635681631", // Sam Clutch w/Nicole Sequins $5 test
@@ -11,7 +11,7 @@ const OBSOLETE_RECIPE_IDS = new Set([
   "r1787921575043", // Sam Clutch With Handle Sequin Fringe $5 test
   "r1787923810184", // Sam Clutch No Handle Fringe $5 test
   "r1787924002319", // Sam Clutch No Handle Fringe Sequins $5 test
-  "rec-sam-clutch-master", // Duplicate copy of The Sam Clutch (r1789075804432 is the complete canonical recipe)
+  "rec-sam-clutch-master", // Duplicate copy of Sam Clutch (r1789075804432 is the complete canonical recipe)
   "r1789684504125", // Duplicate Top Handle
   "r1789684525775", // Duplicate Top Handle
   "r1789684535917", // Duplicate Top Handle
@@ -68,7 +68,7 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
 
   // 1. Sanitize & Deduplicate Recipes:
   // - Purges test stubs and $5 placeholder records
-  // - Deduplicates identical models (e.g. keeping canonical $80.00 The Sam Clutch and single Top Handle)
+  // - Deduplicates identical models (e.g. keeping canonical $80.00 Sam Clutch and single Top Handle)
   const canonicalRecipes = useMemo(() => {
     if (!Array.isArray(recipes)) return [];
 
@@ -88,7 +88,7 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
     // Deduplicate by normalized model name
     const deduplicatedMap = new Map<string, any>();
     for (const r of valid) {
-      // Normalize name (e.g. "The Sam Clutch" vs "The Sam Clutch ")
+      // Normalize name (e.g. "Sam Clutch" vs "Sam Clutch ")
       const normName = String(r.name).trim().toLowerCase().replace(/\s+/g, " ");
 
       if (!deduplicatedMap.has(normName)) {

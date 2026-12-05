@@ -44,7 +44,7 @@ async function runRecipePersistenceTest() {
   const targetDocRef = doc(db, 'recipes', targetId);
 
   console.log(`\n--- Step 1: Initializing Target Master Recipe (${targetId}) ---`);
-  let originalName = 'The Sam Clutch';
+  let originalName = 'Sam Clutch';
   let initialSnap: any;
 
   try {
@@ -74,7 +74,7 @@ async function runRecipePersistenceTest() {
 
   // 2. Programmatically attempt update with an audit test name
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const testName = `The Sam Clutch (Atelier Audit ${timestamp})`;
+  const testName = `Sam Clutch (Atelier Audit ${timestamp})`;
 
   console.log(`\n--- Step 2: Programmatically Updating Recipe Name ---`);
   console.log(`Target Document: recipes/${targetId}`);

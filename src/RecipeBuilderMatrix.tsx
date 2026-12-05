@@ -212,7 +212,7 @@ export const cleanPhotosRecord = (input: any): Record<string, string> => {
 
 // Known obsolete duplicate recipe IDs that should never be re-introduced
 const OBSOLETE_RECIPE_IDS = new Set([
-  "r1787629292060", // The Sam Clutch $5 placeholder
+  "r1787629292060", // Sam Clutch $5 placeholder
   "r1789714210701", // Malformed untitled recipe
   "r1787630717232", // Sam Clutch - No Handle $5 test
   "r1787635681631", // Sam Clutch w/Nicole Sequins $5 test
@@ -1079,7 +1079,7 @@ export function RecipeBuilderMatrix({
     // Clean and validate variation photos
     const cleanedPhotos = cleanPhotosRecord(editPhotos);
     const validPhoto = Object.values(cleanedPhotos).find(u => typeof u === "string" && u.trim() !== "" && !u.includes("logo.svg"));
-    const primaryImg = editPrimaryImage || validPhoto || editingRecipe.imageUrl || "/logo.svg";
+    const primaryImg = editPrimaryImage || validPhoto || editingRecipe.imageUrl || "/icon-512.png";
 
     // Generate synchronous yarnVariants for order builder and downstream UI
     const generatedVariants = Object.entries(cleanedPhotos).map(([k, url], idx) => {
@@ -2576,11 +2576,11 @@ export function RecipeBuilderMatrix({
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
                   <div className="w-20 h-20 rounded-xl overflow-hidden border-2 border-stone-300 bg-white shrink-0 relative shadow-2xs">
                     <img
-                      src={editPrimaryImage || "/logo.svg"}
+                      src={editPrimaryImage || "/icon-512.png"}
                       alt="Primary Showcase"
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = "/logo.svg";
+                        (e.target as HTMLImageElement).src = "/icon-512.png";
                       }}
                     />
                     
@@ -2631,7 +2631,7 @@ export function RecipeBuilderMatrix({
                           src={imgUrl}
                           alt={`Angle ${idx + 1}`}
                           className="w-full h-full object-cover"
-                          onError={(e) => { (e.target as HTMLImageElement).src = "/logo.svg"; }}
+                          onError={(e) => { (e.target as HTMLImageElement).src = "/icon-512.png"; }}
                         />
                         <div className="absolute inset-0 bg-stone-900/75 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 p-1">
                           <span className="text-[10px] text-white font-mono font-bold">Angle #{idx + 1}</span>
@@ -2752,7 +2752,7 @@ export function RecipeBuilderMatrix({
                                   alt={varKey}
                                   className="w-full h-full object-cover"
                                   onError={(e) => {
-                                    (e.target as HTMLImageElement).src = "/logo.svg";
+                                    (e.target as HTMLImageElement).src = "/icon-512.png";
                                   }}
                                 />
                               ) : (

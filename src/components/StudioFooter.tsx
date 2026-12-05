@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail } from 'lucide-react';
+import {
+  normalizeInstagramHandle,
+  normalizeInstagramUrl,
+  STUDIO_ETSY_URL,
+  STUDIO_INSTAGRAM_HANDLE,
+  STUDIO_INSTAGRAM_URL,
+  STUDIO_TIKTOK_HANDLE,
+  STUDIO_TIKTOK_URL
+} from '../lib/socialLinks';
 
 const InstagramIcon: React.FC<{ size?: number; className?: string }> = ({ size = 17, className = "" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -31,21 +40,21 @@ export const StudioFooter: React.FC = () => {
     try {
       const cached = localStorage.getItem('hc_studio_socials');
       return cached ? JSON.parse(cached) : {
-        instagram: 'https://instagram.com/hook_an_chain',
-        tiktok: 'https://www.tiktok.com/@hookandchain2',
-        tiktokHandle: '@hookandchain2',
-        etsy: 'https://www.etsy.com/shop/HookandChainStudio',
+        instagram: STUDIO_INSTAGRAM_URL,
+        tiktok: STUDIO_TIKTOK_URL,
+        tiktokHandle: STUDIO_TIKTOK_HANDLE,
+        etsy: STUDIO_ETSY_URL,
         pinterest: '',
         facebook: '',
-        handle: '@hook_an_chain'
+        handle: STUDIO_INSTAGRAM_HANDLE
       };
     } catch {
       return {
-        instagram: 'https://instagram.com/hook_an_chain',
-        tiktok: 'https://www.tiktok.com/@hookandchain2',
-        tiktokHandle: '@hookandchain2',
-        etsy: 'https://www.etsy.com/shop/HookandChainStudio',
-        handle: '@hook_an_chain'
+        instagram: STUDIO_INSTAGRAM_URL,
+        tiktok: STUDIO_TIKTOK_URL,
+        tiktokHandle: STUDIO_TIKTOK_HANDLE,
+        etsy: STUDIO_ETSY_URL,
+        handle: STUDIO_INSTAGRAM_HANDLE
       };
     }
   });
@@ -71,12 +80,8 @@ export const StudioFooter: React.FC = () => {
   }, []);
 
   // Normalize Instagram, TikTok, and Etsy URLs & handles
-  const instagramUrl = (socials.instagram && socials.instagram.trim().length > 0 && socials.instagram.trim() !== 'https://instagram.com/hookandchain')
-    ? socials.instagram.trim()
-    : 'https://instagram.com/hook_an_chain';
-  const instagramHandle = (socials.handle && socials.handle.trim().length > 0 && socials.handle.trim() !== '@hookandchain')
-    ? socials.handle.trim()
-    : '@hook_an_chain';
+  const instagramUrl = normalizeInstagramUrl(socials.instagram);
+  const instagramHandle = normalizeInstagramHandle(socials.handle);
   const hasInstagram = Boolean(instagramUrl);
 
   const tiktokUrl = (
@@ -104,19 +109,17 @@ export const StudioFooter: React.FC = () => {
         {/* Top Tier: Monogram & Brand Statement */}
         <div className="flex flex-col md:flex-row items-center justify-between gap-6 pb-8 border-b border-[#1C1917]/15">
           <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
-            <Link to="/" data-studio-logo="true" className="flex items-center gap-3">
-              <img
-                src="/logo.svg"
-                alt="Hook &amp; Chain"
-                className="h-10 w-auto object-contain cursor-pointer"
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  if (!img.dataset.fallback) {
-                    img.dataset.fallback = 'true';
-                    img.src = '/LOGO.jpg';
-                  }
-                }}
-              />
+            <Link to="/" data-studio-logo="true" className="flex items-center min-h-[44px]">
+              <picture>
+                <source srcSet="/brand/wordmark.webp" type="image/webp" />
+                <img
+                  src="/brand/wordmark.png"
+                  alt="Hook & Chain"
+                  width={840}
+                  height={341}
+                  className="h-14 sm:h-16 w-auto max-w-[240px] object-contain"
+                />
+              </picture>
             </Link>
             <div className="h-6 w-[1px] bg-[#1C1917]/20 hidden sm:block" />
             <p className="text-xs text-[#1C1917]/80 max-w-md font-normal leading-relaxed">

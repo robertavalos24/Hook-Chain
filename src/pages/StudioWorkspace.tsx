@@ -2364,7 +2364,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Brand Banner + Mobile Compact Menu Toggle */}
         <div className="px-4 py-3.5 md:p-6 border-b border-[#1C1917]/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <img src="/icon.svg" alt="Hook & Chain Monogram" className="w-8 h-8 rounded-full border border-[#1C1917]/10 object-cover" />
+            <img src="/brand/wordmark.png" alt="Hook & Chain" width={840} height={341} className="h-10 w-auto max-w-[148px] object-contain" />
             <div>
               <h1 className="font-serif font-bold text-base leading-none tracking-tight">Hook &amp; Chain</h1>
               <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#008080] mt-1 font-semibold">

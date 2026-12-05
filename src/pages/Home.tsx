@@ -72,7 +72,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
 
   useEffect(() => {
     const loadCatalogSilhouettes = () => {
-      fetch(`/api/public/catalog?_t=${Date.now()}`, { cache: 'no-store' })
+      fetch('/api/public/catalog')
         .then(res => res.json())
         .then(json => {
           if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
@@ -123,10 +123,10 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       if (cached) return JSON.parse(cached);
     } catch (_) {}
     return {
-      instagram: "https://instagram.com/hook_an_chain",
+      instagram: "https://www.instagram.com/hookandchain",
       tiktok: "https://www.tiktok.com/@hookandchain2",
       etsy: "https://www.etsy.com/shop/HookandChainStudio",
-      handle: "@hook_an_chain"
+      handle: "@hookandchain"
     };
   });
 
@@ -253,9 +253,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       "Hook and Chain Dallas",
       "Hook and Chain Co"
     ],
-    "description": "Slow-fashion artisan studio based in Dallas, TX 75219 handcrafting custom crochet bags, bespoke clutches, and heirloom totes from recycled t-shirt yarn.",
+    "description": "Dallas studio (75219) selling one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately. Free shipping or Dallas studio pickup.",
     "url": "https://hookandchain.co",
-    "telephone": "+1-214-555-0199",
     "priceRange": "$50 - $200",
     "currenciesAccepted": "USD",
     "paymentAccepted": "Credit Card, Square, Stripe, Apple Pay, Google Pay, Cash",
@@ -276,7 +275,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       "longitude": -96.8087
     },
     "sameAs": [
-      "https://instagram.com/hook_an_chain",
+      "https://www.instagram.com/hookandchain",
       "https://www.tiktok.com/@hookandchain2",
       "https://www.etsy.com/shop/HookandChainStudio"
     ]

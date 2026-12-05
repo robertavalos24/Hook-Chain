@@ -106,7 +106,7 @@ export default function Boutique() {
       const cached = localStorage.getItem("hc_studio_socials");
       if (cached) return JSON.parse(cached);
     } catch (_) {}
-    return { instagram: "https://instagram.com/hook_an_chain", tiktok: "https://www.tiktok.com/@hookandchain2", etsy: "https://www.etsy.com/shop/HookandChainStudio", handle: "@hook_an_chain" };
+    return { instagram: "https://www.instagram.com/hookandchain", tiktok: "https://www.tiktok.com/@hookandchain2", etsy: "https://www.etsy.com/shop/HookandChainStudio", handle: "@hookandchain" };
   });
 
   useEffect(() => {
@@ -158,7 +158,7 @@ export default function Boutique() {
     setIsLoading(true);
     setLoadError(false);
 
-    fetch(`/api/public/catalog?_t=${Date.now()}`)
+    fetch('/api/public/catalog')
       .then(res => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
@@ -425,7 +425,7 @@ export default function Boutique() {
         (matchedProductBag as any).photoUrl ||
         matchedProductBag.imageUrl ||
         (Array.isArray(matchedProductBag.photos) && matchedProductBag.photos.length > 0 ? matchedProductBag.photos[0] : '') ||
-        'https://hookandchain.co/ICON.jpg';
+        'https://hookandchain.co/icon-512.png';
       const formattedBagImg = rawImg.startsWith('http')
         ? rawImg
         : `https://hookandchain.co${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
@@ -512,13 +512,8 @@ export default function Boutique() {
       setMetaTag('name', 'description', 'This ready-made bag could not be found in the Hook & Chain Dallas boutique.');
     } else {
       document.title = 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX';
-      const boutiqueDescription = 'Shop ready-to-ship handcrafted crochet bags, bespoke clutches, and purses in Dallas, TX 75219. Local Dallas studio pickup or insured delivery from Hook & Chain.';
+      const boutiqueDescription = 'Shop one-of-a-kind, ready-to-ship crochet bags from Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup. Custom commissions are available separately.';
       setMetaTag('name', 'description', boutiqueDescription);
-      setMetaTag(
-        'name',
-        'keywords',
-        'ready to ship crochet bags Dallas, handcrafted clutches Dallas TX 75219, slow fashion boutique Dallas, handmade crochet purses, Hook and Chain Dallas, 1-of-1 artisan bags, Dallas studio pickup handbags'
-      );
 
       // OpenGraph Tags
       setMetaTag('property', 'og:type', 'website');
@@ -535,7 +530,7 @@ export default function Boutique() {
       canonicalEl.setAttribute('href', 'https://hookandchain.co/boutique');
 
       const inStockBags = bags.filter((b) => getBagStock(b) > 0);
-      const primaryImage = inStockBags.find((b) => b.imageUrl)?.imageUrl || 'https://hookandchain.co/ICON.jpg';
+      const primaryImage = inStockBags.find((b) => b.imageUrl)?.imageUrl || 'https://hookandchain.co/icon-512.png';
       const formattedPrimaryImage = primaryImage.startsWith('http') 
         ? primaryImage 
         : `https://hookandchain.co${primaryImage.startsWith('/') ? '' : '/'}${primaryImage}`;
@@ -555,7 +550,7 @@ export default function Boutique() {
           const bagSlug = getBagSlug(bag);
           const bagImage = bag.imageUrl
             ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
-            : 'https://hookandchain.co/ICON.jpg';
+            : 'https://hookandchain.co/icon-512.png';
           return {
             '@type': 'ListItem',
             position: index + 1,
@@ -668,7 +663,7 @@ export default function Boutique() {
 
         // 1. Initialize Square PaymentRequest for 1-click digital wallets
         const price = getBagPrice(selectedBag);
-        const shippingFee = deliveryMethod === 'shipping' ? shippingPrice : 0;
+        const shippingFee = 0;
         const totalAmountStr = (price + shippingFee).toFixed(2);
 
         let paymentRequest: any = null;
@@ -810,7 +805,7 @@ export default function Boutique() {
     setCheckoutError(null);
 
     const price = getBagPrice(selectedBag);
-    const shippingFee = deliveryMethod === 'shipping' ? shippingPrice : 0;
+    const shippingFee = 0;
     const totalAmount = price + shippingFee;
 
     try {
@@ -906,7 +901,7 @@ export default function Boutique() {
     setIsProcessingCheckout(true);
 
     const price = getBagPrice(selectedBag);
-    const shippingFee = deliveryMethod === 'shipping' ? shippingPrice : 0;
+    const shippingFee = 0;
     const totalAmount = price + shippingFee;
 
     try {
@@ -1058,7 +1053,7 @@ export default function Boutique() {
         (matchedProductBag as any).photoUrl ||
         matchedProductBag.imageUrl ||
         (Array.isArray(matchedProductBag.photos) && matchedProductBag.photos.length > 0 ? matchedProductBag.photos[0] : '') ||
-        'https://hookandchain.co/ICON.jpg';
+        'https://hookandchain.co/icon-512.png';
       const bagImage = rawImg.startsWith('http')
         ? rawImg
         : `https://hookandchain.co${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
@@ -1135,7 +1130,7 @@ export default function Boutique() {
       const bagSlug = getBagSlug(bag);
       const bagImage = bag.imageUrl
         ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
-        : 'https://hookandchain.co/ICON.jpg';
+        : 'https://hookandchain.co/icon-512.png';
 
       return {
         '@type': 'ListItem',
@@ -1889,7 +1884,7 @@ export default function Boutique() {
                               {bag.category || 'Handcrafted Heirloom'}
                             </span>
                             <span className="text-[11px] font-mono text-[#008080] font-semibold">
-                              In stock
+                              {isSoldOut ? 'Sold' : 'In stock'}
                             </span>
                           </div>
 
@@ -2164,6 +2159,7 @@ export default function Boutique() {
                     <label className="block text-xs font-semibold tracking-wider uppercase text-[#1C1917]/70">
                       Fulfillment Method
                     </label>
+                    <p className="text-xs text-[#1C1917]/75">Free shipping or Dallas studio pickup</p>
                     <div className="grid grid-cols-2 gap-3">
                       <button
                         type="button"
@@ -2175,8 +2171,8 @@ export default function Boutique() {
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-medium">Free Shipping</span>
-                          <span className="text-xs font-mono font-bold">${shippingPrice.toFixed(2)}</span>
+                          <span className="text-xs font-medium">Free shipping</span>
+                          <span className="text-xs font-mono font-bold">$0.00</span>
                         </div>
                         <p className="text-xs text-[#1C1917]/80">Ships in 3–5 business days</p>
                       </button>
@@ -2328,14 +2324,12 @@ export default function Boutique() {
                     </div>
                     <div className="flex justify-between text-[#1C1917]/85 font-medium">
                       <span>Shipping</span>
-                      <span className="font-mono">
-                        {deliveryMethod === 'shipping' ? `$${shippingPrice.toFixed(2)}` : '$0.00'}
-                      </span>
+                      <span className="font-mono">$0.00</span>
                     </div>
                     <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1917]">
                       <span>Estimated Total</span>
                       <span className="font-mono text-[#008080] text-base">
-                        ${(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? shippingPrice : 0)).toFixed(2)}
+                        ${getBagPrice(selectedBag).toFixed(2)}
                       </span>
                     </div>
                   </div>
@@ -2361,7 +2355,7 @@ export default function Boutique() {
                       </span>
                     </div>
                     <span className="font-mono font-bold text-base text-[#1C1917]">
-                      ${(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? shippingPrice : 0)).toFixed(2)}
+                      ${getBagPrice(selectedBag).toFixed(2)}
                     </span>
                   </div>
 
@@ -2387,7 +2381,7 @@ export default function Boutique() {
                         <ShieldCheck size={15} className="shrink-0 text-emerald-400" />
                         <span>
                           Authorize Payment ($
-                          {(getBagPrice(selectedBag) + (deliveryMethod === 'shipping' ? shippingPrice : 0)).toFixed(2)}
+                          {getBagPrice(selectedBag).toFixed(2)}
                           )
                         </span>
                       </>

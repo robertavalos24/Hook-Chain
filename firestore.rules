@@ -13,32 +13,28 @@ service cloud.firestore {
     }
 
     match /recipes/{docId} {
-      allow get, list: if true;
+      allow get, list: if isAdminUser();
       allow create, update, delete: if isAdminUser();
     }
 
     match /materials/{docId} {
-      allow get, list: if true;
-      allow create, update: if isAdminUser();
-      allow delete: if isAdminUser();
+      allow get, list: if isAdminUser();
+      allow create, update, delete: if isAdminUser();
     }
 
     match /bags/{docId} {
-      allow get, list: if true;
-      allow create, update: if isAdminUser();
-      allow delete: if isAdminUser();
+      allow get, list: if isAdminUser();
+      allow create, update, delete: if isAdminUser();
     }
 
     match /ready_made_items/{docId} {
-      allow get, list: if true;
-      allow create, update: if isAdminUser();
-      allow delete: if isAdminUser();
+      allow get, list: if isAdminUser();
+      allow create, update, delete: if isAdminUser();
     }
 
     match /readyMadeItems/{docId} {
-      allow get, list: if true;
-      allow create, update: if isAdminUser();
-      allow delete: if isAdminUser();
+      allow get, list: if isAdminUser();
+      allow create, update, delete: if isAdminUser();
     }
 
     match /settings/{docId} {
@@ -53,7 +49,7 @@ service cloud.firestore {
     }
 
     match /markets/{docId} {
-      allow get, list: if true;
+      allow get, list: if isAdminUser();
       allow create, update, delete: if isAdminUser();
     }
 
