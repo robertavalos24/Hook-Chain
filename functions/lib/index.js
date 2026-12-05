@@ -42,7 +42,8 @@ const nodemailer = __importStar(require("nodemailer"));
 if (!(0, app_1.getApps)().length) {
     (0, app_1.initializeApp)();
 }
-const db = (0, firestore_1.getFirestore)();
+const SHOP_DATABASE_ID = 'ai-studio-hookandchain-6365ff2c-ba3b-4dcb-9bea-7a2afcd350e4';
+const db = (0, firestore_1.getFirestore)(SHOP_DATABASE_ID);
 const STUDIO_OWNER_INBOXES = ['robertavalos24@gmail.com', 'hookanchain@gmail.com', 'hookandchain@gmail.com'];
 function resolvePatronEmail(order) {
     const candidates = [order?.customerEmail, order?.email, order?.customerContact];
@@ -211,7 +212,7 @@ function generateReceiptHtml(order) {
               <div style="background-color: #FAF8F5; border-left: 3px solid #008080; padding: 14px 16px; border-radius: 0 8px 8px 0;">
                 <div style="font-family: 'Playfair Display', Georgia, serif; font-size: 14px; font-weight: 600; color: #1C1917; margin-bottom: 4px;">Production Timeline &amp; Turnaround</div>
                 <div style="font-size: 12px; color: #57534E; line-height: 1.6;">
-                  For bespoke and made-to-order commissions, we uphold a deliberate <strong>~5–7 business days production turnaround</strong> from initial stitch casting to final tension calibration and blocking. Ready-made pieces ship or prepare for Dallas studio pickup within 1–2 business days.
+                  For bespoke and made-to-order commissions, we uphold a deliberate <strong>~5–7 business days production turnaround</strong> from initial stitch casting to final tension calibration and blocking. Ready-made pieces include free shipping or Dallas studio pickup and ship within 3–5 business days.
                 </div>
               </div>
             </td>
@@ -261,51 +262,12 @@ function getMailTransporter() {
     });
 }
 async function handleOrderReceiptDispatch(orderId, orderData) {
-    // Confirmation email is sent once by the Cloud Run server. This copy used to send another receipt.
+    // Confirmation email is sent once by the Cloud Run server (sendOrderConfirmationEmailOnce).
+    // This trigger used to send a second receipt, and create + update could race before the
+    // receiptDispatched flag was saved. Leave review emails on the update trigger below.
     console.log(`[Patron Receipt] Skipping Firebase receipt for order ${orderId}. The website server sends the single confirmation.`);
+    void orderData;
     return;
-    const status = (orderData.status || '').toLowerCase().trim();
-    const isPaid = status === 'paid' || status === 'paid & complete' || status === 'completed' || status === 'paid in full';
-    if (!isPaid) {
-        return;
-    }
-    // Idempotency: Prevent duplicate receipt emails
-    if (orderData.receiptDispatched) {
-        console.log(`[Patron Receipt] Order ${orderId} already has receiptDispatched=true. Skipping.`);
-        return;
-    }
-    const customerEmail = resolvePatronEmail(orderData);
-    if (!customerEmail) {
-        console.log(`[Patron Receipt] Order ${orderId} has no customer email outside the studio inbox. Skipping.`);
-        return;
-    }
-    const senderUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
-    const senderPass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim();
-    if (!senderPass) {
-        console.warn(`[Patron Receipt] SMTP password not set. Unable to dispatch email for order ${orderId}.`);
-        return;
-    }
-    // Lock flag first to prevent duplicate concurrent triggers
-    await db.collection('orders').doc(orderId).update({
-        receiptDispatched: true,
-        receiptDispatchedAt: new Date().toISOString()
-    });
-    const transporter = getMailTransporter();
-    const subject = `Receipt: Your Hook & Chain Atelier Order #${orderData.orderNumber || orderId.slice(-8).toUpperCase()}`;
-    const html = generateReceiptHtml(orderData);
-    try {
-        await transporter.sendMail({
-            from: `"Hook & Chain Atelier" <${senderUser}>`,
-            replyTo: 'hookanchain@gmail.com',
-            to: customerEmail,
-            subject,
-            html
-        });
-        console.log(`[Patron Receipt] Successfully sent receipt for order ${orderId} to ${customerEmail}`);
-    }
-    catch (err) {
-        console.error(`[Patron Receipt] Failed to dispatch receipt email for order ${orderId}:`, err);
-    }
 }
 async function handleReviewRequestDispatch(orderId, orderData) {
     const status = (orderData.status || '').toLowerCase().trim();
@@ -313,16 +275,8 @@ async function handleReviewRequestDispatch(orderId, orderData) {
     if (!isDeliveredOrComplete) {
         return;
     }
-    // Strict deduplication check: each order triggers only one review request
     if (orderData.reviewRequestDispatched || orderData.reviewSent || orderData.reviewRequestDispatchedAt) {
         console.log(`[Review Request] Order ${orderId} already had a review request sent. Duplicate blocked.`);
-        return;
-    }
-    // Cross-trigger idempotency lock in Firestore
-    const lockRef = db.collection('review_dispatches').doc(orderId);
-    const lockSnap = await lockRef.get();
-    if (lockSnap.exists) {
-        console.log(`[Review Request] Order ${orderId} review_dispatches record already exists. Duplicate blocked.`);
         return;
     }
     const customerEmail = resolvePatronEmail(orderData);
@@ -336,6 +290,7 @@ async function handleReviewRequestDispatch(orderId, orderData) {
         console.warn(`[Review Request] SMTP password not set. Unable to dispatch review email for order ${orderId}.`);
         return;
     }
+    const lockRef = db.collection('review_dispatches').doc(orderId);
     let claimed = false;
     try {
         claimed = await db.runTransaction(async (transaction) => {
@@ -397,7 +352,10 @@ async function handleReviewRequestDispatch(orderId, orderData) {
 /**
  * Cloud Function Trigger: Listen to created documents in `orders`
  */
-exports.onOrderCreatedReceipt = (0, firestore_2.onDocumentCreated)('orders/{orderId}', async (event) => {
+exports.onOrderCreatedReceipt = (0, firestore_2.onDocumentCreated)({
+    document: 'orders/{orderId}',
+    database: SHOP_DATABASE_ID
+}, async (event) => {
     const snap = event.data;
     if (!snap)
         return;
@@ -408,7 +366,10 @@ exports.onOrderCreatedReceipt = (0, firestore_2.onDocumentCreated)('orders/{orde
 /**
  * Cloud Function Trigger: Listen to updated documents in `orders`
  */
-exports.onOrderUpdatedReceipt = (0, firestore_2.onDocumentUpdated)('orders/{orderId}', async (event) => {
+exports.onOrderUpdatedReceipt = (0, firestore_2.onDocumentUpdated)({
+    document: 'orders/{orderId}',
+    database: SHOP_DATABASE_ID
+}, async (event) => {
     const snap = event.data?.after;
     if (!snap)
         return;

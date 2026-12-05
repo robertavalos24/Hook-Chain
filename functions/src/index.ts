@@ -8,7 +8,8 @@ if (!getApps().length) {
   initializeApp();
 }
 
-const db = getFirestore();
+const SHOP_DATABASE_ID = 'ai-studio-hookandchain-6365ff2c-ba3b-4dcb-9bea-7a2afcd350e4';
+const db = getFirestore(SHOP_DATABASE_ID);
 
 const STUDIO_OWNER_INBOXES = ['robertavalos24@gmail.com', 'hookanchain@gmail.com', 'hookandchain@gmail.com'];
 
@@ -368,7 +369,10 @@ async function handleReviewRequestDispatch(orderId: string, orderData: OrderReco
 /**
  * Cloud Function Trigger: Listen to created documents in `orders`
  */
-export const onOrderCreatedReceipt = onDocumentCreated('orders/{orderId}', async (event) => {
+export const onOrderCreatedReceipt = onDocumentCreated({
+  document: 'orders/{orderId}',
+  database: SHOP_DATABASE_ID
+}, async (event) => {
   const snap = event.data;
   if (!snap) return;
   const orderId = event.params.orderId;
@@ -379,7 +383,10 @@ export const onOrderCreatedReceipt = onDocumentCreated('orders/{orderId}', async
 /**
  * Cloud Function Trigger: Listen to updated documents in `orders`
  */
-export const onOrderUpdatedReceipt = onDocumentUpdated('orders/{orderId}', async (event) => {
+export const onOrderUpdatedReceipt = onDocumentUpdated({
+  document: 'orders/{orderId}',
+  database: SHOP_DATABASE_ID
+}, async (event) => {
   const snap = event.data?.after;
   if (!snap) return;
   const orderId = event.params.orderId;
