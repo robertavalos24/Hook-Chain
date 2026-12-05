@@ -436,6 +436,7 @@ async function releaseCheckoutHold(
 ): Promise<boolean> {
   let released = false;
   let squareOrderId = "";
+  let squarePaymentLinkId = "";
   await db.runTransaction(async (transaction) => {
     const bagRef = db.collection("materials").doc(String(bagId));
     const bagSnap = await transaction.get(bagRef);
@@ -445,21 +446,22 @@ async function releaseCheckoutHold(
     if (!hold) return;
     if (sessionId && hold.sessionId !== sessionId && isCheckoutHoldActive(data)) return;
     squareOrderId = hold.squareOrderId || "";
+    squarePaymentLinkId = hold.squarePaymentLinkId || "";
     released = true;
     transaction.update(bagRef, {
       checkoutHold: FieldValue.delete(),
       updatedAt: new Date().toISOString()
     });
   });
-  if (released && squareOrderId) {
-    void expireSquareOrder(squareOrderId);
+  if (released) {
+    void cancelSquareCheckoutSession(squarePaymentLinkId, squareOrderId);
+    publicCatalogCache = null;
   }
-  if (released) publicCatalogCache = null;
   return released;
 }
 
-async function expireSquareOrder(orderId: string): Promise<void> {
-  if (!orderId) return;
+async function cancelSquareCheckoutSession(paymentLinkId: string, orderId: string): Promise<void> {
+  if (!paymentLinkId && !orderId) return;
   try {
     const config = await getSquareConfig();
     if (!config.accessToken) return;
@@ -468,21 +470,63 @@ async function expireSquareOrder(orderId: string): Promise<void> {
       Authorization: `Bearer ${config.accessToken}`,
       "Content-Type": "application/json"
     };
-    const current = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(orderId)}`, { headers });
-    if (!current.ok) return;
-    const body = await current.json();
-    const version = body?.order?.version;
-    if (typeof version !== "number") return;
-    await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(orderId)}`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({
-        order: { version, state: "CANCELED" },
-        idempotency_key: `cancel_hold_${orderId}_${Date.now()}`
-      })
+    let linkId = paymentLinkId;
+    if (!linkId && orderId) {
+      const listed = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, { headers });
+      if (listed.ok) {
+        const body = await listed.json();
+        const match = (body.payment_links || []).find((link: any) => link?.order_id === orderId);
+        linkId = match?.id || "";
+      }
+    }
+    if (!linkId) {
+      console.warn("[Checkout Hold] No Square payment link to delete for order", orderId);
+      return;
+    }
+    const deleted = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links/${encodeURIComponent(linkId)}`, {
+      method: "DELETE",
+      headers
     });
+    if (!deleted.ok) {
+      const detail = await deleted.text();
+      console.warn("[Checkout Hold] Square payment link was not deleted:", deleted.status, detail.slice(0, 300));
+    }
   } catch (err: any) {
     console.warn("[Checkout Hold] Square session was not canceled:", err?.message || err);
+  }
+}
+
+/** Closes unpaid shop links whose hold is already gone, so the old page cannot still be paid. */
+async function cancelAbandonedCheckoutLinks(): Promise<void> {
+  try {
+    const config = await getSquareConfig();
+    const db = getFirestoreInstance();
+    if (!config.accessToken || !db) return;
+    const headers = {
+      "Square-Version": "2024-05-15",
+      Authorization: `Bearer ${config.accessToken}`,
+      "Content-Type": "application/json"
+    };
+    const listed = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, { headers });
+    if (!listed.ok) return;
+    const body = await listed.json();
+    for (const link of body.payment_links || []) {
+      if (!link?.id || !link?.order_id) continue;
+      const orderResp = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(link.order_id)}`, { headers });
+      if (!orderResp.ok) continue;
+      const order = (await orderResp.json())?.order;
+      if (!order || order.state !== "OPEN") continue;
+      const bagId = String(order.metadata?.bagId || "");
+      const sessionId = String(order.metadata?.holdSessionId || "");
+      if (!bagId || !sessionId) continue;
+      const bagSnap = await db.collection("materials").doc(bagId).get();
+      const data = bagSnap.exists ? bagSnap.data() : null;
+      const hold = readCheckoutHold(data);
+      if (hold && hold.sessionId === sessionId && isCheckoutHoldActive(data)) continue;
+      await cancelSquareCheckoutSession(link.id, link.order_id);
+    }
+  } catch (err: any) {
+    console.warn("[Checkout Hold] Abandoned Square links were not swept:", err?.message || err);
   }
 }
 
@@ -11386,6 +11430,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    void cancelAbandonedCheckoutLinks();
   });
 }
 
