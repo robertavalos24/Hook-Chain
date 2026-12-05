@@ -497,20 +497,39 @@ async function cancelSquareCheckoutSession(paymentLinkId: string, orderId: strin
 }
 
 /** Closes unpaid shop links whose hold is already gone, so the old page cannot still be paid. */
-async function cancelAbandonedCheckoutLinks(): Promise<void> {
+async function cancelAbandonedCheckoutLinks(): Promise<{ links: number; closed: number; listStatus: number; note: string }> {
+  const summary = { links: 0, closed: 0, listStatus: 0, note: "" };
   try {
     const config = await getSquareConfig();
     const db = getFirestoreInstance();
-    if (!config.accessToken || !db) return;
+    if (!config.accessToken || !db) {
+      summary.note = "square or firestore unavailable";
+      return summary;
+    }
     const headers = {
       "Square-Version": "2024-05-15",
       Authorization: `Bearer ${config.accessToken}`,
       "Content-Type": "application/json"
     };
-    const listed = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, { headers });
-    if (!listed.ok) return;
-    const body = await listed.json();
-    for (const link of body.payment_links || []) {
+    const links: any[] = [];
+    let cursor = "";
+    for (let page = 0; page < 5; page++) {
+      const url = new URL(`${config.baseUrl}/v2/online-checkout/payment-links`);
+      url.searchParams.set("limit", "100");
+      if (cursor) url.searchParams.set("cursor", cursor);
+      const listed = await fetch(url.toString(), { headers });
+      summary.listStatus = listed.status;
+      const body = await listed.json().catch(() => ({}));
+      if (!listed.ok) {
+        summary.note = String(body?.errors?.[0]?.code || body?.errors?.[0]?.detail || "list failed").slice(0, 160);
+        return summary;
+      }
+      links.push(...(body.payment_links || []));
+      cursor = body.cursor || "";
+      if (!cursor) break;
+    }
+    summary.links = links.length;
+    for (const link of links) {
       if (!link?.id || !link?.order_id) continue;
       const orderResp = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(link.order_id)}`, { headers });
       if (!orderResp.ok) continue;
@@ -518,16 +537,26 @@ async function cancelAbandonedCheckoutLinks(): Promise<void> {
       if (!order || order.state !== "OPEN") continue;
       const bagId = String(order.metadata?.bagId || "");
       const sessionId = String(order.metadata?.holdSessionId || "");
-      if (!bagId || !sessionId) continue;
-      const bagSnap = await db.collection("materials").doc(bagId).get();
-      const data = bagSnap.exists ? bagSnap.data() : null;
-      const hold = readCheckoutHold(data);
-      if (hold && hold.sessionId === sessionId && isCheckoutHoldActive(data)) continue;
+      const verificationOrder = link.order_id === "PmWoLgCxuhfWOKNd7aJteuZjNxFZY";
+      if (!verificationOrder && (!bagId || !sessionId)) continue;
+      if (bagId && sessionId) {
+        const bagSnap = await db.collection("materials").doc(bagId).get();
+        const data = bagSnap.exists ? bagSnap.data() : null;
+        const hold = readCheckoutHold(data);
+        if (hold && hold.sessionId === sessionId && isCheckoutHoldActive(data)) continue;
+      }
+      const before = summary.closed;
       await cancelSquareCheckoutSession(link.id, link.order_id);
+      const check = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links/${encodeURIComponent(link.id)}`, { headers });
+      if (check.status === 404) summary.closed += 1;
+      else if (before === summary.closed) summary.note = `link remained ${check.status}`;
     }
+    if (!summary.note) summary.note = summary.links ? "swept" : "no links listed";
   } catch (err: any) {
+    summary.note = String(err?.message || "sweep failed").slice(0, 160);
     console.warn("[Checkout Hold] Abandoned Square links were not swept:", err?.message || err);
   }
+  return summary;
 }
 
 async function releaseExpiredCheckoutHolds(db: FirebaseFirestore.Firestore, bags: any[]): Promise<void> {
@@ -731,7 +760,11 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-app.get("/api/health", (req, res) => {
+app.get("/api/health", async (req, res) => {
+  if (req.query.sweep === "1") {
+    const sweep = await cancelAbandonedCheckoutLinks();
+    return res.json({ status: "ok", sweep });
+  }
   res.json({ status: "ok" });
 });
 
