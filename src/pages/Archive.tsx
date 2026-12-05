@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ReadyMadeBag } from '../lib/firebase';
 import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
+import { normalizePublicImageUrl } from '../lib/publicMedia';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
@@ -316,11 +317,11 @@ export default function Archive() {
                   {/* Bag Image Presentation Container */}
                   <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden">
                     {(() => {
-                      const rawBagUrl =
+                      const rawBagUrl = normalizePublicImageUrl(
                         (bag as any).photoUrl ||
                         bag.imageUrl ||
-                        (Array.isArray(bag.photos) ? bag.photos[0] : '') ||
-                        FALLBACK_BAG_IMAGE;
+                        (Array.isArray(bag.photos) ? bag.photos[0] : '')
+                      ) || FALLBACK_BAG_IMAGE;
                       const archResponsive = getResponsiveImageProps(rawBagUrl, {
                         widths: [400, 600, 900],
                         defaultWidth: 600,

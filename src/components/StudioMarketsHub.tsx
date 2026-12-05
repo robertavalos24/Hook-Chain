@@ -73,10 +73,15 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
       },
       (err) => {
         console.warn('Markets fetch error, loading from local cache:', err);
-        try {
-          const cached = JSON.parse(localStorage.getItem('hc_markets') || '[]');
-          setMarkets(cached);
-        } catch (_) {}
+        setMarkets((current) => {
+          if (current.length > 0) return current;
+          try {
+            const cached = JSON.parse(localStorage.getItem('hc_markets') || '[]');
+            return Array.isArray(cached) ? cached : [];
+          } catch (_) {
+            return [];
+          }
+        });
         setIsLoading(false);
       }
     );

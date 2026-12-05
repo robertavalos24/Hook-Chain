@@ -43,6 +43,8 @@ expect(fixtureHtml.includes('href="/boutique/sam-clutch-black"'), "fixture shoul
 expect(fixtureHtml.includes("$110.00"), "fixture should include the price");
 expect(fixtureHtml.includes("Free shipping or Dallas studio pickup"), "fixture should include shipping policy");
 expect(fixtureHtml.includes("All sales are final"), "fixture should include the refund policy");
+expect(fixtureHtml.includes('href="/contact"'), "defect line should point at the contact page");
+expect(!fixtureHtml.includes("hookanchain@gmail.com"), "prerendered policies should not publish the studio inbox");
 expect(fixtureHtml.includes('href="/policies"'), "fixture should link policies");
 expect(!/name="keywords"/i.test(fixtureHtml), "keywords tag should be removed");
 expect(!/twitter:site/i.test(fixtureHtml), "twitter:site should be removed");

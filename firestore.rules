@@ -2,58 +2,36 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Studio admin is a Firebase custom token minted only after a valid PIN session.
+    // The server sets the claim with createCustomToken(uid, { admin: true }).
     function isAdminUser() {
       return request.auth != null && request.auth.token.admin == true;
     }
 
-    // Public storefront read-only collections
+    function isPublicSettingsDoc(docId) {
+      return docId in [
+        'config',
+        'pricing',
+        'shipping',
+        'socials',
+        'hero',
+        'story'
+      ];
+    }
+
+    // Storefront reads of commission prices (settings/pricing), shipping, and photographs.
+    // settings/general and settings/priceBuilder hold labor rate and make-time hours, so they
+    // are not in this list. Those docs, backupStatus, and any secret-bearing doc are admin-only.
+    function settingsDocIsPublicSafe(docId) {
+      return isPublicSettingsDoc(docId)
+        && !('_srvKey' in resource.data)
+        && !('adminPin' in resource.data)
+        && !('adminPassword' in resource.data)
+        && !('studioAdminPassword' in resource.data);
+    }
+
+    // Public storefront catalogs and photographs.
     match /products/{docId} {
-      allow get, list: if true;
-      allow create, update, delete: if isAdminUser();
-    }
-
-    match /recipes/{docId} {
-      allow get, list: if isAdminUser();
-      allow create, update, delete: if isAdminUser();
-    }
-
-    match /materials/{docId} {
-      allow get, list: if isAdminUser();
-      allow create, update, delete: if isAdminUser();
-    }
-
-    match /bags/{docId} {
-      allow get, list: if isAdminUser();
-      allow create, update, delete: if isAdminUser();
-    }
-
-    match /ready_made_items/{docId} {
-      allow get, list: if isAdminUser();
-      allow create, update, delete: if isAdminUser();
-    }
-
-    match /readyMadeItems/{docId} {
-      allow get, list: if isAdminUser();
-      allow create, update, delete: if isAdminUser();
-    }
-
-    match /settings/{docId} {
-      allow get, list: if (docId in ['config', 'pricing', 'shipping', 'socials', 'hero', 'story', 'general', 'priceBuilder'] && !('_srvKey' in resource.data) && !('adminPin' in resource.data)) || isAdminUser();
-      allow create, update: if isAdminUser() && !('_srvKey' in request.resource.data) && !('adminPin' in request.resource.data);
-      allow delete: if isAdminUser();
-    }
-
-    match /reviews/{docId} {
-      allow get, list: if resource.data.approved == true || isAdminUser();
-      allow create, update, delete: if isAdminUser();
-    }
-
-    match /markets/{docId} {
-      allow get, list: if isAdminUser();
-      allow create, update, delete: if isAdminUser();
-    }
-
-    match /inspiration/{docId} {
       allow get, list: if true;
       allow create, update, delete: if isAdminUser();
     }
@@ -68,6 +46,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdminUser();
     }
 
+    match /inspiration/{docId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdminUser();
+    }
+
     match /commissionSteps/{docId} {
       allow get, list: if true;
       allow create, update, delete: if isAdminUser();
@@ -78,20 +61,115 @@ service cloud.firestore {
       allow create, update, delete: if isAdminUser();
     }
 
-    match /bookkeeping/{docId} {
-      allow read, create, update, delete: if isAdminUser();
+    match /settings/{docId} {
+      allow get, list: if settingsDocIsPublicSafe(docId) || isAdminUser();
+      allow create, update: if isAdminUser()
+        && !('_srvKey' in request.resource.data)
+        && !('adminPin' in request.resource.data)
+        && !('adminPassword' in request.resource.data)
+        && !('studioAdminPassword' in request.resource.data);
+      allow delete: if isAdminUser();
+    }
+
+    // Approved patron reviews are public. An open list that includes hidden
+    // reviews is allowed only for the studio admin claim.
+    match /reviews/{docId} {
+      allow get: if isAdminUser() || resource.data.approved == true;
+      allow list: if isAdminUser() || resource.data.approved == true;
+      allow create, update, delete: if isAdminUser();
+    }
+
+    // Costs, formulas, inventory, and pop-up records stay on the studio desk.
+    match /recipes/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /materials/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /bags/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /ready_made_items/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /readyMadeItems/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /markets/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /orders/{docId} {
+      allow read, write: if isAdminUser();
     }
 
     match /quotes/{docId} {
       allow read, write: if isAdminUser();
     }
 
-    match /orders/{docId} {
-      allow create: if isAdminUser();
-      allow read, update, delete: if isAdminUser();
+    match /customers/{docId} {
+      allow read, write: if isAdminUser();
     }
 
-    // Private studio collections (payments, quotes, customers, bookkeeping, donations, expenses, admin_sessions, backups, etc.)
+    match /waitlists/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /bookkeeping/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /Bookkeeping/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /donations/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /Donations/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /expenses/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /Expenses/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /admin_sessions/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /backups/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /squareTransactions/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /email_payment_locks/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /email_rate_limits/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    match /review_dispatches/{docId} {
+      allow read, write: if isAdminUser();
+    }
+
+    // Every other path the desk reads or writes stays admin-only.
+    // There is no anonymous allow under this wildcard.
     match /{document=**} {
       allow read, write: if isAdminUser();
     }

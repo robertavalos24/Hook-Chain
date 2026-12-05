@@ -20,6 +20,7 @@ import {
 import { ReadyMadeBag } from '../lib/firebase';
 import { initializeSquarePayments } from '../utils/squarePayment';
 import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
+import { normalizePublicImageUrl, stripBagNameArticle } from '../lib/publicMedia';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
@@ -170,11 +171,15 @@ export default function Boutique() {
           const normalizedActive = publicBags
             .filter((b: any) => isItemPublished(b) && !isBagDonated(b))
             .map((b: any) => {
-              const cleanName = String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '');
+              const cleanName = stripBagNameArticle(String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, ''));
               return {
                 ...b,
                 name: cleanName,
-                slug: b.slug || slugifyBagName(cleanName)
+                slug: b.slug || slugifyBagName(cleanName),
+                description: stripBagNameArticle(b.description || ''),
+                imageUrl: normalizePublicImageUrl(b.imageUrl),
+                photoUrl: normalizePublicImageUrl(b.photoUrl),
+                photos: Array.isArray(b.photos) ? b.photos.map((photo: unknown) => normalizePublicImageUrl(photo)).filter(Boolean) : b.photos
               };
             });
           setBags(normalizedActive);
@@ -183,11 +188,15 @@ export default function Boutique() {
           const normalizedAll = allPublicBags
             .filter((b: any) => isItemPublished(b) && !isBagDonated(b))
             .map((b: any) => {
-              const cleanName = String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '');
+              const cleanName = stripBagNameArticle(String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, ''));
               return {
                 ...b,
                 name: cleanName,
-                slug: b.slug || slugifyBagName(cleanName)
+                slug: b.slug || slugifyBagName(cleanName),
+                description: stripBagNameArticle(b.description || ''),
+                imageUrl: normalizePublicImageUrl(b.imageUrl),
+                photoUrl: normalizePublicImageUrl(b.photoUrl),
+                photos: Array.isArray(b.photos) ? b.photos.map((photo: unknown) => normalizePublicImageUrl(photo)).filter(Boolean) : b.photos
               };
             });
           setAllCatalogBags(normalizedAll);
@@ -426,14 +435,17 @@ export default function Boutique() {
         matchedProductBag.imageUrl ||
         (Array.isArray(matchedProductBag.photos) && matchedProductBag.photos.length > 0 ? matchedProductBag.photos[0] : '') ||
         'https://hookandchain.co/icon-512.png';
-      const formattedBagImg = rawImg.startsWith('http')
-        ? rawImg
-        : `https://hookandchain.co${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
+      const safeImg = normalizePublicImageUrl(rawImg) || 'https://hookandchain.co/icon-512.png';
+      const formattedBagImg = safeImg.startsWith('http')
+        ? safeImg
+        : `https://hookandchain.co${safeImg.startsWith('/') ? '' : '/'}${safeImg}`;
+      const displayName = stripBagNameArticle(matchedProductBag.name);
 
-      const prodTitle = `${matchedProductBag.name}${bagPrice > 0 ? ` — $${bagPrice.toFixed(2)}` : ''} | Hook & Chain Boutique • Dallas, TX`;
-      const prodDesc =
+      const prodTitle = `${displayName}${bagPrice > 0 ? ` — $${bagPrice.toFixed(2)}` : ''} | Hook & Chain Boutique • Dallas, TX`;
+      const prodDesc = stripBagNameArticle(
         matchedProductBag.description ||
-        `${matchedProductBag.name}${bagPrice > 0 ? ` ($${bagPrice.toFixed(2)})` : ''} — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. ${isAvail ? 'In stock' : 'Sold out'}. Free shipping or Dallas studio pickup.`;
+        `${displayName}${bagPrice > 0 ? ` ($${bagPrice.toFixed(2)})` : ''} — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. ${isAvail ? 'In stock' : 'Sold out'}. Free shipping or Dallas studio pickup.`
+      );
 
       document.title = prodTitle;
       setMetaTag('name', 'description', prodDesc);
@@ -452,7 +464,7 @@ export default function Boutique() {
       const singleProductSchema: Record<string, any> = {
         '@context': 'https://schema.org',
         '@type': 'Product',
-        name: matchedProductBag.name,
+        name: displayName,
         description: prodDesc,
         image: [formattedBagImg],
         sku: `HC-${matchedProductBag.id || bagSlug}`,
@@ -548,16 +560,18 @@ export default function Boutique() {
         itemListElement: inStockBags.map((bag, index) => {
           const bagPrice = getBagPrice(bag);
           const bagSlug = getBagSlug(bag);
-          const bagImage = bag.imageUrl
-            ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
-            : 'https://hookandchain.co/icon-512.png';
+          const safeListImg = normalizePublicImageUrl(bag.imageUrl) || 'https://hookandchain.co/icon-512.png';
+          const bagImage = safeListImg.startsWith('http')
+            ? safeListImg
+            : `https://hookandchain.co${safeListImg.startsWith('/') ? '' : '/'}${safeListImg}`;
+          const listName = stripBagNameArticle(bag.name);
           return {
             '@type': 'ListItem',
             position: index + 1,
             item: {
               '@type': 'Product',
-              name: bag.name,
-              description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`,
+              name: listName,
+              description: stripBagNameArticle(bag.description || `${listName} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`),
               image: bagImage,
               sku: `HC-${bag.id || index + 1}`,
               brand: {
@@ -1054,18 +1068,21 @@ export default function Boutique() {
         matchedProductBag.imageUrl ||
         (Array.isArray(matchedProductBag.photos) && matchedProductBag.photos.length > 0 ? matchedProductBag.photos[0] : '') ||
         'https://hookandchain.co/icon-512.png';
-      const bagImage = rawImg.startsWith('http')
-        ? rawImg
-        : `https://hookandchain.co${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
+      const safeSchemaImg = normalizePublicImageUrl(rawImg) || 'https://hookandchain.co/icon-512.png';
+      const bagImage = safeSchemaImg.startsWith('http')
+        ? safeSchemaImg
+        : `https://hookandchain.co${safeSchemaImg.startsWith('/') ? '' : '/'}${safeSchemaImg}`;
+      const schemaName = stripBagNameArticle(matchedProductBag.name || 'Handcrafted Crochet Bag');
 
       const productSchemaObj: Record<string, any> = {
         '@context': 'https://schema.org',
         '@type': 'Product',
         '@id': `https://hookandchain.co/boutique/${bagSlug}#product`,
-        name: matchedProductBag.name || 'Handcrafted Crochet Bag',
-        description:
+        name: schemaName,
+        description: stripBagNameArticle(
           matchedProductBag.description ||
-          `${matchedProductBag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`,
+          `${schemaName} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`
+        ),
         image: [bagImage],
         sku: `HC-${matchedProductBag.id || bagSlug}`,
         category: 'Handbags & Clutches',
@@ -1221,11 +1238,24 @@ export default function Boutique() {
              PUBLIC PRODUCT PAGE VIEW (/boutique/<slug>)
              ========================================================== */
           isLoading ? (
-            <div className="py-24 text-center">
-              <div className="inline-block w-8 h-8 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin mb-4" />
-              <p className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/60">
-                Loading piece details...
-              </p>
+            <div className="mb-14" aria-hidden="true" data-testid="product-detail-skeleton">
+              <div className="mb-6 h-10" />
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 bg-white border border-[#1C1917]/10 rounded-2xl p-6 sm:p-10 shadow-xs">
+                <div className="lg:col-span-6">
+                  <div className="aspect-[4/5] w-full min-h-[280px] bg-[#F5F2EC] rounded-2xl border border-[#1C1917]/10" />
+                </div>
+                <div className="lg:col-span-6 space-y-6 min-h-[280px]">
+                  <div className="h-4 w-40 bg-[#F5F2EC] rounded" />
+                  <div className="h-10 w-3/4 bg-[#F5F2EC] rounded" />
+                  <div className="h-8 w-32 bg-[#F5F2EC] rounded" />
+                  <div className="h-24 w-full bg-[#F5F2EC] rounded" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="h-16 bg-[#F5F2EC] rounded-xl" />
+                    <div className="h-16 bg-[#F5F2EC] rounded-xl" />
+                  </div>
+                  <div className="h-12 w-full bg-[#1C1917]/10 rounded-xl" />
+                </div>
+              </div>
             </div>
           ) : !matchedProductBag || !isItemPublished(matchedProductBag) ? (
             <div
@@ -1257,14 +1287,17 @@ export default function Boutique() {
                 const rawList: string[] = [];
                 if (Array.isArray(bag.photos)) {
                   bag.photos.forEach((p) => {
-                    if (typeof p === 'string' && p.trim()) rawList.push(p.trim());
+                    const photo = normalizePublicImageUrl(p);
+                    if (photo) rawList.push(photo);
                   });
                 }
-                if ((bag as any).photoUrl && !rawList.includes((bag as any).photoUrl)) {
-                  rawList.unshift((bag as any).photoUrl);
+                const leadPhoto = normalizePublicImageUrl((bag as any).photoUrl);
+                if (leadPhoto && !rawList.includes(leadPhoto)) {
+                  rawList.unshift(leadPhoto);
                 }
-                if (bag.imageUrl && !rawList.includes(bag.imageUrl)) {
-                  rawList.push(bag.imageUrl);
+                const imagePhoto = normalizePublicImageUrl(bag.imageUrl);
+                if (imagePhoto && !rawList.includes(imagePhoto)) {
+                  rawList.push(imagePhoto);
                 }
                 return rawList.length > 0 ? rawList : [FALLBACK_BAG_IMAGE];
               })();
@@ -1291,7 +1324,7 @@ export default function Boutique() {
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 bg-white border border-[#1C1917]/10 rounded-2xl p-6 sm:p-10 shadow-xs">
                     {/* Left Column: Photo Gallery */}
                     <div className="lg:col-span-6 space-y-4">
-                      <div className="relative aspect-[4/5] w-full bg-[#F5F2EC] rounded-2xl overflow-hidden border border-[#1C1917]/10">
+                      <div className="relative aspect-[4/5] w-full min-h-[280px] bg-[#F5F2EC] rounded-2xl overflow-hidden border border-[#1C1917]/10">
                         {(() => {
                           const mainImgProps = getResponsiveImageProps(mainPhoto, {
                             width: 1000,
@@ -1404,7 +1437,7 @@ export default function Boutique() {
 
                           <h1
                             data-testid="product-detail-title"
-                            className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight leading-tight"
+                            className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight leading-tight min-h-[2.5rem]"
                           >
                             {bag.name}
                           </h1>

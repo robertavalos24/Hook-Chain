@@ -309,6 +309,7 @@ export function computeMoneyDashboardMetrics(
 
 interface MoneyDashboardProps {
   orders: any[];
+  isLoading?: boolean;
   onNavigateToOwed?: () => void;
   onOpenSendBalanceLink?: (order: any) => void;
   onOpenPrintInvoice?: (order: any) => void;
@@ -317,12 +318,16 @@ interface MoneyDashboardProps {
 
 export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
   orders,
+  isLoading = false,
   onNavigateToOwed,
   onOpenSendBalanceLink,
   onOpenPrintInvoice,
   onSelectOrder,
 }) => {
   const [timeRange, setTimeRange] = useState<MoneyTimeRange>('all');
+  const waitingForLedger = Boolean(isLoading) && (!Array.isArray(orders) || orders.length === 0);
+  const moneyText = (amount: number) =>
+    waitingForLedger ? '—' : `$${Number(amount || 0).toFixed(2)}`;
 
   const metrics = useMemo(
     () => computeMoneyDashboardMetrics(orders, timeRange),
@@ -411,7 +416,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               data-testid="money-deposits-collected-value"
               className="text-2xl sm:text-3xl font-mono font-bold text-emerald-900"
             >
-              ${displayedDepositsCollected.toFixed(2)}
+              {moneyText(displayedDepositsCollected)}
             </div>
             <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-stone-500">
               <span>
@@ -423,7 +428,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               </span>
               {timeRange !== 'all' && (
                 <span className="text-emerald-800 font-semibold">
-                  All-time: ${metrics.depositsCollectedAllTime.toFixed(2)}
+                  All-time: {moneyText(metrics.depositsCollectedAllTime)}
                 </span>
               )}
             </div>
@@ -448,7 +453,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               data-testid="money-balances-owed-value"
               className="text-2xl sm:text-3xl font-mono font-bold text-amber-900"
             >
-              ${metrics.balancesStillOwed.toFixed(2)}
+              {moneyText(metrics.balancesStillOwed)}
             </div>
             <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-stone-500">
               <span>
@@ -487,7 +492,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               data-testid="money-paid-this-week-value"
               className="text-2xl sm:text-3xl font-mono font-bold text-[#1C1917]"
             >
-              ${metrics.paidThisWeek.toFixed(2)}
+              {moneyText(metrics.paidThisWeek)}
             </div>
             <div className="mt-1 text-[11px] font-mono text-stone-500">
               Current week payments received
@@ -513,7 +518,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               data-testid="money-paid-this-month-value"
               className="text-2xl sm:text-3xl font-mono font-bold text-[#1C1917]"
             >
-              ${metrics.paidThisMonth.toFixed(2)}
+              {moneyText(metrics.paidThisMonth)}
             </div>
             <div className="mt-1 text-[11px] font-mono text-stone-500">
               Current calendar month total

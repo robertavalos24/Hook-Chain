@@ -115,6 +115,7 @@ import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceM
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
+import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 
 interface StudioWorkspaceProps {
   initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'pos' | 'bookkeeping' | 'settings';
@@ -169,11 +170,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           setIsAuthenticated(true);
           try {
             const data = await res.json();
-            if (data?.customToken && !auth?.currentUser) {
+            if (data?.customToken) {
               await signInWithCustomToken(auth, data.customToken);
               setIsFirebaseSignedIn(true);
             } else if (auth?.currentUser) {
               setIsFirebaseSignedIn(true);
+            } else {
+              setIsFirebaseSignedIn(false);
             }
           } catch (tokenErr) {
             console.warn('Notice: Firebase sign-in from session check:', tokenErr);
@@ -572,16 +575,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         return;
       }
 
-      // Success: Save authenticated token
+      // Success: Save the PIN session, then sign into Firebase before the desk
+      // starts its Firestore listeners. Listeners key off isFirebaseSignedIn.
       sessionStorage.setItem('hc_admin_auth', 'true');
       if (data.token) {
         sessionStorage.setItem('hc_admin_token', data.token);
       }
-      setIsAuthenticated(true);
       setPinError(null);
       setPinInput('');
 
-      // Sign in to Firebase with custom token before any Firestore listeners start
       if (data.customToken) {
         try {
           await signInWithCustomToken(auth, data.customToken);
@@ -592,8 +594,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           setIsFirebaseSignedIn(false);
         }
       } else {
-        setIsFirebaseSignedIn(false);
+        setIsFirebaseSignedIn(Boolean(auth?.currentUser));
       }
+      setIsAuthenticated(true);
     } catch (err: any) {
       console.error('Login error:', err);
       setPinError('Connection error. Please try again.');
@@ -2724,6 +2727,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
         </header>
 
+        <AdminErrorBoundary key={activeTab} label={activeTab}>
         {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
         {activeTab === 'dashboard' && (
           <div className="p-6 sm:p-8 space-y-8 max-w-7xl">
@@ -2856,6 +2860,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
             <MoneyDashboard
               orders={orders}
+              isLoading={isLoading}
               onNavigateToOwed={() => {
                 setOrdersFilter('owed');
                 setActiveTab('orders');
@@ -4606,7 +4611,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {activeTab === 'reviews' && (
           <div className="p-6 sm:p-8 max-w-7xl">
             <StudioReviewsManager
-              readyMadeBags={readyMadePieces}
+              readyMadeBags={readyMadeBags}
               recipes={recipes}
               initialReviews={studioReviews}
               onReviewsChange={setStudioReviews}
@@ -4619,7 +4624,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {activeTab === 'pos' && (
           <div className="p-4 sm:p-6 flex-1 flex flex-col min-h-[600px]">
             <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-xs flex-1 flex flex-col">
-              <MarketsRegisterManager onExit={() => setActiveTab('dashboard')} />
+              <MarketsRegisterManager
+                onExit={() => setActiveTab('dashboard')}
+                catalogMaterials={materials}
+              />
             </div>
           </div>
         )}
@@ -4650,6 +4658,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </div>
           </div>
         )}
+        </AdminErrorBoundary>
       </main>
 
       {/* MODAL: ADD MATERIAL */}

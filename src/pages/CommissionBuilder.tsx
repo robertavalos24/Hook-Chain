@@ -1422,20 +1422,6 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   const [payFull, setPayFull] = useState<boolean>(false);
 
   useEffect(() => {
-    fetch('/api/config/general')
-      .then((r) => r.json())
-      .then((d) => {
-        if (
-          d?.success &&
-          typeof d?.data?.depositPercent === 'number' &&
-          d.data.depositPercent > 0 &&
-          d.data.depositPercent <= 100
-        ) {
-          setDepositPercent(d.data.depositPercent);
-        }
-      })
-      .catch(() => {});
-
     const onDepositUpdated = (e: Event) => {
       const custom = e as CustomEvent;
       const nextPct = Number(custom.detail);

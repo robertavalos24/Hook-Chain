@@ -2,6 +2,7 @@
  * Hook & Chain Cloudinary CDN & Asset Delivery Helper
  * Resolves Cloudinary cloud name securely via Vite environment variable VITE_CLOUDINARY_CLOUD_NAME.
  */
+import { normalizePublicImageUrl } from '../lib/publicMedia';
 
 export const CLOUDINARY_CLOUD_NAME = 
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_CLOUDINARY_CLOUD_NAME) || 
@@ -14,7 +15,8 @@ export const CLOUDINARY_CLOUD_NAME =
  */
 export function optimizeCloudinaryUrl(urlOrPublicId: string, transforms = 'f_auto,q_auto'): string {
   if (!urlOrPublicId) return '';
-  const clean = urlOrPublicId.trim();
+  const clean = normalizePublicImageUrl(urlOrPublicId);
+  if (!clean) return '';
 
   // If it's an existing full Cloudinary delivery URL
   if (clean.includes('res.cloudinary.com') && clean.includes('/image/upload/')) {
@@ -121,7 +123,10 @@ export function getResponsiveImageProps(
     return { src: '', sizes, width, height };
   }
 
-  const clean = urlOrPublicId.trim();
+  const clean = normalizePublicImageUrl(urlOrPublicId);
+  if (!clean) {
+    return { src: '', sizes, width, height };
+  }
   const widths = [400, 800, 1200];
 
   // Cloudinary URL or public ID

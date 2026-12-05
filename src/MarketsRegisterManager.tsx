@@ -45,6 +45,7 @@ import {
 import {
   subscribeToMarkets,
   addFirestoreMarket,
+  isReadyMadeBag,
   StudioMarket
 } from "./lib/firebase";
 
@@ -279,7 +280,11 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
   );
 };
 
-export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: boolean}> = ({onExit, isModal = false}) => {
+export const MarketsRegisterManager: React.FC<{
+  onExit?: () => void;
+  isModal?: boolean;
+  catalogMaterials?: any[];
+}> = ({ onExit, isModal = false, catalogMaterials = [] }) => {
   // POS Register Mode: Market Pop-up vs Studio In-Person Sales
   const [registerMode, setRegisterMode] = useState<"market" | "studio">("market");
 
@@ -406,7 +411,15 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
       }
     }
 
-    // 3. Fallback: Local storage cache if offline
+    // 3. Same ready-made list the dashboard already loaded, if the bags endpoint came back empty
+    if (bagDocs.length === 0 && Array.isArray(catalogMaterials) && catalogMaterials.length > 0) {
+      const fromDesk = catalogMaterials.filter((m: any) => isReadyMadeBag(m));
+      if (fromDesk.length > 0) {
+        bagDocs = fromDesk;
+      }
+    }
+
+    // 4. Fallback: Local storage cache if offline
     if (bagDocs.length === 0) {
       try {
         const stored = JSON.parse(localStorage.getItem("hc_materials") || "[]");
@@ -426,7 +439,7 @@ export const MarketsRegisterManager: React.FC<{onExit?: () => void; isModal?: bo
       const mapped = bagDocs.map(mapFirestoreBagToItem);
       setInventory(mapped);
     }
-  }, []);
+  }, [catalogMaterials]);
 
   useEffect(() => {
     fetchInventory();

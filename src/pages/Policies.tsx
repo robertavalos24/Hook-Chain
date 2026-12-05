@@ -240,7 +240,7 @@ export default function Policies() {
               1. Structural Craftsmanship Guarantee (48-Hour Review Window)
             </h3>
             <p>
-              While all sales are final, we stand fully behind the structural integrity of our slow-fashion artisan work. If your handcrafted bag exhibits a verified structural defect in craftsmanship or assembly upon delivery, please contact our studio within <strong>48 hours of carrier receipt</strong> at <a href="mailto:hookanchain@gmail.com" className="text-[#008080] font-bold underline">hookanchain@gmail.com</a> with clear photographic documentation. We will promptly evaluate and arrange studio repair or adjustment.
+              While all sales are final, we stand fully behind the structural integrity of our slow-fashion artisan work. If your handcrafted bag exhibits a verified structural defect in craftsmanship or assembly upon delivery, please <Link to="/contact" className="text-[#008080] font-bold underline">contact the studio</Link> within <strong>48 hours of carrier receipt</strong> with clear photographic documentation. We will promptly evaluate and arrange studio repair or adjustment.
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
@@ -366,13 +366,13 @@ export default function Policies() {
             Our atelier is readily available to assist with custom commissions, shade matching, or status inquiries.
           </p>
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <a
-              href="mailto:hookanchain@gmail.com"
-              className="inline-flex items-center gap-2 bg-[#FAF8F5] text-[#1C1917] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:bg-[#008080] hover:text-[#FAF8F5] transition-colors"
+            <Link
+              to="/contact"
+              className="inline-flex items-center gap-2 bg-[#FAF8F5] text-[#1C1917] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:bg-[#008080] hover:text-[#FAF8F5] transition-colors min-h-[44px]"
             >
               <Mail size={14} />
-              <span>Email hookanchain@gmail.com</span>
-            </a>
+              <span>Contact the studio</span>
+            </Link>
             <Link
               to="/boutique"
               className="inline-flex items-center gap-2 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:border-[#FAF8F5] transition-colors"

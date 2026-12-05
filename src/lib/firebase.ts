@@ -55,14 +55,24 @@ try {
 
 export function isTransientStreamError(err: any): boolean {
   if (!err) return false;
+  const code = String(err?.code || '');
+  if (
+    code === 'permission-denied' ||
+    code === 'unauthenticated' ||
+    code === 'failed-precondition' ||
+    code === 'invalid-argument'
+  ) {
+    return false;
+  }
   const msg = String(err?.message || err);
+  if (/permission|insufficient permissions|unauthenticated|Missing or insufficient/i.test(msg)) {
+    return false;
+  }
   return (
     msg.includes('RST_STREAM') ||
     msg.includes('Disconnecting idle stream') ||
     msg.includes('Timed out waiting for new targets') ||
-    msg.includes('CANCELLED') ||
-    msg.includes('channel') ||
-    msg.includes('backend')
+    (msg.includes('CANCELLED') && (msg.includes('idle') || msg.includes('GrpcConnection')))
   );
 }
 
@@ -997,63 +1007,116 @@ export async function deleteFirestoreRecipe(id: string): Promise<boolean> {
 export interface StudioMarket {
   id: string;
   name: string;
-  status: 'upcoming' | 'active' | 'past';
+  status: 'upcoming' | 'active' | 'past' | 'confirmed' | 'completed' | string;
   startDate?: string;
   endDate?: string;
   datesDescription?: string;
   venueAddress?: string;
+  location?: string;
   boothFee?: number;
   notes?: string;
   createdAt?: string;
   updatedAt?: string;
+  [key: string]: any;
+}
+
+function normalizeStudioMarket(id: string, data: any): StudioMarket {
+  const d = data || {};
+  return {
+    ...d,
+    id,
+    name: d.name || 'Artisan Market',
+    status: d.status || 'upcoming',
+    startDate: d.startDate || '',
+    endDate: d.endDate || '',
+    datesDescription: d.datesDescription || '',
+    venueAddress: d.venueAddress || d.location || '',
+    location: d.location || d.venueAddress || '',
+    boothFee: Number(d.boothFee) || 0,
+    notes: d.notes || '',
+    createdAt: d.createdAt || '',
+    updatedAt: d.updatedAt || ''
+  };
 }
 
 /**
- * Subscribes in real-time to the markets collection in Firestore (public read)
+ * Markets are admin-only in Firestore. The server list is used immediately so the
+ * desk is not stuck on "Connecting…", then the live listener attaches once the
+ * custom-token sign-in is present and reattaches if that sign-in arrives later.
  */
 export function subscribeToMarkets(
   onUpdate: (markets: StudioMarket[]) => void,
   onError?: (err: Error) => void
 ): () => void {
-  try {
-    const mktCol = collection(db, 'markets');
-    return onSnapshot(
-      mktCol,
-      (snapshot) => {
-        const items: StudioMarket[] = [];
-        snapshot.forEach((docSnap) => {
-          const d = docSnap.data();
-          items.push({
-            id: docSnap.id,
-            name: d.name || 'Artisan Market',
-            status: d.status || 'upcoming',
-            startDate: d.startDate || '',
-            endDate: d.endDate || '',
-            datesDescription: d.datesDescription || '',
-            venueAddress: d.venueAddress || '',
-            boothFee: Number(d.boothFee) || 0,
-            notes: d.notes || '',
-            createdAt: d.createdAt || '',
-            updatedAt: d.updatedAt || ''
-          });
-        });
-        onUpdate(items);
-      },
-      (err) => {
-        if (isTransientStreamError(err)) {
-          console.debug('[Firestore] Transient stream reconnect for markets.');
-          return;
+  let active = true;
+  let sawRecords = false;
+  let unsubSnap: Unsubscribe | null = null;
+
+  const deliver = (items: StudioMarket[]) => {
+    if (!active) return;
+    if (items.length > 0) sawRecords = true;
+    onUpdate(items);
+  };
+
+  const loadFromServer = async () => {
+    try {
+      const res = await fetch('/api/markets', { headers: getClientAdminHeaders() });
+      if (!active) return;
+      if (!res.ok) {
+        if (!sawRecords && onError) {
+          onError(new Error(`Markets request was refused (${res.status}).`));
         }
-        console.warn('[Firestore Markets Listener Notice]:', err.message);
-        if (onError) onError(err);
+        return;
       }
-    );
-  } catch (err: any) {
-    if (!isTransientStreamError(err)) {
-      console.warn('[Firestore Markets Subscribe Error]:', err);
+      const json = await res.json().catch(() => ({}));
+      const list = Array.isArray(json?.data) ? json.data : Array.isArray(json?.markets) ? json.markets : [];
+      deliver(list.map((item: any) => normalizeStudioMarket(String(item?.id || ''), item)));
+    } catch (err: any) {
+      if (active && !sawRecords && onError) onError(err);
     }
-    return () => {};
-  }
+  };
+
+  const attachSnapshot = () => {
+    if (unsubSnap) {
+      unsubSnap();
+      unsubSnap = null;
+    }
+    if (!auth?.currentUser) return;
+    try {
+      unsubSnap = onSnapshot(
+        collection(db, 'markets'),
+        (snapshot) => {
+          const items: StudioMarket[] = [];
+          snapshot.forEach((docSnap) => {
+            items.push(normalizeStudioMarket(docSnap.id, docSnap.data()));
+          });
+          deliver(items);
+        },
+        (err) => {
+          if (isTransientStreamError(err)) {
+            console.debug('[Firestore] Transient stream reconnect for markets.');
+            return;
+          }
+          console.warn('[Firestore Markets Listener Notice]:', err.message);
+          if (!sawRecords && onError) onError(err);
+          loadFromServer();
+        }
+      );
+    } catch (err: any) {
+      if (!isTransientStreamError(err) && onError) onError(err);
+    }
+  };
+
+  loadFromServer();
+  const unsubAuth = onAuthStateChanged(auth, () => {
+    attachSnapshot();
+  });
+
+  return () => {
+    active = false;
+    if (unsubSnap) unsubSnap();
+    unsubAuth();
+  };
 }
 
 /**
