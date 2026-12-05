@@ -2022,7 +2022,7 @@ export default function Boutique() {
                               onClick={(e) => e.stopPropagation()}
                               className="px-6 py-3.5 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.2em] cursor-not-allowed min-h-[44px]"
                             >
-                              {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out' : 'Sold Out'}
+                              {isBagOnHold(bag) ? 'On hold' : bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out' : 'Sold Out'}
                             </button>
                           ) : (
                             <button
