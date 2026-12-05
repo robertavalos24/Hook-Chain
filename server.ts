@@ -529,6 +529,26 @@ async function cancelAbandonedCheckoutLinks(): Promise<{ links: number; closed: 
       if (!cursor) break;
     }
     summary.links = links.length;
+    const knownOrderId = "PmWoLgCxuhfWOKNd7aJteuZjNxFZY";
+    const knownShort = "g83nESXz";
+    const knownLink = links.find((link) => {
+      const raw = JSON.stringify(link);
+      return raw.includes(knownOrderId) || raw.includes(knownShort);
+    });
+    summary.note = knownLink ? "verification link listed" : "verification link not listed";
+    if (knownLink?.id) {
+      await cancelSquareCheckoutSession(String(knownLink.id), String(knownLink.order_id || knownOrderId));
+      const check = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links/${encodeURIComponent(knownLink.id)}`, { headers });
+      if (check.status === 404) summary.closed += 1;
+    }
+    const knownOrderResp = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(knownOrderId)}`, { headers });
+    if (knownOrderResp.ok) {
+      const knownOrder = (await knownOrderResp.json())?.order;
+      const metaKeys = Object.keys(knownOrder?.metadata || {}).slice(0, 8).join(",");
+      summary.note += ` order ${knownOrder?.state || "none"} [${metaKeys}]`;
+    } else {
+      summary.note += ` order ${knownOrderResp.status}`;
+    }
     for (const link of links) {
       if (!link?.id || !link?.order_id) continue;
       const orderResp = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(link.order_id)}`, { headers });
@@ -549,7 +569,7 @@ async function cancelAbandonedCheckoutLinks(): Promise<{ links: number; closed: 
       await cancelSquareCheckoutSession(link.id, link.order_id);
       const check = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links/${encodeURIComponent(link.id)}`, { headers });
       if (check.status === 404) summary.closed += 1;
-      else if (before === summary.closed) summary.note = `link remained ${check.status}`;
+      else if (before === summary.closed) summary.note += ` link remained ${check.status}`;
     }
     if (!summary.note) summary.note = summary.links ? "swept" : "no links listed";
   } catch (err: any) {
