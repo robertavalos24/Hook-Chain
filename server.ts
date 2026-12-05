@@ -14,10 +14,21 @@ import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
 import rateLimit from "express-rate-limit";
-import { initializeApp as initAdminApp, getApps as getAdminApps, applicationDefault } from "firebase-admin/app";
 import { getFirestore as getAdminFirestore, FieldValue } from "firebase-admin/firestore";
-import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getStorage as getAdminStorage } from "firebase-admin/storage";
+import {
+  describeCustomTokenError,
+  getAdminApp,
+  mintStudioAdminCustomToken,
+  NAMED_FIRESTORE_DATABASE_ID,
+  readFirebaseAppletConfig
+} from "./server/studioAdminAuth";
+import {
+  assignUniquePublicSlugs,
+  normalizePublicImageList,
+  normalizePublicImageUrl,
+  stripBagNameArticle
+} from "./src/lib/publicMedia";
 import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
 import { getAuth as getPublicClientAuth, signInAnonymously as signInPublicClientAnonymously } from "firebase/auth";
 import { isItemPublished, normalizePublishFields, filterPublishedPricing } from "./src/lib/publishedFilter";
@@ -202,19 +213,11 @@ function isFirestoreFieldValueSentinel(val: any): boolean {
 function getFirestoreInstance(): FirebaseFirestore.Firestore | null {
   if (!firestoreDbInstance) {
     try {
-      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
-      if (fs.existsSync(cfgPath)) {
-        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-        const adminApp = getAdminApps().length
-          ? getAdminApps()[0]
-          : initAdminApp({
-              credential: applicationDefault(),
-              projectId: cfg.projectId,
-              storageBucket: cfg.storageBucket,
-            });
-        firestoreDbInstance = getAdminFirestore(adminApp, cfg.firestoreDatabaseId);
-        console.log("[Firebase Admin Firestore] Initialized with DB:", cfg.firestoreDatabaseId);
-      }
+      const cfg = readFirebaseAppletConfig();
+      const databaseId = cfg.firestoreDatabaseId || NAMED_FIRESTORE_DATABASE_ID;
+      const adminApp = getAdminApp();
+      firestoreDbInstance = getAdminFirestore(adminApp, databaseId);
+      console.log("[Firebase Admin Firestore] Initialized with DB:", databaseId);
     } catch (err: any) {
       console.warn("[Firebase Admin Firestore] Init notice:", err.message);
     }
@@ -1247,19 +1250,15 @@ app.post("/api/admin/login", async (req, res) => {
     }
   }
 
-  // Generate Firebase custom token with admin claim for client Firestore authentication
+  // Mint a Firebase custom token only after the PIN has already been accepted.
+  // The token is returned to this response and never stored. A failed mint does
+  // not undo the PIN session; the desk can still use the server API.
   let customToken: string | null = null;
   try {
-    const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-      const adminApp = getAdminApps().length ? getAdminApps()[0] : initAdminApp({ projectId: cfg.projectId });
-      const adminAuth = getAdminAuth(adminApp);
-      customToken = await adminAuth.createCustomToken("studio-admin-robert", { admin: true });
-      console.log("[Admin Login] Custom token created successfully with admin claim.");
-    }
+    customToken = await mintStudioAdminCustomToken();
+    console.log("[Admin Login] Custom token created with admin claim.");
   } catch (tokenErr: any) {
-    console.warn("[Admin Login] Custom token creation notice:", tokenErr.message);
+    console.warn("[Admin Login] Custom token was not minted:", describeCustomTokenError(tokenErr));
   }
 
   // Set HttpOnly cookie
@@ -1298,15 +1297,9 @@ app.post("/api/admin/logout", async (req, res) => {
 app.get("/api/admin/verify-session", requireAdminAuth, async (req, res) => {
   let customToken: string | null = null;
   try {
-    const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-      const adminApp = getAdminApps().length ? getAdminApps()[0] : initAdminApp({ projectId: cfg.projectId });
-      const adminAuth = getAdminAuth(adminApp);
-      customToken = await adminAuth.createCustomToken("studio-admin-robert", { admin: true });
-    }
+    customToken = await mintStudioAdminCustomToken();
   } catch (tokenErr: any) {
-    console.warn("[Verify Session] Custom token notice:", tokenErr.message);
+    console.warn("[Verify Session] Custom token was not minted:", describeCustomTokenError(tokenErr));
   }
   res.json({ success: true, valid: true, customToken });
 });
@@ -1452,21 +1445,24 @@ app.get("/api/public/catalog", async (req, res) => {
       const rawStock = Number(b.stock ?? b.Current_Stock ?? b.quantity ?? 0);
       const rawPrice = extractBagPrice(b);
 
-      const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
-        ? b.photos
-        : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
-        ? b.galleryImages
-        : [];
+      const rawPhotos = normalizePublicImageList(
+        Array.isArray(b.photos) && b.photos.length > 0
+          ? b.photos
+          : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
+          ? b.galleryImages
+          : []
+      );
 
-      const resolvedPhoto =
+      const resolvedPhoto = normalizePublicImageUrl(
         b.photoUrl ||
         b.imageUrl ||
         (rawPhotos.length > 0 ? rawPhotos[0] : "") ||
         b.photo ||
         b.image ||
-        "";
+        ""
+      );
 
-      const cleanName = String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, "");
+      const cleanName = stripBagNameArticle(String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, ""));
       const buyable = isBagBuyable(b, donatedBagKeys);
       const isPhased = Boolean(
         b.phasedOut === true ||
@@ -1481,7 +1477,7 @@ app.get("/api/public/catalog", async (req, res) => {
         price: rawPrice,
         retailPrice: rawPrice,
         photos: rawPhotos.length > 0 ? rawPhotos : (resolvedPhoto ? [resolvedPhoto] : []),
-        photoUrl: b.photoUrl || resolvedPhoto || "",
+        photoUrl: normalizePublicImageUrl(b.photoUrl) || resolvedPhoto || "",
         imageUrl: resolvedPhoto,
         color: String(b.colorway || b.color || ""),
         style: String(b.style || b.baseModel || b.model || b.category || "Atelier Silhouette").replace(/^The\s+/i, ""),
@@ -1497,17 +1493,19 @@ app.get("/api/public/catalog", async (req, res) => {
         isProductionReady: b.isProductionReady !== false,
         isHidden: Boolean(b.isHidden),
         isDraft: Boolean(b.isDraft),
-        description: String(b.notes || b.description || ""),
+        description: stripBagNameArticle(String(b.notes || b.description || "")),
         dimensions: String(b.dimensions || b.specs || ""),
         specs: String(b.specs || b.dimensions || "")
       };
     };
 
-    const allReadyMadeBags = rawMaterials
-      .filter(isReadyMadeItemRecord)
-      .filter(isItemPublished)
-      .filter(b => !isBagDonated(b, donatedBagKeys))
-      .map(mapPublicBagRecord);
+    const allReadyMadeBags = assignUniquePublicSlugs(
+      rawMaterials
+        .filter(isReadyMadeItemRecord)
+        .filter(isItemPublished)
+        .filter(b => !isBagDonated(b, donatedBagKeys))
+        .map(mapPublicBagRecord)
+    );
 
     // Filter to ready-made item records:
     // - Only published items (isItemPublished)
@@ -1543,7 +1541,9 @@ app.get("/api/public/catalog", async (req, res) => {
         const firstVarPhoto = (r.variationPhotos && typeof r.variationPhotos === "object")
           ? (Object.values(r.variationPhotos).find((p: any) => typeof p === "string" && p.trim().length > 0) as string || "")
           : "";
-        const photoUrl = r.imageUrl || r.photoUrl || r.coverImageOverride || firstVarPhoto || r.photo || r.image || "";
+        const photoUrl = normalizePublicImageUrl(
+          r.imageUrl || r.photoUrl || r.coverImageOverride || firstVarPhoto || r.photo || r.image || ""
+        );
 
         // Determine price from admin pricing configuration or recipe
         let resolvedStartingPrice = Number(r.startingPrice || r.retailPrice) || 0;
@@ -1586,7 +1586,7 @@ app.get("/api/public/catalog", async (req, res) => {
           startingPrice: resolvedStartingPrice,
           dimensions: String(r.dimensions || ""),
           specs: String(r.dimensions || "Handcrafted • Tension-calibrated cord weave"),
-          description: String(r.description || "Sculpted by hand from premium T-shirt yarn in our Dallas atelier."),
+          description: stripBagNameArticle(String(r.description || "Sculpted by hand from premium T-shirt yarn in our Dallas atelier.")),
           photo: String(photoUrl),
           image: String(photoUrl),
           imageUrl: String(photoUrl),
@@ -2484,7 +2484,7 @@ async function getLiveLaborRate(): Promise<number | null> {
   return null;
 }
 
-app.get("/api/config/general", async (req, res) => {
+app.get("/api/config/general", requireAdminAuth, async (req, res) => {
   try {
     const depositPercent = await getLiveDepositPercent();
     const laborRate = await getLiveLaborRate();
@@ -2651,7 +2651,7 @@ app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
   }
 });
 
-app.get("/api/materials", async (req, res) => {
+app.get("/api/materials", requireAdminAuth, async (req, res) => {
   try {
     const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
     const cloudMaterials = await readPublicCollectionDocs("materials");
@@ -2696,7 +2696,7 @@ app.get("/api/materials", async (req, res) => {
   }
 });
 
-app.get("/api/bags", async (req, res) => {
+app.get("/api/bags", requireAdminAuth, async (req, res) => {
   try {
     const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
     const cloudMaterials = await readPublicCollectionDocs("materials");
@@ -5601,7 +5601,7 @@ async function loadStudioPriceBuilderConfig() {
   return normalized;
 }
 
-app.get("/api/config/price-builder", async (req, res) => {
+app.get("/api/config/price-builder", requireAdminAuth, async (req, res) => {
   try {
     const config = await loadStudioPriceBuilderConfig();
     const depositPercent = await getLiveDepositPercent();
@@ -7610,7 +7610,13 @@ app.get("/api/variations", async (req, res) => {
     const snapshot = await db.collection("commissionVariations").get();
     const variations: any[] = [];
     snapshot.forEach((docSnap: any) => {
-      variations.push({ id: docSnap.id, ...docSnap.data() });
+      const data = docSnap.data() || {};
+      const imageUrl = normalizePublicImageUrl(data.imageUrl);
+      variations.push({
+        id: docSnap.id,
+        ...data,
+        imageUrl: imageUrl || null
+      });
     });
     res.json({ success: true, data: variations });
   } catch (err) {
@@ -8111,7 +8117,7 @@ app.post("/api/waitlists", async (req, res) => {
 // ==========================================
 // Product Recipes (Firestore & Persistent DB)
 // ==========================================
-app.get("/api/recipes", async (req, res) => {
+app.get("/api/recipes", requireAdminAuth, async (req, res) => {
   try {
     const { productionOnly } = req.query;
     const cloudRecipes = await readPublicCollectionDocs("recipes");
@@ -10833,28 +10839,37 @@ app.post(
       });
     }
 
-    return rawMaterials
+    return assignUniquePublicSlugs(
+      rawMaterials
       .filter(isReadyMadeItemRecord)
       .filter(isItemPublished)
       .filter((b) => !isBagDonated(b, donatedBagKeys))
       .map((b) => {
-        const cleanName = String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, "");
+        const cleanName = stripBagNameArticle(String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, ""));
         const slug = String(b.slug || slugifyPublicBag(cleanName));
         const stock = Number(b.stock ?? b.Current_Stock ?? b.quantity ?? 0);
         const price = extractBagPrice(b);
         const buyable = isBagBuyable(b, donatedBagKeys);
-        const rawPhotos = Array.isArray(b.photos) && b.photos.length > 0
-          ? b.photos
-          : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
-          ? b.galleryImages
-          : [];
-        const imageUrl =
+        const phased = Boolean(
+          b.phasedOut === true ||
+          b.isPhasedOut === true ||
+          String(b.status || "").toLowerCase().includes("phased")
+        );
+        const rawPhotos = normalizePublicImageList(
+          Array.isArray(b.photos) && b.photos.length > 0
+            ? b.photos
+            : Array.isArray(b.galleryImages) && b.galleryImages.length > 0
+            ? b.galleryImages
+            : []
+        );
+        const imageUrl = normalizePublicImageUrl(
           b.photoUrl ||
           b.imageUrl ||
           (rawPhotos.length > 0 ? rawPhotos[0] : "") ||
           b.photo ||
           b.image ||
-          "https://hookandchain.co/icon-512.png";
+          "https://hookandchain.co/icon-512.png"
+        ) || "https://hookandchain.co/icon-512.png";
         return {
           id: String(b.id || ""),
           name: cleanName,
@@ -10863,12 +10878,15 @@ app.post(
           price,
           stock,
           isBuyable: buyable,
+          phasedOut: phased,
+          status: b.status || (phased ? "Phased Out" : ""),
           imageUrl: String(imageUrl),
-          description: String(b.notes || b.description || `${cleanName} — Handcrafted 1-of-1 slow-fashion crochet bag from Hook & Chain in Dallas, TX 75219.`),
+          description: stripBagNameArticle(String(b.notes || b.description || `${cleanName} — Handcrafted 1-of-1 slow-fashion crochet bag from Hook & Chain in Dallas, TX 75219.`)),
           dimensions: String(b.dimensions || b.specs || ""),
           material: String(b.material || b.fiber || b.yarnName || b.yarn || b.colorway || "")
         };
-      });
+      })
+    );
   };
 
   let routedBagsCache: { at: number; bags: any[] } | null = null;
@@ -11080,14 +11098,17 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
   };
 
   const injectBoutiqueProductSeoHtml = (rawHtml: string, bag: any, bagReviews: any[] = []): string => {
-    const pageTitle = `${bag.name} — $${Number(bag.price || 0).toFixed(2)} | Hook & Chain Boutique • Dallas, TX`;
-    const desc =
+    const bagName = stripBagNameArticle(bag.name);
+    const pageTitle = `${bagName} — $${Number(bag.price || 0).toFixed(2)} | Hook & Chain Boutique • Dallas, TX`;
+    const desc = stripBagNameArticle(
       bag.description ||
-      `${bag.name} ($${Number(bag.price || 0).toFixed(2)}) — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup.`;
+      `${bagName} ($${Number(bag.price || 0).toFixed(2)}) — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup.`
+    );
     const canonicalUrl = `https://hookandchain.co/boutique/${bag.slug}`;
-    const imgUrl = bag.imageUrl?.startsWith("http")
-      ? bag.imageUrl
-      : `https://hookandchain.co${bag.imageUrl?.startsWith("/") ? "" : "/"}${bag.imageUrl || "icon-512.png"}`;
+    const normalizedImage = normalizePublicImageUrl(bag.imageUrl) || "https://hookandchain.co/icon-512.png";
+    const imgUrl = normalizedImage.startsWith("http")
+      ? normalizedImage
+      : `https://hookandchain.co${normalizedImage.startsWith("/") ? "" : "/"}${normalizedImage}`;
 
     const validReviews = Array.isArray(bagReviews) ? bagReviews.filter((r) => r && r.approved === true) : [];
     const avgRating =
@@ -11101,7 +11122,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     const productSchemaObj: Record<string, any> = {
       "@context": "https://schema.org",
       "@type": "Product",
-      name: bag.name,
+      name: bagName,
       description: desc,
       image: [imgUrl],
       sku: `HC-${bag.id || bag.slug}`,
@@ -11191,16 +11212,17 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     if (bag) {
       const price = Number(bag.price || 0);
       const priceLabel = price > 0 ? `$${price.toFixed(2)}` : "";
-      const title = `${bag.name}${priceLabel ? ` — ${priceLabel}` : ""} | Hook & Chain • Dallas 75219`;
-      const detail = String(bag.description || "").replace(/\s+/g, " ").trim();
+      const bagName = stripBagNameArticle(bag.name);
+      const title = `${bagName}${priceLabel ? ` — ${priceLabel}` : ""} | Hook & Chain • Dallas 75219`;
+      const detail = stripBagNameArticle(String(bag.description || "")).replace(/\s+/g, " ").trim();
       const description = detail
-        ? `${bag.name}${priceLabel ? ` (${priceLabel})` : ""} — ${detail.slice(0, 160)} ${bag.isBuyable ? "In stock." : "Sold."} Free shipping or Dallas studio pickup.`
-        : `${bag.name}${priceLabel ? ` (${priceLabel})` : ""} — one-of-a-kind crochet bag by Hook & Chain in Dallas, TX 75219. ${bag.isBuyable ? "In stock." : "Sold."} Free shipping or Dallas studio pickup.`;
+        ? `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — ${detail.slice(0, 160)} ${bag.isBuyable ? "In stock." : "Sold."} Free shipping or Dallas studio pickup.`
+        : `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — one-of-a-kind crochet bag by Hook & Chain in Dallas, TX 75219. ${bag.isBuyable ? "In stock." : "Sold."} Free shipping or Dallas studio pickup.`;
       return {
         title,
         description,
         canonical: `${origin}/boutique/${bag.slug}`,
-        image: bag.imageUrl || "",
+        image: normalizePublicImageUrl(bag.imageUrl) || "",
         status: 200
       };
     }

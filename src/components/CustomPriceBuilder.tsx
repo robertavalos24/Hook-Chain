@@ -29,7 +29,7 @@ import {
   formatQuoteShareText,
 } from '../lib/priceBuilder';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
-import { db } from '../lib/firebase';
+import { auth, db, onAuthStateChanged } from '../lib/firebase';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 
 interface CustomPriceBuilderProps {
@@ -124,6 +124,14 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         if (!isMounted) return;
         if (res?.data) {
           const normalized = normalizePriceBuilderConfig(res.data, recipes);
+          const apiRate = Number(res.laborRate);
+          if (
+            (normalized.hourlyRate === null || normalized.hourlyRate === undefined) &&
+            Number.isFinite(apiRate) &&
+            apiRate >= 0
+          ) {
+            normalized.hourlyRate = apiRate;
+          }
           setConfig(normalized);
           setIncludeLaborInPrice(normalized.includeLaborInPrice !== false);
         }
@@ -131,23 +139,67 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           setLiveDepositPercent(Number(res.depositPercent));
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn('Price builder settings could not be loaded from the server:', err);
+      });
 
     let unsubConfig: (() => void) | undefined;
-    if (db) {
+    let unsubGeneral: (() => void) | undefined;
+
+    const applyLaborRate = (rate: unknown) => {
+      const numeric = Number(rate);
+      if (!isMounted || !Number.isFinite(numeric) || numeric < 0) return;
+      setConfig((prev) => {
+        if (prev.hourlyRate !== null && prev.hourlyRate !== undefined) return prev;
+        return { ...prev, hourlyRate: numeric };
+      });
+    };
+
+    const attachSettingsListeners = () => {
+      if (!db) return;
+      if (unsubConfig) unsubConfig();
+      if (unsubGeneral) unsubGeneral();
       try {
-        unsubConfig = onSnapshot(doc(db, 'settings', 'priceBuilder'), (snap) => {
-          if (snap.exists() && isMounted) {
-            const normalized = normalizePriceBuilderConfig(snap.data(), recipes);
-            setConfig(normalized);
+        unsubConfig = onSnapshot(
+          doc(db, 'settings', 'priceBuilder'),
+          (snap) => {
+            if (!snap.exists() || !isMounted) return;
+            try {
+              const normalized = normalizePriceBuilderConfig(snap.data(), recipes);
+              setConfig(normalized);
+              setIncludeLaborInPrice(normalized.includeLaborInPrice !== false);
+            } catch (err) {
+              console.warn('Price builder settings record could not be read:', err);
+            }
+          },
+          (err) => {
+            console.warn('Price builder settings are waiting for the studio sign-in:', err?.message || err);
           }
-        });
-      } catch (_) {}
-    }
+        );
+        unsubGeneral = onSnapshot(
+          doc(db, 'settings', 'general'),
+          (snap) => {
+            if (snap.exists()) applyLaborRate(snap.data()?.laborRate);
+          },
+          (err) => {
+            console.warn('Labor rate settings are waiting for the studio sign-in:', err?.message || err);
+          }
+        );
+      } catch (err) {
+        console.warn('Price builder listener was not attached:', err);
+      }
+    };
+
+    attachSettingsListeners();
+    const unsubAuth = onAuthStateChanged(auth, () => {
+      attachSettingsListeners();
+    });
 
     return () => {
       isMounted = false;
+      unsubAuth();
       if (unsubConfig) unsubConfig();
+      if (unsubGeneral) unsubGeneral();
     };
   }, [recipes]);
 
@@ -1393,24 +1445,44 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
   useEffect(() => {
     fetchQuotes();
     let unsub: (() => void) | undefined;
-    if (db) {
+
+    const attachQuotes = () => {
+      if (!db || !auth?.currentUser) return;
+      if (unsub) unsub();
       try {
-        unsub = onSnapshot(collection(db, 'quotes'), (snap) => {
-          const list: StudioQuote[] = [];
-          snap.forEach((d) => {
-            list.push({ ...(d.data() as StudioQuote), id: d.id });
-          });
-          list.sort(
-            (a, b) =>
-              new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-          );
-          if (list.length > 0) {
-            setQuotes(list);
+        unsub = onSnapshot(
+          collection(db, 'quotes'),
+          (snap) => {
+            try {
+              const list: StudioQuote[] = [];
+              snap.forEach((d) => {
+                const data = d.data() || {};
+                list.push({ ...data, id: d.id } as StudioQuote);
+              });
+              list.sort(
+                (a, b) =>
+                  new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+              );
+              if (list.length > 0) {
+                setQuotes(list);
+              }
+            } catch (err) {
+              console.warn('Quotes list could not be read:', err);
+            }
+          },
+          (err) => {
+            console.warn('Quotes are waiting for the studio sign-in:', err?.message || err);
           }
-        });
-      } catch (_) {}
-    }
+        );
+      } catch (err) {
+        console.warn('Quotes listener was not attached:', err);
+      }
+    };
+
+    attachQuotes();
+    const unsubAuth = onAuthStateChanged(auth, () => attachQuotes());
     return () => {
+      unsubAuth();
       if (unsub) unsub();
     };
   }, []);
@@ -1428,6 +1500,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 
   const filteredQuotes = useMemo(() => {
     return quotes.filter((q) => {
+      if (!q || typeof q !== 'object') return false;
       const normalizedStatus = q.status === 'expired' ? 'declined' : q.status;
       if (statusFilter !== 'all' && normalizedStatus !== statusFilter && q.status !== statusFilter) {
         return false;

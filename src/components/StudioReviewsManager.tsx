@@ -13,7 +13,8 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
-import { getBagSlug } from '../pages/Boutique';
+import { getBagSlug, slugifyBagName } from '../pages/Boutique';
+import { normalizeStudioReview, normalizeStudioReviewList } from '../lib/studioReviews';
 import { optimizeCloudinaryUrl, validateDirectImageUrl } from '../utils/cloudinary';
 
 export interface StudioReviewItem {
@@ -45,7 +46,9 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
   onReviewsChange,
   showToast,
 }) => {
-  const [reviews, setReviews] = useState<StudioReviewItem[]>(initialReviews);
+  const [reviews, setReviews] = useState<StudioReviewItem[]>(() =>
+    normalizeStudioReviewList(initialReviews)
+  );
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [bagFilter, setBagFilter] = useState<string>('all');
@@ -70,10 +73,11 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
   useEffect(() => {
-    if (Array.isArray(initialReviews) && initialReviews.length > 0 && reviews.length === 0) {
-      setReviews(initialReviews);
+    const incoming = normalizeStudioReviewList(initialReviews);
+    if (incoming.length > 0 && reviews.length === 0) {
+      setReviews(incoming);
     }
-  }, [initialReviews]);
+  }, [initialReviews, reviews.length]);
 
   const fetchReviews = useCallback(async () => {
     setIsLoading(true);
@@ -82,9 +86,10 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
         headers: getAdminAuthHeaders(),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(data.reviews)) {
-        setReviews(data.reviews);
-        if (onReviewsChange) onReviewsChange(data.reviews);
+      const incoming = normalizeStudioReviewList(data.reviews);
+      if (res.ok) {
+        setReviews(incoming);
+        if (onReviewsChange) onReviewsChange(incoming);
       }
     } catch (err) {
       console.warn('Failed to fetch studio reviews:', err);
@@ -104,7 +109,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     (readyMadeBags || []).forEach((b) => {
       if (!b || !b.name) return;
       const cleanName = String(b.name).replace(/^The\s+/i, '').trim();
-      const slug = b.slug ? String(b.slug).trim() : getBagSlug(cleanName);
+      const slug = b.slug ? String(b.slug).trim() : getBagSlug(b);
       const id = String(b.id || slug);
       const key = `rm:${id}`;
       map.set(key, {
@@ -119,7 +124,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     (recipes || []).forEach((r) => {
       if (!r || !r.name) return;
       const cleanName = String(r.name).replace(/^The\s+/i, '').trim();
-      const slug = getBagSlug(cleanName);
+      const slug = getBagSlug(r);
       const id = String(r.id || slug);
       // Avoid duplicating if a ready-made bag with the exact same slug is already listed
       const existingBySlug = Array.from(map.values()).find((item) => item.bagSlug === slug);
@@ -138,7 +143,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     // Ensure foundational silhouettes are always selectable
     const defaults = ['Sam Clutch', 'Chelsea', 'Ella B'];
     defaults.forEach((dName) => {
-      const slug = getBagSlug(dName);
+      const slug = slugifyBagName(dName);
       const existingBySlug = Array.from(map.values()).find((item) => item.bagSlug === slug);
       if (!existingBySlug) {
         const key = `def:${slug}`;
@@ -182,7 +187,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     setSelectedBagKey(matched ? matched.key : 'custom');
     setBagIdInput(rev.bagId || '');
     setBagNameInput(rev.bagName || '');
-    setBagSlugInput(rev.bagSlug || getBagSlug(rev.bagName || ''));
+    setBagSlugInput(rev.bagSlug || slugifyBagName(rev.bagName || ''));
     setCustomerFirstName(rev.customerFirstName || '');
     setRating(Number(rev.rating) || 5);
     setText(rev.text || '');
@@ -212,7 +217,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     const cleanFirstName = customerFirstName.trim();
     const cleanText = text.trim();
     const cleanBagName = bagNameInput.trim();
-    const cleanSlug = (bagSlugInput.trim() || getBagSlug(cleanBagName)).toLowerCase();
+    const cleanSlug = (bagSlugInput.trim() || slugifyBagName(cleanBagName)).toLowerCase();
     const cleanBagId = bagIdInput.trim() || cleanSlug;
     const cleanPhoto = photoUrl.trim();
 
@@ -306,7 +311,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
   };
 
   const filteredReviews = useMemo(() => {
-    return reviews.filter((r) => {
+    return normalizeStudioReviewList(reviews).filter((r) => {
       if (bagFilter !== 'all' && r.bagSlug !== bagFilter && r.bagId !== bagFilter) {
         return false;
       }
@@ -321,7 +326,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
 
   const uniqueBagFilters = useMemo(() => {
     const map = new Map<string, string>();
-    reviews.forEach((r) => {
+    normalizeStudioReviewList(reviews).forEach((r) => {
       if (r.bagSlug && r.bagName) {
         map.set(r.bagSlug, r.bagName);
       }
@@ -412,7 +417,8 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
         ) : (
           <div className="divide-y divide-stone-100">
             {filteredReviews.map((rev) => {
-              const slug = rev.bagSlug || getBagSlug(rev.bagName || '');
+              const slug = rev.bagSlug || slugifyBagName(rev.bagName || '');
+              const photo = typeof rev.photoUrl === 'string' ? rev.photoUrl : '';
               return (
                 <div
                   key={rev.id}
@@ -420,10 +426,10 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4 hover:bg-[#FAF8F5]/50 transition-colors"
                 >
                   <div className="flex items-start gap-4 min-w-0 flex-1">
-                    {rev.photoUrl && (
+                    {photo && (
                       <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#F5F2EC] border border-stone-200/80 shrink-0">
                         <img
-                          src={optimizeCloudinaryUrl(rev.photoUrl, 'f_auto,q_auto,w_200')}
+                          src={optimizeCloudinaryUrl(photo, 'f_auto,q_auto,w_200')}
                           alt={`Review by ${rev.customerFirstName}`}
                           width={64}
                           height={64}
@@ -567,7 +573,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                       value={bagNameInput}
                       onChange={(e) => {
                         setBagNameInput(e.target.value);
-                        setBagSlugInput(getBagSlug(e.target.value));
+                        setBagSlugInput(slugifyBagName(e.target.value));
                       }}
                       placeholder="e.g. Sam Clutch"
                       className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-[#1C1917]"

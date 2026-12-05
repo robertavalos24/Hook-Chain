@@ -1,3 +1,5 @@
+import { stripBagNameArticle } from "./publicMedia";
+
 export const HOME_TITLE = "Hook & Chain | One-of-a-Kind Crochet Bags • Dallas 75219";
 export const HOME_DESCRIPTION =
   "Hook & Chain is a Dallas studio (75219) selling one-of-a-kind, ready-to-ship crochet bags. Free shipping or Dallas studio pickup. Custom commissions are available separately.";
@@ -24,7 +26,7 @@ export function escapeHtml(value: string): string {
 }
 
 export function stripLeadingThe(name: string): string {
-  return String(name || "").replace(/^The\s+/i, "").trim();
+  return stripBagNameArticle(String(name || "").replace(/^The\s+/i, "").trim());
 }
 
 export function availabilityLabel(bag: Pick<SnapshotBag, "isBuyable" | "stock">): string {
@@ -44,14 +46,18 @@ export function renderStorefrontSnapshot(bags: SnapshotBag[], focus?: SnapshotBa
 
   const focusName = focus ? stripLeadingThe(focus.name) : "";
   const focusPrice = focus ? Number(focus.price || 0) : 0;
+  const focusDescription = focus ? stripBagNameArticle(focus.description || "") : "";
   const focusBlock = focus
-    ? `    <article>
-      <h1>${escapeHtml(focusName)}</h1>
+    ? `    <article style="display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start">
+      <div style="aspect-ratio:4/5;width:100%;min-height:280px;background:#F5F2EC;border-radius:16px"></div>
+      <div style="min-height:280px">
+      <h1 style="min-height:2.5rem;line-height:1.15">${escapeHtml(focusName)}</h1>
       <p>${focusPrice > 0 ? escapeHtml(`$${focusPrice.toFixed(2)}`) : "Price on request"} · ${availabilityLabel(focus)}</p>
-      ${focus.description ? `<p>${escapeHtml(focus.description)}</p>` : ""}
-      ${focus.dimensions ? `<p>Dimensions: ${escapeHtml(focus.dimensions)}</p>` : ""}
+      ${focusDescription ? `<p style="min-height:4.5rem">${escapeHtml(focusDescription)}</p>` : ""}
+      ${focus.dimensions ? `<p style="min-height:3rem">Dimensions: ${escapeHtml(focus.dimensions)}</p>` : `<p style="min-height:3rem">Dimensions: listed on the piece</p>`}
       ${focus.material ? `<p>Materials: ${escapeHtml(focus.material)}</p>` : ""}
       <p>Free shipping or Dallas studio pickup.</p>
+      </div>
     </article>`
     : `    <h1>Hook &amp; Chain</h1>
     <p>${escapeHtml(HOME_DESCRIPTION)}</p>`;
@@ -68,7 +74,7 @@ ${items}
       <h2>Studio policies</h2>
       <p>Free shipping or Dallas studio pickup.</p>
       <p>Ready-made bags are one-of-a-kind and ready to ship. Custom commissions are made to order in about 5 to 7 business days.</p>
-      <p>All sales are final. If a piece has a structural craftsmanship defect, email hookanchain@gmail.com within 48 hours of delivery with photos.</p>
+      <p>All sales are final. If a piece has a structural craftsmanship defect, <a href="/contact">contact the studio</a> within 48 hours of delivery with photos.</p>
       <p><a href="/policies">Refund, terms, shipping, and privacy</a> · <a href="/boutique">Shop ready-to-ship</a> · <a href="/commission">Custom commissions</a> · <a href="/about">Our story</a> · <a href="/contact">Contact</a></p>
     </section>
   </div>`;
