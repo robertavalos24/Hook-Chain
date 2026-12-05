@@ -48,6 +48,11 @@ import {
   isReadyMadeBag,
   StudioMarket
 } from "./lib/firebase";
+import {
+  isDonatedReadyMadePiece,
+  isPhasedOutReadyMadePiece,
+  readyMadePieceStock
+} from "./lib/readyMadeStock";
 
 // Custom Handcrafted Artisan Slow-Fashion Bag SVG Icon
 export const ArtisanBagIcon = ({ className = "w-5 h-5", size = 20 }: { className?: string; size?: number }) => (
@@ -125,29 +130,8 @@ export const mapFirestoreBagToItem = (b: any): BagItem => {
     parsedPrice = !isNaN(cleanNum) ? cleanNum : 0;
   }
 
-  // 4. Robust Stock Mapping (e.g., ensure Current_Stock maps to stock)
-  const rawStock = 
-    b.Current_Stock ??
-    b.current_stock ??
-    b.CurrentStock ??
-    b.currentStock ??
-    b.stock ??
-    b.Stock ??
-    b.quantity ??
-    b.Quantity ??
-    b.inventory ??
-    b.inventoryCount ??
-    b.inStock;
-
-  let parsedStock = 0;
-  if (typeof rawStock === 'number') {
-    parsedStock = Number.isFinite(rawStock) ? Math.max(0, Math.floor(rawStock)) : 0;
-  } else if (rawStock !== undefined && rawStock !== null && rawStock !== '') {
-    const cleanInt = parseInt(String(rawStock).replace(/[^0-9-]/g, ''), 10);
-    parsedStock = !isNaN(cleanInt) ? Math.max(0, cleanInt) : 0;
-  } else {
-    parsedStock = 1;
-  }
+  // Same count the desk uses: a positive `stock` wins over a zero Current_Stock placeholder.
+  const parsedStock = readyMadePieceStock(b);
 
   return {
     id: String(b.id || `bag_${Math.random().toString(36).substring(2, 9)}`),
@@ -280,11 +264,20 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
   );
 };
 
+function sellableRegisterBags(list: any[]): any[] {
+  return (list || []).filter((item) =>
+    isReadyMadeBag(item) &&
+    !isDonatedReadyMadePiece(item) &&
+    !isPhasedOutReadyMadePiece(item)
+  );
+}
+
 export const MarketsRegisterManager: React.FC<{
   onExit?: () => void;
   isModal?: boolean;
   catalogMaterials?: any[];
-}> = ({ onExit, isModal = false, catalogMaterials = [] }) => {
+  activeReadyMadeBags?: any[];
+}> = ({ onExit, isModal = false, catalogMaterials = [], activeReadyMadeBags = [] }) => {
   // POS Register Mode: Market Pop-up vs Studio In-Person Sales
   const [registerMode, setRegisterMode] = useState<"market" | "studio">("market");
 
@@ -374,34 +367,34 @@ export const MarketsRegisterManager: React.FC<{
   };
 
   const fetchInventory = useCallback(async () => {
-    let bagDocs: any[] = [];
-
-    // 1. Primary: Query live server bags endpoint backed by Firestore
-    try {
-      const res = await fetch("/api/bags");
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-          bagDocs = data.data;
-        }
-      }
-    } catch (err) {
-      console.warn("Primary live bags fetch error:", err);
+    // The desk's active list is the same in-stock count as the dashboard, in both register modes.
+    let bagDocs: any[] = sellableRegisterBags(activeReadyMadeBags);
+    if (bagDocs.length === 0) {
+      bagDocs = sellableRegisterBags(catalogMaterials);
     }
 
-    // 2. Secondary: If no bags returned from /api/bags, check /api/materials
+    if (bagDocs.length === 0) {
+      try {
+        const res = await fetch("/api/bags");
+        if (res.ok) {
+          const data = await res.json();
+          const sellable = sellableRegisterBags(Array.isArray(data?.data) ? data.data : []);
+          if (sellable.length > 0) {
+            bagDocs = sellable;
+          }
+        }
+      } catch (err) {
+        console.warn("Primary live bags fetch error:", err);
+      }
+    }
+
     if (bagDocs.length === 0) {
       try {
         const res = await fetch("/api/materials");
         if (res.ok) {
           const data = await res.json();
           const items = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
-          const matched = items.filter((m: any) => 
-            m.retailType === "ready-made" || 
-            m.retailType === "bag" || 
-            (m.category && /ready/i.test(m.category)) || 
-            (m.category && /bag/i.test(m.category))
-          );
+          const matched = sellableRegisterBags(items);
           if (matched.length > 0) {
             bagDocs = matched;
           }
@@ -411,24 +404,11 @@ export const MarketsRegisterManager: React.FC<{
       }
     }
 
-    // 3. Same ready-made list the dashboard already loaded, if the bags endpoint came back empty
-    if (bagDocs.length === 0 && Array.isArray(catalogMaterials) && catalogMaterials.length > 0) {
-      const fromDesk = catalogMaterials.filter((m: any) => isReadyMadeBag(m));
-      if (fromDesk.length > 0) {
-        bagDocs = fromDesk;
-      }
-    }
-
     // 4. Fallback: Local storage cache if offline
     if (bagDocs.length === 0) {
       try {
         const stored = JSON.parse(localStorage.getItem("hc_materials") || "[]");
-        const readyMade = stored.filter((m: any) => 
-          m.retailType === "ready-made" || 
-          m.retailType === "bag" || 
-          (m.category && /ready/i.test(m.category)) || 
-          (m.category && /bag/i.test(m.category))
-        );
+        const readyMade = sellableRegisterBags(stored);
         if (readyMade.length > 0) {
           bagDocs = readyMade;
         }
@@ -439,7 +419,7 @@ export const MarketsRegisterManager: React.FC<{
       const mapped = bagDocs.map(mapFirestoreBagToItem);
       setInventory(mapped);
     }
-  }, [catalogMaterials]);
+  }, [catalogMaterials, activeReadyMadeBags]);
 
   useEffect(() => {
     fetchInventory();

@@ -4627,6 +4627,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <MarketsRegisterManager
                 onExit={() => setActiveTab('dashboard')}
                 catalogMaterials={materials}
+                activeReadyMadeBags={activeReadyMadeBags}
               />
             </div>
           </div>

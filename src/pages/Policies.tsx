@@ -130,7 +130,7 @@ export default function Policies() {
           {/* Quick-Nav Links */}
           <div className="mt-8 flex flex-wrap gap-2.5">
             <a
-              href="#refund-deposit"
+              href="#refund"
               className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Refund &amp; Deposit Terms
@@ -157,7 +157,7 @@ export default function Policies() {
         </section>
 
         {/* POLICY SECTION 1: Refund & Deposit Policy */}
-        <article id="refund-deposit" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1917]/15 rounded-2xl shadow-2xs scroll-mt-24">
+        <article id="refund" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1917]/15 rounded-2xl shadow-2xs scroll-mt-24">
           <div className="flex items-center justify-between gap-4 border-b border-[#1C1917]/15 pb-5 mb-6">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#1C1917]/5 flex items-center justify-center text-[#1C1917]">

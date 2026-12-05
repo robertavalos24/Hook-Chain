@@ -29,6 +29,8 @@ import {
   normalizePublicImageUrl,
   stripBagNameArticle
 } from "./src/lib/publicMedia";
+import { htmlStatusForPath, isAdminWorkspacePath } from "./src/lib/publicRoutes";
+import { readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
 import { getAuth as getPublicClientAuth, signInAnonymously as signInPublicClientAnonymously } from "firebase/auth";
 import { isItemPublished, normalizePublishFields, filterPublishedPricing } from "./src/lib/publishedFilter";
@@ -1875,7 +1877,12 @@ app.get("/api/reviews", requireAdminAuth, async (req, res) => {
         console.warn("[Admin Reviews GET Notice]:", e.message);
       }
     }
-    const list = Array.from(merged.values()).sort(
+    const list = Array.from(merged.values()).map((review: any) => ({
+      ...review,
+      id: String(review?.id || ""),
+      createdAt: review?.createdAt?.toDate ? review.createdAt.toDate().toISOString() : review?.createdAt,
+      updatedAt: review?.updatedAt?.toDate ? review.updatedAt.toDate().toISOString() : review?.updatedAt
+    })).sort(
       (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
     );
     return res.json({ success: true, data: list, reviews: list });
@@ -2714,7 +2721,7 @@ app.get("/api/bags", requireAdminAuth, async (req, res) => {
       .filter(b => isAuth || isItemPublished(b));
 
     const bags = filteredReadyMade.map(b => {
-      const stock = Number(b.stock ?? b.Current_Stock ?? 0);
+      const stock = readyMadePieceStock(b);
       const buyable = isBagBuyable(b);
       const isPhasedOut = !buyable;
 
@@ -10770,6 +10777,7 @@ app.post(
   app.get("/policies.html", (req, res) => res.redirect(301, "/policies"));
   app.get("/legal", (req, res) => res.redirect(301, "/policies"));
   app.get("/terms", (req, res) => res.redirect("/policies#terms"));
+  app.get("/refund", (req, res) => res.redirect(301, "/policies#refund"));
   app.get(["/privacy", "/privacy-policy"], (req, res) => res.redirect("/policies#privacy"));
   app.get("/refund-policy", (req, res) => res.redirect("/policies#refund"));
   app.get("/fee-notice", (req, res) => res.redirect("/policies#fees"));
@@ -11271,12 +11279,21 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
         canonical: `${origin}/archive`
       }
     };
+    if (isAdminWorkspacePath(requestPath)) {
+      return {
+        title: "Studio Desk | Hook & Chain",
+        description: "Private studio workspace.",
+        canonical: `${origin}${requestPath}`,
+        image: "",
+        status: 200
+      };
+    }
     const page = pages[requestPath] || {
       title: "Page not found | Hook & Chain • Dallas 75219",
       description: HOME_DESCRIPTION,
       canonical: `${origin}/`
     };
-    return { ...page, image: "", status: pages[requestPath] ? 200 : 404 };
+    return { ...page, image: "", status: htmlStatusForPath(requestPath) };
   };
 
   const renderIndexedHtml = async (template: string, requestPath: string) => {
@@ -11311,7 +11328,13 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       canonical: copy.canonical,
       image: copy.image || undefined
     });
-    const status = matchedBag ? 200 : normalizedPath.startsWith("/boutique/") ? 404 : copy.status;
+    if (isAdminWorkspacePath(normalizedPath)) {
+      html = html.replace(
+        /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+        '<meta name="robots" content="noindex, nofollow, noarchive" />'
+      );
+    }
+    const status = htmlStatusForPath(normalizedPath, Boolean(matchedBag));
     return { html, status };
   };
 
