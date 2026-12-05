@@ -1,5 +1,5 @@
-export const STUDIO_INSTAGRAM_URL = "https://www.instagram.com/hookandchain";
-export const STUDIO_INSTAGRAM_HANDLE = "@hookandchain";
+export const STUDIO_INSTAGRAM_URL = "https://www.instagram.com/hook_an_chain";
+export const STUDIO_INSTAGRAM_HANDLE = "@hook_an_chain";
 export const STUDIO_TIKTOK_URL = "https://www.tiktok.com/@hookandchain2";
 export const STUDIO_TIKTOK_HANDLE = "@hookandchain2";
 export const STUDIO_ETSY_URL = "https://www.etsy.com/shop/HookandChainStudio";
