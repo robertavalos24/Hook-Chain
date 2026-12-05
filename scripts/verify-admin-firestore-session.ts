@@ -181,8 +181,7 @@ async function assertLoginDoesNotLeakToken() {
         ...process.env,
         NODE_ENV: "production",
         PORT: String(port),
-        ADMIN_PIN: pin,
-        APPLET_ID: ""
+        ADMIN_PIN: pin
       },
       stdio: ["ignore", "pipe", "pipe"]
     }

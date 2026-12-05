@@ -21,6 +21,7 @@ import { ReadyMadeBag } from '../lib/firebase';
 import { initializeSquarePayments } from '../utils/squarePayment';
 import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
 import { normalizePublicImageUrl, stripBagNameArticle } from '../lib/publicMedia';
+import { CHECKOUT_HOLD_MESSAGE } from '../lib/checkoutHold';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
@@ -109,6 +110,26 @@ export default function Boutique() {
     } catch (_) {}
     return { instagram: "https://www.instagram.com/hook_an_chain", tiktok: "https://www.tiktok.com/@hookandchain2", etsy: "https://www.etsy.com/shop/HookandChainStudio", handle: "@hook_an_chain" };
   });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('status') === 'order_confirmed') {
+      sessionStorage.removeItem('hc_checkout_hold');
+      return;
+    }
+    if (params.get('checkout') !== 'cancel') return;
+    const raw = sessionStorage.getItem('hc_checkout_hold');
+    sessionStorage.removeItem('hc_checkout_hold');
+    if (!raw) return;
+    try {
+      const pending = JSON.parse(raw);
+      fetch('/api/ready-made/release-hold', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bagId: pending.bagId, sessionId: pending.sessionId })
+      }).catch(() => undefined);
+    } catch (_) {}
+  }, []);
 
   useEffect(() => {
     fetch("/api/config/socials")
@@ -264,10 +285,24 @@ export default function Boutique() {
 
   // Helper to determine if a bag is buyable: Active with quantity 1 or more AND a valid price saved in admin
   // Phased Out, Donated, Archived, Sold, missing price, or quantity 0 means it isn't for sale.
+  const isBagOnHold = (bag: ReadyMadeBag): boolean => {
+    if (!bag) return false;
+    if ((bag as any).onHold === true) return true;
+    return String(bag.status || '').trim().toLowerCase() === 'on hold';
+  };
+
+  const availabilityLabel = (bag: ReadyMadeBag): string => {
+    if (isBagOnHold(bag)) return 'On hold';
+    if (isBagAvailable(bag)) return 'In stock';
+    if (bag.phasedOut || bag.status === 'Phased Out') return 'Phased out';
+    return 'Sold out';
+  };
+
   const isBagAvailable = (bag: ReadyMadeBag): boolean => {
     if (!bag) return false;
     if (!isItemPublished(bag)) return false;
     if (isBagDonated(bag)) return false;
+    if (isBagOnHold(bag)) return false;
     const stock = getBagStock(bag);
     if (stock < 1) return false;
     const price = getBagPrice(bag);
@@ -317,12 +352,12 @@ export default function Boutique() {
   }, [bags]);
 
   const soldOutCount = useMemo(() => {
-    return bags.filter((b) => !isBagAvailable(b)).length;
+    return bags.filter((b) => !isBagAvailable(b) && !isBagOnHold(b)).length;
   }, [bags]);
 
-  // Exclusively available (for-sale) ready-made pieces on /boutique (archive pieces moved to /archive)
+  // Available pieces, plus any piece sitting on a checkout hold, stay on the shop floor.
   const visibleBags = useMemo(() => {
-    return sortedBags.filter(isBagAvailable);
+    return sortedBags.filter((bag) => isBagAvailable(bag) || isBagOnHold(bag));
   }, [sortedBags]);
 
   // Resolve product page bag when /boutique/:slug is active (checks published active and sold-out ready-made bags)
@@ -444,7 +479,7 @@ export default function Boutique() {
       const prodTitle = `${displayName}${bagPrice > 0 ? ` — $${bagPrice.toFixed(2)}` : ''} | Hook & Chain Boutique • Dallas, TX`;
       const prodDesc = stripBagNameArticle(
         matchedProductBag.description ||
-        `${displayName}${bagPrice > 0 ? ` ($${bagPrice.toFixed(2)})` : ''} — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. ${isAvail ? 'In stock' : 'Sold out'}. Free shipping or Dallas studio pickup.`
+        `${displayName}${bagPrice > 0 ? ` ($${bagPrice.toFixed(2)})` : ''} — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. ${availabilityLabel(matchedProductBag)}. Free shipping or Dallas studio pickup.`
       );
 
       document.title = prodTitle;
@@ -879,6 +914,10 @@ export default function Boutique() {
 
   // Launch live Square Online Checkout Link (Zero Mock / Real Gateway)
   const handleInitiateSquareCheckout = async (bag: ReadyMadeBag) => {
+    if (isBagOnHold(bag) || !isBagAvailable(bag)) {
+      setCheckoutError(isBagOnHold(bag) ? CHECKOUT_HOLD_MESSAGE : 'This piece isn’t available to purchase right now.');
+      return;
+    }
     setSelectedBag(bag);
     setDeliveryMethod('shipping');
     setCheckoutError(null);
@@ -888,6 +927,10 @@ export default function Boutique() {
   const handleExecuteSquareCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBag) return;
+    if (isBagOnHold(selectedBag) || !isBagAvailable(selectedBag)) {
+      setCheckoutError(isBagOnHold(selectedBag) ? CHECKOUT_HOLD_MESSAGE : 'This piece isn’t available to purchase right now.');
+      return;
+    }
 
     setCheckoutError(null);
 
@@ -974,7 +1017,7 @@ export default function Boutique() {
       }
 
       // 2. Fallback to hosted Square Checkout Link if card element was bypassed
-      const response = await fetch('/api/square/create-checkout-link', {
+        const response = await fetch('/api/ready-made/checkout-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1004,6 +1047,10 @@ export default function Boutique() {
 
       if (!response.ok || !data.success || !data.url) {
         throw new Error(data.error || 'Failed to initialize Square secure checkout.');
+      }
+
+      if (data.sessionId && data.bagId) {
+        sessionStorage.setItem('hc_checkout_hold', JSON.stringify({ bagId: data.bagId, sessionId: data.sessionId }));
       }
 
       // Redirect directly to Square hosted payment rail
@@ -1379,7 +1426,7 @@ export default function Boutique() {
                                 isAvail ? 'bg-emerald-400' : 'bg-stone-400'
                               }`}
                             />
-                            <span>{isAvail ? 'In stock' : 'Sold out'}</span>
+                            <span>{availabilityLabel(matchedProductBag)}</span>
                           </span>
                         </div>
                       </div>
@@ -1431,7 +1478,7 @@ export default function Boutique() {
                                   : 'bg-stone-100 text-stone-600 border border-stone-200'
                               }`}
                             >
-                              {isAvail ? 'In stock' : 'Sold out'}
+                              {availabilityLabel(bag)}
                             </span>
                           </div>
 
@@ -1534,14 +1581,19 @@ export default function Boutique() {
                         </div>
 
                         {!isAvail ? (
-                          <button
-                            type="button"
-                            disabled
-                            data-testid="product-acquire-btn"
-                            className="w-full py-4 px-6 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.22em] cursor-not-allowed min-h-[48px]"
-                          >
-                            Sold out
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled
+                              data-testid="product-acquire-btn"
+                              className="w-full py-4 px-6 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.22em] cursor-not-allowed min-h-[48px]"
+                            >
+                              {isBagOnHold(bag) ? 'On hold' : 'Sold out'}
+                            </button>
+                            {isBagOnHold(bag) && (
+                              <p className="text-sm text-[#1C1917]/75 leading-relaxed">{CHECKOUT_HOLD_MESSAGE}</p>
+                            )}
+                          </>
                         ) : price <= 0 ? (
                           <button
                             type="button"
@@ -1901,7 +1953,7 @@ export default function Boutique() {
                           <div className="absolute inset-0 bg-[#1C1917]/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-20 transition-opacity duration-300">
                             <div className="bg-[#1C1917]/95 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-2.5 rounded-full shadow-lg">
                               <span className="font-sans font-bold text-xs uppercase tracking-[0.25em] text-[#FAF8F5]">
-                                {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out Edition' : 'Vault Archived \u2022 Sold'}
+                                {isBagOnHold(bag) ? 'On hold' : bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out Edition' : 'Vault Archived \u2022 Sold'}
                               </span>
                             </div>
                           </div>
@@ -1917,7 +1969,7 @@ export default function Boutique() {
                               {bag.category || 'Handcrafted Heirloom'}
                             </span>
                             <span className="text-[11px] font-mono text-[#008080] font-semibold">
-                              {isSoldOut ? 'Sold' : 'In stock'}
+                              {availabilityLabel(bag)}
                             </span>
                           </div>
 
