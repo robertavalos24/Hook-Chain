@@ -11183,6 +11183,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     price: Number(bag.price || 0),
     stock: Number(bag.stock || 0),
     isBuyable: Boolean(bag.isBuyable),
+    onHold: Boolean(bag.onHold),
     description: String(bag.description || ""),
     dimensions: String(bag.dimensions || ""),
     material: String(bag.material || ""),
@@ -11203,9 +11204,10 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       const bagName = stripBagNameArticle(bag.name);
       const title = `${bagName}${priceLabel ? ` — ${priceLabel}` : ""} | Hook & Chain • Dallas 75219`;
       const detail = stripBagNameArticle(String(bag.description || "")).replace(/\s+/g, " ").trim();
+      const stockLine = bag.onHold ? "On hold." : bag.isBuyable ? "In stock." : "Sold.";
       const description = detail
-        ? `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — ${detail.slice(0, 160)} ${bag.isBuyable ? "In stock." : "Sold."} Free shipping or Dallas studio pickup.`
-        : `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — one-of-a-kind crochet bag by Hook & Chain in Dallas, TX 75219. ${bag.isBuyable ? "In stock." : "Sold."} Free shipping or Dallas studio pickup.`;
+        ? `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — ${detail.slice(0, 160)} ${stockLine} Free shipping or Dallas studio pickup.`
+        : `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — one-of-a-kind crochet bag by Hook & Chain in Dallas, TX 75219. ${stockLine} Free shipping or Dallas studio pickup.`;
       return {
         title,
         description,

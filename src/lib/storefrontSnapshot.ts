@@ -11,6 +11,7 @@ export interface SnapshotBag {
   price: number;
   stock: number;
   isBuyable: boolean;
+  onHold?: boolean;
   description?: string;
   dimensions?: string;
   material?: string;
@@ -29,7 +30,8 @@ export function stripLeadingThe(name: string): string {
   return stripBagNameArticle(String(name || "").replace(/^The\s+/i, "").trim());
 }
 
-export function availabilityLabel(bag: Pick<SnapshotBag, "isBuyable" | "stock">): string {
+export function availabilityLabel(bag: Pick<SnapshotBag, "isBuyable" | "stock"> & { onHold?: boolean }): string {
+  if (bag.onHold) return "On hold";
   return bag.isBuyable && Number(bag.stock) >= 1 ? "In stock" : "Sold";
 }
 

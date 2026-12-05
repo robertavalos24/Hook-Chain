@@ -65,6 +65,7 @@ if (!catalogResponse.ok) {
       price: Number(bag.price || 0),
       stock: Number(bag.stock || 0),
       isBuyable: Boolean(bag.isBuyable),
+      onHold: Boolean(bag.onHold),
       description: String(bag.description || ""),
       dimensions: String(bag.dimensions || ""),
       material: String(bag.material || bag.color || "")
@@ -77,6 +78,10 @@ if (!catalogResponse.ok) {
   const outDir = "/tmp/hc-prerender";
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, "index.html"), liveHtml);
+  const held = bags.find((bag: any) => bag?.onHold && bag?.slug);
+  if (held) {
+    expect(liveHtml.includes("— On hold"), "a checkout hold should read On hold in the storefront snapshot");
+  }
   const sample = bags.find((bag: any) => bag?.isBuyable && bag?.slug);
   if (sample) {
     const productHtml = applyStorefrontHtml(raw, {
