@@ -126,23 +126,18 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ cartCount = 0 }) => 
           onPointerUp={(e) => {
             handleStudioLogoPointerUp(navigate, e.nativeEvent);
           }}
-          className="flex items-center gap-3 group cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px] items-center"
+          className="flex items-center group cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px]"
         >
-          <img
-            src="/icon.svg"
-            alt="Hook & Chain Monogram"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#1C1917]/20 object-contain bg-white shadow-2xs transition-transform duration-300 group-hover:scale-105"
-            onError={(e) => {
-              const img = e.currentTarget;
-              if (!img.dataset.fallback) {
-                img.dataset.fallback = 'true';
-                img.src = '/ICON.jpg';
-              }
-            }}
-          />
-          <span className="font-serif text-xl sm:text-2xl tracking-widest font-light text-[#1C1917]">
-            HOOK <span className="italic font-normal">&amp;</span> CHAIN
-          </span>
+          <picture>
+            <source srcSet="/brand/wordmark.webp" type="image/webp" />
+            <img
+              src="/brand/wordmark.png"
+              alt="Hook & Chain"
+              width={840}
+              height={341}
+              className="h-12 sm:h-14 w-auto max-w-[62vw] sm:max-w-[240px] object-contain object-left"
+            />
+          </picture>
         </Link>
 
         {/* Desktop Navigation Links */}

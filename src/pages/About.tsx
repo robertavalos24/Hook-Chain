@@ -21,7 +21,7 @@ export const About: React.FC = () => {
 
   // Load live maker photo and testimonials from the public catalog endpoint
   useEffect(() => {
-    fetch(`/api/public/catalog?_t=${Date.now()}`)
+    fetch('/api/public/catalog')
       .then(res => res.json())
       .then(data => {
         if (data.success && data.data) {
@@ -75,13 +75,8 @@ export const About: React.FC = () => {
     };
 
     // Primary Meta Tags for Dallas Search Visibility
-    const description = 'Discover Hook & Chain, a Dallas slow-fashion artisan studio (75219). Learn about The Namesake Tradition, custom crochet bags, and our LGBTQ+ & Latinx-owned story.';
+    const description = 'Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.';
     setMetaTag('name', 'description', description);
-    setMetaTag(
-      'name',
-      'keywords',
-      'Hook & Chain story, The Namesake Tradition, crochet bag atelier Dallas, Dallas slow fashion 75219, bespoke crochet bags Dallas TX, handmade purse maker Dallas, LGBTQ Latinx owned Dallas artisan, Robert Avalos'
-    );
 
     // Geo-Targeting Tags for Dallas, TX Local SEO
     setMetaTag('name', 'geo.region', 'US-TX');

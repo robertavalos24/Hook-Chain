@@ -267,56 +267,12 @@ function getMailTransporter() {
 }
 
 async function handleOrderReceiptDispatch(orderId: string, orderData: OrderRecord) {
-  const status = (orderData.status || '').toLowerCase().trim();
-  const isPaid = status === 'paid' || status === 'paid & complete' || status === 'completed' || status === 'paid in full';
-
-  if (!isPaid) {
-    return;
-  }
-
-  // Idempotency: Prevent duplicate receipt emails
-  if (orderData.receiptDispatched) {
-    console.log(`[Patron Receipt] Order ${orderId} already has receiptDispatched=true. Skipping.`);
-    return;
-  }
-
-  const customerEmail = resolvePatronEmail(orderData);
-  if (!customerEmail) {
-    console.log(`[Patron Receipt] Order ${orderId} has no customer email outside the studio inbox. Skipping.`);
-    return;
-  }
-
-  const senderUser = (process.env.SMTP_USER || process.env.GMAIL_USER || 'hookanchain@gmail.com').toLowerCase().trim();
-  const senderPass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim();
-
-  if (!senderPass) {
-    console.warn(`[Patron Receipt] SMTP password not set. Unable to dispatch email for order ${orderId}.`);
-    return;
-  }
-
-  // Lock flag first to prevent duplicate concurrent triggers
-  await db.collection('orders').doc(orderId).update({
-    receiptDispatched: true,
-    receiptDispatchedAt: new Date().toISOString()
-  });
-
-  const transporter = getMailTransporter();
-  const subject = `Receipt: Your Hook & Chain Atelier Order #${orderData.orderNumber || orderId.slice(-8).toUpperCase()}`;
-  const html = generateReceiptHtml(orderData);
-
-  try {
-    await transporter.sendMail({
-      from: `"Hook & Chain Atelier" <${senderUser}>`,
-      replyTo: 'hookanchain@gmail.com',
-      to: customerEmail,
-      subject,
-      html
-    });
-
-    console.log(`[Patron Receipt] Successfully sent receipt for order ${orderId} to ${customerEmail}`);
-  } catch (err: any) {
-    console.error(`[Patron Receipt] Failed to dispatch receipt email for order ${orderId}:`, err);
-  }
+  // Confirmation email is sent once by the Cloud Run server (sendOrderConfirmationEmailOnce).
+  // This trigger used to send a second receipt, and create + update could race before the
+  // receiptDispatched flag was saved. Leave review emails on the update trigger below.
+  console.log(`[Patron Receipt] Skipping Firebase receipt for order ${orderId}. The website server sends the single confirmation.`);
+  void orderData;
+  return;
 }
 
 async function handleReviewRequestDispatch(orderId: string, orderData: OrderRecord) {

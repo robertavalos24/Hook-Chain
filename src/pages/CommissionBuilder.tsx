@@ -631,7 +631,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   // Dynamically synchronize live recipes from /api/public/catalog
   useEffect(() => {
     const loadFromPublicCatalog = () => {
-      fetch(`/api/public/catalog?_t=${Date.now()}`, { cache: "no-store" })
+      fetch('/api/public/catalog')
         .then(res => res.json())
         .then(data => {
           if (data?.data?.shippingFee !== undefined || data?.data?.shippingPrice !== undefined) {
@@ -1176,13 +1176,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     };
 
     // Primary Meta Tags with Local Dallas Targeting
-    const commissionDesc = `Design your made-to-order handcrafted crochet bag, bespoke clutch, or tote in Dallas, TX 75219. Handcrafted in 5–7 business days with Free shipping or Dallas studio pickup · Ships in 3–5 business days.`;
+    const commissionDesc = 'Custom commissions from Hook & Chain in Dallas, TX 75219, made to order in about 5 to 7 business days. Ready-made bags are one-of-a-kind and ready to ship. Free shipping or Dallas studio pickup.';
     setMetaTag('name', 'description', commissionDesc);
-    setMetaTag(
-      'name',
-      'keywords',
-      'custom crochet bag builder Dallas, bespoke clutch Dallas 75219, custom slow fashion handbag Dallas TX, recycled t-shirt yarn bags, made to order crochet Dallas, Hook and Chain commission'
-    );
 
     // Geo-Targeting Tags for Dallas, TX Local SEO
     setMetaTag('name', 'geo.region', 'US-TX');
@@ -1330,7 +1325,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   useEffect(() => {
     async function loadYarnMaterials() {
       try {
-        const res = await fetch('/api/public/catalog?_t=' + Date.now());
+        const res = await fetch('/api/public/catalog');
         if (res.ok) {
           const json = await res.json();
           if (Array.isArray(json?.data?.readyMadeBags)) {

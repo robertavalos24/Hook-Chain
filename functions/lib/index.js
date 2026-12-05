@@ -261,6 +261,9 @@ function getMailTransporter() {
     });
 }
 async function handleOrderReceiptDispatch(orderId, orderData) {
+    // Confirmation email is sent once by the Cloud Run server. This copy used to send another receipt.
+    console.log(`[Patron Receipt] Skipping Firebase receipt for order ${orderId}. The website server sends the single confirmation.`);
+    return;
     const status = (orderData.status || '').toLowerCase().trim();
     const isPaid = status === 'paid' || status === 'paid & complete' || status === 'completed' || status === 'paid in full';
     if (!isPaid) {

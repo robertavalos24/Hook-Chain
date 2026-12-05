@@ -87,7 +87,7 @@ export default function Archive() {
     setIsLoading(true);
     setLoadError(false);
 
-    fetch(`/api/public/catalog?_t=${Date.now()}`)
+    fetch('/api/public/catalog')
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
@@ -145,13 +145,8 @@ export default function Archive() {
     };
 
     const archiveDescription =
-      'Explore the Hook & Chain studio archive. A curated Dallas atelier retrospective of past 1-of-1 slow-crafted heirloom crochet clutches, totes, and bags.';
+      'Past one-of-a-kind crochet bags from Hook & Chain in Dallas, TX 75219.';
     setMetaTag('name', 'description', archiveDescription);
-    setMetaTag(
-      'name',
-      'keywords',
-      'crochet bag archive, past bespoke bags Dallas, Hook and Chain archive, slow fashion atelier Dallas TX 75219, heirloom crochet retrospective'
-    );
     setMetaTag('property', 'og:title', 'Studio Vault Archive | Hook & Chain • Dallas, TX');
     setMetaTag('property', 'og:description', archiveDescription);
     setMetaTag('property', 'og:url', 'https://hookandchain.co/archive');

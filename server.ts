@@ -21,6 +21,16 @@ import { getStorage as getAdminStorage } from "firebase-admin/storage";
 import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
 import { getAuth as getPublicClientAuth, signInAnonymously as signInPublicClientAnonymously } from "firebase/auth";
 import { isItemPublished, normalizePublishFields, filterPublishedPricing } from "./src/lib/publishedFilter";
+import { applyStorefrontHtml, HOME_DESCRIPTION, HOME_TITLE } from "./src/lib/storefrontSnapshot";
+import {
+  normalizeInstagramHandle,
+  normalizeInstagramUrl,
+  STUDIO_ETSY_URL,
+  STUDIO_INSTAGRAM_HANDLE,
+  STUDIO_INSTAGRAM_URL,
+  STUDIO_TIKTOK_HANDLE,
+  STUDIO_TIKTOK_URL
+} from "./src/lib/socialLinks";
 import {
   getFirestore as getPublicClientFirestore,
   collection as publicCollection,
@@ -101,6 +111,11 @@ console.error = function(...args: any[]) {
 
 dotenv.config();
 
+process.on("unhandledRejection", (reason: any) => {
+  const message = reason instanceof Error ? reason.message : String(reason || "unknown");
+  console.warn("[Hook & Chain] Background task failed:", message);
+});
+
 // Server-only rotated key kept strictly in environment variables, never sent to the browser or saved in Firestore
 const STUDIO_SERVER_KEY = (
   process.env.STUDIO_SERVER_KEY ||
@@ -163,7 +178,7 @@ function stripServerSecretsFromPublicData(val: any): any {
   return val;
 }
 
-const DEFAULT_SAM_CLUTCH_IMAGE = "/logo.svg";
+const DEFAULT_SAM_CLUTCH_IMAGE = "/icon-512.png";
 
 
 
@@ -975,10 +990,14 @@ async function fetchAppVersion() {
   return "v1.0.5"; // Fallback
 }
 
+let appVersionCache: { at: number; value: string } | null = null;
 app.get("/api/config/version.js", async (req, res) => {
-  const version = await fetchAppVersion();
-  res.type('application/javascript');
-  res.send(`window.HC_APP_VERSION = ${JSON.stringify(version)};`);
+  res.setHeader("Cache-Control", "public, max-age=300");
+  if (!appVersionCache || Date.now() - appVersionCache.at > 5 * 60 * 1000) {
+    appVersionCache = { at: Date.now(), value: await fetchAppVersion() };
+  }
+  res.type("application/javascript");
+  res.send(`window.HC_APP_VERSION = ${JSON.stringify(appVersionCache.value)};`);
 });
 
 
@@ -1293,8 +1312,13 @@ app.get("/api/admin/verify-session", requireAdminAuth, async (req, res) => {
 });
 
 // 4. GET /api/public/catalog (Strictly Sanitized Public Storefront Data - Zero Customer/Financial Leakage)
+let publicCatalogCache: { at: number; body: any } | null = null;
 app.get("/api/public/catalog", async (req, res) => {
   try {
+    if (!req.query._t && publicCatalogCache && Date.now() - publicCatalogCache.at < 15000) {
+      res.setHeader("Cache-Control", "public, max-age=15");
+      return res.json(publicCatalogCache.body);
+    }
     const db = getFirestoreInstance();
     const stored = await getStoredDatabase();
 
@@ -1689,11 +1713,11 @@ app.get("/api/public/catalog", async (req, res) => {
     const makerPhotoUrl = String(appSettings.makerPhotoUrl || appSettings.makerPhoto || "");
     const testimonials = Array.isArray(appSettings.testimonials) ? appSettings.testimonials : [];
 
-    let activeInstagram = "https://instagram.com/hook_an_chain";
-    let activeHandle = "@hook_an_chain";
-    let activeTikTok = "https://www.tiktok.com/@hookandchain2";
-    let activeTikTokHandle = "@hookandchain2";
-    let activeEtsy = "https://www.etsy.com/shop/HookandChainStudio";
+    let activeInstagram = STUDIO_INSTAGRAM_URL;
+    let activeHandle = STUDIO_INSTAGRAM_HANDLE;
+    let activeTikTok = STUDIO_TIKTOK_URL;
+    let activeTikTokHandle = STUDIO_TIKTOK_HANDLE;
+    let activeEtsy = STUDIO_ETSY_URL;
     let activePinterest = "";
     let activeFacebook = "";
 
@@ -1702,11 +1726,11 @@ app.get("/api/public/catalog", async (req, res) => {
         const socSnap = await db.collection("settings").doc("socials").get();
         if (socSnap.exists) {
           const socData = socSnap.data();
-          if (socData?.instagram && socData.instagram !== "https://instagram.com/hookandchain") {
-            activeInstagram = socData.instagram;
+          if (socData?.instagram) {
+            activeInstagram = normalizeInstagramUrl(socData.instagram);
           }
-          if (socData?.handle && socData.handle !== "@hookandchain") {
-            activeHandle = socData.handle;
+          if (socData?.handle) {
+            activeHandle = normalizeInstagramHandle(socData.handle);
           }
           if (
             socData?.tiktok &&
@@ -1763,8 +1787,7 @@ app.get("/api/public/catalog", async (req, res) => {
 
     const publicPricing = filterPublishedPricing(adminPricing, silhouettes);
 
-    res.setHeader("Cache-Control", "no-cache, max-age=0, must-revalidate");
-    return res.json({
+    const catalogBody = {
       success: true,
       data: {
         readyMadeBags,
@@ -1783,7 +1806,10 @@ app.get("/api/public/catalog", async (req, res) => {
         reviews: approvedReviews,
         socialProfiles
       }
-    });
+    };
+    publicCatalogCache = { at: Date.now(), body: catalogBody };
+    res.setHeader("Cache-Control", "public, max-age=15");
+    return res.json(catalogBody);
   } catch (err: any) {
     console.error("Public catalog fetch error:", err);
     res.status(500).json({ success: false, error: "Failed to load public catalog" });
@@ -2105,15 +2131,8 @@ app.post("/api/config/version", requireAdminAuth, async (req, res) => {
 // ==========================================
 app.get("/api/config/socials", async (req, res) => {
   const normalizeSocialData = (sData: any) => {
-    let rawInsta = String(sData?.instagram || "https://instagram.com/hook_an_chain").trim();
-    if (!rawInsta || rawInsta === "https://instagram.com/hookandchain") {
-      rawInsta = "https://instagram.com/hook_an_chain";
-    }
-    const extractedHandle = rawInsta.replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/.*$/, '').replace(/^@/, '');
-    const finalHandle = (sData?.handle && sData.handle !== "@hookandchain")
-      ? sData.handle
-      : (extractedHandle ? `@${extractedHandle}` : "@hook_an_chain");
-    const finalUrl = rawInsta.startsWith("http") ? rawInsta : `https://instagram.com/${extractedHandle}`;
+    const finalUrl = normalizeInstagramUrl(sData?.instagram);
+    const finalHandle = normalizeInstagramHandle(sData?.handle || finalUrl);
 
     let finalTiktok = String(sData?.tiktok || "https://www.tiktok.com/@hookandchain2").trim();
     if (!finalTiktok || finalTiktok === "https://www.tiktok.com/@hookandchain" || finalTiktok === "https://tiktok.com/hookandchain2") {
@@ -2153,13 +2172,13 @@ app.get("/api/config/socials", async (req, res) => {
 
     const localDb = await getStoredDatabase();
     const socials = normalizeSocialData(localDb.appSettings?.socialProfiles || {
-      instagram: "https://instagram.com/hook_an_chain",
-      tiktok: "https://www.tiktok.com/@hookandchain2",
-      tiktokHandle: "@hookandchain2",
-      etsy: "https://www.etsy.com/shop/HookandChainStudio",
+      instagram: STUDIO_INSTAGRAM_URL,
+      tiktok: STUDIO_TIKTOK_URL,
+      tiktokHandle: STUDIO_TIKTOK_HANDLE,
+      etsy: STUDIO_ETSY_URL,
       pinterest: "",
       facebook: "",
-      handle: "@hook_an_chain"
+      handle: STUDIO_INSTAGRAM_HANDLE
     });
     res.json({ success: true, data: socials });
   } catch (err: any) {
@@ -2171,11 +2190,7 @@ app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
   try {
     const { instagram, tiktok, tiktokHandle, etsy, pinterest, facebook, handle } = req.body || {};
     
-    let cleanInstagram = String(instagram || "https://instagram.com/hook_an_chain").trim();
-    if (cleanInstagram && !cleanInstagram.startsWith("http://") && !cleanInstagram.startsWith("https://")) {
-      const cleanHandle = cleanInstagram.replace(/^@/, "");
-      cleanInstagram = cleanHandle ? `https://instagram.com/${cleanHandle}` : "https://instagram.com/hook_an_chain";
-    }
+    let cleanInstagram = normalizeInstagramUrl(instagram);
 
     let cleanTiktok = String(tiktok !== undefined ? tiktok : "https://www.tiktok.com/@hookandchain2").trim();
     if (cleanTiktok && !cleanTiktok.startsWith("http://") && !cleanTiktok.startsWith("https://")) {
@@ -2205,7 +2220,7 @@ app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
       etsy: cleanEtsy,
       pinterest: cleanPinterest,
       facebook: cleanFacebook,
-      handle: String(handle || "").trim() || (cleanInstagram ? `@${cleanInstagram.split("/").filter(Boolean).pop()}` : "@hook_an_chain"),
+      handle: normalizeInstagramHandle(handle || cleanInstagram),
       updatedAt: new Date().toISOString()
     };
 
@@ -2750,7 +2765,7 @@ app.get("/api/bags", async (req, res) => {
 });
 
 
-app.get("/api/markets", async (req, res) => {
+app.get("/api/markets", requireAdminAuth, async (req, res) => {
   try {
     const db = getFirestoreInstance();
     if (db) {
@@ -6491,7 +6506,7 @@ app.get("/api/qr-code", async (req, res) => {
 });
 
 // Direct download and view endpoints for Gmail Filters XML
-app.get(["/hookandchain_gmail_filters.xml", "/api/download-gmail-filters", "/api/view-gmail-filters"], (req, res) => {
+app.get(["/hookandchain_gmail_filters.xml", "/api/download-gmail-filters", "/api/view-gmail-filters"], requireAdminAuth, (req, res) => {
   const possiblePaths = [
     path.join(process.cwd(), "public", "hookandchain_gmail_filters.xml"),
     path.join(process.cwd(), "dist", "hookandchain_gmail_filters.xml"),
@@ -6921,7 +6936,7 @@ async function resolveOrderBagPhotoUrl(order: any): Promise<string> {
     }
   } catch (_) {}
 
-  return "https://hookandchain.co/ICON.jpg";
+  return "https://hookandchain.co/icon-512.png";
 }
 
 function buildBrandedOrderConfirmationEmail(
@@ -8114,6 +8129,19 @@ app.get("/api/recipes", async (req, res) => {
     // Filter by isItemPublished if productionOnly query param is true or caller is unauthenticated public
     if (productionOnly === "true" || !isAuth) {
       recipes = recipes.filter(isItemPublished);
+    }
+
+    if (!isAuth) {
+      recipes = recipes.map((recipe: any) => {
+        const clean = { ...recipe };
+        Object.keys(clean).forEach((key) => {
+          const lowerKey = key.toLowerCase();
+          if (["cost", "wholesale", "supplier", "purchase", "cogs", "email", "phone", "address"].some((word) => lowerKey.includes(word))) {
+            delete clean[key];
+          }
+        });
+        return clean;
+      });
     }
 
     res.json({ success: true, data: recipes });
@@ -10826,7 +10854,7 @@ app.post(
           (rawPhotos.length > 0 ? rawPhotos[0] : "") ||
           b.photo ||
           b.image ||
-          "https://hookandchain.co/ICON.jpg";
+          "https://hookandchain.co/icon-512.png";
         return {
           id: String(b.id || ""),
           name: cleanName,
@@ -10837,16 +10865,38 @@ app.post(
           isBuyable: buyable,
           imageUrl: String(imageUrl),
           description: String(b.notes || b.description || `${cleanName} — Handcrafted 1-of-1 slow-fashion crochet bag from Hook & Chain in Dallas, TX 75219.`),
-          dimensions: String(b.dimensions || b.specs || "")
+          dimensions: String(b.dimensions || b.specs || ""),
+          material: String(b.material || b.fiber || b.yarnName || b.yarn || b.colorway || "")
         };
       });
+  };
+
+  let routedBagsCache: { at: number; bags: any[] } | null = null;
+  let routedBagsInflight: Promise<any[]> | null = null;
+  const loadBoutiqueBagsForRoutingCached = () => {
+    if (routedBagsCache && Date.now() - routedBagsCache.at < 20000) {
+      return Promise.resolve(routedBagsCache.bags);
+    }
+    if (!routedBagsInflight) {
+      routedBagsInflight = loadBoutiqueBagsForRouting()
+        .then((bags) => {
+          const list = Array.isArray(bags) ? bags : [];
+          routedBagsCache = { at: Date.now(), bags: list };
+          return list;
+        })
+        .catch(() => routedBagsCache?.bags || [])
+        .finally(() => {
+          routedBagsInflight = null;
+        });
+    }
+    return routedBagsInflight;
   };
 
   // Search Engine Sitemap & Robots.txt Routes (Google, Yahoo, Bing Indexing)
   app.get("/sitemap.xml", async (req, res) => {
     try {
-      const bags = await loadBoutiqueBagsForRouting();
-      const activeBags = bags.filter((b) => b.isBuyable && b.slug);
+      const bags = await loadBoutiqueBagsForRoutingCached();
+      const activeBags = bags.filter((b) => b.slug);
       const seenSlugs = new Set<string>();
       const today = new Date().toISOString().split("T")[0];
 
@@ -10895,7 +10945,25 @@ app.post(
     <priority>0.90</priority>
   </url>
 
-${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrlEntries}\n` : ""}
+${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold pieces -->\n${bagUrlEntries}\n` : ""}
+  <url>
+    <loc>https://hookandchain.co/about</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.60</priority>
+  </url>
+  <url>
+    <loc>https://hookandchain.co/contact</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.60</priority>
+  </url>
+  <url>
+    <loc>https://hookandchain.co/archive</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.55</priority>
+  </url>
   <!-- Atelier Policies, Production Turnaround & Fiber Care Guidelines -->
   <url>
     <loc>https://hookandchain.co/policies</loc>
@@ -11019,7 +11087,7 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
     const canonicalUrl = `https://hookandchain.co/boutique/${bag.slug}`;
     const imgUrl = bag.imageUrl?.startsWith("http")
       ? bag.imageUrl
-      : `https://hookandchain.co${bag.imageUrl?.startsWith("/") ? "" : "/"}${bag.imageUrl || "ICON.jpg"}`;
+      : `https://hookandchain.co${bag.imageUrl?.startsWith("/") ? "" : "/"}${bag.imageUrl || "icon-512.png"}`;
 
     const validReviews = Array.isArray(bagReviews) ? bagReviews.filter((r) => r && r.approved === true) : [];
     const avgRating =
@@ -11099,6 +11167,132 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
     return html;
   };
 
+  const toSnapshotBag = (bag: any) => ({
+    id: String(bag.id || ""),
+    name: String(bag.name || ""),
+    slug: String(bag.slug || ""),
+    price: Number(bag.price || 0),
+    stock: Number(bag.stock || 0),
+    isBuyable: Boolean(bag.isBuyable),
+    description: String(bag.description || ""),
+    dimensions: String(bag.dimensions || ""),
+    material: String(bag.material || ""),
+    imageUrl: String(bag.imageUrl || "")
+  });
+
+  const matchBoutiqueBag = (bags: any[], requestedSlug: string) =>
+    bags.find((b) => b.slug === requestedSlug && b.isBuyable) ||
+    bags.find((b) => b.slug === requestedSlug) ||
+    bags.find((b) => b.baseSlug === requestedSlug && b.isBuyable) ||
+    bags.find((b) => b.baseSlug === requestedSlug);
+
+  const publicPageCopy = (requestPath: string, bag?: any) => {
+    const origin = "https://hookandchain.co";
+    if (bag) {
+      const price = Number(bag.price || 0);
+      const priceLabel = price > 0 ? `$${price.toFixed(2)}` : "";
+      const title = `${bag.name}${priceLabel ? ` — ${priceLabel}` : ""} | Hook & Chain • Dallas 75219`;
+      const detail = String(bag.description || "").replace(/\s+/g, " ").trim();
+      const description = detail
+        ? `${bag.name}${priceLabel ? ` (${priceLabel})` : ""} — ${detail.slice(0, 160)} ${bag.isBuyable ? "In stock." : "Sold."} Free shipping or Dallas studio pickup.`
+        : `${bag.name}${priceLabel ? ` (${priceLabel})` : ""} — one-of-a-kind crochet bag by Hook & Chain in Dallas, TX 75219. ${bag.isBuyable ? "In stock." : "Sold."} Free shipping or Dallas studio pickup.`;
+      return {
+        title,
+        description,
+        canonical: `${origin}/boutique/${bag.slug}`,
+        image: bag.imageUrl || "",
+        status: 200
+      };
+    }
+
+    const pages: Record<string, { title: string; description: string; canonical: string }> = {
+      "/": { title: HOME_TITLE, description: HOME_DESCRIPTION, canonical: `${origin}/` },
+      "/home": { title: HOME_TITLE, description: HOME_DESCRIPTION, canonical: `${origin}/` },
+      "/boutique": {
+        title: "Ready-to-Ship Crochet Bags | Hook & Chain • Dallas 75219",
+        description: "Shop one-of-a-kind, ready-to-ship crochet bags from Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup. Custom commissions are available separately.",
+        canonical: `${origin}/boutique`
+      },
+      "/commission": {
+        title: "Custom Crochet Bag Commissions | Hook & Chain • Dallas 75219",
+        description: "Custom commissions from Hook & Chain in Dallas, TX 75219, made to order in about 5 to 7 business days. The shop's ready-made bags are one-of-a-kind and ready to ship. Free shipping or Dallas studio pickup.",
+        canonical: `${origin}/commission`
+      },
+      "/policies": {
+        title: "Refund, Terms, Shipping, and Privacy | Hook & Chain • Dallas 75219",
+        description: "Hook & Chain policies for Dallas, TX 75219. All sales are final. Ready-made bags are one-of-a-kind. Custom commissions take about 5 to 7 business days. Free shipping or Dallas studio pickup.",
+        canonical: `${origin}/policies`
+      },
+      "/about": {
+        title: "Our Story | Hook & Chain • Dallas 75219",
+        description: "Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.",
+        canonical: `${origin}/about`
+      },
+      "/our-story": {
+        title: "Our Story | Hook & Chain • Dallas 75219",
+        description: "Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.",
+        canonical: `${origin}/about`
+      },
+      "/story": {
+        title: "Our Story | Hook & Chain • Dallas 75219",
+        description: "Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.",
+        canonical: `${origin}/about`
+      },
+      "/contact": {
+        title: "Contact | Hook & Chain • Dallas 75219",
+        description: "Contact Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup.",
+        canonical: `${origin}/contact`
+      },
+      "/archive": {
+        title: "Studio Archive | Hook & Chain • Dallas 75219",
+        description: "Past one-of-a-kind crochet bags from Hook & Chain in Dallas, TX 75219.",
+        canonical: `${origin}/archive`
+      }
+    };
+    const page = pages[requestPath] || {
+      title: "Page not found | Hook & Chain • Dallas 75219",
+      description: HOME_DESCRIPTION,
+      canonical: `${origin}/`
+    };
+    return { ...page, image: "", status: pages[requestPath] ? 200 : 404 };
+  };
+
+  const renderIndexedHtml = async (template: string, requestPath: string) => {
+    const normalizedPath = requestPath.length > 1 ? requestPath.replace(/\/+$/, "") : "/";
+    let bags: any[] = [];
+    try {
+      bags = await loadBoutiqueBagsForRoutingCached();
+    } catch (_) {}
+
+    let matchedBag: any = null;
+    if (normalizedPath.startsWith("/boutique/") && normalizedPath.length > "/boutique/".length) {
+      const requestedSlug = decodeURIComponent(normalizedPath.slice("/boutique/".length)).toLowerCase();
+      matchedBag = matchBoutiqueBag(bags, requestedSlug);
+    }
+
+    let html = template;
+    if (matchedBag) {
+      try {
+        const bagReviews = await loadApprovedReviewsForBag(matchedBag);
+        html = injectBoutiqueProductSeoHtml(html, matchedBag, bagReviews);
+      } catch (_) {}
+    }
+
+    const copy = publicPageCopy(normalizedPath, matchedBag);
+    const snapshots = bags.map(toSnapshotBag);
+    const focus = matchedBag ? toSnapshotBag(matchedBag) : null;
+    html = applyStorefrontHtml(html, {
+      bags: snapshots,
+      focus,
+      title: copy.title,
+      description: copy.description,
+      canonical: copy.canonical,
+      image: copy.image || undefined
+    });
+    const status = matchedBag ? 200 : normalizedPath.startsWith("/boutique/") ? 404 : copy.status;
+    return { html, status };
+  };
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
@@ -11110,48 +11304,24 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
       appType: "spa",
     });
 
-    // Handle /boutique/:slug with server-side Open Graph / JSON-LD injection and unknown routes with 404
     app.use(async (req, res, next) => {
       const p = req.path;
       if (
-        req.method === 'GET' &&
-        !p.startsWith('/api') &&
-        !p.startsWith('/@') &&
-        !p.startsWith('/src') &&
-        !p.startsWith('/node_modules') &&
-        !p.startsWith('/assets') &&
-        !p.includes('.')
+        req.method === "GET" &&
+        !p.startsWith("/api") &&
+        !p.startsWith("/@") &&
+        !p.startsWith("/src") &&
+        !p.startsWith("/node_modules") &&
+        !p.startsWith("/assets") &&
+        !p.includes(".")
       ) {
-        if (p.startsWith('/boutique/')) {
-          const requestedSlug = decodeURIComponent(p.slice('/boutique/'.length)).replace(/\/+$/, '').toLowerCase();
-          try {
-            const bags = await loadBoutiqueBagsForRouting();
-            const matchedBag =
-              bags.find((b) => b.slug === requestedSlug && b.isBuyable) ||
-              bags.find((b) => b.slug === requestedSlug) ||
-              bags.find((b) => b.baseSlug === requestedSlug && b.isBuyable) ||
-              bags.find((b) => b.baseSlug === requestedSlug);
-
-            let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
-            if (matchedBag) {
-              const bagReviews = await loadApprovedReviewsForBag(matchedBag);
-              template = injectBoutiqueProductSeoHtml(template, matchedBag, bagReviews);
-            }
-            template = await vite.transformIndexHtml(req.originalUrl, template);
-            return res.status(matchedBag ? 200 : 404).set({ 'Content-Type': 'text/html' }).end(template);
-          } catch (e) {
-            return next(e);
-          }
-        }
-
-        if (!VALID_FRONTEND_ROUTES.has(p)) {
-          try {
-            let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
-            template = await vite.transformIndexHtml(req.originalUrl, template);
-            return res.status(404).set({ 'Content-Type': 'text/html' }).end(template);
-          } catch (e) {
-            return next(e);
-          }
+        try {
+          const template = fs.readFileSync(path.resolve(process.cwd(), "index.html"), "utf-8");
+          const rendered = await renderIndexedHtml(template, p);
+          const transformed = await vite.transformIndexHtml(req.originalUrl, rendered.html);
+          return res.status(rendered.status).set({ "Content-Type": "text/html" }).end(transformed);
+        } catch (e) {
+          return next(e);
         }
       }
       next();
@@ -11161,6 +11331,7 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath, {
+      index: false,
       maxAge: "30d",
       setHeaders: (res, filePath) => {
         if (filePath.endsWith(".html")) {
@@ -11171,32 +11342,15 @@ ${bagUrlEntries ? `  <!-- Active Ready-Made Boutique Product Pages -->\n${bagUrl
       }
     }));
     app.get("*", async (req, res) => {
-      const p = req.path;
       const indexHtmlPath = path.join(distPath, "index.html");
-      if (p.startsWith("/boutique/")) {
-        const requestedSlug = decodeURIComponent(p.slice("/boutique/".length)).replace(/\/+$/, "").toLowerCase();
-        try {
-          const bags = await loadBoutiqueBagsForRouting();
-          const matchedBag =
-            bags.find((b) => b.slug === requestedSlug && b.isBuyable) ||
-            bags.find((b) => b.slug === requestedSlug) ||
-            bags.find((b) => b.baseSlug === requestedSlug && b.isBuyable) ||
-            bags.find((b) => b.baseSlug === requestedSlug);
-          let html = fs.readFileSync(indexHtmlPath, "utf-8");
-          if (matchedBag) {
-            const bagReviews = await loadApprovedReviewsForBag(matchedBag);
-            html = injectBoutiqueProductSeoHtml(html, matchedBag, bagReviews);
-          }
-          return res.status(matchedBag ? 200 : 404).set({ "Content-Type": "text/html" }).send(html);
-        } catch (_) {
-          return res.status(404).sendFile(indexHtmlPath);
-        }
+      try {
+        const template = fs.readFileSync(indexHtmlPath, "utf-8");
+        const rendered = await renderIndexedHtml(template, req.path);
+        res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        return res.status(rendered.status).set({ "Content-Type": "text/html" }).send(rendered.html);
+      } catch (_) {
+        return res.status(500).sendFile(indexHtmlPath);
       }
-      const isKnown = VALID_FRONTEND_ROUTES.has(p);
-      if (!isKnown) {
-        res.status(404);
-      }
-      res.sendFile(indexHtmlPath);
     });
   }
 

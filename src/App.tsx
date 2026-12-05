@@ -1,16 +1,16 @@
-import React, { useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate, useLocation } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import Home from './pages/Home';
-import CommissionBuilder from './pages/CommissionBuilder';
-import StudioWorkspace from './pages/StudioWorkspace';
-import Boutique from './pages/Boutique';
-import Archive from './pages/Archive';
-import Policies from './pages/Policies';
-import About from './pages/About';
-import Contact from './pages/Contact';
-import PosRegisterPage from './pages/PosRegisterPage';
-import CustomerOrderPage from './pages/CustomerOrderPage';
 import NotFound from './pages/NotFound';
+
+const CommissionBuilder = lazy(() => import('./pages/CommissionBuilder'));
+const StudioWorkspace = lazy(() => import('./pages/StudioWorkspace'));
+const Boutique = lazy(() => import('./pages/Boutique'));
+const Archive = lazy(() => import('./pages/Archive'));
+const Policies = lazy(() => import('./pages/Policies'));
+const About = lazy(() => import('./pages/About'));
+const Contact = lazy(() => import('./pages/Contact'));
+const CustomerOrderPage = lazy(() => import('./pages/CustomerOrderPage'));
 
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
 
@@ -68,11 +68,20 @@ function GlobalNavigationHandler() {
   return null;
 }
 
+function StudioRouteFallback() {
+  return (
+    <div className="min-h-[50vh] flex items-center justify-center px-6 text-[#1C1917]">
+      <p className="text-sm tracking-wide">Opening this page…</p>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <GlobalNavigationHandler />
       <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white">
+        <Suspense fallback={<StudioRouteFallback />}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/home" element={<Home />} />
@@ -115,6 +124,7 @@ export default function App() {
 
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </div>
     </BrowserRouter>
   );

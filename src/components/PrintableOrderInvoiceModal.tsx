@@ -533,10 +533,12 @@ export const PrintableOrderInvoiceModal: React.FC<
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b border-stone-200">
             <div className="flex items-center gap-3.5">
               <img
-                src="/logo.svg"
-                alt="Hook & Chain Logo"
+                src="/brand/wordmark.png"
+                alt="Hook & Chain"
                 data-testid="invoice-studio-logo"
-                className="h-12 w-auto object-contain"
+                width={840}
+                height={341}
+                className="h-14 w-auto object-contain"
               />
               <div>
                 <h2 className="font-serif font-bold text-xl tracking-tight text-[#1C1917]">

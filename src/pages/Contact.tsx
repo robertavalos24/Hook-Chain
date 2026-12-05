@@ -2,6 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Mail, MapPin, Clock, ArrowRight } from 'lucide-react';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
+import {
+  normalizeInstagramHandle,
+  normalizeInstagramUrl,
+  STUDIO_ETSY_URL,
+  STUDIO_INSTAGRAM_HANDLE,
+  STUDIO_INSTAGRAM_URL,
+  STUDIO_TIKTOK_HANDLE,
+  STUDIO_TIKTOK_URL
+} from '../lib/socialLinks';
 
 const InstagramIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = "" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -29,13 +38,13 @@ interface SocialLinks {
 
 export const Contact: React.FC = () => {
   const [socials, setSocials] = useState<SocialLinks>({
-    instagram: 'https://instagram.com/hook_an_chain',
-    tiktok: 'https://www.tiktok.com/@hookandchain2',
-    tiktokHandle: '@hookandchain2',
-    etsy: 'https://www.etsy.com/shop/HookandChainStudio',
+    instagram: STUDIO_INSTAGRAM_URL,
+    tiktok: STUDIO_TIKTOK_URL,
+    tiktokHandle: STUDIO_TIKTOK_HANDLE,
+    etsy: STUDIO_ETSY_URL,
     pinterest: '',
     facebook: '',
-    handle: '@hook_an_chain'
+    handle: STUDIO_INSTAGRAM_HANDLE
   });
 
   const [shippingPrice, setShippingPrice] = useState<number>(0);
@@ -95,9 +104,8 @@ export const Contact: React.FC = () => {
       element.setAttribute('content', content);
     };
 
-    const contactDesc = 'Get in touch with Hook & Chain studio in Dallas, TX 75219. Inquiries for custom crochet commissions, studio pickup, and collaborations.';
+    const contactDesc = 'Contact Hook & Chain in Dallas, TX 75219 about one-of-a-kind ready-to-ship bags, custom commissions, or Dallas studio pickup.';
     setMetaTag('name', 'description', contactDesc);
-    setMetaTag('name', 'keywords', 'contact Hook & Chain, Dallas crochet studio contact, bespoke bag questions, Dallas TX 75219 studio pickup');
 
     // Geo tags
     setMetaTag('name', 'geo.region', 'US-TX');
@@ -159,12 +167,8 @@ export const Contact: React.FC = () => {
     };
   }, []);
 
-  const instagramUrl = (socials.instagram && socials.instagram.trim().length > 0 && socials.instagram.trim() !== 'https://instagram.com/hookandchain')
-    ? socials.instagram.trim()
-    : 'https://instagram.com/hook_an_chain';
-  const instagramHandle = (socials.handle && socials.handle.trim().length > 0 && socials.handle.trim() !== '@hookandchain')
-    ? socials.handle.trim()
-    : '@hook_an_chain';
+  const instagramUrl = normalizeInstagramUrl(socials.instagram);
+  const instagramHandle = normalizeInstagramHandle(socials.handle);
   const hasInstagram = Boolean(instagramUrl);
 
   const tiktokUrl = (
