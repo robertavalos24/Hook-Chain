@@ -17,6 +17,8 @@ import {
   normalizePublicImageUrl,
   stripBagNameArticle
 } from "../src/lib/publicMedia";
+import { htmlStatusForPath } from "../src/lib/publicRoutes";
+import { readyMadePieceStock, isPhasedOutReadyMadePiece } from "../src/lib/readyMadeStock";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 
@@ -141,6 +143,22 @@ function assertPublicStorefrontHelpers() {
   assert.equal(live?.slug, "sam-clutch-black");
   assert.equal(sold?.slug, "sam-clutch-black-archive");
   assert.notEqual(live?.slug, sold?.slug);
+}
+
+function assertFollowUpFixes() {
+  assert.equal(htmlStatusForPath("/admin"), 200);
+  assert.equal(htmlStatusForPath("/admin/pos"), 200);
+  assert.equal(htmlStatusForPath("/admin/reviews"), 200);
+  assert.equal(htmlStatusForPath("/refund"), 404);
+  assert.equal(htmlStatusForPath("/boutique/missing-bag"), 404);
+  assert.equal(htmlStatusForPath("/"), 200);
+  assert.equal(
+    readyMadePieceStock({ stock: 10, Current_Stock: 0 }),
+    10,
+    "a zero Current_Stock must not hide a positive stock count"
+  );
+  assert.equal(isPhasedOutReadyMadePiece({ stock: 10, Current_Stock: 0, category: "Ready-Made" }), false);
+  assert.equal(isPhasedOutReadyMadePiece({ stock: 0, Current_Stock: 0, status: "Phased Out" }), true);
 }
 
 function assertTokenFailureHint() {
@@ -272,6 +290,7 @@ async function main() {
   assertRules();
   assertReviewsDoNotCrash();
   assertPublicStorefrontHelpers();
+  assertFollowUpFixes();
   assertTokenFailureHint();
   await assertLoginDoesNotLeakToken();
   console.log("Admin Firestore session checks passed.");

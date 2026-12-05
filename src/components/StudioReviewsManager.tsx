@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { getBagSlug, slugifyBagName } from '../pages/Boutique';
+import { auth, collection, db, onAuthStateChanged, onSnapshot } from '../lib/firebase';
 import { normalizeStudioReview, normalizeStudioReviewList } from '../lib/studioReviews';
 import { optimizeCloudinaryUrl, validateDirectImageUrl } from '../utils/cloudinary';
 
@@ -50,6 +51,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     normalizeStudioReviewList(initialReviews)
   );
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [bagFilter, setBagFilter] = useState<string>('all');
 
@@ -79,28 +81,77 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     }
   }, [initialReviews, reviews.length]);
 
+  const applyReviewList = useCallback((raw: unknown) => {
+    const incoming = normalizeStudioReviewList(raw);
+    setReviews(incoming);
+    setIsLoading(false);
+    setLoadError(null);
+    if (onReviewsChange) onReviewsChange(incoming);
+  }, [onReviewsChange]);
+
   const fetchReviews = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12000);
     try {
       const res = await fetch('/api/reviews', {
         headers: getAdminAuthHeaders(),
+        signal: controller.signal,
       });
       const data = await res.json().catch(() => ({}));
-      const incoming = normalizeStudioReviewList(data.reviews);
-      if (res.ok) {
-        setReviews(incoming);
-        if (onReviewsChange) onReviewsChange(incoming);
+      if (!res.ok) {
+        setLoadError(data?.error || `The reviews list was refused (${res.status}).`);
+        setIsLoading(false);
+        return;
       }
-    } catch (err) {
+      applyReviewList(data?.reviews ?? data?.data ?? []);
+    } catch (err: any) {
+      const aborted = err?.name === 'AbortError';
+      setLoadError(aborted
+        ? 'The reviews list took too long to answer.'
+        : 'The reviews list could not be loaded.');
+      setIsLoading(false);
       console.warn('Failed to fetch studio reviews:', err);
     } finally {
-      setIsLoading(false);
+      window.clearTimeout(timer);
     }
-  }, [onReviewsChange]);
+  }, [applyReviewList]);
 
   useEffect(() => {
-    fetchReviews();
-  }, [fetchReviews]);
+    let received = false;
+    const deliver = (raw: unknown) => {
+      received = true;
+      applyReviewList(raw);
+    };
+    fetchReviews().then(() => {
+      received = true;
+    });
+    let unsubSnap: (() => void) | null = null;
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      if (unsubSnap) {
+        unsubSnap();
+        unsubSnap = null;
+      }
+      if (!user || !db) return;
+      unsubSnap = onSnapshot(
+        collection(db, 'reviews'),
+        (snap) => {
+          deliver(snap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })));
+        },
+        (err) => {
+          console.warn('Reviews listener notice:', err);
+          if (received) return;
+          setIsLoading(false);
+          setLoadError('The reviews list could not be read from the studio desk.');
+        }
+      );
+    });
+    return () => {
+      unsubAuth();
+      if (unsubSnap) unsubSnap();
+    };
+  }, [fetchReviews, applyReviewList]);
 
   // Build selectable bag catalog options from ready-made bags + master silhouettes
   const selectableBags = useMemo(() => {
@@ -399,6 +450,22 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
         {isLoading && reviews.length === 0 ? (
           <div className="py-16 text-center text-xs text-stone-500">
             Loading reviews...
+          </div>
+        ) : loadError && reviews.length === 0 ? (
+          <div className="py-16 px-6 text-center space-y-3">
+            <div className="w-10 h-10 rounded-full bg-[#FAF8F5] border border-stone-200/70 flex items-center justify-center mx-auto text-rose-700">
+              <AlertCircle size={18} />
+            </div>
+            <div className="font-serif text-base text-[#1C1917]">Reviews didn’t load</div>
+            <p className="text-xs text-stone-500 max-w-md mx-auto">{loadError}</p>
+            <button
+              type="button"
+              onClick={fetchReviews}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1C1917] text-white text-xs font-mono uppercase tracking-wider min-h-[44px]"
+            >
+              <RefreshCw size={13} />
+              <span>Try again</span>
+            </button>
           </div>
         ) : filteredReviews.length === 0 ? (
           <div className="py-16 px-6 text-center space-y-3">
