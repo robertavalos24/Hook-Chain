@@ -123,10 +123,10 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       if (cached) return JSON.parse(cached);
     } catch (_) {}
     return {
-      instagram: "https://www.instagram.com/hookandchain",
+      instagram: "https://www.instagram.com/hook_an_chain",
       tiktok: "https://www.tiktok.com/@hookandchain2",
       etsy: "https://www.etsy.com/shop/HookandChainStudio",
-      handle: "@hookandchain"
+      handle: "@hook_an_chain"
     };
   });
 
@@ -275,7 +275,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       "longitude": -96.8087
     },
     "sameAs": [
-      "https://www.instagram.com/hookandchain",
+      "https://www.instagram.com/hook_an_chain",
       "https://www.tiktok.com/@hookandchain2",
       "https://www.etsy.com/shop/HookandChainStudio"
     ]

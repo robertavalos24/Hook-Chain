@@ -171,7 +171,7 @@ export const InspirationSocialManager: React.FC = () => {
           <h3 className="font-extrabold text-xs text-stone-900">Instagram One-Tap Importer</h3>
         </div>
         <p className="text-[11.5px] text-stone-600">
-          Paste any Instagram post URL from <code>@hookandchain</code> to pull the image and description into your customer lookbook.
+          Paste any Instagram post URL from <code>@hook_an_chain</code> to pull the image and description into your customer lookbook.
         </p>
 
         <div className="flex gap-2">

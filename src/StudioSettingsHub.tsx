@@ -161,12 +161,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   const [taxRate, setTaxRate] = useState(0.00);
 
   // Social Media & Atelier Handles
-  const [socialInstagram, setSocialInstagram] = useState<string>("https://www.instagram.com/hookandchain");
+  const [socialInstagram, setSocialInstagram] = useState<string>("https://www.instagram.com/hook_an_chain");
   const [socialTiktok, setSocialTiktok] = useState<string>("https://www.tiktok.com/@hookandchain2");
   const [socialEtsy, setSocialEtsy] = useState<string>("https://www.etsy.com/shop/HookandChainStudio");
   const [socialPinterest, setSocialPinterest] = useState<string>("");
   const [socialFacebook, setSocialFacebook] = useState<string>("");
-  const [socialHandle, setSocialHandle] = useState<string>("@hookandchain");
+  const [socialHandle, setSocialHandle] = useState<string>("@hook_an_chain");
 
   // Commission Customizer Steps & Dynamic Ordering Stages
   interface CommissionOptionItem {
@@ -2094,7 +2094,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               type="text" 
                               value={socialInstagram} 
                               onChange={(e) => setSocialInstagram(e.target.value)} 
-                              placeholder="e.g. https://www.instagram.com/hookandchain or @hookandchain" 
+                              placeholder="e.g. https://www.instagram.com/hook_an_chain or @hook_an_chain" 
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
                             />
                           </div>
@@ -2111,7 +2111,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             type="text" 
                             value={socialHandle} 
                             onChange={(e) => setSocialHandle(e.target.value)} 
-                            placeholder="e.g. @hookandchain" 
+                            placeholder="e.g. @hook_an_chain" 
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
                           />
                           <p className="text-[10px] text-stone-500 mt-1">

@@ -106,7 +106,7 @@ export default function Boutique() {
       const cached = localStorage.getItem("hc_studio_socials");
       if (cached) return JSON.parse(cached);
     } catch (_) {}
-    return { instagram: "https://www.instagram.com/hookandchain", tiktok: "https://www.tiktok.com/@hookandchain2", etsy: "https://www.etsy.com/shop/HookandChainStudio", handle: "@hookandchain" };
+    return { instagram: "https://www.instagram.com/hook_an_chain", tiktok: "https://www.tiktok.com/@hookandchain2", etsy: "https://www.etsy.com/shop/HookandChainStudio", handle: "@hook_an_chain" };
   });
 
   useEffect(() => {
