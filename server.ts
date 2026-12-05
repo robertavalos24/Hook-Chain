@@ -9,7 +9,6 @@ import path from "path";
 import fs from "fs";
 import https from "https";
 import { exec } from "child_process";
-import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import QRCode from "qrcode";
@@ -31,6 +30,13 @@ import {
 } from "./src/lib/publicMedia";
 import { htmlStatusForPath, isAdminWorkspacePath } from "./src/lib/publicRoutes";
 import { readyMadePieceStock } from "./src/lib/readyMadeStock";
+import {
+  CHECKOUT_HOLD_MESSAGE,
+  checkoutHoldExpiryIso,
+  isCheckoutHoldActive,
+  isCheckoutHoldExpired,
+  readCheckoutHold
+} from "./src/lib/checkoutHold";
 import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
 import { getAuth as getPublicClientAuth, signInAnonymously as signInPublicClientAnonymously } from "firebase/auth";
 import { isItemPublished, normalizePublishFields, filterPublishedPricing } from "./src/lib/publishedFilter";
@@ -355,6 +361,10 @@ function isBagBuyable(b: any, donatedKeys?: Set<string>): boolean {
     return false;
   }
 
+  if (isCheckoutHoldActive(b)) {
+    return false;
+  }
+
   const s = String(b.status || "").trim().toLowerCase().replace(/[-_\s]+/g, " ");
   if (
     s === "phased out" ||
@@ -369,6 +379,116 @@ function isBagBuyable(b: any, donatedKeys?: Set<string>): boolean {
   }
 
   return s === "active" || s === "available" || s === "";
+}
+
+function bagIsAlreadySold(data: any): boolean {
+  if (!data) return true;
+  const stock = readyMadePieceStock(data);
+  const status = String(data.status || "").trim().toLowerCase();
+  return stock < 1 || status === "sold" || status === "sold out";
+}
+
+async function claimCheckoutHold(
+  db: FirebaseFirestore.Firestore,
+  bagId: string,
+  sessionId: string,
+  extra: { squarePaymentLinkId?: string; squareOrderId?: string; source?: string } = {}
+): Promise<{ expiresAt: string; name: string }> {
+  const nowIso = new Date().toISOString();
+  const expiresAt = checkoutHoldExpiryIso();
+  let bagName = "This piece";
+  await db.runTransaction(async (transaction) => {
+    const bagRef = db.collection("materials").doc(String(bagId));
+    const bagSnap = await transaction.get(bagRef);
+    if (!bagSnap.exists) {
+      throw new Error("This piece is no longer in the studio.");
+    }
+    const data = bagSnap.data() || {};
+    bagName = String(data.name || bagName).replace(/^The\s+/i, "");
+    if (bagIsAlreadySold(data)) {
+      throw new Error(`${bagName} has already been acquired.`);
+    }
+    const hold = readCheckoutHold(data);
+    if (isCheckoutHoldActive(data) && hold && hold.sessionId !== sessionId) {
+      throw new Error(CHECKOUT_HOLD_MESSAGE);
+    }
+    transaction.update(bagRef, {
+      checkoutHold: {
+        active: true,
+        sessionId,
+        expiresAt,
+        createdAt: nowIso,
+        source: extra.source || "storefront",
+        ...(extra.squarePaymentLinkId ? { squarePaymentLinkId: extra.squarePaymentLinkId } : {}),
+        ...(extra.squareOrderId ? { squareOrderId: extra.squareOrderId } : {})
+      },
+      updatedAt: nowIso
+    });
+  });
+  publicCatalogCache = null;
+  return { expiresAt, name: bagName };
+}
+
+async function releaseCheckoutHold(
+  db: FirebaseFirestore.Firestore,
+  bagId: string,
+  sessionId?: string
+): Promise<boolean> {
+  let released = false;
+  let squareOrderId = "";
+  await db.runTransaction(async (transaction) => {
+    const bagRef = db.collection("materials").doc(String(bagId));
+    const bagSnap = await transaction.get(bagRef);
+    if (!bagSnap.exists) return;
+    const data = bagSnap.data() || {};
+    const hold = readCheckoutHold(data);
+    if (!hold) return;
+    if (sessionId && hold.sessionId !== sessionId && isCheckoutHoldActive(data)) return;
+    squareOrderId = hold.squareOrderId || "";
+    released = true;
+    transaction.update(bagRef, {
+      checkoutHold: FieldValue.delete(),
+      updatedAt: new Date().toISOString()
+    });
+  });
+  if (released && squareOrderId) {
+    void expireSquareOrder(squareOrderId);
+  }
+  if (released) publicCatalogCache = null;
+  return released;
+}
+
+async function expireSquareOrder(orderId: string): Promise<void> {
+  if (!orderId) return;
+  try {
+    const config = await getSquareConfig();
+    if (!config.accessToken) return;
+    const headers = {
+      "Square-Version": "2024-05-15",
+      Authorization: `Bearer ${config.accessToken}`,
+      "Content-Type": "application/json"
+    };
+    const current = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(orderId)}`, { headers });
+    if (!current.ok) return;
+    const body = await current.json();
+    const version = body?.order?.version;
+    if (typeof version !== "number") return;
+    await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(orderId)}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        order: { version, state: "CANCELED" },
+        idempotency_key: `cancel_hold_${orderId}_${Date.now()}`
+      })
+    });
+  } catch (err: any) {
+    console.warn("[Checkout Hold] Square session was not canceled:", err?.message || err);
+  }
+}
+
+async function releaseExpiredCheckoutHolds(db: FirebaseFirestore.Firestore, bags: any[]): Promise<void> {
+  const expired = bags.filter((bag) => bag?.id && isCheckoutHoldExpired(bag));
+  await Promise.all(expired.map((bag) => releaseCheckoutHold(db, String(bag.id)).catch(() => false)));
 }
 
 async function getLiveAdminPricing(): Promise<{ samClutch: number; chelsea: number; chelseaMini: number; chelseaDouble: number; ellaB: number }> {
@@ -565,22 +685,7 @@ app.use('/api/upload-brand-asset', express.urlencoded({ extended: true, limit: '
 // 1mb body parser for standard application endpoints
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-const PORT =
-  process.env.NODE_ENV === "production" && process.env.PORT
-    ? parseInt(process.env.PORT, 10)
-    : process.env.PORT && !process.env.APPLET_ID
-    ? parseInt(process.env.PORT, 10)
-    : 3000;
-
-function getAIClient() {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error("GEMINI_API_KEY is missing");
-  }
-  return new GoogleGenAI({ 
-    apiKey: process.env.GEMINI_API_KEY,
-    httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-  });
-}
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
@@ -1465,7 +1570,8 @@ app.get("/api/public/catalog", async (req, res) => {
       );
 
       const cleanName = stripBagNameArticle(String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, ""));
-      const buyable = isBagBuyable(b, donatedBagKeys);
+      const onHold = isCheckoutHoldActive(b);
+      const buyable = isBagBuyable(b, donatedBagKeys) && !onHold;
       const isPhased = Boolean(
         b.phasedOut === true ||
           b.isPhasedOut === true ||
@@ -1486,7 +1592,8 @@ app.get("/api/public/catalog", async (req, res) => {
         category: String(b.category || b.style || b.baseModel || "Handcrafted Heirloom"),
         handleStyle: String(b.handleStyle || b.strapStyle || ""),
         hardwareColor: String(b.hardwareColor || b.hardware || ""),
-        status: buyable ? "Available" : (isPhased ? "Phased Out" : "Sold Out"),
+        status: onHold ? "On hold" : (buyable ? "Available" : (isPhased ? "Phased Out" : "Sold Out")),
+        onHold,
         quantity: rawStock,
         stock: rawStock,
         Current_Stock: rawStock,
@@ -1501,6 +1608,13 @@ app.get("/api/public/catalog", async (req, res) => {
       };
     };
 
+    if (db) {
+      await releaseExpiredCheckoutHolds(db, rawMaterials).catch(() => undefined);
+      rawMaterials.forEach((bag) => {
+        if (isCheckoutHoldExpired(bag)) delete bag.checkoutHold;
+      });
+    }
+
     const allReadyMadeBags = assignUniquePublicSlugs(
       rawMaterials
         .filter(isReadyMadeItemRecord)
@@ -1513,7 +1627,7 @@ app.get("/api/public/catalog", async (req, res) => {
     // - Only published items (isItemPublished)
     // - Hide donated bags (including donation ledger)
     // - Hide phased-out bags and zero-stock bags
-    const readyMadeBags = allReadyMadeBags.filter(b => isItemPublished(b) && b.isBuyable);
+    const readyMadeBags = allReadyMadeBags.filter(b => isItemPublished(b) && (b.isBuyable || b.onHold));
 
     // 2. Namesake Silhouettes (Public Models Only)
     const cloudRecipes: any[] = await readPublicCollectionDocs("recipes");
@@ -6582,259 +6696,6 @@ app.post("/api/upload-brand-asset", requireAdminAuth, async (req, res) => {
   }
 });
 
-// Amazon Yarn Parser Endpoint using Gemini
-app.post("/api/yarn/parse-amazon", requireAdminAuth, async (req, res) => {
-  const { url } = req.body;
-  if (!url) {
-    return res.status(400).json({ error: "Missing required field: url" });
-  }
-
-  try {
-    new URL(url);
-  } catch (e) {
-    return res.status(400).json({ error: "Invalid URL format" });
-  }
-
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(500).json({ error: "Gemini API key is not configured in the server environment." });
-  }
-
-   console.log("Attempting to parse Amazon yarn link:", url);
-
-  // Extract ASIN if present
-  const asinMatch = url.match(/(?:dp|gp\/product|d)\/([A-Za-z0-9]{10})/i);
-  const asin = asinMatch ? asinMatch[1] : '';
-  const canonicalAmazonUrl = asin ? `https://www.amazon.com/dp/${asin}` : url;
-
-  try {
-    let rawHtml = "";
-    let extractedImage = "";
-    let extractedTitle = "";
-    let extractedPrice = 0;
-
-    try {
-      const fetchResponse = await fetch(url, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-          "Accept-Language": "en-US,en;q=0.9",
-          "Cache-Control": "max-age=0"
-        }
-      });
-      if (fetchResponse.ok) {
-        rawHtml = await fetchResponse.text();
-      }
-    } catch (fetchErr) {
-       console.warn("Direct fetch failed, relying on Gemini search:", fetchErr);
-    }
-    
-    const cleanHtmlText = rawHtml
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-      .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, "")
-      .replace(/<svg\b[^<]*(?:(?!<\/svg>)<[^<]*)*<\/svg>/gi, "")
-      .replace(/<\/?[a-z][a-z0-9]*[^<>]*>/gi, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 16000);
-
-    const hasGoodHtml = cleanHtmlText.length > 300 && !cleanHtmlText.includes("Robot Check") && !cleanHtmlText.includes("Captcha");
-
-    let promptText = "";
-    let toolsConfig: any = [];
-
-    if (hasGoodHtml) {
-      promptText = `You are an expert yarn inventory detail extractor.
-Analyze the following Amazon product page text to extract precise crafting yarn specifications:
----
-${cleanHtmlText}
----
-${extractedTitle ? `Extracted Product Title: ${extractedTitle}` : ''}
-${extractedPrice > 0 ? `Extracted Price: $${extractedPrice}` : ''}
-${extractedImage ? `Extracted Main Image URL: ${extractedImage}` : ''}
-Output a single raw JSON object with the following fields:
-{
-  "name": "CRITICAL: Ultra-short item name. Just the Color or Object.",
-  "brand": "Brand/manufacturer name",
-  "unitCost": Raw decimal price without tax (e.g. 9.99),
-  "priceWithTax": Raw decimal price with tax calculated at 8.25% (e.g. 10.81),
-  "unit": "skeins",
-  "gramsPerUnit": Weight of one roll/skein in grams,
-  "lengthYards": Length in yards per roll/skein,
-  "lengthMeters": Length in meters per roll/skein,
-  "packageQuantity": Total items in pack/listing (default 1),
-  "color": "Specific colorway",
-  "imageUrl": "${extractedImage || 'Main image URL'}"
-}`;
-    } else {
-      promptText = `You are an expert yarn detail extractor.
-Lookup the Amazon listing for: ${canonicalAmazonUrl} (ASIN: ${asin || 'unknown'})
-${extractedImage ? `Image hint: ${extractedImage}` : ''}
-Extract the yarn specifications and return a single raw JSON object:
-{
-  "name": "CRITICAL: Ultra-short item name. Just the Color or Object.",
-  "brand": "Brand/manufacturer name",
-  "unitCost": Raw decimal price without tax (e.g. 9.99),
-  "priceWithTax": Raw decimal price with tax calculated at 8.25% (e.g. 10.81),
-  "unit": "skeins",
-  "gramsPerUnit": Weight of one roll/skein in grams,
-  "lengthYards": Length in yards per roll/skein,
-  "lengthMeters": Length in meters per roll/skein,
-  "packageQuantity": Total items in pack/listing (default 1),
-  "color": "Specific colorway",
-  "imageUrl": "${extractedImage || 'Main image URL'}"
-}`;
-      toolsConfig = [{ googleSearch: {} }];
-    }    const runModel = async (modelName: string) => {
-      const configObj: any = {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        systemInstruction: "You are an expert inventory tracker. Your ONLY job is to extract clean, ultra-short identifiers from messy Amazon SEO titles. For yarn, the 'name' field MUST ONLY BE THE COLOR (e.g., 'Beige', 'Denim Blue', 'Dark Green'). For hardware, it MUST ONLY BE THE OBJECT (e.g. 'Purse Frame'). NEVER include words like 'Yarn', 'Pack', 'Crochet', 'Thick', 'DIY' in the name field. Be merciless in shortening the name."
-      };
-      if (toolsConfig.length > 0) {
-        configObj.tools = toolsConfig;
-      } else {
-        configObj.responseMimeType = "application/json";
-        configObj.responseSchema = {
-          type: Type.OBJECT,
-          properties: {
-            name: { type: Type.STRING },
-            brand: { type: Type.STRING },
-            unitCost: { type: Type.NUMBER },
-            unit: { type: Type.STRING },
-            gramsPerUnit: { type: Type.NUMBER },
-            lengthYards: { type: Type.NUMBER },
-            lengthMeters: { type: Type.NUMBER },
-            packageQuantity: { type: Type.NUMBER },
-            color: { type: Type.STRING },
-            description: { type: Type.STRING },
-            imageUrl: { type: Type.STRING },
-            yarnType: { type: Type.STRING }
-          },
-          required: ["name", "brand", "unitCost"]
-        };
-      }
-
-      let retries = 3;
-      while (retries > 0) {
-        try {
-          return await getAIClient().models.generateContent({
-        model: modelName,
-        contents: promptText,
-        config: configObj
-      });
-        } catch (e) {
-          retries--;
-          const errStr = e.message || JSON.stringify(e) || '';
-          if (retries === 0 || (!errStr.includes('503') && !errStr.includes('429') && !errStr.includes('UNAVAILABLE') && !errStr.includes('RESOURCE_EXHAUSTED'))) throw e;
-          
-                    let waitTime = errStr.includes('429') || errStr.includes('RESOURCE_EXHAUSTED') ? 5000 : 4000;
-          const retryMatch = errStr.match(/Please retry in (\d+)s/i) || errStr.match(/retryDelay":"(\d+)s"/i);
-          if (retryMatch && parseInt(retryMatch[1]) > 0) {
-            waitTime = (parseInt(retryMatch[1]) + 2) * 1000;
-          }
-                    if (waitTime > 10000) waitTime = 10000; // Cap at 10s so we don't hang the UI forever
-
-           console.warn(`High demand or rate limit. Retrying in ${waitTime/1000} seconds...`);
-          await new Promise(r => setTimeout(r, waitTime));
-        }
-      }
-    };
-
-        let response: any;
-    const modelsToTry = ["gemini-3.8-flash", "gemini-flash-latest"];
-    let lastErr: any = null;
-    
-    for (const model of modelsToTry) {
-      try {
-        console.log(`Calling ${model}...`);
-        response = await runModel(model);
-        if (response) break;
-      } catch (err: any) {
-        lastErr = err;
-        console.warn(`${model} failed:`, err.message || JSON.stringify(err));
-      }
-    }
-    
-    if (!response && lastErr) {
-      console.error("All Gemini models failed:", lastErr.message || JSON.stringify(lastErr));
-    }
-    
-    const rawOutput = response?.text || "";
-    console.log("Gemini raw response text:", rawOutput);
-    
-    if (!rawOutput) {
-       return res.status(503).json({ error: "Amazon scraper is currently unavailable due to API rate limits (RESOURCE_EXHAUSTED). Please try again later." });
-    }
-
-    // Extract JSON safely from response
-    let parsedData: any = {};
-    try {
-      if (rawOutput) {
-        const jsonMatch = rawOutput.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          parsedData = JSON.parse(jsonMatch[0]);
-        } else {
-          parsedData = JSON.parse(rawOutput.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim());
-        }
-      }
-    } catch (parseErr) {
-       console.warn("Failed to parse JSON from Gemini:", parseErr);
-    }
-
-    // Attach Amazon link
-    parsedData.link = canonicalAmazonUrl;
-    parsedData.category = "Yarn";
-
-    if (!parsedData.name && extractedTitle) {
-      parsedData.name = extractedTitle;
-    }
-
-    // Set default or extracted image if Gemini didn't find one
-    if ((!parsedData.imageUrl || !parsedData.imageUrl.startsWith("http")) && extractedImage) {
-      parsedData.imageUrl = extractedImage;
-    }
-
-    // Set extracted price if Gemini missed it
-    if ((!parsedData.unitCost || isNaN(parsedData.unitCost) || parsedData.unitCost <= 0) && extractedPrice > 0) {
-      parsedData.unitCost = extractedPrice;
-    }
-
-    
-    // Standard Sales Tax addition (e.g. 8.25% estimated sales tax)
-    const TAX_RATE = 1.0825; // 8.25% sales tax
-    if (parsedData.unitCost) {
-      const rawCost = parsedData.unitCost;
-      parsedData.rawPriceWithoutTax = rawCost;
-      parsedData.unitCost = parseFloat((rawCost * TAX_RATE).toFixed(2));
-       console.log(`Computed price with tax: raw = ${rawCost}, withTax = ${parsedData.unitCost}`);
-    } else if (parsedData.priceWithTax) {
-      parsedData.unitCost = parsedData.priceWithTax;
-    }
-
-
-    // Convert length in yards to meters if only yards is provided
-    if (parsedData.lengthYards && !parsedData.lengthMeters) {
-      parsedData.lengthMeters = parseFloat((parsedData.lengthYards * 0.9144).toFixed(2));
-    } else if (parsedData.lengthMeters && !parsedData.lengthYards) {
-      parsedData.lengthYards = parseFloat((parsedData.lengthMeters / 0.9144).toFixed(2));
-    }
-
-    // Include color directly inside name if provided (e.g. "T-Shirt Yarn (Wine Red)")
-    if (parsedData.color && parsedData.name) {
-      const colorLower = parsedData.color.toLowerCase();
-      const nameLower = parsedData.name.toLowerCase();
-      if (!nameLower.includes(colorLower)) {
-        parsedData.name = `${parsedData.name} (${parsedData.color})`;
-      }
-    }
-
-     console.log("Extracted Yarn details successfully:", parsedData);
-    res.json(parsedData);
-  } catch (err: any) {
-     console.error("Gemini Amazon Parsing Error:", err);
-    res.status(500).json({ error: err.message || "Failed to auto-import yarn details from Amazon." });
-  }
-});
-
 
 // Check active environment (live vs test) with Automatic Domain Locking (Module 1-A)
 async function getActiveEnvironment(req?: express.Request): Promise<"live" | "test"> {
@@ -8352,14 +8213,22 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
           return;
         }
         const data = bagSnap.data();
-        const currentStock = typeof data.stock === "number" ? data.stock : 0;
+        const currentStock = readyMadePieceStock(data);
         if (currentStock <= 0) {
           console.warn(`[Firestore Transaction] Bag ${bagId} stock is ${currentStock}. Aborting decrement to prevent overselling.`);
           finalStock = 0;
           return;
         }
         finalStock = currentStock - 1;
-        transaction.update(bagRef, { stock: finalStock });
+        const soldUpdate: Record<string, any> = {
+          stock: finalStock,
+          Current_Stock: finalStock,
+          current_stock: finalStock,
+          checkoutHold: FieldValue.delete(),
+          updatedAt: new Date().toISOString()
+        };
+        if (finalStock === 0) soldUpdate.status = "Sold";
+        transaction.update(bagRef, soldUpdate);
         transaction.set(txRef, {
           id: transactionId,
           bagId,
@@ -8423,6 +8292,8 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
 
 // Create Square Online Checkout Link (Square Orders & Payment Links API - Admin Protected)
 app.post('/api/square/create-checkout-link', requireAdminAuth, async (req, res) => {
+  let claimedBagId = "";
+  let claimedSession = "";
   try {
     const {
       items,
@@ -8440,6 +8311,7 @@ app.post('/api/square/create-checkout-link', requireAdminAuth, async (req, res) 
     } = req.body;
 
     const config = await getSquareConfig();
+    const db = getFirestoreInstance();
 
     if (!items || !items.length) {
       return res.status(400).json({ error: 'Items array is required' });
@@ -8546,6 +8418,16 @@ app.post('/api/square/create-checkout-link', requireAdminAuth, async (req, res) 
       }
     }
 
+    if (resolvedBagId && db) {
+      try {
+        await claimCheckoutHold(db, String(resolvedBagId), idempotencyKey, { source: "payment_link" });
+        claimedBagId = String(resolvedBagId);
+        claimedSession = idempotencyKey;
+      } catch (holdErr: any) {
+        return res.status(409).json({ error: holdErr?.message || CHECKOUT_HOLD_MESSAGE });
+      }
+    }
+
     let response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
       method: 'POST',
       headers: {
@@ -8575,6 +8457,19 @@ app.post('/api/square/create-checkout-link', requireAdminAuth, async (req, res) 
       data = await response.json();
     }
     if (response.ok && data.payment_link?.url) {
+      if (resolvedBagId && db) {
+        await db.collection("materials").doc(String(resolvedBagId)).set({
+          checkoutHold: {
+            active: true,
+            sessionId: idempotencyKey,
+            expiresAt: checkoutHoldExpiryIso(),
+            createdAt: new Date().toISOString(),
+            source: "payment_link",
+            squarePaymentLinkId: data.payment_link.id || "",
+            squareOrderId: data.payment_link.order_id || ""
+          }
+        }, { merge: true }).catch(() => undefined);
+      }
       let qrCodeDataUrl: string | null = null;
       try {
         qrCodeDataUrl = await QRCode.toDataURL(data.payment_link.url, { width: 320, margin: 1 });
@@ -8586,14 +8481,23 @@ app.post('/api/square/create-checkout-link', requireAdminAuth, async (req, res) 
         success: true,
         url: data.payment_link.url, 
         orderId: data.payment_link.order_id,
+        sessionId: idempotencyKey,
+        bagId: resolvedBagId,
         qrCode: qrCodeDataUrl
       });
     } else {
+      if (resolvedBagId && db) {
+        await releaseCheckoutHold(db, String(resolvedBagId), idempotencyKey).catch(() => false);
+      }
       console.error('[Square Payment Link API Error]:', data);
       const errMsg = data.errors?.[0]?.detail || 'Could not create Square payment link.';
       return res.status(400).json({ error: errMsg, details: data });
     }
   } catch (err: any) {
+    const holdDb = getFirestoreInstance();
+    if (claimedBagId && claimedSession && holdDb) {
+      await releaseCheckoutHold(holdDb, claimedBagId, claimedSession).catch(() => false);
+    }
     console.error('Square create-checkout-link error:', err);
     res.status(500).json({ error: err.message || 'Internal server error creating Square link' });
   }
@@ -8659,6 +8563,7 @@ app.post('/api/square/webhook', async (req, res) => {
     let bagId = '';
     let note = '';
     let isPaymentCompleted = false;
+    let paymentStatus = '';
 
     if (event.type === 'payment.updated' || event.type === 'payment.created') {
       const payment = event.data?.object?.payment || event.data?.object;
@@ -8680,6 +8585,7 @@ app.post('/api/square/webhook', async (req, res) => {
           }
         }
         // Check if payment was successfully completed
+        paymentStatus = String(payment.status || '');
         if (payment.status === 'COMPLETED' || payment.status === 'APPROVED') {
           isPaymentCompleted = true;
         }
@@ -8900,6 +8806,13 @@ app.post('/api/square/webhook', async (req, res) => {
       }
     }
 
+    if (bagId && (paymentStatus === 'CANCELED' || paymentStatus === 'FAILED')) {
+      const holdDb = getFirestoreInstance();
+      if (holdDb) {
+        await releaseCheckoutHold(holdDb, bagId).catch(() => false);
+      }
+    }
+
     // Only decrement inventory if payment was completed/confirmed AND not a balance payment on an already-created order
     let decrementResult: { success: boolean; decremented: boolean; currentStock?: number; error?: string } = { success: true, decremented: false, currentStock: -1 };
     if (isPaymentCompleted) {
@@ -9039,65 +8952,10 @@ app.delete('/api/square/recent-sales', requireAdminAuth, (req, res) => {
 
 async function startServer() {
   
-// Parse invoice/receipt endpoint
-app.post("/api/parse-invoice", requireAdminAuth, async (req, res) => {
-  try {
-    const { fileData, mimeType } = req.body;
-    if (!fileData) {
-      return res.status(400).json({ error: "fileData is required" });
-    }
-
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(503).json({ error: "Gemini API key is not configured. Please add GEMINI_API_KEY to environment." });
-    }
-
-    const ai = new GoogleGenAI({ 
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
-
-    const base64Data = fileData.replace(/^data:(.*,)?/, "");
-
-    const response = await ai.models.generateContent({
-      model: "gemini-3.8-flash",
-      contents: {
-        parts: [
-          { inlineData: { data: base64Data, mimeType: mimeType || "application/pdf" } },
-          { text: "Extract the total price (as a number), the date of purchase (in YYYY-MM-DD format), a short description, and categorize the expense. Valid categories: rent, utilities, subscription, service, supplies, equipment, marketing, other. If it is from Amazon, prefix the description with \"Amazon purchase - \". Keep description concise." }
-        ]
-      },
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            amount: { type: Type.NUMBER, description: "Total price of the purchase" },
-            date: { type: Type.STRING, description: "Date of purchase in YYYY-MM-DD format" },
-            description: { type: Type.STRING, description: "Short description of what was purchased" },
-            category: { type: Type.STRING, description: "One of: rent, utilities, subscription, service, supplies, equipment, marketing, other" }
-          },
-          required: ["amount", "date", "description", "category"]
-        }
-      }
-    });
-
-    const resultText = response.text || "{}";
-    const parsedData = JSON.parse(resultText);
-
-    res.json({ success: true, data: parsedData });
-  } catch (err: any) {
-    console.error("Invoice parse error:", err);
-    res.status(500).json({ error: err.message });
-  }
-});
 
   // SEO & Bot Discovery Routes
   app.get("/robots.txt", (req, res) => {
     res.type("text/plain").sendFile(path.join(process.cwd(), "public", "robots.txt"));
-  });
-  app.get("/llms.txt", (req, res) => {
-    res.type("text/plain").sendFile(path.join(process.cwd(), "public", "llms.txt"));
   });
 
   // ==========================================
@@ -9453,6 +9311,9 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
 // Ready-Made Boutique Direct Checkout (Square In-App Card Tokenization & Atomic Lock)
 // ==========================================
 app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => {
+  let holdSessionId = "";
+  let paymentCaptured = false;
+  let heldBagId = "";
   try {
     const { bagId, bagName, sourceId, deliveryMethod, customerName, customerEmail, customerPhone, shippingAddress } = req.body;
     if (!bagId || !sourceId) {
@@ -9491,8 +9352,19 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
     }
 
     // 2. Refuse bags that aren't buyable (must be Active with quantity 1 or more)
+    if (isCheckoutHoldActive(bagData)) {
+      return res.status(409).json({ error: CHECKOUT_HOLD_MESSAGE });
+    }
     if (!isBagBuyable(bagData)) {
       return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
+    }
+
+    holdSessionId = `hold_${crypto.randomBytes(8).toString("hex")}`;
+    heldBagId = String(bagId);
+    try {
+      await claimCheckoutHold(db, heldBagId, holdSessionId, { source: "card_checkout" });
+    } catch (holdErr: any) {
+      return res.status(409).json({ error: holdErr?.message || CHECKOUT_HOLD_MESSAGE });
     }
 
     // 3. Server looks up the bag's price and shipping itself, ignoring any amount or shipping fee sent by browser
@@ -9541,10 +9413,13 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
 
     const sqData = await sqResponse.json();
     if (!sqResponse.ok || sqData.errors) {
+      await releaseCheckoutHold(db, heldBagId, holdSessionId);
+      holdSessionId = "";
       const errMsg = sqData.errors?.[0]?.detail || "Square payment card was declined or verification failed.";
       return res.status(400).json({ error: errMsg });
     }
 
+    paymentCaptured = true;
     const paymentId = sqData.payment?.id || `sq_pay_${Date.now()}`;
     const receiptUrl = sqData.payment?.receipt_url || "";
     const orderId = `boutique_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -9557,11 +9432,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
       const bagSnap = await transaction.get(bagRef);
       if (bagSnap.exists) {
         const liveData = bagSnap.data();
-        const currentStock = typeof liveData.Current_Stock === "number"
-          ? liveData.Current_Stock
-          : typeof liveData.stock === "number"
-          ? liveData.stock
-          : 0;
+        const currentStock = readyMadePieceStock(liveData);
 
         if (currentStock <= 0) {
           throw new Error(`This 1-of-1 piece (${liveData.name || bagName}) was just acquired by another patron.`);
@@ -9577,6 +9448,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         if (finalStock === 0) {
           updatePayload.status = "Sold";
         }
+        updatePayload.checkoutHold = FieldValue.delete();
         transaction.update(bagRef, updatePayload);
       }
 
@@ -9711,8 +9583,112 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
       message: "Square card authorized and boutique piece secured."
     });
   } catch (err: any) {
+    if (holdSessionId && heldBagId && !paymentCaptured) {
+      const db = getFirestoreInstance();
+      if (db) await releaseCheckoutHold(db, heldBagId, holdSessionId).catch(() => false);
+    }
     console.error("Boutique Direct Checkout Error:", err);
     res.status(500).json({ error: err.message || "Failed to process boutique payment." });
+  }
+});
+
+app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, res) => {
+  const bagId = String(req.body?.bagId || "").trim();
+  const sessionId = `hold_${crypto.randomBytes(8).toString("hex")}`;
+  let claimed = false;
+  try {
+    if (!bagId) return res.status(400).json({ error: "Choose a piece before checkout." });
+    const db = getFirestoreInstance();
+    if (!db) return res.status(500).json({ error: "Firestore database instance is unavailable." });
+    const snap = await db.collection("materials").doc(bagId).get();
+    if (!snap.exists) return res.status(404).json({ error: "This piece is no longer in the studio." });
+    const bag = { id: snap.id, ...snap.data() };
+    if (isCheckoutHoldActive(bag)) return res.status(409).json({ error: CHECKOUT_HOLD_MESSAGE });
+    if (!isBagBuyable(bag)) return res.status(409).json({ error: "This piece isn’t available to purchase right now." });
+    const price = extractBagPrice(bag);
+    if (price <= 0) return res.status(400).json({ error: "This piece doesn’t have a price yet." });
+
+    const hold = await claimCheckoutHold(db, bagId, sessionId, { source: "hosted_checkout" });
+    claimed = true;
+
+    const config = await getSquareConfig();
+    if (!config.isConfigured || !config.accessToken) {
+      await releaseCheckoutHold(db, bagId, sessionId);
+      return res.status(503).json({ error: "Card checkout isn’t available from the studio just now." });
+    }
+    const origin = req.headers.origin || "https://hookandchain.co";
+    const bagName = String((bag as any).name || "Handcrafted bag").replace(/^The\s+/i, "");
+    const response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
+      method: "POST",
+      headers: {
+        "Square-Version": "2024-05-15",
+        Authorization: `Bearer ${config.accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        idempotency_key: sessionId,
+        order: {
+          location_id: config.locationId,
+          line_items: [{
+            name: bagName,
+            quantity: "1",
+            base_price_money: { amount: Math.round(price * 100), currency: "USD" }
+          }],
+          metadata: { bagId, bagName, source: "ready_made_storefront", holdSessionId: sessionId }
+        },
+        checkout_options: {
+          redirect_url: `${origin}/boutique/${encodeURIComponent(String((bag as any).slug || ""))}?status=order_confirmed`
+        },
+        payment_note: `Hook & Chain - ${bagName}`
+      })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.payment_link?.url) {
+      await releaseCheckoutHold(db, bagId, sessionId);
+      return res.status(400).json({ error: data.errors?.[0]?.detail || "Couldn’t open checkout for this piece." });
+    }
+    await db.collection("materials").doc(bagId).set({
+      checkoutHold: {
+        active: true,
+        sessionId,
+        expiresAt: hold.expiresAt,
+        createdAt: new Date().toISOString(),
+        source: "hosted_checkout",
+        squarePaymentLinkId: data.payment_link.id || "",
+        squareOrderId: data.payment_link.order_id || ""
+      }
+    }, { merge: true });
+    return res.json({
+      success: true,
+      url: data.payment_link.url,
+      sessionId,
+      bagId,
+      expiresAt: hold.expiresAt
+    });
+  } catch (err: any) {
+    if (claimed) {
+      const db = getFirestoreInstance();
+      if (db) await releaseCheckoutHold(db, bagId, sessionId).catch(() => false);
+    }
+    const message = err?.message || "Couldn’t start checkout.";
+    const held = /on hold|already been acquired|no longer in the studio/i.test(message);
+    return res.status(held ? 409 : 500).json({ error: message });
+  }
+});
+
+app.post("/api/ready-made/release-hold", async (req, res) => {
+  try {
+    const bagId = String(req.body?.bagId || "").trim();
+    const sessionId = String(req.body?.sessionId || "").trim();
+    if (!bagId || !sessionId) {
+      return res.status(400).json({ error: "A bag and checkout session are required to release a hold." });
+    }
+    const db = getFirestoreInstance();
+    if (!db) return res.status(500).json({ error: "Firestore database instance is unavailable." });
+    const released = await releaseCheckoutHold(db, bagId, sessionId);
+    return res.json({ success: true, released });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || "Could not release the hold." });
   }
 });
 
@@ -10108,6 +10084,9 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
         if (entry.snap.exists) {
           const data = entry.snap.data();
           const currentStock = typeof data.stock === "number" ? data.stock : 0;
+          if (isCheckoutHoldActive(data)) {
+            throw new Error(`${entry.item.name || "This piece"} is on hold for an online checkout. It is still in inventory, and opens again when that checkout ends.`);
+          }
           if (currentStock < entry.quantity) {
             throw new Error(`Insufficient stock for ${entry.item.name}. Available: ${currentStock}, Requested: ${entry.quantity}`);
           }
@@ -10123,6 +10102,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
           const newStock = Math.max(0, currentStock - entry.quantity);
           transaction.update(docRefsWithItems[i].ref, {
             stock: newStock,
+            checkoutHold: FieldValue.delete(),
             updatedAt: timestamp
           });
           decrementedItems.push({ id: entry.item.id, name: entry.item.name, quantity: entry.quantity, newStock });
