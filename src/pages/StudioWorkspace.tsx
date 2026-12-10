@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
+import StudioTodayPanel from '../components/StudioTodayPanel';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished, normalizePublishFields } from '../lib/publishedFilter';
 import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
@@ -2732,37 +2733,37 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {activeTab === 'dashboard' && (
           <div className="p-6 sm:p-8 space-y-8 max-w-7xl">
             {/* ONE row of 4 KPI cards: Active orders, Ready-to-ship, Balance due, Shortage alerts */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
                 <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Active orders</span>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-3xl font-serif font-bold text-[#1C1917]">{activeOrders.length}</span>
+                <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{activeOrders.length}</span>
                   <span className="text-xs text-stone-400 font-mono">in pipeline</span>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
+              <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
                 <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Ready-to-ship</span>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-3xl font-serif font-bold text-[#1C1917]">{activeReadyMadeBags.length}</span>
+                <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{activeReadyMadeBags.length}</span>
                   <span className="text-xs text-stone-400 font-mono">in stock</span>
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
+              <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
                 <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Balance due</span>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-3xl font-serif font-bold text-[#1C1917]">${totalBalanceDue.toFixed(2)}</span>
+                <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">${totalBalanceDue.toFixed(2)}</span>
                   <span className="text-xs text-stone-400 font-mono">{owedOrders.length} owed</span>
                 </div>
               </div>
 
-              <div className={`p-5 rounded-2xl border flex flex-col justify-between ${
+              <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col justify-between ${
                 lowStockMaterials.length > 0 ? 'bg-amber-50/70 border-amber-200' : 'bg-white border-stone-200/70'
               }`}>
                 <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Shortage alerts</span>
-                <div className="mt-2 flex items-baseline justify-between">
-                  <span className={`text-3xl font-serif font-bold ${lowStockMaterials.length > 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
+                <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className={`text-2xl sm:text-3xl font-serif font-bold ${lowStockMaterials.length > 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
                     {lowStockMaterials.length}
                   </span>
                   <span className="text-xs text-stone-400 font-mono">
@@ -2771,6 +2772,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
             </div>
+
+            {/* Needs attention today: late or due orders, balances, shortages, reviews */}
+            <StudioTodayPanel
+              orders={orders.filter((o) => !isOrderDonation(o))}
+              lowStockCount={lowStockMaterials.length}
+              onOpenOrder={(order) => setEditOrderModalTarget(order)}
+              onNavigate={(tab) => setActiveTab(tab)}
+            />
 
             {/* Low Stock Reorder Watchlist - Active Order Demand */}
             {lowStockMaterials.length > 0 && (
