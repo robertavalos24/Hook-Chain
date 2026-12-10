@@ -877,7 +877,7 @@ export function BookkeepingLedger({
               </span>
             </div>
             <h3 className="font-serif font-bold text-2xl text-[#1C1917]">
-              Atelier Fiscal Bookkeeping &amp; Tax Ledger
+              Studio Fiscal Bookkeeping &amp; Tax Ledger
             </h3>
             <p className="text-xs text-stone-500 mt-1 max-w-3xl">
               Official slow-fashion accounting register. Tracks charitable item donations with atomic inventory write-offs, bespoke commission revenue, raw material COGS deductions, and Dallas market receipts.
@@ -1258,7 +1258,7 @@ export function BookkeepingLedger({
                     No bookkeeping records match the "{categoryFilter.toUpperCase()}" filter.
                     {unifiedRecords.length === 0 && (
                       <div className="mt-2 text-xs font-mono text-stone-500">
-                        Atelier orders, raw inventory investments, and manual fiscal logs will appear here automatically.
+                        Studio orders, raw inventory investments, and manual fiscal logs will appear here automatically.
                       </div>
                     )}
                   </td>
@@ -1640,7 +1640,7 @@ export function BookkeepingLedger({
 
               <div>
                 <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
-                  Atelier Notes
+                  Studio Notes
                 </label>
                 <textarea
                   rows={2}
@@ -1822,7 +1822,7 @@ export function BookkeepingLedger({
                         Select Donated Bag from Ready-Made Catalog *
                       </span>
                       <span className="text-[10px] text-stone-500 font-mono">
-                        {filteredReadyMadeBags.length} of {readyMadeBags.length} atelier silhouettes
+                        {filteredReadyMadeBags.length} of {readyMadeBags.length} studio silhouettes
                       </span>
                     </div>
 
@@ -1870,7 +1870,7 @@ export function BookkeepingLedger({
                               : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-50'
                           }`}
                         >
-                          All Atelier Silhouettes ({readyMadeBags.length})
+                          All Studio Silhouettes ({readyMadeBags.length})
                         </button>
                       </div>
 

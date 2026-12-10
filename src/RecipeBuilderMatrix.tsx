@@ -2588,7 +2588,7 @@ export function RecipeBuilderMatrix({
                   <div>
                     <label className="block text-xs font-bold text-stone-900 flex items-center gap-1.5">
                       <span>🎨</span>
-                      <span>Atelier Craftsmanship &amp; Angle Archive (3–5 Photos)</span>
+                      <span>Studio Craftsmanship &amp; Angle Archive (3–5 Photos)</span>
                     </label>
                     <span className="text-[11px] text-stone-500">
                       Curated multi-angle photography shown in the VIP consultation modal and commission showcase (e.g. Profile, Detail, Drape, Interior)
@@ -2634,7 +2634,7 @@ export function RecipeBuilderMatrix({
                   </div>
                 ) : (
                   <div className="text-center py-3 bg-white rounded-lg border border-dashed border-stone-300 text-stone-400 text-xs">
-                    No angle archive photos yet. Paste direct image URLs below to showcase multi-angle atelier craftsmanship.
+                    No angle archive photos yet. Paste direct image URLs below to showcase multi-angle studio craftsmanship.
                   </div>
                 )}
 
@@ -2844,7 +2844,7 @@ export function RecipeBuilderMatrix({
                               {/* Variation Description Input */}
                               <div className="flex flex-col gap-1 pt-0.5">
                                 <label className="text-[10px] uppercase tracking-wider font-semibold text-stone-500 flex items-center justify-between">
-                                  <span>Variation Description (Patron Atelier View):</span>
+                                  <span>Variation Description (Customer View):</span>
                                   {editVariationDescriptions[varKey] && (
                                     <span className="text-[9px] font-mono text-stone-400 font-normal">
                                       {editVariationDescriptions[varKey].length} chars
@@ -2881,10 +2881,10 @@ export function RecipeBuilderMatrix({
                                   onChange={(e) => setEditVariationDimensions({ ...editVariationDimensions, [varKey]: e.target.value })}
                                   placeholder={
                                     varKey.toLowerCase().includes("double")
-                                      ? 'e.g. 16" W x 12" H x 6" D (internal atelier workshop reference)'
+                                      ? 'e.g. 16" W x 12" H x 6" D (internal studio workshop reference)'
                                       : varKey.toLowerCase().includes("mini")
-                                      ? 'e.g. 8.5" W x 6.5" H x 3.5" D (internal atelier workshop reference)'
-                                      : 'e.g. 13.5" W x 10" H x 5" D (internal atelier workshop reference)'
+                                      ? 'e.g. 8.5" W x 6.5" H x 3.5" D (internal studio workshop reference)'
+                                      : 'e.g. 13.5" W x 10" H x 5" D (internal studio workshop reference)'
                                   }
                                   className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs font-mono text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-500"
                                 />

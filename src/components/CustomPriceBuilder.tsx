@@ -667,7 +667,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           {/* 1. Bag Style Picker */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
             <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2.5">
-              1. Base Style (Stored Atelier Prices)
+              1. Base Style (Stored Studio Prices)
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {config.bagStyles.map((style) => {
@@ -1828,7 +1828,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       Custom
                     </span>
                     <span className="font-semibold text-sm text-[#1C1917]">
-                      {quote.customerName || 'Atelier Patron'}
+                      {quote.customerName || 'Customer'}
                     </span>
                     {(quote.customerEmail || quote.customerPhone) && (
                       <span className="text-xs text-[#78716C] font-mono">

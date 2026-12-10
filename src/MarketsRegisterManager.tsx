@@ -1050,7 +1050,7 @@ export const MarketsRegisterManager: React.FC<{
             <Package size={36} className="opacity-25 stroke-1" />
             <p className="text-sm font-sans font-bold text-[#1C1917]/70">Register cart is empty</p>
             <p className="text-xs font-mono text-[#1C1917]/50 text-center max-w-[200px]">
-              Tap ready-made bags from the atelier catalog to ring up
+              Tap ready-made bags from the studio catalog to ring up
             </p>
           </div>
         ) : (
@@ -1207,7 +1207,7 @@ export const MarketsRegisterManager: React.FC<{
                 </span>
               </div>
               <p className="text-[11px] font-sans text-stone-500 mt-0.5">
-                Handcrafted heirloom checkout &bull; Dallas Atelier 75219
+                Handcrafted heirloom checkout &bull; Dallas Studio 75219
               </p>
             </div>
           </div>
@@ -1311,7 +1311,7 @@ export const MarketsRegisterManager: React.FC<{
           ) : (
             <div className="flex items-center gap-2 bg-emerald-50 text-emerald-900 px-3 py-2 rounded-2xl border border-emerald-200 text-xs font-mono">
               <CheckCircle2 size={14} className="text-emerald-700 shrink-0" />
-              <span className="font-bold">Direct Atelier Sales</span>
+              <span className="font-bold">Direct Studio Sales</span>
               <span className="text-[11px] text-emerald-700/80 hidden sm:inline">&bull; Credited to studio out-of-market revenue</span>
             </div>
           )}
@@ -1380,7 +1380,7 @@ export const MarketsRegisterManager: React.FC<{
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-xs font-mono uppercase tracking-wider text-[#1C1917] font-bold flex items-center gap-2">
               <Sparkles size={14} className="text-[#008080]" />
-              Quick Custom Atelier Item (Uninventoried Commission / Strap)
+              Quick Custom Studio Item (Uninventoried Commission / Strap)
             </h3>
             <button 
               type="button" 
@@ -1802,7 +1802,7 @@ export const MarketsRegisterManager: React.FC<{
             type="button"
             onClick={() => {
               fetchInventory();
-              showToast("🔄 Syncing live atelier inventory...");
+              showToast("🔄 Syncing live studio inventory...");
             }}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-stone-100 active:bg-stone-200 transition-colors cursor-pointer min-h-[40px]"
             title="Sync Live Stock"
@@ -2784,7 +2784,7 @@ export const MarketsRegisterManager: React.FC<{
               <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl space-y-2 text-xs font-mono text-amber-950">
                 <div className="flex items-center gap-1.5 font-bold">
                   <AlertTriangle size={15} className="text-amber-700 shrink-0" />
-                  <span>Atelier Compatibility Notes</span>
+                  <span>Studio Compatibility Notes</span>
                 </div>
                 <ul className="space-y-1.5 list-disc pl-4 text-[11px] leading-relaxed">
                   {diagnosticsReport.recommendations.map((rec, i) => (

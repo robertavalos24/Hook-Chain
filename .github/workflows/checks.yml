@@ -29,5 +29,8 @@ jobs:
       - name: Checkout hold rules
         run: npm run test:checkout-hold
 
+      - name: Studio to-do date math
+        run: npm run test:studio-todo
+
       - name: Storefront smoke test
         run: npm run test:smoke

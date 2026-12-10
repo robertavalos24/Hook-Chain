@@ -60,7 +60,7 @@ export function buildPrintableOrderInvoiceData(
         year: 'numeric',
       });
 
-  const customerName = String(order?.customerName || 'Atelier Patron');
+  const customerName = String(order?.customerName || 'Customer');
   const customerEmail = String(
     order?.customerEmail || order?.customerContact || ''
   );
@@ -72,7 +72,7 @@ export function buildPrintableOrderInvoiceData(
     ? 'Dallas Studio Pickup (75219) — $0.00'
     : 'Free Insured Shipping — $0.00';
   const shippingAddress = isPickup
-    ? 'Dallas Atelier Studio (Oak Lawn, 75219)'
+    ? 'Dallas Studio (Oak Lawn, 75219)'
     : String(order?.shippingAddress || 'Standard Carrier Delivery');
 
   const bagModel = String(
@@ -150,7 +150,7 @@ export function buildPrintableOrderInvoiceData(
     });
   }
   if (addOns.length === 0) {
-    addOns.push('Standard Atelier Finish (No extra add-ons)');
+    addOns.push('Standard Studio Finish (No extra add-ons)');
   }
 
   let items: InvoiceLineItem[] = [];
@@ -170,7 +170,7 @@ export function buildPrintableOrderInvoiceData(
             details:
               a.type === 'percent' && Number(a.rate) > 0
                 ? `${Number(a.rate)}% of base price`
-                : 'Custom atelier add-on',
+                : 'Custom studio add-on',
             quantity: 1,
             amount: amt,
           });
@@ -186,7 +186,7 @@ export function buildPrintableOrderInvoiceData(
         name: `Handcrafted Labor (${Number(breakdown.estimatedHours)} hrs × $${Number(
           breakdown.hourlyRate
         ).toFixed(2)}/hr)`,
-        details: breakdown.estimatedMakeTimeLabel || 'Atelier handwork',
+        details: breakdown.estimatedMakeTimeLabel || 'Studio handwork',
         quantity: 1,
         amount: roundCurrency(Number(breakdown.laborCost ?? 0)),
       });
@@ -196,7 +196,7 @@ export function buildPrintableOrderInvoiceData(
         if (f && f.name && Number(f.amount) > 0) {
           items.push({
             name: String(f.name),
-            details: 'Atelier service fee',
+            details: 'Studio service fee',
             quantity: 1,
             amount: roundCurrency(Number(f.amount)),
           });
@@ -312,7 +312,7 @@ function escapePdfText(input: string): string {
 export function generateOrderInvoicePdfBytes(order: any): Uint8Array {
   const inv = buildPrintableOrderInvoiceData(order);
   const lines: Array<{ text: string; bold?: boolean; size?: number; yGap?: number }> = [
-    { text: 'HOOK & CHAIN STUDIO ATELIER', bold: true, size: 16, yGap: 22 },
+    { text: 'HOOK & CHAIN STUDIO', bold: true, size: 16, yGap: 22 },
     { text: 'Handcrafted Slow-Fashion Bags - Dallas, TX 75219 (hookandchain.co)', size: 10, yGap: 18 },
     { text: '--------------------------------------------------------------------------', size: 10, yGap: 16 },
     { text: `INVOICE / RECEIPT - ORDER #${inv.orderId}`, bold: true, size: 13, yGap: 18 },
@@ -545,7 +545,7 @@ export const PrintableOrderInvoiceModal: React.FC<
                   Hook &amp; Chain Studio
                 </h2>
                 <p className="text-xs text-stone-500 font-mono">
-                  Slow-Fashion Handcrafted Atelier &middot; Dallas, TX 75219
+                  Slow-Fashion Handcrafted Studio &middot; Dallas, TX 75219
                 </p>
               </div>
             </div>

@@ -97,7 +97,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
           <div>
             <h3 id="edit-material-title" className="font-serif font-bold text-lg text-stone-900">
-              Edit Atelier Material
+              Edit Studio Material
             </h3>
             <p className="text-[11px] font-mono text-stone-500">
               ID: #{String(material.id).slice(-8)} &bull; {material.category || 'Supply'}
