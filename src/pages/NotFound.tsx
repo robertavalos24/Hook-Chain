@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, ShoppingBag, Sparkles } from 'lucide-react';
 import { StudioHeader } from '../components/StudioHeader';
 import { StudioFooter } from '../components/StudioFooter';
+import { PAGE_META } from '../lib/pageMeta';
 
 export default function NotFound() {
   useEffect(() => {
-    document.title = 'Page Not Found | Hook & Chain Dallas';
+    document.title = PAGE_META.notFound.title;
   }, []);
 
   return (
@@ -25,7 +26,7 @@ export default function NotFound() {
               Page Not Found
             </h1>
             <p className="text-sm sm:text-base text-[#1C1917]/75 font-normal leading-relaxed max-w-md mx-auto pt-2">
-              The studio archive or atelier page you are looking for does not exist or has been relocated within our Dallas workshop.
+              The page you are looking for does not exist or has been relocated within our Dallas workshop.
             </p>
           </div>
 

@@ -135,7 +135,7 @@ export const StudioFooter: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 title={`Follow ${instagramHandle} on Instagram`}
-                className="w-10 h-10 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
+                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
                 aria-label={`Instagram ${instagramHandle}`}
               >
                 <InstagramIcon size={17} />
@@ -148,7 +148,7 @@ export const StudioFooter: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 title={`Follow ${tiktokHandle} on TikTok`}
-                className="w-10 h-10 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
+                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
                 aria-label={`TikTok ${tiktokHandle}`}
               >
                 <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -163,7 +163,7 @@ export const StudioFooter: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Etsy"
-                className="w-10 h-10 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
+                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
                 aria-label="Etsy"
               >
                 <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -178,7 +178,7 @@ export const StudioFooter: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 title="View Hook & Chain on Pinterest"
-                className="w-10 h-10 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
+                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
                 aria-label="Pinterest"
               >
                 <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -193,7 +193,7 @@ export const StudioFooter: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Connect with Hook & Chain on Facebook"
-                className="w-10 h-10 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
+                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
                 aria-label="Facebook"
               >
                 <FacebookIcon size={17} />
@@ -203,7 +203,7 @@ export const StudioFooter: React.FC = () => {
             <a
               href="mailto:hookanchain@gmail.com"
               title="Email Hook & Chain Studio"
-              className="w-10 h-10 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
+              className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
               aria-label="Email"
             >
               <Mail size={17} />
@@ -212,14 +212,14 @@ export const StudioFooter: React.FC = () => {
         </div>
 
         {/* Middle Tier: Navigation Links */}
-        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-8 gap-y-3 font-semibold uppercase tracking-[0.2em] text-[11px] text-[#1C1917]/85">
-          <Link to="/" className="hover:text-[#008080] transition-colors py-1">Home</Link>
-          <Link to="/boutique" className="hover:text-[#008080] transition-colors py-1">Shop Ready-to-Ship</Link>
-          <Link to="/archive" className="hover:text-[#008080] transition-colors py-1">Studio Archive</Link>
-          <Link to="/commission" className="hover:text-[#008080] transition-colors py-1">Custom Commission</Link>
-          <Link to="/about" className="hover:text-[#008080] transition-colors py-1">Our Story</Link>
-          <Link to="/contact" className="hover:text-[#008080] transition-colors py-1">Contact</Link>
-          <Link to="/policies" className="hover:text-[#008080] transition-colors py-1">Studio Policies &amp; Legal</Link>
+        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-8 gap-y-0 sm:gap-y-3 font-semibold uppercase tracking-[0.2em] text-[11px] text-[#1C1917]/85">
+          <Link to="/" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Home</Link>
+          <Link to="/boutique" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Shop Ready-to-Ship</Link>
+          <Link to="/archive" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Studio Archive</Link>
+          <Link to="/commission" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Custom Commission</Link>
+          <Link to="/about" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Our Story</Link>
+          <Link to="/contact" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Contact</Link>
+          <Link to="/policies" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Studio Policies &amp; Legal</Link>
         </div>
 
         {/* Bottom Tier: LGBTQ+ & Latinx Owned + Copyright + Contact Email */}

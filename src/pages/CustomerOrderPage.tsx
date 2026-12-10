@@ -114,7 +114,7 @@ export default function CustomerOrderPage() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 border-b border-stone-200/80">
               <div>
                 <p className="text-[11px] uppercase tracking-[0.2em] text-stone-500 font-semibold mb-1">
-                  Hook &amp; Chain Atelier · Order Status
+                  Hook &amp; Chain Studio · Order Status
                 </p>
                 <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1917]">
                   Order <span className="font-mono text-xl sm:text-2xl">#{orderData.orderId}</span>

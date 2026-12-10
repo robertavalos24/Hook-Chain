@@ -3,12 +3,14 @@ import * as ReactDOM from 'react-dom/client';
 import { useLocation, Link, BrowserRouter } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Sliders, Sparkles, ShieldCheck } from 'lucide-react';
 import { initializeSquarePayments } from '../utils/squarePayment';
-import { addWaitlistEntry } from '../lib/firebase';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
+import CatalogStatusPanel from '../components/CatalogStatusPanel';
+import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
+import { PAGE_META } from '../lib/pageMeta';
 
 declare global {
   interface Window {
@@ -604,7 +606,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
     badge: r.collection || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
     price: parseFloat(String(r.retailPrice || r.startingPrice)) || 80,
     specs: r.dimensions || r.specs || 'Handcrafted • Tension-calibrated cord weave',
-    description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
+    description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas studio.',
     image: String(photo),
     fallbackImage: FALLBACK_BAG_IMAGE,
     galleryImages: gallery,
@@ -624,6 +626,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   // Initialize availableSilhouettes strictly from /api/public/catalog (never hard-coded or localStorage)
   const [availableSilhouettes, setAvailableSilhouettes] = useState<BaseSilhouette[]>([]);
   const [isCatalogLoaded, setIsCatalogLoaded] = useState<boolean>(false);
+  const [catalogState, setCatalogState] = useState<CatalogLoadState>("loading");
+  const reloadCatalogRef = useRef<() => void>(() => {});
   const [unavailableModelRequested, setUnavailableModelRequested] = useState<boolean>(false);
 
   const [shippingPrice, setShippingPrice] = useState<number>(0);
@@ -631,8 +635,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   // Dynamically synchronize live recipes from /api/public/catalog
   useEffect(() => {
     const loadFromPublicCatalog = () => {
-      fetch('/api/public/catalog')
-        .then(res => res.json())
+      setCatalogState(prev => (prev === "ready" ? prev : "loading"));
+      fetchPublicCatalog()
         .then(data => {
           if (data?.data?.shippingFee !== undefined || data?.data?.shippingPrice !== undefined) {
             const fee = Number(data.data.shippingFee ?? data.data.shippingPrice);
@@ -671,6 +675,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
           setAvailableSilhouettes(liveSilhouettes);
           setIsCatalogLoaded(true);
+          setCatalogState(liveSilhouettes.length > 0 ? "ready" : "empty");
 
           if (liveSilhouettes.length > 0) {
             setSelectedModel(prev => {
@@ -699,8 +704,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         .catch(err => {
           console.warn("Could not load dynamic recipes in CommissionBuilder:", err);
           setIsCatalogLoaded(true);
+          setCatalogState(prev => (prev === "ready" ? prev : "error"));
         });
     };
+    reloadCatalogRef.current = loadFromPublicCatalog;
 
     loadFromPublicCatalog();
 
@@ -793,6 +800,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     setWaitlistError(prev => ({ ...prev, [key]: '' }));
 
     try {
+      // Firebase is loaded only when a shopper joins a waitlist, keeping the builder page light.
+      const { addWaitlistEntry } = await import('../lib/firebase');
       await addWaitlistEntry({
         variationName: `${opt.name} (${selectedModel.name})`,
         customerEmail: email,
@@ -1157,7 +1166,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   // Dynamic SEO Metadata and JSON-LD Schema for Bespoke Commission Builder
   useEffect(() => {
     const prevTitle = document.title;
-    document.title = 'Bespoke Custom Crochet Bag Builder | Hook & Chain • Dallas 75219';
+    document.title = PAGE_META.commission.title;
 
     const createdElements: HTMLElement[] = [];
     const originalMetaValues: Record<string, string | null> = {};
@@ -1176,7 +1185,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     };
 
     // Primary Meta Tags with Local Dallas Targeting
-    const commissionDesc = 'Custom commissions from Hook & Chain in Dallas, TX 75219, made to order in about 5 to 7 business days. Ready-made bags are one-of-a-kind and ready to ship. Free shipping or Dallas studio pickup.';
+    const commissionDesc = PAGE_META.commission.description;
     setMetaTag('name', 'description', commissionDesc);
 
     // Geo-Targeting Tags for Dallas, TX Local SEO
@@ -1188,14 +1197,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     const commissionImage = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg';
 
     setMetaTag('property', 'og:type', 'website');
-    setMetaTag('property', 'og:title', 'Bespoke Custom Crochet Bag Builder | Hook & Chain • Dallas 75219');
+    setMetaTag('property', 'og:title', PAGE_META.commission.title);
     setMetaTag('property', 'og:description', commissionDesc);
     setMetaTag('property', 'og:url', 'https://hookandchain.co/commission');
     setMetaTag('property', 'og:image', commissionImage);
     setMetaTag('property', 'og:site_name', 'Hook & Chain');
 
     setMetaTag('name', 'twitter:card', 'summary_large_image');
-    setMetaTag('name', 'twitter:title', 'Bespoke Custom Crochet Bag Builder | Hook & Chain • Dallas 75219');
+    setMetaTag('name', 'twitter:title', PAGE_META.commission.title);
     setMetaTag('name', 'twitter:description', commissionDesc);
     setMetaTag('name', 'twitter:image', commissionImage);
 
@@ -1352,7 +1361,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               return {
                 id: y.id,
                 name,
-                brand: 'Atelier Yarn',
+                brand: 'Studio Yarn',
                 surcharge,
                 isPremium,
                 stock: y.inStock ? 5 : 0,
@@ -1546,7 +1555,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       case 6: return 'Side Gusset Depth';
       case 7: return 'Handheld Scale';
       case 8: return 'Macro Cord Texture';
-      default: return `Atelier Angle ${index + 1}`;
+      default: return `Studio Angle ${index + 1}`;
     }
   };
 
@@ -1847,7 +1856,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 </span>
               )}
               <span className="text-[10px] text-[#1C1917]/75 font-mono font-medium">
-                {yarn.yarnType || (yarn.brand ? `${yarn.brand} Cord` : 'Atelier Fiber')}
+                {yarn.yarnType || (yarn.brand ? `${yarn.brand} Cord` : 'Studio Fiber')}
               </span>
             </div>
           </div>
@@ -1918,7 +1927,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               currencyCode: 'USD',
               total: {
                 amount: Math.max(1, depositAmount).toFixed(2),
-                label: `50% Atelier Deposit: ${selectedModel.name || 'Custom Commission'}`
+                label: `50% Studio Deposit: ${selectedModel.name || 'Custom Commission'}`
               }
             });
           } catch (prErr) {
@@ -2390,10 +2399,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       <div className="bg-[#FAF8F5] text-[#1C1917] min-h-screen flex flex-col font-sans antialiased">
         <StudioHeader />
         <main className="flex-grow flex items-center justify-center px-6 py-24">
-          <div className="max-w-md w-full bg-white border border-[#1C1917]/15 rounded-2xl p-8 sm:p-10 text-center space-y-4 shadow-2xs">
-            <h1 className="text-2xl sm:text-3xl font-serif font-light text-[#1C1917]">
-              Styles are loading, please refresh
-            </h1>
+          <div className="max-w-md w-full">
+            <CatalogStatusPanel
+              asPageHeading
+              state={catalogState === "ready" ? "empty" : catalogState}
+              onRetry={() => reloadCatalogRef.current()}
+            />
           </div>
         </main>
         <StudioFooter />
@@ -2635,7 +2646,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             <div className="space-y-3">
               <div className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold tracking-[0.2em] uppercase bg-[#F0FDF4] text-[#008080] border border-[#008080]/30 rounded-full whitespace-nowrap">
                 <span className="w-2 h-2 rounded-full bg-[#008080] animate-pulse shrink-0" />
-                <span>Dallas Atelier &bull; 75219</span>
+                <span>Dallas Studio &bull; 75219</span>
               </div>
               <h1 
                 className="text-3xl sm:text-4xl font-serif font-medium leading-tight text-[#1C1917] tracking-tight"
@@ -2874,7 +2885,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 </span>
                 <h2 className="text-3xl sm:text-4xl font-serif font-light mb-4 text-[#1C1917]">Commission Logged</h2>
                 <p className="text-sm text-[#1C1917]/90 leading-relaxed max-w-md mx-auto mb-8 font-normal">
-                  Your bespoke creation has entered our Dallas atelier production schedule under manifest registry{' '}
+                  Your bespoke creation has entered our Dallas studio production schedule under manifest registry{' '}
                   <strong className="font-mono text-[#1C1917]">{paymentSuccessId}</strong>. A digital receipt has been
                   dispatched to your email.
                 </p>
@@ -2886,7 +2897,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   }}
                   className="inline-flex items-center justify-center border border-[#1C1917] bg-[#1C1917] text-white px-8 py-3.5 text-xs uppercase tracking-[0.2em] font-semibold hover:bg-[#1C1917]/90 transition-all duration-300 min-w-[44px] min-h-[44px]"
                 >
-                  Return to Atelier &rarr;
+                  Return to Studio &rarr;
                 </a>
               </div>
             ) : (
@@ -3006,7 +3017,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           Select {selectedModel.name} Variation
                         </h2>
                         <p className="text-xs sm:text-sm text-[#1C1917]/80 font-normal leading-relaxed mt-2">
-                          Each variation features distinct proportions, cord volume, and base pricing configured directly in our atelier.
+                          Each variation features distinct proportions, cord volume, and base pricing configured directly in our studio.
                         </p>
                       </div>
 
@@ -3062,7 +3073,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                               <div>
                                 <span className="text-xs uppercase tracking-wider font-mono text-[#008080] font-bold block">
-                                  Atelier Baseplate Style
+                                  Studio Baseplate Style
                                 </span>
                                 <h4 className="font-serif text-lg sm:text-xl font-light text-[#1C1917]">
                                   Structured Bottom &amp; Foundation Options
@@ -3581,7 +3592,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
                       <div className="flex flex-col space-y-1.5">
                         <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1917]/80">
-                          Special Atelier Notes (Dimensions, Hardware Preference)
+                          Special Studio Notes (Dimensions, Hardware Preference)
                         </label>
                         <textarea
                           value={customerInfo.notes}

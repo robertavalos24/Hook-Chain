@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ArrowRight, Sparkles, Compass, ShieldCheck, Heart, Camera, Settings as SettingsIcon } from 'lucide-react';
 import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
@@ -6,6 +6,9 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
+import CatalogStatusPanel from '../components/CatalogStatusPanel';
+import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
+import { PAGE_META } from '../lib/pageMeta';
 
 export interface SilhouetteVariationItem {
   name: string;
@@ -55,7 +58,7 @@ function convertRecipeToArchival(r: any): NamesakeSilhouette {
     badge: r.collection || r.badge || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
     startingPrice: Number(r.startingPrice || r.retailPrice) || 80,
     specs: r.specs || r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
-    description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
+    description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas studio.',
     image: String(rawPhoto),
     fallbackImage: FALLBACK_BAG_IMAGE
   };
@@ -68,12 +71,14 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
 
   // Dynamic Archival Silhouettes loaded strictly from /api/public/catalog
   const [archivalSilhouettes, setArchivalSilhouettes] = useState<NamesakeSilhouette[]>([]);
+  const [catalogState, setCatalogState] = useState<CatalogLoadState>("loading");
+  const reloadCatalogRef = useRef<() => void>(() => {});
   const [shippingPrice, setShippingPrice] = useState<number>(0);
 
   useEffect(() => {
     const loadCatalogSilhouettes = () => {
-      fetch('/api/public/catalog')
-        .then(res => res.json())
+      setCatalogState(prev => (prev === "ready" ? prev : "loading"));
+      fetchPublicCatalog()
         .then(json => {
           if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
             const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
@@ -83,10 +88,17 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
           if (Array.isArray(catalogSilhouettes)) {
             const publishedList = buildArchivalFromLiveRecipes(catalogSilhouettes);
             setArchivalSilhouettes(publishedList);
+            setCatalogState(publishedList.length > 0 ? "ready" : "empty");
+          } else {
+            setCatalogState("empty");
           }
         })
-        .catch(console.warn);
+        .catch(err => {
+          console.warn("Could not load the public catalog on the home page:", err);
+          setCatalogState(prev => (prev === "ready" ? prev : "error"));
+        });
     };
+    reloadCatalogRef.current = loadCatalogSilhouettes;
 
     loadCatalogSilhouettes();
 
@@ -239,7 +251,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
   }, []);
 
   useEffect(() => {
-    document.title = 'Hook & Chain | Custom Crochet Bags, Bespoke Clutches & Slow Fashion • Dallas 75219';
+    document.title = PAGE_META.home.title;
   }, []);
 
   const localBusinessSchema = React.useMemo(() => JSON.stringify({
@@ -303,15 +315,15 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       <main className="max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 py-12 sm:py-20 lg:py-24 2xl:py-28 space-y-24 sm:space-y-36 2xl:space-y-44 flex-grow">
         
         {/* 1. HERO LOOKBOOK SHOWCASE */}
-        <section aria-label="Dallas Atelier Hero" className="relative">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 2xl:gap-24 items-center">
+        <section aria-label="Dallas Studio Hero" className="relative">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-12 lg:gap-16 2xl:gap-24 items-center">
             
             {/* Editorial Copy Block */}
             <div className="lg:col-span-6 2xl:col-span-5 space-y-8 2xl:space-y-10">
               <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 shadow-2xs">
-                <span className="w-2 h-2 rounded-full bg-[#008080]" />
-                <span className="text-xs font-mono tracking-[0.2em] uppercase text-[#1C1917] font-semibold">
-                  Dallas Atelier &bull; 75219 &bull; Est. 2026
+                <span className="w-2 h-2 shrink-0 rounded-full bg-[#008080]" />
+                <span className="whitespace-nowrap text-[11px] sm:text-xs font-mono tracking-[0.1em] sm:tracking-[0.2em] uppercase text-[#1C1917] font-semibold">
+                  Dallas Studio &bull; 75219 &bull; Est. 2026
                 </span>
               </div>
 
@@ -343,17 +355,17 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                 </Link>
               </div>
 
-              <div className="flex items-center gap-8 2xl:gap-12 pt-4 border-t border-[#1C1917]/15 font-mono text-xs text-[#1C1917]/80 font-medium">
+              <div className="grid grid-cols-3 gap-3 sm:flex sm:items-center sm:gap-8 2xl:gap-12 pt-4 border-t border-[#1C1917]/15 font-mono text-[11px] sm:text-xs leading-snug text-[#1C1917]/80 font-medium">
                 <div>
                   <span className="text-[#1C1917] font-bold block text-sm 2xl:text-base">5–7 Days</span>
                   <span>Turnaround Window</span>
                 </div>
-                <div className="w-[1px] h-6 bg-[#1C1917]/20" />
+                <div className="hidden sm:block w-[1px] h-6 bg-[#1C1917]/20" aria-hidden="true" />
                 <div>
                   <span className="text-[#1C1917] font-bold block text-sm 2xl:text-base">T-Shirt Yarn</span>
                   <span>Premium Quality</span>
                 </div>
-                <div className="w-[1px] h-6 bg-[#1C1917]/20" />
+                <div className="hidden sm:block w-[1px] h-6 bg-[#1C1917]/20" aria-hidden="true" />
                 <div>
                   <span className="text-[#1C1917] font-bold block text-sm 2xl:text-base">50% Deposit</span>
                   <span>Made-To-Order</span>
@@ -364,10 +376,10 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               </p>
             </div>
 
-            {/* Editorial Image Asset Showcase */}
-            <div className="lg:col-span-6 2xl:col-span-7">
+            {/* Editorial Image Asset Showcase: shown first on phones so a bag is the first thing a shopper sees */}
+            <div className="order-first lg:order-none lg:col-span-6 2xl:col-span-7">
               <div className="relative p-3 sm:p-5 2xl:p-7 bg-white border border-[#1C1917]/10 rounded-3xl 2xl:rounded-4xl shadow-sm overflow-hidden group">
-                <div className="relative aspect-[4/3] 2xl:aspect-[16/11] rounded-2xl 2xl:rounded-3xl overflow-hidden bg-[#FAF8F5]">
+                <div className="relative aspect-[16/10] sm:aspect-[4/3] 2xl:aspect-[16/11] rounded-2xl 2xl:rounded-3xl overflow-hidden bg-[#FAF8F5]">
                   {(() => {
                     const heroResponsive = getResponsiveImageProps(heroShowcase.imageUrl, {
                       widths: [600, 900, 1200],
@@ -440,12 +452,12 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         </section>
 
         {/* 2. THE ATELIER & NAMESAKE TRADITION STORY */}
-        <section aria-label="Our Atelier and Namesake Story" className="py-8">
+        <section aria-label="Our Studio and Namesake Story" className="py-8">
           <div className="border-t border-b border-[#1C1917]/10 py-16 sm:py-24 2xl:py-32 space-y-12 2xl:space-y-16">
             
             <div className="max-w-3xl 2xl:max-w-4xl mx-auto text-center space-y-6 2xl:space-y-8">
               <p className="text-xs 2xl:text-sm font-mono font-semibold tracking-[0.3em] uppercase text-[#008080]">
-                Our Atelier &bull; Studio Philosophy
+                Our Studio &bull; Philosophy
               </p>
               <h2 className="text-3xl sm:text-5xl lg:text-6xl 2xl:text-7xl font-serif font-light text-[#1C1917] tracking-tight leading-[1.12]">
                 The Namesake Tradition
@@ -490,7 +502,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
             <div className="text-center pt-4">
               <Link
                 to="/about#namesake"
-                className="inline-flex items-center gap-2 text-xs 2xl:text-sm font-mono uppercase tracking-[0.2em] font-medium text-[#1C1917] hover:text-[#008080] transition-colors group"
+                className="inline-flex items-center gap-2 min-h-[44px] text-xs 2xl:text-sm font-mono uppercase tracking-[0.2em] font-medium text-[#1C1917] hover:text-[#008080] transition-colors group"
               >
                 <span>Read more about creating your namesake silhouette</span>
                 <ArrowRight size={13} className="group-hover:translate-x-1 transition-transform" />
@@ -513,16 +525,17 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
             </div>
             <Link
               to="/boutique"
-              className="text-xs 2xl:text-sm font-mono uppercase tracking-[0.2em] text-[#1C1917]/85 hover:text-[#008080] font-semibold transition-colors"
+              className="inline-flex items-center min-h-[44px] text-xs 2xl:text-sm font-mono uppercase tracking-[0.2em] text-[#1C1917]/85 hover:text-[#008080] font-semibold transition-colors"
             >
               View Finished Pieces In Ready-Made Vault &rarr;
             </Link>
           </div>
 
           {archivalSilhouettes.length === 0 ? (
-            <div className="bg-white border border-[#1C1917]/15 rounded-2xl p-10 text-center max-w-xl mx-auto">
-              <p className="font-serif text-xl text-[#1C1917]">Styles are loading, please refresh</p>
-            </div>
+            <CatalogStatusPanel
+              state={catalogState === "ready" ? "empty" : catalogState}
+              onRetry={() => reloadCatalogRef.current()}
+            />
           ) : (
           <div
             className={

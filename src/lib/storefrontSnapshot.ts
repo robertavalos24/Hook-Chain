@@ -1,8 +1,7 @@
 import { stripBagNameArticle } from "./publicMedia";
 
-export const HOME_TITLE = "Hook & Chain | One-of-a-Kind Crochet Bags • Dallas 75219";
-export const HOME_DESCRIPTION =
-  "Hook & Chain is a Dallas studio (75219) selling one-of-a-kind, ready-to-ship crochet bags. Free shipping or Dallas studio pickup. Custom commissions are available separately.";
+import { HOME_DESCRIPTION, HOME_TITLE } from "./pageMeta";
+export { HOME_DESCRIPTION, HOME_TITLE };
 
 export interface SnapshotBag {
   id?: string;
@@ -98,6 +97,8 @@ export function applyStorefrontHtml(
     description?: string;
     canonical?: string;
     image?: string;
+    /** Missing pages: drop the canonical link and ask search engines not to index. */
+    noIndex?: boolean;
   }
 ): string {
   const title = options.title || HOME_TITLE;
@@ -115,10 +116,18 @@ export function applyStorefrontHtml(
   html = replaceMeta(html, "property", "og:url", canonical);
   html = replaceMeta(html, "name", "twitter:title", title);
   html = replaceMeta(html, "name", "twitter:description", description);
-  html = html.replace(
-    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
-    `<link rel="canonical" href="${escapeHtml(canonical)}" />`
-  );
+  if (options.noIndex) {
+    html = html.replace(/\s*<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, "");
+    html = html.replace(
+      /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+      '<meta name="robots" content="noindex, follow" />'
+    );
+  } else {
+    html = html.replace(
+      /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+      `<link rel="canonical" href="${escapeHtml(canonical)}" />`
+    );
+  }
   if (options.image) {
     html = replaceMeta(html, "property", "og:image", options.image);
     html = replaceMeta(html, "name", "twitter:image", options.image);

@@ -7,205 +7,49 @@
     <script src="/api/config/version.js" defer></script>
     <script>
       (function() {
-        if (typeof window !== 'undefined') {
-          // Pre-initialize global React and HookAndChainReact stub so no early-executing script
-          // can ever throw "Cannot destructure property 'useState' from null or undefined value".
-          var noop = function() {};
-          var stubHook = function(val) { return [typeof val === 'function' ? val() : val, noop]; };
-          var safeReactStub = {
-            useState: stubHook,
-            useEffect: noop,
-            useLayoutEffect: noop,
-            useCallback: function(fn) { return fn; },
-            useMemo: function(fn) { return typeof fn === 'function' ? fn() : fn; },
-            useRef: function(val) { return { current: val }; },
-            useContext: function() { return {}; },
-            useReducer: function(reducer, init) { return [init, noop]; },
-            useId: function() { return 'hc_' + Math.random().toString(36).substring(2, 9); },
-            createElement: function() { return null; },
-            createContext: function() { return { Provider: function(p) { return p && p.children; }, Consumer: function(p) { return p && p.children; } }; }
-          };
-
-          if (!window.React) {
-            window.React = safeReactStub;
-          }
-          if (!window.HookAndChainReact) {
-            window.HookAndChainReact = window.React;
-          }
-
-          // 0. Defense against styled-components Error #17, early hook destructuring exceptions, and Firestore idle stream disconnects
-          window.addEventListener('error', function(ev) {
-            var msg = (ev && ev.message) ? String(ev.message) : '';
-            if (msg.indexOf('styled-components') !== -1 || msg.indexOf('errors.md#17') !== -1 || msg.indexOf('CSSStyleSheet') !== -1) {
-              if (ev.preventDefault) ev.preventDefault();
-              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-              console.warn('[Hook & Chain Resilience Guard] Handled styled-components stylesheet query safely.');
-              return true;
-            }
-            if (msg.indexOf('Cannot destructure property') !== -1 && msg.indexOf('useState') !== -1) {
-              if (ev.preventDefault) ev.preventDefault();
-              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-              console.warn('[Hook & Chain Resilience Guard] Handled early hook destructuring notice safely.');
-              return true;
-            }
-            if (msg.indexOf('Disconnecting idle stream') !== -1 || msg.indexOf('Timed out waiting for new targets') !== -1 || msg.indexOf('GrpcConnection RPC') !== -1 || (msg.indexOf('Listen') !== -1 && msg.indexOf('CANCELLED') !== -1)) {
-              if (ev.preventDefault) ev.preventDefault();
-              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-              return true;
-            }
-          }, true);
-
-          window.addEventListener('unhandledrejection', function(ev) {
-            var reason = ev && ev.reason;
-            var msg = String((reason && (reason.message || (typeof reason === 'string' ? reason : JSON.stringify(reason)))) || '');
-            if (msg && (msg.indexOf('styled-components') !== -1 || msg.indexOf('errors.md#17') !== -1 || msg.indexOf('CSSStyleSheet') !== -1)) {
-              if (ev.preventDefault) ev.preventDefault();
-              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-              console.warn('[Hook & Chain Resilience Guard] Handled styled-components rejection safely.');
-            }
-            if (msg && (msg.indexOf('Disconnecting idle stream') !== -1 || msg.indexOf('Timed out waiting for new targets') !== -1 || msg.indexOf('GrpcConnection RPC') !== -1 || (msg.indexOf('Listen') !== -1 && msg.indexOf('CANCELLED') !== -1))) {
-              if (ev.preventDefault) ev.preventDefault();
-              if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
-            }
-          }, true);
-
-          function isIdleStreamNotice(str) {
-            return str.indexOf('Disconnecting idle stream') !== -1 ||
-              str.indexOf('Timed out waiting for new targets') !== -1 ||
-              (str.indexOf('GrpcConnection RPC') !== -1 && str.indexOf('CANCELLED') !== -1) ||
-              (str.indexOf('Listen') !== -1 && str.indexOf('stream') !== -1 && str.indexOf('error. Code: 1') !== -1);
-          }
-
-          var originalConsoleError = console.error;
-          console.error = function() {
-            var args = Array.prototype.slice.call(arguments);
-            var combinedStr = args.map(function(item) {
-              try {
-                if (typeof item === 'string') return item;
-                if (item && item.message) return item.message;
-                return typeof item === 'object' ? JSON.stringify(item) : String(item);
-              } catch (_) {
-                return String(item);
-              }
-            }).join(' ');
-
-            if (combinedStr.indexOf('styled-components') !== -1 && (combinedStr.indexOf('errors.md#17') !== -1 || combinedStr.indexOf('CSSStyleSheet') !== -1)) {
-              console.warn('[Hook & Chain Resilience Guard] Suppressed styled-components #17 console warning.');
-              return;
-            }
-            if (isIdleStreamNotice(combinedStr)) {
-              return;
-            }
-            if (originalConsoleError) {
-              originalConsoleError.apply(console, args);
-            }
-          };
-
-          var originalConsoleWarn = console.warn;
-          console.warn = function() {
-            var args = Array.prototype.slice.call(arguments);
-            var combinedStr = args.map(function(item) {
-              try {
-                if (typeof item === 'string') return item;
-                if (item && item.message) return item.message;
-                return typeof item === 'object' ? JSON.stringify(item) : String(item);
-              } catch (_) {
-                return String(item);
-              }
-            }).join(' ');
-
-            if (isIdleStreamNotice(combinedStr)) {
-              return;
-            }
-            if (originalConsoleWarn) {
-              originalConsoleWarn.apply(console, args);
-            }
-          };
-
-          if (typeof HTMLStyleElement !== 'undefined') {
-            try {
-              var styleProto = HTMLStyleElement.prototype;
-              var originalSheetDesc = Object.getOwnPropertyDescriptor(styleProto, 'sheet') ||
-                Object.getOwnPropertyDescriptor(Element.prototype, 'sheet');
-
-              var fallbackStyleNode = null;
-
-              Object.defineProperty(styleProto, 'sheet', {
-                configurable: true,
-                enumerable: true,
-                get: function() {
-                  var sheet = null;
-                  if (originalSheetDesc && originalSheetDesc.get) {
-                    try {
-                      sheet = originalSheetDesc.get.call(this);
-                    } catch(e) {}
-                  }
-                  if (sheet) return sheet;
-
-                  try {
-                    if (!this.isConnected && document.head && !this.parentNode) {
-                      document.head.appendChild(this);
-                      if (originalSheetDesc && originalSheetDesc.get) {
-                        sheet = originalSheetDesc.get.call(this);
-                      }
-                    }
-                  } catch(e) {}
-
-                  if (sheet) return sheet;
-
-                  try {
-                    var allSheets = document.styleSheets;
-                    for (var i = 0; i < allSheets.length; i++) {
-                      if (allSheets[i].ownerNode === this) {
-                        return allSheets[i];
-                      }
-                    }
-                  } catch(e) {}
-
-                  try {
-                    if (!fallbackStyleNode || !fallbackStyleNode.isConnected) {
-                      fallbackStyleNode = document.createElement('style');
-                      fallbackStyleNode.setAttribute('data-hc-sc-fallback', 'true');
-                      fallbackStyleNode.setAttribute('type', 'text/css');
-                      if (document.head) {
-                        document.head.appendChild(fallbackStyleNode);
-                      }
-                    }
-                    if (fallbackStyleNode && originalSheetDesc && originalSheetDesc.get) {
-                      var fbSheet = originalSheetDesc.get.call(fallbackStyleNode);
-                      if (fbSheet) return fbSheet;
-                    }
-                  } catch(e) {}
-
-                  return sheet;
-                }
-              });
-            } catch(protoErr) {
-              console.warn('[Hook & Chain Resilience Guard] Style prototype patch skipped:', protoErr);
-            }
-          }
+        // Firestore's long-polling connection logs harmless "idle stream" notices
+        // when a tab sits in the background. Keep them out of the console so real
+        // problems stay visible. Nothing else is filtered.
+        function isIdleStreamNotice(str) {
+          return str.indexOf('Disconnecting idle stream') !== -1 ||
+            str.indexOf('Timed out waiting for new targets') !== -1 ||
+            (str.indexOf('GrpcConnection RPC') !== -1 && str.indexOf('CANCELLED') !== -1) ||
+            (str.indexOf('Listen') !== -1 && str.indexOf('stream') !== -1 && str.indexOf('error. Code: 1') !== -1);
         }
+        function describe(args) {
+          return Array.prototype.map.call(args, function(item) {
+            try {
+              if (typeof item === 'string') return item;
+              if (item && item.message) return item.message;
+              return typeof item === 'object' ? JSON.stringify(item) : String(item);
+            } catch (_) {
+              return String(item);
+            }
+          }).join(' ');
+        }
+        window.addEventListener('unhandledrejection', function(ev) {
+          var reason = ev && ev.reason;
+          var msg = String((reason && (reason.message || (typeof reason === 'string' ? reason : ''))) || '');
+          if (msg && isIdleStreamNotice(msg) && ev.preventDefault) ev.preventDefault();
+        });
+        ['error', 'warn'].forEach(function(level) {
+          var original = console[level];
+          console[level] = function() {
+            if (isIdleStreamNotice(describe(arguments))) return;
+            return original.apply(console, arguments);
+          };
+        });
 
-        // 1. Immediate eviction of bloated local caches to free up quota
-        var bloatedKeys = [
-          'hc_auto_snapshot',
-          'hc_snapshot_time',
-          'hc_recipe_photos',
-          'hc_quick_add_items'
-        ];
+        // Studio desk storage guard: drop old oversized caches and keep a full
+        // browser storage quota from crashing the app. Firestore is the source of truth.
+        var bloatedKeys = ['hc_auto_snapshot', 'hc_snapshot_time', 'hc_recipe_photos', 'hc_quick_add_items'];
         bloatedKeys.forEach(function(k) {
           try { localStorage.removeItem(k); } catch(e) {}
         });
-
-        // 2. Monkey-patch Storage.prototype.setItem to defend against QuotaExceededError
-        if (typeof window !== 'undefined' && window.Storage) {
+        if (window.Storage) {
           var originalSetItem = Storage.prototype.setItem;
           Storage.prototype.setItem = function(key, value) {
-            // Never write massive full-database snapshots or raw photo maps to localStorage
-            if (key === 'hc_auto_snapshot' || key === 'hc_recipe_photos') {
-              return;
-            }
-
+            if (key === 'hc_auto_snapshot' || key === 'hc_recipe_photos') return;
             try {
               originalSetItem.call(this, key, value);
             } catch (err) {
@@ -216,25 +60,18 @@
                 err.code === 1014 ||
                 (typeof err.message === 'string' && err.message.toLowerCase().indexOf('quota') !== -1)
               );
-
-              if (isQuota) {
-                console.warn('[Hook & Chain Storage Guard] Quota exceeded on setItem for key: "' + key + '". Evicting transient storage cache...');
-                // Evict non-essential items
-                bloatedKeys.forEach(function(k) {
-                  try { localStorage.removeItem(k); } catch(e) {}
-                });
-                try { localStorage.removeItem('hc_inspiration_posts'); } catch(e) {}
-                try { localStorage.removeItem('hc_pending_pos_cart'); } catch(e) {}
-
-                // Retry once after eviction
-                try {
-                  originalSetItem.call(this, key, value);
-                } catch (retryErr) {
-                  // Gracefully ignore write so the app and React never crash
-                  console.warn('[Hook & Chain Storage Guard] Suppressed storage overflow for key: "' + key + '". Firestore is the 100% single source of truth.');
-                }
-              } else {
+              if (!isQuota) {
                 console.warn('[Hook & Chain Storage Guard] Storage error for key: "' + key + '":', err);
+                return;
+              }
+              console.warn('[Hook & Chain Storage Guard] Storage is full while saving "' + key + '". Clearing temporary caches and retrying.');
+              bloatedKeys.concat(['hc_inspiration_posts', 'hc_pending_pos_cart']).forEach(function(k) {
+                try { localStorage.removeItem(k); } catch(e) {}
+              });
+              try {
+                originalSetItem.call(this, key, value);
+              } catch (retryErr) {
+                console.warn('[Hook & Chain Storage Guard] Could not save "' + key + '" locally; the server copy is unaffected.');
               }
             }
           };
@@ -426,7 +263,7 @@
           "name": "Where is Hook & Chain based and do you offer local pickup?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Hook & Chain is an independent LGBTQ+ and Latinx-owned slow-fashion atelier proudly based in Dallas, Texas (75219). Free shipping or Dallas studio pickup."
+            "text": "Hook & Chain is an independent LGBTQ+ and Latinx-owned slow-fashion studio proudly based in Dallas, Texas (75219). Free shipping or Dallas studio pickup."
           }
         },
         {
@@ -450,7 +287,7 @@
         {
           "@type": "ListItem",
           "position": 1,
-          "name": "Atelier Home",
+          "name": "Studio Home",
           "item": "https://hookandchain.co/"
         },
         {
@@ -498,96 +335,6 @@
   .sold-out-reveal { animation: fade-in-ready-made 500ms ease-out forwards; }
 </style>
     
-    <script>
-      (function() {
-        try {
-          if (localStorage.getItem('hc_migration_v2_applied')) {
-            return;
-          }
-          var emailKeys = [
-            'hc_email_placed',
-            'hc_email_crocheting',
-            'hc_email_completed',
-            'hc_email_delayed',
-            'hc_email_shipped',
-            'hc_email_review',
-            'hc_email_pickup',
-            'hc_email_care_guide',
-            'hc_email_res_reminder',
-            'hc_business_name',
-            'hc_owner_name',
-            'hc_settings'
-          ];
-          for (var i = 0; i < localStorage.length; i++) {
-            var k = localStorage.key(i);
-            if (k) {
-              var v = localStorage.getItem(k);
-              if (v && (/atelier/i.test(v) || /roberta/i.test(v))) {
-                var cleaned = v
-                  .replace(/Hook\s*&\s*Chain\s*Atelier/gi, 'Hook & Chain')
-                  .replace(/Atelier/gi, 'Studio')
-                  .replace(/Roberta\s*Avalos/gi, 'Robert Avalos')
-                  .replace(/Roberta/gi, 'Robert');
-                localStorage.setItem(k, cleaned);
-              }
-            }
-          }
-          // Clean up legacy separate ready-made inventory key and merge into unified hc_materials
-          try {
-            var rawMat = localStorage.getItem('hc_materials');
-            var mats = rawMat ? JSON.parse(rawMat) : [];
-            var matChanged = false;
-            var legacyReadyMade = localStorage.getItem('hc_ready_made_inventory');
-            if (legacyReadyMade) {
-              try {
-                var legacyBags = JSON.parse(legacyReadyMade);
-                if (Array.isArray(legacyBags) && legacyBags.length > 0) {
-                  for (var b = 0; b < legacyBags.length; b++) {
-                    var lBag = legacyBags[b];
-                    var exists = mats.some(function(m) { 
-                      return m.id === lBag.id || (m.name === lBag.name && (m.category === 'Ready-Made Items' || m.unit === 'bags')); 
-                    });
-                    if (!exists) {
-                      mats.push({
-                        id: lBag.id || ('ready_bag_' + Date.now() + '_' + b),
-                        name: lBag.name || 'Ready-Made Handcrafted Bag',
-                        category: 'Ready-Made Items',
-                        unit: 'bags',
-                        retailType: 'ready-made',
-                        price: lBag.retailPrice || lBag.price || 80,
-                        retailPrice: lBag.retailPrice || lBag.price || 80,
-                        stock: lBag.stock !== undefined ? lBag.stock : 1,
-                        imageUrl: lBag.imageUrl || '/chelsea_leopard_bag.jpg',
-                        color: lBag.color || '#d2b48c',
-                        supplier: 'In-House Studio',
-                        baseModel: lBag.baseModel || 'Chelsea Regular'
-                      });
-                      matChanged = true;
-                    }
-                  }
-                }
-              } catch(e) {}
-            }
-
-            for (var m = 0; m < mats.length; m++) {
-              if ((mats[m].category === 'Ready-Made Items' || mats[m].unit === 'bags') && 
-                  (mats[m].name || '').toLowerCase().indexOf('leopard') !== -1) {
-                if (!mats[m].imageUrl || mats[m].imageUrl === '/leopard.jpg' || mats[m].imageUrl === '/leopard.svg') {
-                  mats[m].imageUrl = '/chelsea_leopard_bag.jpg';
-                  matChanged = true;
-                }
-              }
-            }
-            if (matChanged) {
-              localStorage.setItem('hc_materials', JSON.stringify(mats));
-            }
-          } catch(e) {}
-          localStorage.setItem('hc_migration_v2_applied', 'true');
-        } catch (e) {
-          console.warn('LocalStorage migration error:', e);
-        }
-      })();
-    </script>
     
     <!-- SYNC POLYFILL -->
     <script>
@@ -647,33 +394,7 @@
 
     <!-- Auxiliary scripts are managed via standard React modules; legacy external scripts removed from public pages -->
     <script>
-      // Global listener to route commission button triggers
-      document.addEventListener("click", function(e) {
-        var t = e.target;
-        if (!t) return;
-        var btn = t.closest("button, a");
-        if (!btn) return;
-        var href = btn.getAttribute("href") || "";
-
-        if (btn.getAttribute("data-action") === "open-commission-builder" || href === "#commission" || href === "#custom-builder") {
-          e.preventDefault();
-          e.stopPropagation();
-          var modelAttr = btn.getAttribute("data-model") || btn.getAttribute("data-bag");
-          if (!modelAttr && href.includes("model=")) {
-            try {
-              var hrefUrl = new URL(href, window.location.origin);
-              modelAttr = hrefUrl.searchParams.get("model");
-            } catch(err) {}
-          }
-          if (modelAttr) {
-            window.location.href = "/commission?model=" + encodeURIComponent(modelAttr);
-          } else {
-            window.location.href = "/commission";
-          }
-        }
-      }, true);
-
-      // High-performance scroll decoupling to avoid hover recalculations during touch/wheel scrolling
+      // Pause hover effects while the page scrolls so touch scrolling stays smooth.
       (function() {
         var isScrollingTimer = null;
         window.addEventListener('scroll', function() {
@@ -688,19 +409,6 @@
       })();
     </script>
     
-    <script>
-      window.__MarketsWrapper = function(props) {
-        var v = window.HookAndChainReact || window.React;
-        if (!v || !v.useRef) return null;
-        var ref = v.useRef(null);
-        v.useEffect(function() {
-          if (ref.current && window.renderMarketsRegisterManager) {
-            window.renderMarketsRegisterManager(ref.current, props);
-          }
-        }, [props]);
-        return v.createElement("div", {ref: ref, style: {width: '100%', height: '100%'}, className: "w-full h-full flex flex-col flex-1 relative"});
-      };
-    </script>
 
     <style>
       html, body {
@@ -896,353 +604,6 @@
       }
     </style>
   
-  <script>
-  (function() {
-    window.__showLegalModal = function(initialTab) {
-      initialTab = initialTab || "refund";
-      var existing = document.getElementById("hc-legal-modal-root");
-      if (existing) {
-        existing.remove();
-      }
-
-      var modalRoot = document.createElement("div");
-      modalRoot.id = "hc-legal-modal-root";
-      modalRoot.style.cssText = "position: fixed; inset: 0; z-index: 999999; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,0.65); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); opacity: 0; transition: opacity 0.2s ease-out;";
-
-      var card = document.createElement("div");
-      card.id = "hc-legal-modal-card";
-      card.style.cssText = "background: #ffffff; color: #1c1917; width: 100%; max-width: 660px; max-height: 88vh; border-radius: 18px; box-shadow: 0 25px 60px -15px rgba(0,0,0,0.4); display: flex; flex-direction: column; overflow: hidden; transform: scale(0.96); transition: transform 0.2s ease-out; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif;";
-
-      var headerHtml = `
-        <div style="padding: 16px 20px; border-bottom: 1px solid #e7e5e4; display: flex; align-items: center; justify-content: space-between; background: #fafaf9;">
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <span style="font-size: 20px; line-height: 1;">📜</span>
-            <div>
-              <div style="font-weight: 700; font-size: 15px; color: #1c1917; line-height: 1.2;">Studio Policies & Terms</div>
-              <div style="font-size: 11px; color: #78716c; font-weight: 500;">Hook & Chain • Artisan Studio</div>
-            </div>
-          </div>
-          <button id="hc-modal-close-btn" style="background: #f5f5f4; border: 1px solid #e7e5e4; border-radius: 8px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #57534e; font-size: 16px; font-weight: bold; transition: all 0.1s;">✕</button>
-        </div>
-        <div style="display: flex; border-bottom: 1px solid #e7e5e4; background: #f5f5f4; padding: 4px 8px; gap: 6px; overflow-x: auto;">
-          <button class="hc-tab-btn" data-tab="refund" style="flex: 1; padding: 8px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap;">🧶 Refund Policy</button>
-          <button class="hc-tab-btn" data-tab="terms" style="flex: 1; padding: 8px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap;">📜 Terms of Service</button>
-          <button class="hc-tab-btn" data-tab="privacy" style="flex: 1; padding: 8px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap;">🔒 Privacy Policy</button>
-          <button class="hc-tab-btn" data-tab="fee" style="flex: 1; padding: 8px 10px; font-size: 12px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; transition: all 0.15s; white-space: nowrap;">💳 2% Fee Notice</button>
-        </div>
-      `;
-
-      var bodyHtml = `
-        <div id="hc-modal-body" style="padding: 20px; overflow-y: auto; flex: 1; font-size: 13.5px; line-height: 1.6; color: #44403c;">
-        </div>
-      `;
-
-      var footerHtml = `
-        <div style="padding: 12px 20px; border-top: 1px solid #e7e5e4; background: #fafaf9; display: flex; align-items: center; justify-content: space-between; font-size: 12px;">
-          <a href="/policies" target="_blank" rel="noopener noreferrer" style="color: #57534e; text-decoration: underline; font-weight: 600; display: flex; align-items: center; gap: 4px;">
-            <span>Open as Separate Page</span>
-            <span>↗</span>
-          </a>
-          <button id="hc-modal-dismiss-btn" style="background: #1c1917; color: #ffffff; border: none; border-radius: 8px; padding: 8px 18px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.15s;">Got it, Close</button>
-        </div>
-      `;
-
-      card.innerHTML = headerHtml + bodyHtml + footerHtml;
-      modalRoot.appendChild(card);
-      document.body.appendChild(modalRoot);
-
-      requestAnimationFrame(function() {
-        modalRoot.style.opacity = "1";
-        card.style.transform = "scale(1)";
-      });
-
-      var tabContents = {
-        refund: `
-          <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;">
-            <div style="font-weight: 700; font-size: 13.5px; color: #9f1239; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
-              <span>🚫</span> Strict No-Refunds Policy
-            </div>
-            <div style="color: #881337; font-size: 12.5px; line-height: 1.55;">
-              <strong>Refund policy is strictly no refunds upon purchase.</strong> Every Hook & Chain piece is an individually handcrafted artisan creation, and custom commissions are made strictly to customer specifications. Because of the bespoke, labor-intensive nature of hand-crocheted goods, all sales are final upon placement.
-            </div>
-          </div>
-
-          <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;">
-            <div style="font-weight: 700; font-size: 13.5px; color: #92400e; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
-              <span>🧶</span> Mandatory Non-Refundable Deposit for Materials
-            </div>
-            <div style="color: #78350f; font-size: 12.5px; line-height: 1.55;">
-              <strong>A deposit is strictly required in order to source materials</strong> (including custom yarn skeins, hardware, chains, lining, and notions) and reserve dedicated workshop production time. Because materials are purchased immediately upon ordering, <strong>all deposits are 100% non-refundable</strong> under all circumstances.
-            </div>
-          </div>
-
-          <div style="font-weight: 700; color: #1c1917; margin: 12px 0 6px 0; font-size: 13.5px;">Craftsmanship Guarantee</div>
-          <p style="margin-bottom: 10px; font-size: 12.5px; color: #57534e;">
-            If your piece exhibits a structural craftsmanship defect upon delivery, <a href="/contact" style="color: #1c1917; font-weight: 600; text-decoration: underline;">contact the studio</a> within <strong>48 hours</strong> of receipt with photos for prompt artisan resolution.
-          </p>
-        `,
-        terms: `
-          <div style="margin-bottom: 14px;">
-            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">1. Handcrafted Artisan Production</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">Each item is handcrafted stitch-by-stitch in the Dallas studio. Custom commissions take about 5 to 7 business days, depending on when the yarn arrives. Ready-made bags are one-of-a-kind and ready to ship.</p>
-
-            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">2. Final Sale & Non-Refundable Deposit</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">A deposit is required to purchase materials (custom yarn, hardware, chains) and reserve workshop scheduling. All sales and deposits are strictly non-refundable upon purchase.</p>
-
-            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">3. Accepted Payment Gateways</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">• <strong>Square (Primary):</strong> Apple Pay (iOS/Safari), Google Pay, Credit/Debit Cards, Cash App, Afterpay Pay-in-4.<br>• <strong>Stripe Checkout:</strong> Klarna Pay-in-4 interest-free installments.</p>
-
-            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">4. Credit Card Processing Fee Notice</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">If you use a credit card, we will charge an additional 2% fee and any applicable taxes to help offset processing costs. This is not more than we pay in fees.</p>
-          </div>
-        `,
-        privacy: `
-          <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;">
-            <div style="font-weight: 700; font-size: 13.5px; color: #166534; margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
-              <span>🔒</span> Studio Privacy & Data Protection
-            </div>
-            <div style="color: #14532d; font-size: 12.5px; line-height: 1.55;">
-              We value and safeguard your personal information. Your contact details, delivery addresses, and custom order specifications are collected solely to handcraft and fulfill your items. We never sell, rent, or monetize customer data.
-            </div>
-          </div>
-
-          <div style="margin-bottom: 14px;">
-            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">1. Information We Collect</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">When placing a custom order or inquiry, we collect your name, email address, phone number (for dispatch/pickup updates), shipping address, and your bespoke design specifications (such as yarn colors, dimensions, and hardware options).</p>
-
-            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">2. Bank-Grade Payment Security</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">All online checkout transactions are processed directly through certified Level 1 PCI-DSS payment gateways (Square and Stripe). Hook & Chain never collects, sees, or stores your credit card number or CVV.</p>
-
-            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">3. Data Retention & Secure Cloud Sync</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 10px;">Your order history and tracking numbers are retained securely to provide lifetime craftsmanship support and historical pattern records. You may request deletion or export of your customer data at any time by contacting us.</p>
-
-            <div style="font-weight: 700; color: #1c1917; font-size: 13.5px; margin-bottom: 4px;">4. Contact Studio Regarding Privacy</div>
-            <p style="font-size: 12.5px; color: #57534e; margin-bottom: 6px;">For questions regarding your data privacy, <a href="/contact" style="color: #1c1917; font-weight: 600; text-decoration: underline;">contact the studio</a>.</p>
-          </div>
-        `,
-        fee: `
-          <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;">
-            <div style="font-weight: 700; font-size: 13.5px; color: #92400e; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
-              <span>💳</span> Official Credit Card Fee Notice
-            </div>
-            <div style="color: #78350f; font-size: 13px; line-height: 1.55; font-weight: 600;">
-              "If you use a credit card, we will charge an additional 2% fee and any applicable taxes to help offset processing costs. This is not more than we pay in fees."
-            </div>
-          </div>
-
-          <div style="font-weight: 700; color: #1c1917; margin: 12px 0 6px 0; font-size: 13.5px;">Why does this surcharge apply?</div>
-          <p style="font-size: 12.5px; color: #57534e; margin-bottom: 12px;">
-            As an independent handcrafted artisan studio, merchant gateways charge processing and interchange fees on every credit card transaction. The 2% fee directly offsets merchant gateway processing charges and never exceeds our actual incurred processing fees.
-          </p>
-
-          <div style="text-align: center; padding-top: 10px; border-top: 1px solid #f5f5f4;">
-            <img src="/payment-methods-and-klarna.svg" alt="Payment Gateways" width="320" height="42" style="max-width: 320px; width: 100%; height: auto; margin: 0 auto; display: block;" />
-          </div>
-        `
-      };
-
-      function renderTab(tabKey) {
-        var body = document.getElementById("hc-modal-body");
-        if (body && tabContents[tabKey]) {
-          body.innerHTML = tabContents[tabKey];
-        }
-        var btns = card.querySelectorAll(".hc-tab-btn");
-        btns.forEach(function(b) {
-          if (b.getAttribute("data-tab") === tabKey) {
-            b.style.background = "#ffffff";
-            b.style.color = "#1c1917";
-            b.style.boxShadow = "0 1px 3px rgba(0,0,0,0.1)";
-          } else {
-            b.style.background = "transparent";
-            b.style.color = "#78716c";
-            b.style.boxShadow = "none";
-          }
-        });
-      }
-
-      function closeModal() {
-        modalRoot.style.opacity = "0";
-        card.style.transform = "scale(0.96)";
-        setTimeout(function() {
-          modalRoot.remove();
-        }, 180);
-      }
-
-      renderTab(initialTab);
-
-      card.querySelectorAll(".hc-tab-btn").forEach(function(btn) {
-        btn.addEventListener("click", function() {
-          renderTab(this.getAttribute("data-tab"));
-        });
-      });
-
-      document.getElementById("hc-modal-close-btn").addEventListener("click", closeModal);
-      document.getElementById("hc-modal-dismiss-btn").addEventListener("click", closeModal);
-      modalRoot.addEventListener("click", function(e) {
-        if (e.target === modalRoot) {
-          closeModal();
-        }
-      });
-
-      var escHandler = function(e) {
-        if (e.key === "Escape") {
-          closeModal();
-          window.removeEventListener("keydown", escHandler);
-        }
-      };
-      window.addEventListener("keydown", escHandler);
-    };
-
-    
-      // ==========================================
-      // Global Ready-Made Donation Handler
-      // ==========================================
-      window.__donateReadyMadeItem = function(bag) {
-        if (!bag) return;
-        
-        var overlay = document.createElement("div");
-        overlay.id = "hc-donate-modal";
-        overlay.style.cssText = "position: fixed; inset: 0; z-index: 9999999; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); opacity: 0; transition: opacity 0.2s ease-out;";
-        
-        var card = document.createElement("div");
-        card.style.cssText = "background: #fdfcfb; border: 1px solid #e7e5e4; width: 100%; max-width: 420px; border-radius: 16px; box-shadow: 0 20px 40px -10px rgba(0,0,0,0.15); display: flex; flex-direction: column; overflow: hidden; transform: scale(0.96); transition: transform 0.2s ease-out; font-family: -apple-system, BlinkMacSystemFont, 'Plus Jakarta Sans', Roboto, sans-serif;";
-        
-        // Load markets from global state
-        var markets = window.__appMarkets || [];
-        var activeMarkets = markets.filter(function(m) { return m.status !== 'cancelled' && m.status !== 'completed'; });
-        var marketOptions = activeMarkets.map(function(m) {
-           var mName = m.name || '';
-           return '<option value="' + mName.replace(/"/g, '&quot;') + '">' + mName + ' (' + (m.startDate || 'Upcoming') + ')</option>';
-        }).join("");
-        
-        card.innerHTML = `
-          <div style="padding: 16px; border-bottom: 1px solid #e7e5e4; display: flex; justify-content: space-between; align-items: center; background: #fff;">
-            <h2 style="margin: 0; font-size: 16px; font-weight: 700; color: #1c1917; font-family: 'Playfair Display', serif;">Process Donation</h2>
-            <button id="hc-donate-close" style="background: none; border: none; font-size: 18px; cursor: pointer; color: #a8a29e;">✕</button>
-          </div>
-          <div style="padding: 20px; display: flex; flex-direction: column; gap: 16px;">
-            <div style="display: flex; gap: 12px; align-items: center; background: #fff; padding: 12px; border-radius: 12px; border: 1px solid #e7e5e4; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
-              <div style="width: 48px; height: 48px; border-radius: 8px; background: #f5f5f4; display: flex; align-items: center; justify-content: center; font-size: 20px;">👜</div>
-              <div>
-                <div style="font-weight: 700; font-size: 14px; color: #1c1917;">${bag.name}</div>
-                <div style="font-size: 11px; color: #78716c; margin-top: 2px;">Retail Value: ${bag.retailPrice || bag.price || 0} • Stock: ${bag.stock}</div>
-              </div>
-            </div>
-            
-            <div>
-              <label style="display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #57534e; margin-bottom: 6px;">Select Existing Market (Optional)</label>
-              <select id="hc-donate-market-select" style="width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #d6d3d1; font-size: 14px; font-weight: 600; color: #1c1917; outline: none; box-sizing: border-box; background: #fff;">
-                <option value="">-- Custom Event --</option>
-                ${marketOptions}
-              </select>
-            </div>
-
-            <div>
-              <label style="display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #57534e; margin-bottom: 6px;">Or Type Custom Event Name</label>
-              <input id="hc-donate-event" type="text" placeholder="e.g. Dallas Pride Charity Auction" style="width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #d6d3d1; font-size: 14px; font-weight: 600; color: #1c1917; outline: none; box-sizing: border-box;" />
-            </div>
-            
-            <div>
-              <label style="display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #57534e; margin-bottom: 6px;">Quantity</label>
-              <input id="hc-donate-qty" type="number" min="0" step="any" max="${bag.stock}" value="1" style="width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #d6d3d1; font-size: 14px; font-weight: 600; color: #1c1917; outline: none; box-sizing: border-box;" />
-            </div>
-          </div>
-          <div style="padding: 16px; border-top: 1px solid #e7e5e4; display: flex; justify-content: flex-end; gap: 8px; background: #fff;">
-            <button id="hc-donate-cancel" style="padding: 8px 16px; border-radius: 8px; border: none; background: transparent; color: #57534e; font-weight: 700; font-size: 13px; cursor: pointer;">Cancel</button>
-            <button id="hc-donate-submit" style="padding: 8px 20px; border-radius: 8px; border: 1px solid #d97706; background: #f59e0b; color: #451a03; font-weight: 700; font-size: 13px; cursor: pointer; box-shadow: 0 2px 4px rgba(245, 158, 11, 0.2);">Confirm Donation</button>
-          </div>
-        `;
-        
-        overlay.appendChild(card);
-        document.body.appendChild(overlay);
-        
-        requestAnimationFrame(function() {
-          overlay.style.opacity = "1";
-          card.style.transform = "scale(1)";
-        });
-        
-        // Link select to input
-        var selectEl = document.getElementById("hc-donate-market-select");
-        var inputEl = document.getElementById("hc-donate-event");
-        selectEl.onchange = function() {
-           if (selectEl.value) {
-              inputEl.value = selectEl.value;
-           } else {
-              inputEl.value = "";
-           }
-        };
-
-        function closeModal() {
-          overlay.style.opacity = "0";
-          card.style.transform = "scale(0.96)";
-          setTimeout(function() { overlay.remove(); }, 200);
-        }
-        
-        document.getElementById("hc-donate-close").onclick = closeModal;
-        document.getElementById("hc-donate-cancel").onclick = closeModal;
-        
-        var submitBtn = document.getElementById("hc-donate-submit");
-        submitBtn.onclick = function() {
-          var eventName = inputEl.value.trim() || "General Donation";
-          var qty = parseFloat(document.getElementById("hc-donate-qty").value) || 1;
-          
-          if (qty > bag.stock) {
-            alert("Cannot donate more than available stock!");
-            return;
-          }
-          
-          submitBtn.innerText = "Processing...";
-          submitBtn.disabled = true;
-          submitBtn.style.opacity = "0.7";
-          
-          fetch("/api/donate-ready-made", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "donate_ready_made",
-              itemId: bag.id,
-              itemName: bag.name,
-              eventName: eventName,
-              quantity: qty,
-              retailValue: bag.retailPrice || bag.price
-            })
-          })
-          .then(res => res.json())
-          .then(data => {
-            if (data.success) {
-               var materialsRaw = localStorage.getItem("hc_materials");
-               if (materialsRaw) {
-                 var mats = JSON.parse(materialsRaw);
-                 for (var i = 0; i < mats.length; i++) {
-                   if (mats[i].id === bag.id) {
-                     mats[i].stock = Math.max(0, (mats[i].stock || 0) - qty);
-                     break;
-                   }
-                 }
-                 localStorage.setItem("hc_materials", JSON.stringify(mats));
-               }
-               closeModal();
-               if (window.__showEnvironmentToast) {
-                 window.__showEnvironmentToast("🎁 Donation processed and inventory updated!", true);
-               } else {
-                 alert("Donation processed successfully!");
-               }
-               setTimeout(function() { window.location.reload(); }, 600);
-            } else {
-               throw new Error(data.error || "Failed");
-            }
-          })
-          .catch(err => {
-            alert("Error processing donation: " + err.message);
-            submitBtn.innerText = "Confirm Donation";
-            submitBtn.disabled = false;
-            submitBtn.style.opacity = "1";
-          });
-        };
-      };
-
-  })();
-</script>
 
     <!-- Core Brand Visual Identity overrides -->
     <style id="hc-brand-visual-identity">

@@ -17,6 +17,7 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
+import { PAGE_META } from '../lib/pageMeta';
 
 export default function Archive() {
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
@@ -127,7 +128,7 @@ export default function Archive() {
   // SEO metadata for /archive
   useEffect(() => {
     const prevTitle = document.title;
-    document.title = 'Studio Vault Archive | Past Heirloom Crochet Bags • Hook & Chain Dallas 75219';
+    document.title = PAGE_META.archive.title;
 
     const createdElements: HTMLElement[] = [];
     const originalMetaValues: Record<string, string | null> = {};
@@ -145,13 +146,12 @@ export default function Archive() {
       element.setAttribute('content', content);
     };
 
-    const archiveDescription =
-      'Past one-of-a-kind crochet bags from Hook & Chain in Dallas, TX 75219.';
+    const archiveDescription = PAGE_META.archive.description;
     setMetaTag('name', 'description', archiveDescription);
-    setMetaTag('property', 'og:title', 'Studio Vault Archive | Hook & Chain • Dallas, TX');
+    setMetaTag('property', 'og:title', PAGE_META.archive.title);
     setMetaTag('property', 'og:description', archiveDescription);
     setMetaTag('property', 'og:url', 'https://hookandchain.co/archive');
-    setMetaTag('name', 'twitter:title', 'Studio Vault Archive | Hook & Chain • Dallas, TX');
+    setMetaTag('name', 'twitter:title', PAGE_META.archive.title);
     setMetaTag('name', 'twitter:description', archiveDescription);
 
     let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
@@ -191,9 +191,9 @@ export default function Archive() {
         
         {/* Breadcrumb Navigation */}
         <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-xs font-mono tracking-wider uppercase text-[#1C1917]/60">
-          <Link to="/" className="hover:text-[#008080] transition-colors">Home</Link>
+          <Link to="/" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Home</Link>
           <span>/</span>
-          <Link to="/boutique" className="hover:text-[#008080] transition-colors">Boutique</Link>
+          <Link to="/boutique" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Boutique</Link>
           <span>/</span>
           <span className="text-[#1C1917] font-bold">Studio Archive</span>
         </nav>
@@ -208,7 +208,7 @@ export default function Archive() {
                   <span>Permanent Retrospective</span>
                 </span>
                 <span className="text-xs uppercase tracking-[0.2em] text-[#008080] font-semibold">
-                  Dallas 75219 Atelier
+                  Dallas 75219 Studio
                 </span>
               </div>
               <h1 className="font-serif text-3xl sm:text-5xl lg:text-6xl font-light tracking-tight text-[#1C1917] leading-[1.1]">
@@ -293,7 +293,7 @@ export default function Archive() {
             </p>
             <Link
               to="/boutique"
-              className="inline-flex items-center gap-2 bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#008080] transition-all shadow-2xs rounded-xl"
+              className="inline-flex items-center gap-2 min-h-[44px] bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#008080] transition-all shadow-2xs rounded-xl"
             >
               <span>Visit Boutique</span>
               <ArrowRight size={14} />

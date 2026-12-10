@@ -25,7 +25,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
       startingPrice: 80,
       specs: 'Approx. 9.5" × 5.5" • Inlaid Closure • Rigid Structural Weave',
       description:
-        "The cornerstone of our atelier. Sculpted with a crisp envelope fold, hidden magnetic closure, and dense ribbing designed for effortless formal carriage.",
+        "The cornerstone of our studio. Sculpted with a crisp envelope fold, hidden magnetic closure, and dense ribbing designed for effortless formal carriage.",
       image: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg",
       fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE,
     },
@@ -68,7 +68,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
     <div className="space-y-16 md:space-y-24 animate-fadeIn pb-16 font-sans text-[#1C1917]">
       {/* 1. EDITORIAL HERO SECTION */}
       <section
-        aria-label="Dallas Atelier Hero"
+        aria-label="Dallas Studio Hero"
         className="relative overflow-hidden rounded-3xl bg-[#FAF8F5] border border-[#1C1917]/10 p-6 sm:p-10 lg:p-14"
       >
         <div 
@@ -77,7 +77,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
         >
           <div className="relative z-10 space-y-6 w-full">
             <p className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]/80">
-              Dallas, Texas &mdash; Est. 2026 &bull; Atelier 75219
+              Dallas, Texas &mdash; Est. 2026 &bull; Studio 75219
             </p>
             <h1 className="text-4xl sm:text-5xl md:text-6xl font-serif leading-[1.08] font-light tracking-tight text-[#1C1917]">
               Write <br />
@@ -132,7 +132,7 @@ export const EditorialBrandStory: React.FC<EditorialBrandStoryProps> = ({
             />
             <div className="absolute inset-0 flex items-center justify-center z-20 pointer-events-none bg-gradient-to-t from-[#1C1917]/50 via-transparent to-transparent rounded-xl">
               <span className="text-white font-serif italic text-xl sm:text-2xl tracking-wide font-light drop-shadow-md">
-                The Dallas Atelier Lookbook
+                The Dallas Studio Lookbook
               </span>
             </div>
           </div>

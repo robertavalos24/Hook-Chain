@@ -26,6 +26,7 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
+import { PAGE_META } from '../lib/pageMeta';
 
 export interface ProductReviewItem {
   id: string;
@@ -558,20 +559,20 @@ export default function Boutique() {
       document.title = 'Bag Not Found | Hook & Chain Boutique • Dallas, TX';
       setMetaTag('name', 'description', 'This ready-made bag could not be found in the Hook & Chain Dallas boutique.');
     } else {
-      document.title = 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX';
-      const boutiqueDescription = 'Shop one-of-a-kind, ready-to-ship crochet bags from Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup. Custom commissions are available separately.';
+      document.title = PAGE_META.boutique.title;
+      const boutiqueDescription = PAGE_META.boutique.description;
       setMetaTag('name', 'description', boutiqueDescription);
 
       // OpenGraph Tags
       setMetaTag('property', 'og:type', 'website');
-      setMetaTag('property', 'og:title', 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX');
+      setMetaTag('property', 'og:title', PAGE_META.boutique.title);
       setMetaTag('property', 'og:description', boutiqueDescription);
       setMetaTag('property', 'og:url', 'https://hookandchain.co/boutique');
       setMetaTag('property', 'og:site_name', 'Hook & Chain');
 
       // Twitter Tags
       setMetaTag('name', 'twitter:card', 'summary_large_image');
-      setMetaTag('name', 'twitter:title', 'Ready-to-Ship Handcrafted Crochet Bags & Purses | Hook & Chain • Dallas, TX');
+      setMetaTag('name', 'twitter:title', PAGE_META.boutique.title);
       setMetaTag('name', 'twitter:description', boutiqueDescription);
 
       canonicalEl.setAttribute('href', 'https://hookandchain.co/boutique');
@@ -606,7 +607,7 @@ export default function Boutique() {
             item: {
               '@type': 'Product',
               name: listName,
-              description: stripBagNameArticle(bag.description || `${listName} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`),
+              description: stripBagNameArticle(bag.description || `${listName} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain studio in Dallas, TX (75219).`),
               image: bagImage,
               sku: `HC-${bag.id || index + 1}`,
               brand: {
@@ -723,7 +724,7 @@ export default function Boutique() {
               currencyCode: 'USD',
               total: {
                 amount: totalAmountStr,
-                label: selectedBag.name || 'Hook & Chain Atelier'
+                label: selectedBag.name || 'Hook & Chain Studio'
               }
             });
           } catch (reqErr) {
@@ -1128,7 +1129,7 @@ export default function Boutique() {
         name: schemaName,
         description: stripBagNameArticle(
           matchedProductBag.description ||
-          `${schemaName} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219).`
+          `${schemaName} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain studio in Dallas, TX (75219).`
         ),
         image: [bagImage],
         sku: `HC-${matchedProductBag.id || bagSlug}`,
@@ -1203,7 +1204,7 @@ export default function Boutique() {
           '@type': 'Product',
           '@id': `https://hookandchain.co/boutique/${bagSlug}`,
           name: bag.name || 'Handcrafted Crochet Bag',
-          description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain atelier in Dallas, TX (75219). Hand-stitched with premium T-shirt yarn.`,
+          description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain studio in Dallas, TX (75219). Hand-stitched with premium T-shirt yarn.`,
           image: bagImage,
           sku: `HC-${bag.id || index + 1}`,
           category: 'Handbags & Clutches',
@@ -1511,7 +1512,7 @@ export default function Boutique() {
                         {/* Description */}
                         <div className="pt-4 border-t border-[#1C1917]/10">
                           <h2 className="text-xs font-mono uppercase tracking-[0.18em] text-[#1C1917]/60 font-semibold mb-2">
-                            Atelier Notes &amp; Description
+                            Studio Notes &amp; Description
                           </h2>
                           <p
                             data-testid="product-detail-description"
@@ -1546,7 +1547,7 @@ export default function Boutique() {
                                 data-testid="product-detail-dimensions"
                                 className="font-mono font-semibold text-[#1C1917] mt-0.5 block"
                               >
-                                {dimensionsText || 'Standard Atelier Proportions · Handcrafted 1-of-1'}
+                                {dimensionsText || 'Standard Studio Proportions · Handcrafted 1-of-1'}
                               </span>
                             </div>
                             {colorText && (
@@ -1751,7 +1752,7 @@ export default function Boutique() {
                   <div className="flex items-center gap-2 mb-3">
                     <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#008080]"></span>
                     <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]">
-                      Slow-Fashion Atelier &bull; Dallas, TX 75219
+                      Slow-Fashion Studio &bull; Dallas, TX 75219
                     </span>
                   </div>
                   <h1 className="text-3xl sm:text-5xl font-serif font-light tracking-tight text-[#1C1917] leading-tight">
@@ -1943,7 +1944,7 @@ export default function Boutique() {
                         {!isSoldOut && (
                           <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10">
                             <span className="bg-[#1C1917]/95 text-[#FAF8F5] text-xs font-mono uppercase tracking-[0.2em] px-3.5 py-1.5 rounded-full backdrop-blur-xs border border-white/20 shadow-2xs font-semibold">
-                              1-of-1 Atelier
+                              1-of-1 Studio
                             </span>
                           </div>
                         )}
@@ -2057,7 +2058,7 @@ export default function Boutique() {
         <section className="mt-16 sm:mt-24 p-8 sm:p-12 bg-white border border-[#1C1917]/10 rounded-2xl shadow-2xs">
           <div className="max-w-3xl">
             <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#008080] mb-2 block">
-              Made-To-Order Atelier
+              Made-To-Order Studio
             </span>
             <h2 className="text-2xl sm:text-3xl font-serif font-light text-[#1C1917]">
               Seeking a Custom Palette or Specific Silhouette?
@@ -2126,14 +2127,14 @@ export default function Boutique() {
                       Dallas Studio Reservation Confirmed
                     </span>
                     <h3 className="font-serif text-2xl font-light text-[#1C1917] mt-1">
-                      Reserved for Atelier Pickup
+                      Reserved for Studio Pickup
                     </h3>
                     <p className="text-xs sm:text-sm text-[#1C1917]/85 mt-2 max-w-sm mx-auto leading-relaxed">
                       We have secured <span className="font-semibold text-[#1C1917]">{orderCompletedReceipt.bagName || selectedBag?.name}</span> for you under reservation <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span>.
                     </p>
                     <div className="mt-4 p-4 bg-stone-50 border border-stone-200 rounded-xl text-left max-w-sm mx-auto space-y-2 text-xs">
                       <div className="flex items-center justify-between text-[#1C1917]/80 border-b border-stone-200/80 pb-2">
-                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1917]/80">Atelier Location</span>
+                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1917]/80">Studio Location</span>
                         <span className="font-semibold text-[#1C1917]">Dallas, TX 75219</span>
                       </div>
                       <div className="flex items-center justify-between text-[#1C1917]/80 border-b border-stone-200/80 pb-2">
@@ -2274,7 +2275,7 @@ export default function Boutique() {
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-xs font-medium">Dallas Studio Pickup</span>
                         </div>
-                        <p className="text-xs text-[#1C1917]/80">Dallas Atelier (75219)</p>
+                        <p className="text-xs text-[#1C1917]/80">Dallas Studio (75219)</p>
                       </button>
                     </div>
                   </div>

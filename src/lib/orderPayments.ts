@@ -45,13 +45,16 @@ export interface OrderPaymentEntry {
   editHistory?: OrderPaymentEditHistoryEntry[];
 }
 
+export type OrderMessageType = 'receipt' | 'review_request' | 'shipping' | 'balance_link' | 'quote' | 'other';
+export type OrderMessageStatus = 'sent' | 'failed' | 'copied by admin';
+
 export interface OrderMessageEntry {
   id: string;
   date: string;
-  type: 'receipt' | 'review_request' | 'shipping' | 'balance_link' | 'quote' | 'other';
+  type: OrderMessageType;
   recipient: string;
   subject: string;
-  status: 'sent' | 'failed' | 'copied by admin';
+  status: OrderMessageStatus;
 }
 
 export function normalizeOrderMessages(rawMessagesOrOrder: any): OrderMessageEntry[] {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { PAGE_META } from '../lib/pageMeta';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { 
@@ -40,7 +41,7 @@ export default function Policies() {
   useEffect(() => {
     window.scrollTo(0, 0);
     const prevTitle = document.title;
-    document.title = "Studio Policies, Turnaround & Fiber Care | Hook & Chain • Dallas 75219";
+    document.title = PAGE_META.policies.title;
 
     const createdElements: HTMLElement[] = [];
     const originalMetaValues: Record<string, string | null> = {};
@@ -58,10 +59,10 @@ export default function Policies() {
       element.setAttribute('content', content);
     };
 
-    setMetaTag('name', 'description', 'Hook & Chain atelier policies: 5–7 business days made-to-order production turnaround (depending on when our T-shirt yarn is delivered), bespoke commission terms, fiber care guidelines, and transgender-safe space pledge in Dallas, TX 75219.');
+    setMetaTag('name', 'description', PAGE_META.policies.description);
     setMetaTag('property', 'og:type', 'website');
-    setMetaTag('property', 'og:title', 'Studio Policies, Turnaround & Fiber Care | Hook & Chain');
-    setMetaTag('property', 'og:description', 'Explore Hook & Chain atelier policies: production timeline, made-to-order bespoke bag care, return guidelines, and studio commitments.');
+    setMetaTag('property', 'og:title', PAGE_META.policies.title);
+    setMetaTag('property', 'og:description', PAGE_META.policies.description);
     setMetaTag('property', 'og:url', 'https://hookandchain.co/policies');
 
     let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
@@ -105,7 +106,7 @@ export default function Policies() {
         <div className="mb-8">
           <Link
             to="/boutique"
-            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-[#1C1917]/80 hover:text-[#008080] font-semibold transition-colors"
+            className="inline-flex items-center gap-2 min-h-[44px] text-xs uppercase tracking-[0.2em] text-[#1C1917]/80 hover:text-[#008080] font-semibold transition-colors"
           >
             <ArrowLeft size={14} />
             <span>Back to Shop</span>
@@ -117,7 +118,7 @@ export default function Policies() {
           <div className="flex items-center gap-2 mb-3">
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#008080]"></span>
             <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]">
-              Slow-Fashion Atelier Transparency &bull; Dallas, TX 75219
+              Slow-Fashion Studio Transparency &bull; Dallas, TX 75219
             </span>
           </div>
           <h1 className="text-3xl sm:text-5xl font-serif font-light tracking-tight text-[#1C1917] leading-tight">
@@ -131,25 +132,25 @@ export default function Policies() {
           <div className="mt-8 flex flex-wrap gap-2.5">
             <a
               href="#refund"
-              className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Refund &amp; Deposit Terms
             </a>
             <a
               href="#terms-craftsmanship"
-              className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Production &amp; Guarantee
             </a>
             <a
               href="#credit-card-fee"
-              className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Credit Card Surcharge
             </a>
             <a
               href="#privacy-policy"
-              className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Privacy &amp; Data Security
             </a>
@@ -244,7 +245,7 @@ export default function Policies() {
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
-              2. Production Queues &amp; Atelier Timelines
+              2. Production Queues &amp; Studio Timelines
             </h3>
             <p>
               Production lead times begin once your non-refundable deposit or full checkout has cleared. Standard production takes <strong>5–7 business days, depending on when our T-shirt yarn is delivered</strong>. Ready-made boutique pieces dispatch within <strong>3&ndash;5 business days</strong>.
@@ -304,7 +305,7 @@ export default function Policies() {
               Purpose &amp; Rate Transparency
             </h3>
             <p>
-              As an independent, slow-fashion artisan studio, merchant payment gateways assess transaction interchange fees on every credit card swipe and online payment. The statutory 2% surcharge directly offsets these merchant processing costs and is never greater than the interchange fee incurred by our atelier.
+              As an independent, slow-fashion artisan studio, merchant payment gateways assess transaction interchange fees on every credit card swipe and online payment. The statutory 2% surcharge directly offsets these merchant processing costs and is never greater than the interchange fee incurred by our studio.
             </p>
             <p>
               Debit cards, cash payments at physical market registers, and studio pickup payments without credit card rails are exempt from this surcharge.
@@ -363,7 +364,7 @@ export default function Policies() {
             Have Craftsmanship or Order Inquiries?
           </h2>
           <p className="text-xs sm:text-sm text-[#FAF8F5] max-w-md mx-auto leading-relaxed font-normal">
-            Our atelier is readily available to assist with custom commissions, shade matching, or status inquiries.
+            Our studio is readily available to assist with custom commissions, shade matching, or status inquiries.
           </p>
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
             <Link
@@ -375,7 +376,7 @@ export default function Policies() {
             </Link>
             <Link
               to="/boutique"
-              className="inline-flex items-center gap-2 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:border-[#FAF8F5] transition-colors"
+              className="inline-flex items-center gap-2 min-h-[44px] border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:border-[#FAF8F5] transition-colors"
             >
               <span>Return to Studio Shop</span>
             </Link>

@@ -4,6 +4,7 @@ import { ArrowRight, Sparkles, Heart, Quote, User } from 'lucide-react';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
+import { PAGE_META } from '../lib/pageMeta';
 
 interface Testimonial {
   id: string;
@@ -56,7 +57,7 @@ export const About: React.FC = () => {
   // Dynamic SEO Head Injection & Schema.org AboutPage JSON-LD for Local Dallas Visibility
   useEffect(() => {
     const prevTitle = document.title;
-    document.title = 'Our Story & The Namesake Tradition | Hook & Chain • Dallas, TX';
+    document.title = PAGE_META.about.title;
 
     const createdElements: HTMLElement[] = [];
     const originalMetaValues: Record<string, string | null> = {};
@@ -75,7 +76,7 @@ export const About: React.FC = () => {
     };
 
     // Primary Meta Tags for Dallas Search Visibility
-    const description = 'Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.';
+    const description = PAGE_META.about.description;
     setMetaTag('name', 'description', description);
 
     // Geo-Targeting Tags for Dallas, TX Local SEO
@@ -88,14 +89,14 @@ export const About: React.FC = () => {
     const shareImage = makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg';
     setMetaTag('property', 'og:type', 'website');
     setMetaTag('property', 'og:site_name', 'Hook & Chain');
-    setMetaTag('property', 'og:title', 'Our Story & The Namesake Tradition | Hook & Chain • Dallas, TX');
+    setMetaTag('property', 'og:title', PAGE_META.about.title);
     setMetaTag('property', 'og:description', description);
     setMetaTag('property', 'og:url', 'https://hookandchain.co/about');
     setMetaTag('property', 'og:image', shareImage);
 
     // Twitter / X Social Cards
     setMetaTag('name', 'twitter:card', 'summary_large_image');
-    setMetaTag('name', 'twitter:title', 'Our Story & The Namesake Tradition | Hook & Chain • Dallas, TX');
+    setMetaTag('name', 'twitter:title', PAGE_META.about.title);
     setMetaTag('name', 'twitter:description', description);
     setMetaTag('name', 'twitter:image', shareImage);
 
@@ -117,7 +118,7 @@ export const About: React.FC = () => {
       '@context': 'https://schema.org',
       '@type': 'AboutPage',
       name: 'Our Story & The Namesake Tradition | Hook & Chain',
-      description: 'The origin story of Hook & Chain slow-fashion atelier in Dallas, TX, and the story behind The Namesake Tradition.',
+      description: 'The origin story of Hook & Chain slow-fashion studio in Dallas, TX, and the story behind The Namesake Tradition.',
       url: 'https://hookandchain.co/about',
       mainEntity: {
         '@type': 'LocalBusiness',
@@ -201,7 +202,7 @@ export const About: React.FC = () => {
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 shadow-2xs">
               <span className="w-2 h-2 rounded-full bg-[#008080]" />
               <span className="text-xs font-mono tracking-[0.2em] uppercase text-[#1C1917] font-semibold">
-                Dallas Atelier &bull; 75219
+                Dallas Studio &bull; 75219
               </span>
             </div>
 

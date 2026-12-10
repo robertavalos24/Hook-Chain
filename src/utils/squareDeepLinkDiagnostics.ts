@@ -12,6 +12,9 @@ export interface DeepLinkDiagnosticReport {
   recommendations: string[];
   iosDeepLink: string;
   androidDeepLink: string;
+  timestamp?: string;
+  userAgent?: string;
+  platform?: string;
 }
 
 /**
@@ -148,6 +151,9 @@ export function runDeepLinkDiagnostics(
     maxTouchPoints: navigator.maxTouchPoints || 0,
     recommendations,
     iosDeepLink,
-    androidDeepLink
+    androidDeepLink,
+    timestamp: new Date().toISOString(),
+    userAgent: navigator.userAgent || "",
+    platform: navigator.platform || ""
   };
 }
