@@ -13,7 +13,8 @@
     "test:smoke": "tsx scripts/smoke-test.ts",
     "test:checkout-hold": "tsx scripts/verify-checkout-hold.ts",
     "test:studio-todo": "tsx scripts/verify-studio-todo.ts",
-    "test:shipping-label": "tsx scripts/verify-shipping-label.ts"
+    "test:shipping-label": "tsx scripts/verify-shipping-label.ts",
+    "test:page-snapshot": "tsx scripts/verify-page-snapshot.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

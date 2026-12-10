@@ -11366,7 +11366,14 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       description: copy.description,
       canonical: copy.canonical,
       image: copy.image || undefined,
-      noIndex: Boolean((copy as { noIndex?: boolean }).noIndex)
+      noIndex: Boolean((copy as { noIndex?: boolean }).noIndex),
+      page: matchedBag
+        ? null
+        : {
+            heading: (copy as { heading?: string }).heading || ((copy as { noIndex?: boolean }).noIndex ? "Page not found" : undefined),
+            intro: (copy as { intro?: string[] }).intro || ((copy as { noIndex?: boolean }).noIndex ? [PAGE_META.notFound.description] : undefined)
+          },
+      productList: ["/", "/home", "/boutique"].includes(normalizedPath)
     });
     if (isAdminWorkspacePath(normalizedPath)) {
       html = html.replace(
