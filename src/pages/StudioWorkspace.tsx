@@ -113,6 +113,7 @@ import {
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
+import { ShippingLabelModal } from '../components/ShippingLabelModal';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
@@ -308,6 +309,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
+  const [shippingLabelOrder, setShippingLabelOrder] = useState<any | null>(null);
   const [editOrderModalTarget, setEditOrderModalTarget] = useState<any | null>(null);
   const [resendConfirmationOrder, setResendConfirmationOrder] = useState<any | null>(null);
   const [studioReviews, setStudioReviews] = useState<StudioReviewItem[]>([]);
@@ -3394,6 +3396,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                                 onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
                                 onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                                onOpenShippingLabel={(ord) => setShippingLabelOrder(ord)}
                                 onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
                                 onOrderUpdated={(updatedOrd) => {
                                   if (updatedOrd && updatedOrd.id) {
@@ -3566,6 +3569,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                           onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                                           onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
                                           onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                                          onOpenShippingLabel={(ord) => setShippingLabelOrder(ord)}
                                           onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
                                           onOrderUpdated={(updatedOrd) => {
                                             if (updatedOrd && updatedOrd.id) {
@@ -3701,6 +3705,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                           <Printer size={13} className="text-stone-500" />
                                           <span>Print invoice</span>
                                         </button>
+                                        {!isPickupOrder(o) && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenOrderMenuId(null);
+                                              setShippingLabelOrder(o);
+                                            }}
+                                            data-testid={`order-row-label-btn-${o.id}`}
+                                            className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
+                                          >
+                                            <Truck size={13} className="text-stone-500" />
+                                            <span>Shipping label</span>
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() => {
@@ -5471,6 +5489,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                       onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
                       onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                      onOpenShippingLabel={(ord) => setShippingLabelOrder(ord)}
                       onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
                     />
                   </div>
@@ -5983,6 +6002,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       <PrintableOrderInvoiceModal
         order={printInvoiceOrder}
         onClose={() => setPrintInvoiceOrder(null)}
+      />
+
+      {/* Printable Shipping (Address) Label */}
+      <ShippingLabelModal
+        order={shippingLabelOrder}
+        onClose={() => setShippingLabelOrder(null)}
       />
 
       {/* Full Edit Order & Adjust Final Price Modal */}

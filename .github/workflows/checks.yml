@@ -32,5 +32,8 @@ jobs:
       - name: Studio to-do date math
         run: npm run test:studio-todo
 
+      - name: Shipping label helpers
+        run: npm run test:shipping-label
+
       - name: Storefront smoke test
         run: npm run test:smoke
