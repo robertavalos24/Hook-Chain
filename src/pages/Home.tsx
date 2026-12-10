@@ -8,6 +8,7 @@ import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
 import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
+import { PAGE_META } from '../lib/pageMeta';
 
 export interface SilhouetteVariationItem {
   name: string;
@@ -57,7 +58,7 @@ function convertRecipeToArchival(r: any): NamesakeSilhouette {
     badge: r.collection || r.badge || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
     startingPrice: Number(r.startingPrice || r.retailPrice) || 80,
     specs: r.specs || r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
-    description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.',
+    description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas studio.',
     image: String(rawPhoto),
     fallbackImage: FALLBACK_BAG_IMAGE
   };
@@ -250,7 +251,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
   }, []);
 
   useEffect(() => {
-    document.title = 'Hook & Chain | Custom Crochet Bags, Bespoke Clutches & Slow Fashion • Dallas 75219';
+    document.title = PAGE_META.home.title;
   }, []);
 
   const localBusinessSchema = React.useMemo(() => JSON.stringify({
@@ -314,7 +315,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       <main className="max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 py-12 sm:py-20 lg:py-24 2xl:py-28 space-y-24 sm:space-y-36 2xl:space-y-44 flex-grow">
         
         {/* 1. HERO LOOKBOOK SHOWCASE */}
-        <section aria-label="Dallas Atelier Hero" className="relative">
+        <section aria-label="Dallas Studio Hero" className="relative">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 2xl:gap-24 items-center">
             
             {/* Editorial Copy Block */}
@@ -322,7 +323,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 shadow-2xs">
                 <span className="w-2 h-2 rounded-full bg-[#008080]" />
                 <span className="text-xs font-mono tracking-[0.2em] uppercase text-[#1C1917] font-semibold">
-                  Dallas Atelier &bull; 75219 &bull; Est. 2026
+                  Dallas Studio &bull; 75219 &bull; Est. 2026
                 </span>
               </div>
 
@@ -451,12 +452,12 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         </section>
 
         {/* 2. THE ATELIER & NAMESAKE TRADITION STORY */}
-        <section aria-label="Our Atelier and Namesake Story" className="py-8">
+        <section aria-label="Our Studio and Namesake Story" className="py-8">
           <div className="border-t border-b border-[#1C1917]/10 py-16 sm:py-24 2xl:py-32 space-y-12 2xl:space-y-16">
             
             <div className="max-w-3xl 2xl:max-w-4xl mx-auto text-center space-y-6 2xl:space-y-8">
               <p className="text-xs 2xl:text-sm font-mono font-semibold tracking-[0.3em] uppercase text-[#008080]">
-                Our Atelier &bull; Studio Philosophy
+                Our Studio &bull; Philosophy
               </p>
               <h2 className="text-3xl sm:text-5xl lg:text-6xl 2xl:text-7xl font-serif font-light text-[#1C1917] tracking-tight leading-[1.12]">
                 The Namesake Tradition

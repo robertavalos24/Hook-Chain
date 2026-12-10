@@ -11,6 +11,7 @@ import {
   STUDIO_TIKTOK_HANDLE,
   STUDIO_TIKTOK_URL
 } from '../lib/socialLinks';
+import { PAGE_META } from '../lib/pageMeta';
 
 const InstagramIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = "" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -86,7 +87,7 @@ export const Contact: React.FC = () => {
 
   useEffect(() => {
     const prevTitle = document.title;
-    document.title = 'Contact & Studio Inquiries | Hook & Chain • Dallas, TX 75219';
+    document.title = PAGE_META.contact.title;
 
     const createdElements: HTMLElement[] = [];
     const originalMetaValues: Record<string, string | null> = {};
@@ -104,7 +105,7 @@ export const Contact: React.FC = () => {
       element.setAttribute('content', content);
     };
 
-    const contactDesc = 'Contact Hook & Chain in Dallas, TX 75219 about one-of-a-kind ready-to-ship bags, custom commissions, or Dallas studio pickup.';
+    const contactDesc = PAGE_META.contact.description;
     setMetaTag('name', 'description', contactDesc);
 
     // Geo tags
@@ -116,13 +117,13 @@ export const Contact: React.FC = () => {
     // OpenGraph
     setMetaTag('property', 'og:type', 'website');
     setMetaTag('property', 'og:site_name', 'Hook & Chain');
-    setMetaTag('property', 'og:title', 'Contact & Studio Inquiries | Hook & Chain • Dallas, TX 75219');
+    setMetaTag('property', 'og:title', PAGE_META.contact.title);
     setMetaTag('property', 'og:description', contactDesc);
     setMetaTag('property', 'og:url', 'https://hookandchain.co/contact');
 
     // Twitter
     setMetaTag('name', 'twitter:card', 'summary_large_image');
-    setMetaTag('name', 'twitter:title', 'Contact & Studio Inquiries | Hook & Chain • Dallas, TX 75219');
+    setMetaTag('name', 'twitter:title', PAGE_META.contact.title);
     setMetaTag('name', 'twitter:description', contactDesc);
 
     fetch('/api/config/socials')
@@ -243,7 +244,7 @@ export const Contact: React.FC = () => {
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#008080] font-semibold">
                 <MapPin size={16} />
-                <span>Atelier Location</span>
+                <span>Studio Location</span>
               </div>
               <p className="text-xl sm:text-2xl font-serif text-[#1C1917] font-normal">
                 Dallas, Texas 75219
@@ -267,7 +268,7 @@ export const Contact: React.FC = () => {
                 <span>Custom Request & Commission Inquiry</span>
               </div>
               <h2 className="text-xl sm:text-2xl font-serif text-[#1C1917] font-normal">
-                Direct Atelier Inquiry Form
+                Direct Studio Inquiry Form
               </h2>
               <p className="text-xs sm:text-sm text-[#1C1917]/75 font-normal leading-relaxed mt-1">
                 Have a bespoke silhouette, specific colorway, or custom sizing in mind? Send us a message and we'll reply within 24 hours.
@@ -277,7 +278,7 @@ export const Contact: React.FC = () => {
             {submitSuccess ? (
               <div className="p-5 rounded-2xl bg-[#008080]/10 border border-[#008080]/30 space-y-2">
                 <p className="text-sm font-semibold text-[#008080]">
-                  Thank you! Your custom request has been sent to our Dallas atelier.
+                  Thank you! Your custom request has been sent to our Dallas studio.
                 </p>
                 <p className="text-xs text-[#1C1917]/80 leading-relaxed">
                   We review custom inquiries daily and will contact you directly at your email address.

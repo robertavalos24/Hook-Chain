@@ -41,7 +41,8 @@ import {
 import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
 import { getAuth as getPublicClientAuth, signInAnonymously as signInPublicClientAnonymously } from "firebase/auth";
 import { isItemPublished, normalizePublishFields, filterPublishedPricing } from "./src/lib/publishedFilter";
-import { applyStorefrontHtml, HOME_DESCRIPTION, HOME_TITLE } from "./src/lib/storefrontSnapshot";
+import { applyStorefrontHtml } from "./src/lib/storefrontSnapshot";
+import { PAGE_META, PAGE_META_BY_PATH } from "./src/lib/pageMeta";
 import {
   normalizeInstagramHandle,
   normalizeInstagramUrl,
@@ -11005,7 +11006,14 @@ app.post(
       const bags = await loadBoutiqueBagsForRoutingCached();
       const activeBags = bags.filter((b) => b.slug);
       const seenSlugs = new Set<string>();
-      const today = new Date().toISOString().split("T")[0];
+      // Only list a date when we truly know when a page changed; a date that is
+      // always "today" teaches search engines to ignore the field.
+      const lastmodLine = (value: unknown) => {
+        const time = value ? new Date(String(value)).getTime() : NaN;
+        return Number.isFinite(time)
+          ? `\n    <lastmod>${new Date(time).toISOString().split("T")[0]}</lastmod>`
+          : "";
+      };
 
       const bagUrlEntries = activeBags
         .filter((b) => {
@@ -11015,8 +11023,7 @@ app.post(
         })
         .map(
           (b) => `  <url>
-    <loc>https://hookandchain.co/boutique/${encodeURIComponent(b.slug)}</loc>
-    <lastmod>${today}</lastmod>
+    <loc>https://hookandchain.co/boutique/${encodeURIComponent(b.slug)}</loc>${lastmodLine(b.updatedAt || b.createdAt)}
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
   </url>`
@@ -11028,10 +11035,9 @@ app.post(
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9
         http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
-  <!-- Atelier Home -->
+  <!-- Home -->
   <url>
     <loc>https://hookandchain.co/</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
@@ -11039,7 +11045,6 @@ app.post(
   <!-- Interactive Bespoke Commission Builder -->
   <url>
     <loc>https://hookandchain.co/commission</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.95</priority>
   </url>
@@ -11047,7 +11052,6 @@ app.post(
   <!-- Ready-to-Ship Boutique & Ready-Made Bags -->
   <url>
     <loc>https://hookandchain.co/boutique</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.90</priority>
   </url>
@@ -11055,26 +11059,22 @@ app.post(
 ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold pieces -->\n${bagUrlEntries}\n` : ""}
   <url>
     <loc>https://hookandchain.co/about</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.60</priority>
   </url>
   <url>
     <loc>https://hookandchain.co/contact</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.60</priority>
   </url>
   <url>
     <loc>https://hookandchain.co/archive</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.55</priority>
   </url>
-  <!-- Atelier Policies, Production Turnaround & Fiber Care Guidelines -->
+  <!-- Studio Policies, Production Turnaround & Fiber Care Guidelines -->
   <url>
     <loc>https://hookandchain.co/policies</loc>
-    <lastmod>${today}</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.50</priority>
   </url>
@@ -11318,65 +11318,21 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       };
     }
 
-    const pages: Record<string, { title: string; description: string; canonical: string }> = {
-      "/": { title: HOME_TITLE, description: HOME_DESCRIPTION, canonical: `${origin}/` },
-      "/home": { title: HOME_TITLE, description: HOME_DESCRIPTION, canonical: `${origin}/` },
-      "/boutique": {
-        title: "Ready-to-Ship Crochet Bags | Hook & Chain • Dallas 75219",
-        description: "Shop one-of-a-kind, ready-to-ship crochet bags from Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup. Custom commissions are available separately.",
-        canonical: `${origin}/boutique`
-      },
-      "/commission": {
-        title: "Custom Crochet Bag Commissions | Hook & Chain • Dallas 75219",
-        description: "Custom commissions from Hook & Chain in Dallas, TX 75219, made to order in about 5 to 7 business days. The shop's ready-made bags are one-of-a-kind and ready to ship. Free shipping or Dallas studio pickup.",
-        canonical: `${origin}/commission`
-      },
-      "/policies": {
-        title: "Refund, Terms, Shipping, and Privacy | Hook & Chain • Dallas 75219",
-        description: "Hook & Chain policies for Dallas, TX 75219. All sales are final. Ready-made bags are one-of-a-kind. Custom commissions take about 5 to 7 business days. Free shipping or Dallas studio pickup.",
-        canonical: `${origin}/policies`
-      },
-      "/about": {
-        title: "Our Story | Hook & Chain • Dallas 75219",
-        description: "Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.",
-        canonical: `${origin}/about`
-      },
-      "/our-story": {
-        title: "Our Story | Hook & Chain • Dallas 75219",
-        description: "Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.",
-        canonical: `${origin}/about`
-      },
-      "/story": {
-        title: "Our Story | Hook & Chain • Dallas 75219",
-        description: "Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.",
-        canonical: `${origin}/about`
-      },
-      "/contact": {
-        title: "Contact | Hook & Chain • Dallas 75219",
-        description: "Contact Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup.",
-        canonical: `${origin}/contact`
-      },
-      "/archive": {
-        title: "Studio Archive | Hook & Chain • Dallas 75219",
-        description: "Past one-of-a-kind crochet bags from Hook & Chain in Dallas, TX 75219.",
-        canonical: `${origin}/archive`
-      }
-    };
     if (isAdminWorkspacePath(requestPath)) {
       return {
         title: "Studio Desk | Hook & Chain",
         description: "Private studio workspace.",
         canonical: `${origin}${requestPath}`,
         image: "",
+        noIndex: false,
         status: 200
       };
     }
-    const page = pages[requestPath] || {
-      title: "Page not found | Hook & Chain • Dallas 75219",
-      description: HOME_DESCRIPTION,
-      canonical: `${origin}/`
-    };
-    return { ...page, image: "", status: htmlStatusForPath(requestPath) };
+    const knownPage = PAGE_META_BY_PATH[requestPath];
+    if (!knownPage) {
+      return { ...PAGE_META.notFound, image: "", noIndex: true, status: htmlStatusForPath(requestPath) };
+    }
+    return { ...knownPage, image: "", noIndex: false, status: htmlStatusForPath(requestPath) };
   };
 
   const renderIndexedHtml = async (template: string, requestPath: string) => {
@@ -11409,7 +11365,8 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       title: copy.title,
       description: copy.description,
       canonical: copy.canonical,
-      image: copy.image || undefined
+      image: copy.image || undefined,
+      noIndex: Boolean((copy as { noIndex?: boolean }).noIndex)
     });
     if (isAdminWorkspacePath(normalizedPath)) {
       html = html.replace(
