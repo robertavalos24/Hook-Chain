@@ -6,10 +6,12 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && npx esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
     "test:recipe-persistence": "tsx scripts/verify-recipe-persistence.ts",
     "test:admin-session": "tsx scripts/verify-admin-firestore-session.ts",
-    "start": "node dist/server.cjs"
+    "start": "node dist/server.cjs",
+    "test:smoke": "tsx scripts/smoke-test.ts",
+    "test:checkout-hold": "tsx scripts/verify-checkout-hold.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",
