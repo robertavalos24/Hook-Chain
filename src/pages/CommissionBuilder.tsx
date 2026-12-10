@@ -3,7 +3,6 @@ import * as ReactDOM from 'react-dom/client';
 import { useLocation, Link, BrowserRouter } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Sliders, Sparkles, ShieldCheck } from 'lucide-react';
 import { initializeSquarePayments } from '../utils/squarePayment';
-import { addWaitlistEntry } from '../lib/firebase';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
@@ -801,6 +800,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     setWaitlistError(prev => ({ ...prev, [key]: '' }));
 
     try {
+      // Firebase is loaded only when a shopper joins a waitlist, keeping the builder page light.
+      const { addWaitlistEntry } = await import('../lib/firebase');
       await addWaitlistEntry({
         variationName: `${opt.name} (${selectedModel.name})`,
         customerEmail: email,
