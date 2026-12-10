@@ -29,6 +29,7 @@ import {
   EditOrderModal,
 } from './components/OrderPaymentActions';
 import { PrintableOrderInvoiceModal } from './components/PrintableOrderInvoiceModal';
+import { ShippingLabelModal } from './components/ShippingLabelModal';
 
 export type KanbanColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
 
@@ -124,6 +125,7 @@ export function ProductionKanbanBoard({
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
+  const [shippingLabelOrder, setShippingLabelOrder] = useState<any | null>(null);
   const [editOrderTarget, setEditOrderTarget] = useState<any | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
@@ -474,6 +476,7 @@ export function ProductionKanbanBoard({
                             onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
                             onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
                             onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+                            onOpenShippingLabel={(ord) => setShippingLabelOrder(ord)}
                             onOpenEditOrder={(ord) => setEditOrderTarget(ord)}
                           />
                         </div>
@@ -572,6 +575,12 @@ export function ProductionKanbanBoard({
             onOrderPaymentUpdated(updatedOrder);
           }
         }}
+      />
+
+      {/* Printable Shipping (Address) Label */}
+      <ShippingLabelModal
+        order={shippingLabelOrder}
+        onClose={() => setShippingLabelOrder(null)}
       />
 
       {/* Printable Invoice / Receipt Modal */}

@@ -17,6 +17,7 @@ import {
   Mail,
   Truck,
   MapPin,
+  Tag,
 } from 'lucide-react';
 import {
   applyOrderPaymentFields,
@@ -302,6 +303,7 @@ interface OrderPaymentSummaryProps {
   onOpenRecordPayment?: (order: any) => void;
   onOpenBalanceLink?: (order: any) => void;
   onOpenPrintInvoice?: (order: any) => void;
+  onOpenShippingLabel?: (order: any) => void;
   onOpenEditOrder?: (order: any) => void;
   onOrderUpdated?: (updatedOrder: any) => void;
   compact?: boolean;
@@ -314,6 +316,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
   onOpenRecordPayment,
   onOpenBalanceLink,
   onOpenPrintInvoice,
+  onOpenShippingLabel,
   onOpenEditOrder,
   onOrderUpdated,
   compact = false,
@@ -648,7 +651,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       )}
 
       {/* Action Buttons: Edit order, Record payment, Send balance link & Print invoice */}
-      {!hideActionButtons && (onOpenEditOrder || onOpenRecordPayment || onOpenBalanceLink || onOpenPrintInvoice) && (
+      {!hideActionButtons && (onOpenEditOrder || onOpenRecordPayment || onOpenBalanceLink || onOpenPrintInvoice || onOpenShippingLabel) && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {onOpenEditOrder && (
             <button
@@ -712,6 +715,21 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
             >
               <Printer size={11} />
               <span>Print invoice</span>
+            </button>
+          )}
+
+          {onOpenShippingLabel && !isPickupOrder(order) && (
+            <button
+              type="button"
+              data-testid="shipping-label-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenShippingLabel(order);
+              }}
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
+            >
+              <Tag size={11} />
+              <span>Shipping label</span>
             </button>
           )}
         </div>
