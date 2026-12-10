@@ -654,7 +654,7 @@ export function BookkeepingLedger({
       setDeletedRecordIds((prev) => {
         const next = new Set(prev);
         next.add(entry.id);
-        const raw = (entry as UnifiedLedgerItem).rawRecord || entry;
+        const raw: any = (entry as UnifiedLedgerItem).rawRecord || entry;
         if (raw?.createdAt) {
           const timeKey = String(raw.createdAt).substring(0, 19);
           const amt = Number(raw.retailValue || raw.amount || 0);

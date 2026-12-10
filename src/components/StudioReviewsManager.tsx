@@ -286,8 +286,8 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     }
     if (cleanPhoto) {
       const urlCheck = validateDirectImageUrl(cleanPhoto);
-      if (!urlCheck.valid) {
-        setFormError(urlCheck.error || 'Please provide a valid direct https:// photo URL.');
+      if (!urlCheck.isValid) {
+        setFormError(urlCheck.errorMessage || 'Please provide a valid direct https:// photo URL.');
         return;
       }
     }

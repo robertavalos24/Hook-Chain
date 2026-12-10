@@ -5,8 +5,8 @@
 import { normalizePublicImageUrl } from '../lib/publicMedia';
 
 export const CLOUDINARY_CLOUD_NAME = 
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_CLOUDINARY_CLOUD_NAME) || 
-  (typeof process !== 'undefined' && process.env?.VITE_CLOUDINARY_CLOUD_NAME) || 
+  (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_CLOUDINARY_CLOUD_NAME) || 
+  ((globalThis as any).process?.env?.VITE_CLOUDINARY_CLOUD_NAME) || 
   'k8ue88kp';
 
 /**
@@ -113,9 +113,9 @@ export interface ResponsiveImageProps {
  */
 export function getResponsiveImageProps(
   urlOrPublicId: string,
-  options: { width?: number; height?: number; sizes?: string } = {}
+  options: { width?: number; height?: number; sizes?: string; widths?: number[]; defaultWidth?: number } = {}
 ): ResponsiveImageProps {
-  const width = options.width || 800;
+  const width = options.width || options.defaultWidth || 800;
   const height = options.height || 1000;
   const sizes = options.sizes || '(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw';
 
@@ -127,7 +127,7 @@ export function getResponsiveImageProps(
   if (!clean) {
     return { src: '', sizes, width, height };
   }
-  const widths = [400, 800, 1200];
+  const widths = options.widths && options.widths.length > 0 ? options.widths : [400, 800, 1200];
 
   // Cloudinary URL or public ID
   if (clean.includes('res.cloudinary.com') && clean.includes('/image/upload/')) {

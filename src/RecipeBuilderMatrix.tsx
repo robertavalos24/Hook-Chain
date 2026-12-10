@@ -941,29 +941,6 @@ export function RecipeBuilderMatrix({
     }
   };
 
-  // Upload an image file from camera or storage, compress to dataURL, and store
-  const handleFileUpload = async (varKey: string, file: File) => {
-    if (!file) return;
-    setIsUploading((prev) => ({ ...prev, [varKey]: true }));
-    try {
-      const dataUrl = await compressImageFile(file);
-      if (varKey === "__primary__") {
-        setEditPrimaryImage(dataUrl);
-      } else {
-        setEditPhotos((prev) => ({ ...prev, [varKey]: dataUrl }));
-        if (!editPrimaryImage) {
-          setEditPrimaryImage(dataUrl);
-        }
-      }
-      showToast(`📸 Loaded and compressed photo for ${varKey === "__primary__" ? "Primary Image" : varKey}`);
-    } catch (err) {
-      console.error("Failed to compress image:", err);
-      showToast("❌ Could not read image file. Please try another image.");
-    } finally {
-      setIsUploading((prev) => ({ ...prev, [varKey]: false }));
-    }
-  };
-
   const handleClearPhoto = (varKey: string) => {
     if (varKey === "__primary__") {
       setEditPrimaryImage("");
@@ -1542,7 +1519,7 @@ export function RecipeBuilderMatrix({
         const matObj = materialsMap.get(m.materialId) || materialsMap.get(m.materialId.toLowerCase());
         const qty = typeof m.quantity === "number" ? m.quantity : parseFloat(String(m.quantity || 0)) || 0;
         const unitCost = matObj
-          ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || matObj.unitCost || matObj.unitPrice || 0)) || 0)
+          ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || (matObj as any).unitCost || matObj.unitPrice || 0)) || 0)
           : (m.materialId.includes("yarn") || m.notes?.toLowerCase().includes("skein") ? 7.50 : 3.50);
 
         const currentStock = matObj
@@ -2388,7 +2365,7 @@ export function RecipeBuilderMatrix({
                     editMaterials.map((spec, idx) => {
                       const matObj = materialsMap.get(spec.materialId) || materialsMap.get(spec.materialId.toLowerCase());
                       const unitCost = matObj
-                        ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || matObj.unitCost || matObj.unitPrice || 0)) || 0)
+                        ? (typeof matObj.cost === "number" ? matObj.cost : parseFloat(String(matObj.cost || (matObj as any).unitCost || matObj.unitPrice || 0)) || 0)
                         : 3.50;
                       const displayName = matObj ? matObj.name : (spec.notes || spec.materialId);
                       const isIncluded = spec.isIncluded !== false;
@@ -2505,7 +2482,7 @@ export function RecipeBuilderMatrix({
                         type="number" min="0"
                         step="any"
                         value={newHardwareQty}
-                        onChange={(e) => setNewHardwareQty(e.target.value)}
+                        onChange={(e) => setNewHardwareQty(Number(e.target.value) || 0)}
                         className="w-14 px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono font-bold text-center"
                       />
                     </div>
