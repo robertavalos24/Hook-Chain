@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ArrowRight, Sparkles, Compass, ShieldCheck, Heart, Camera, Settings as SettingsIcon } from 'lucide-react';
 import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
@@ -6,6 +6,8 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
+import CatalogStatusPanel from '../components/CatalogStatusPanel';
+import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 
 export interface SilhouetteVariationItem {
   name: string;
@@ -68,12 +70,14 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
 
   // Dynamic Archival Silhouettes loaded strictly from /api/public/catalog
   const [archivalSilhouettes, setArchivalSilhouettes] = useState<NamesakeSilhouette[]>([]);
+  const [catalogState, setCatalogState] = useState<CatalogLoadState>("loading");
+  const reloadCatalogRef = useRef<() => void>(() => {});
   const [shippingPrice, setShippingPrice] = useState<number>(0);
 
   useEffect(() => {
     const loadCatalogSilhouettes = () => {
-      fetch('/api/public/catalog')
-        .then(res => res.json())
+      setCatalogState(prev => (prev === "ready" ? prev : "loading"));
+      fetchPublicCatalog()
         .then(json => {
           if (json?.data?.shippingFee !== undefined || json?.data?.shippingPrice !== undefined) {
             const fee = Number(json?.data?.shippingFee ?? json?.data?.shippingPrice);
@@ -83,10 +87,17 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
           if (Array.isArray(catalogSilhouettes)) {
             const publishedList = buildArchivalFromLiveRecipes(catalogSilhouettes);
             setArchivalSilhouettes(publishedList);
+            setCatalogState(publishedList.length > 0 ? "ready" : "empty");
+          } else {
+            setCatalogState("empty");
           }
         })
-        .catch(console.warn);
+        .catch(err => {
+          console.warn("Could not load the public catalog on the home page:", err);
+          setCatalogState(prev => (prev === "ready" ? prev : "error"));
+        });
     };
+    reloadCatalogRef.current = loadCatalogSilhouettes;
 
     loadCatalogSilhouettes();
 
@@ -520,9 +531,10 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
           </div>
 
           {archivalSilhouettes.length === 0 ? (
-            <div className="bg-white border border-[#1C1917]/15 rounded-2xl p-10 text-center max-w-xl mx-auto">
-              <p className="font-serif text-xl text-[#1C1917]">Styles are loading, please refresh</p>
-            </div>
+            <CatalogStatusPanel
+              state={catalogState === "ready" ? "empty" : catalogState}
+              onRetry={() => reloadCatalogRef.current()}
+            />
           ) : (
           <div
             className={

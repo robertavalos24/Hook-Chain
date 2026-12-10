@@ -9,6 +9,8 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
+import CatalogStatusPanel from '../components/CatalogStatusPanel';
+import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 
 declare global {
   interface Window {
@@ -624,6 +626,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   // Initialize availableSilhouettes strictly from /api/public/catalog (never hard-coded or localStorage)
   const [availableSilhouettes, setAvailableSilhouettes] = useState<BaseSilhouette[]>([]);
   const [isCatalogLoaded, setIsCatalogLoaded] = useState<boolean>(false);
+  const [catalogState, setCatalogState] = useState<CatalogLoadState>("loading");
+  const reloadCatalogRef = useRef<() => void>(() => {});
   const [unavailableModelRequested, setUnavailableModelRequested] = useState<boolean>(false);
 
   const [shippingPrice, setShippingPrice] = useState<number>(0);
@@ -631,8 +635,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   // Dynamically synchronize live recipes from /api/public/catalog
   useEffect(() => {
     const loadFromPublicCatalog = () => {
-      fetch('/api/public/catalog')
-        .then(res => res.json())
+      setCatalogState(prev => (prev === "ready" ? prev : "loading"));
+      fetchPublicCatalog()
         .then(data => {
           if (data?.data?.shippingFee !== undefined || data?.data?.shippingPrice !== undefined) {
             const fee = Number(data.data.shippingFee ?? data.data.shippingPrice);
@@ -671,6 +675,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
           setAvailableSilhouettes(liveSilhouettes);
           setIsCatalogLoaded(true);
+          setCatalogState(liveSilhouettes.length > 0 ? "ready" : "empty");
 
           if (liveSilhouettes.length > 0) {
             setSelectedModel(prev => {
@@ -699,8 +704,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         .catch(err => {
           console.warn("Could not load dynamic recipes in CommissionBuilder:", err);
           setIsCatalogLoaded(true);
+          setCatalogState(prev => (prev === "ready" ? prev : "error"));
         });
     };
+    reloadCatalogRef.current = loadFromPublicCatalog;
 
     loadFromPublicCatalog();
 
@@ -2390,10 +2397,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       <div className="bg-[#FAF8F5] text-[#1C1917] min-h-screen flex flex-col font-sans antialiased">
         <StudioHeader />
         <main className="flex-grow flex items-center justify-center px-6 py-24">
-          <div className="max-w-md w-full bg-white border border-[#1C1917]/15 rounded-2xl p-8 sm:p-10 text-center space-y-4 shadow-2xs">
-            <h1 className="text-2xl sm:text-3xl font-serif font-light text-[#1C1917]">
-              Styles are loading, please refresh
-            </h1>
+          <div className="max-w-md w-full">
+            <CatalogStatusPanel
+              asPageHeading
+              state={catalogState === "ready" ? "empty" : catalogState}
+              onRetry={() => reloadCatalogRef.current()}
+            />
           </div>
         </main>
         <StudioFooter />
