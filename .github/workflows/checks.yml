@@ -35,5 +35,8 @@ jobs:
       - name: Shipping label helpers
         run: npm run test:shipping-label
 
+      - name: Page text for search engines
+        run: npm run test:page-snapshot
+
       - name: Storefront smoke test
         run: npm run test:smoke

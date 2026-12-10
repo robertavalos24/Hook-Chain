@@ -34,7 +34,16 @@ export function availabilityLabel(bag: Pick<SnapshotBag, "isBuyable" | "stock"> 
   return bag.isBuyable && Number(bag.stock) >= 1 ? "In stock" : "Sold";
 }
 
-export function renderStorefrontSnapshot(bags: SnapshotBag[], focus?: SnapshotBag | null): string {
+export interface SnapshotPage {
+  heading?: string;
+  intro?: string[];
+}
+
+export function renderStorefrontSnapshot(
+  bags: SnapshotBag[],
+  focus?: SnapshotBag | null,
+  page?: SnapshotPage | null
+): string {
   const listed = bags.filter((bag) => bag && bag.slug && bag.name);
   const items = listed
     .map((bag) => {
@@ -60,7 +69,10 @@ export function renderStorefrontSnapshot(bags: SnapshotBag[], focus?: SnapshotBa
       <p>Free shipping or Dallas studio pickup.</p>
       </div>
     </article>`
-    : `    <h1>Hook &amp; Chain</h1>
+    : page?.heading
+      ? `    <h1>${escapeHtml(page.heading)}</h1>
+${(page.intro || []).map((line) => `    <p>${escapeHtml(line)}</p>`).join("\n")}`
+      : `    <h1>Hook &amp; Chain</h1>
     <p>${escapeHtml(HOME_DESCRIPTION)}</p>`;
 
   return `<div id="hc-storefront-snapshot">
@@ -81,6 +93,59 @@ ${items}
   </div>`;
 }
 
+const SITE = "https://hookandchain.co";
+
+function absoluteImage(url?: string): string {
+  const clean = String(url || "").trim();
+  if (!clean || clean.startsWith("data:")) return "";
+  if (/^https?:\/\//i.test(clean)) return clean;
+  return clean.startsWith("/") ? `${SITE}${clean}` : "";
+}
+
+/**
+ * schema.org ItemList of the bags that are for sale right now, so search
+ * results can show name, price and stock. Sold and on-hold bags are left out.
+ */
+export function renderProductListJsonLd(bags: SnapshotBag[]): string {
+  const forSale = bags.filter(
+    (bag) => bag && bag.slug && bag.name && bag.isBuyable && !bag.onHold && Number(bag.stock) >= 1 && Number(bag.price) > 0
+  );
+  if (!forSale.length) return "";
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    "@id": `${SITE}/boutique#ready-to-ship`,
+    name: "Ready-to-ship crochet bags",
+    numberOfItems: forSale.length,
+    itemListElement: forSale.map((bag, index) => {
+      const url = `${SITE}/boutique/${encodeURIComponent(bag.slug)}`;
+      const image = absoluteImage(bag.imageUrl);
+      return {
+        "@type": "ListItem",
+        position: index + 1,
+        url,
+        item: {
+          "@type": "Product",
+          name: stripLeadingThe(bag.name),
+          url,
+          ...(image ? { image } : {}),
+          brand: { "@type": "Brand", name: "Hook & Chain" },
+          offers: {
+            "@type": "Offer",
+            url,
+            price: Number(bag.price).toFixed(2),
+            priceCurrency: "USD",
+            availability: "https://schema.org/InStock",
+            itemCondition: "https://schema.org/NewCondition"
+          }
+        }
+      };
+    })
+  };
+  // "<" is escaped so text in a bag's name can never close the script tag.
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 function replaceMeta(html: string, attr: "name" | "property", key: string, content: string): string {
   const tag = `<meta ${attr}="${key}" content="${escapeHtml(content)}" />`;
   const pattern = new RegExp(`<meta\\s+${attr}="${key}"\\s+content="[^"]*"\\s*\\/?>`, "i");
@@ -99,6 +164,10 @@ export function applyStorefrontHtml(
     image?: string;
     /** Missing pages: drop the canonical link and ask search engines not to index. */
     noIndex?: boolean;
+    /** The page's own heading and intro for the pre-loaded HTML. */
+    page?: SnapshotPage | null;
+    /** Add the ready-to-ship product list for search engines (home and shop pages). */
+    productList?: boolean;
   }
 ): string {
   const title = options.title || HOME_TITLE;
@@ -133,7 +202,17 @@ export function applyStorefrontHtml(
     html = replaceMeta(html, "name", "twitter:image", options.image);
   }
 
-  const snapshot = renderStorefrontSnapshot(options.bags, options.focus || null);
+  if (options.productList && !options.noIndex) {
+    const productList = renderProductListJsonLd(options.bags);
+    if (productList) {
+      html = html.replace(
+        /<\/head>/i,
+        `    <script id="hc-product-list" type="application/ld+json">${productList}</script>\n  </head>`
+      );
+    }
+  }
+
+  const snapshot = renderStorefrontSnapshot(options.bags, options.focus || null, options.page || null);
   if (/<main id="root"[^>]*>[\s\S]*?<\/main>/i.test(html)) {
     html = html.replace(/<main id="root"[^>]*>[\s\S]*?<\/main>/i, `<main id="root" role="main">${snapshot}</main>`);
   }
