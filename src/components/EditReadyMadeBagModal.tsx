@@ -312,7 +312,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono text-sm font-bold text-stone-900 focus:outline-none focus:border-[#008080]"
               />
               <span className="text-[10px] text-stone-500 font-mono mt-0.5 block">
-                {formData.stock > 0 ? '🟢 Active in Atelier' : '⚠️ Out of Stock'}
+                {formData.stock > 0 ? '🟢 Active in Studio' : '⚠️ Out of Stock'}
               </span>
             </div>
           </div>

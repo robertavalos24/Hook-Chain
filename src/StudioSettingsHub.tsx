@@ -2075,7 +2075,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <Share2 size={15} />
                           </div>
                           <div>
-                            <h4 className="text-sm font-bold text-stone-900">Social Media &amp; Public Atelier Profiles</h4>
+                            <h4 className="text-sm font-bold text-stone-900">Social Media &amp; Public Studio Profiles</h4>
                             <p className="text-[10px] text-stone-500">Configure your official social media channels, links, and public display handle.</p>
                           </div>
                         </div>
@@ -2397,7 +2397,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <p className="text-xs text-red-600 mt-1 font-medium">{heroImageError}</p>
                           )}
                           <p className="text-[11px] text-stone-500 mt-1">
-                            Paste a Cloudinary or direct image link. <em>Base64 strings are prohibited to safeguard atelier performance.</em>
+                            Paste a Cloudinary or direct image link. <em>Base64 strings are prohibited to safeguard studio performance.</em>
                           </p>
                         </div>
 

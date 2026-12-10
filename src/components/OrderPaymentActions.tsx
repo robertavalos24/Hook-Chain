@@ -2168,7 +2168,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
             <div>
               <label className="block text-stone-700 font-semibold mb-1">
-                Atelier Notes
+                Studio Notes
               </label>
               <textarea
                 rows={2}

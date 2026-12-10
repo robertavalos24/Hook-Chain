@@ -1219,7 +1219,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       await setFirestoreMaterial(id, materialRecord);
       // 2. Server persistence sync
       await syncServerEntity('materials', id, materialRecord);
-      showToast(`Added "${materialRecord.name}" to Firestore & atelier matrix.`);
+      showToast(`Added "${materialRecord.name}" to Firestore & studio matrix.`);
     } catch (err: any) {
       console.error('Error saving material to Firestore:', err);
       await syncServerEntity('materials', id, materialRecord);
@@ -1456,7 +1456,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       const stockQty = Number(targetBag.stock ?? targetBag.Current_Stock ?? 0);
       showToast(
         stockQty > 0
-          ? `Undo donation complete: "${targetBag.name}" returned to Active stock (${stockQty} in Atelier) & public boutique.`
+          ? `Undo donation complete: "${targetBag.name}" returned to Active stock (${stockQty} in Studio) & public boutique.`
           : `Undo donation complete: "${targetBag.name}" donation & write-off status cleared.`
       );
       setBagToUndoDonation(null);
@@ -1493,7 +1493,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
         body: JSON.stringify(updates)
       }).catch(() => {});
-      showToast(willPhaseOut ? `Piece "${bag.name}" moved to Phased Out / Vault Archive.` : `Piece "${bag.name}" reactivated in Atelier Catalog.`);
+      showToast(willPhaseOut ? `Piece "${bag.name}" moved to Phased Out / Vault Archive.` : `Piece "${bag.name}" reactivated in Studio Catalog.`);
     } catch (err: any) {
       console.error('Error updating bag phase status:', err);
       await syncServerEntity('materials', bag.id, updates);
@@ -2293,7 +2293,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
 
           <span className="text-[10px] font-mono tracking-[0.25em] uppercase text-[#1C1917]/50 mb-2">
-            Dallas Atelier Portal &bull; 75219
+            Dallas Studio Portal &bull; 75219
           </span>
           <h2 className="text-2xl sm:text-3xl font-serif font-light mb-3">
             Studio Owner Access
@@ -2335,7 +2335,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <span>Verifying PIN...</span>
                 </>
               ) : (
-                <span>Unlock Atelier &rarr;</span>
+                <span>Unlock Studio &rarr;</span>
               )}
             </button>
           </form>
@@ -2372,7 +2372,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div>
               <h1 className="font-serif font-bold text-base leading-none tracking-tight">Hook &amp; Chain</h1>
               <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#008080] mt-1 font-semibold">
-                Studio Atelier
+                Studio Desk
               </p>
             </div>
           </div>
@@ -2685,7 +2685,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         <header className="bg-white border-b border-[#1C1917]/10 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-20">
           <div className="min-w-0">
             <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#1C1917]/40 block truncate">
-              Slow Fashion Atelier &bull; Dallas 75219
+              Slow Fashion Studio &bull; Dallas 75219
             </span>
             <h2 className="text-lg sm:text-xl font-serif font-bold text-[#1C1917] capitalize truncate">
               {activeTab === 'dashboard' && 'Studio Overview'}
@@ -2708,7 +2708,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             {isFirebaseSignedIn ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                Atelier Connected
+                Studio Connected
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono text-stone-500 bg-stone-100 border border-stone-200" title="Server sync active. Real-time Firestore stream inactive.">
@@ -3840,7 +3840,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
-                  <h3 className="font-serif font-bold text-xl">Atelier Materials Matrix</h3>
+                  <h3 className="font-serif font-bold text-xl">Studio Materials Matrix</h3>
                   <p className="text-xs text-stone-500 mt-1">
                     Manage yarn skeins, T-shirt yarn palettes, metal hardware, and packaging with unit COGS and stock tracking.
                   </p>
@@ -4105,7 +4105,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                 <div>
-                  <h3 className="font-serif font-bold text-xl">Ready-To-Ship Atelier Catalog</h3>
+                  <h3 className="font-serif font-bold text-xl">Ready-To-Ship Studio Catalog</h3>
                   <p className="text-xs text-stone-500 mt-1">
                     Finished artisan bags available for immediate dispatch or in-person market acquisition.
                   </p>
@@ -4218,7 +4218,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     </div>
                     <h4 className="font-serif font-bold text-stone-900">
                       {readyMadeFilter === 'phased-out'
-                        ? 'No phased out bags in the atelier archive.'
+                        ? 'No phased out bags in the studio archive.'
                         : readyMadeFilter === 'active'
                         ? 'No active ready-made bags in inventory.'
                         : 'No ready-made bags cataloged.'}
@@ -4315,7 +4315,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 return (
                                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-emerald-900/90 text-emerald-100 border border-white/20 backdrop-blur-xs shadow-2xs">
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                    <span>Active &bull; {stock} in Atelier</span>
+                                    <span>Active &bull; {stock} in Studio</span>
                                   </span>
                                 );
                               })()}
@@ -5480,7 +5480,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Notes */}
               <div>
                 <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
-                  Atelier Notes / Instructions
+                  Studio Notes / Instructions
                 </label>
                 <textarea
                   rows={3}
@@ -5877,7 +5877,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                 <div>
                   <label className="block text-xs text-stone-800 font-semibold mb-1">
-                    Atelier Notes / Instructions
+                    Studio Notes / Instructions
                   </label>
                   <textarea
                     rows={2}
