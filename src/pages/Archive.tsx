@@ -191,9 +191,9 @@ export default function Archive() {
         
         {/* Breadcrumb Navigation */}
         <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-xs font-mono tracking-wider uppercase text-[#1C1917]/60">
-          <Link to="/" className="hover:text-[#008080] transition-colors">Home</Link>
+          <Link to="/" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Home</Link>
           <span>/</span>
-          <Link to="/boutique" className="hover:text-[#008080] transition-colors">Boutique</Link>
+          <Link to="/boutique" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Boutique</Link>
           <span>/</span>
           <span className="text-[#1C1917] font-bold">Studio Archive</span>
         </nav>
@@ -293,7 +293,7 @@ export default function Archive() {
             </p>
             <Link
               to="/boutique"
-              className="inline-flex items-center gap-2 bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#008080] transition-all shadow-2xs rounded-xl"
+              className="inline-flex items-center gap-2 min-h-[44px] bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#008080] transition-all shadow-2xs rounded-xl"
             >
               <span>Visit Boutique</span>
               <ArrowRight size={14} />

@@ -310,7 +310,7 @@ export const Contact: React.FC = () => {
                       value={formName}
                       onChange={(e) => setFormName(e.target.value)}
                       placeholder="e.g. Alex Morgan"
-                      className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all"
+                      className="w-full min-h-[44px] px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -323,7 +323,7 @@ export const Contact: React.FC = () => {
                       value={formEmail}
                       onChange={(e) => setFormEmail(e.target.value)}
                       placeholder="alex@domain.com"
-                      className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all"
+                      className="w-full min-h-[44px] px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all"
                     />
                   </div>
                 </div>
@@ -338,7 +338,7 @@ export const Contact: React.FC = () => {
                     value={formMessage}
                     onChange={(e) => setFormMessage(e.target.value)}
                     placeholder="Describe your bespoke bag ideas, desired colors, dimensions, or questions..."
-                    className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all resize-y"
+                    className="w-full min-h-[44px] px-4 py-3 bg-[#FAF8F5] border border-[#1C1917]/20 rounded-xl text-xs sm:text-sm text-[#1C1917] placeholder:text-[#1C1917]/40 focus:outline-none focus:border-[#008080] focus:bg-white transition-all resize-y"
                   />
                   <div className="flex justify-between text-[11px] text-[#1C1917]/50 font-mono">
                     <span>Rate limited to 5 submissions per 10 minutes</span>

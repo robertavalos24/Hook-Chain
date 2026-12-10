@@ -106,7 +106,7 @@ export default function Policies() {
         <div className="mb-8">
           <Link
             to="/boutique"
-            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-[#1C1917]/80 hover:text-[#008080] font-semibold transition-colors"
+            className="inline-flex items-center gap-2 min-h-[44px] text-xs uppercase tracking-[0.2em] text-[#1C1917]/80 hover:text-[#008080] font-semibold transition-colors"
           >
             <ArrowLeft size={14} />
             <span>Back to Shop</span>
@@ -132,25 +132,25 @@ export default function Policies() {
           <div className="mt-8 flex flex-wrap gap-2.5">
             <a
               href="#refund"
-              className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Refund &amp; Deposit Terms
             </a>
             <a
               href="#terms-craftsmanship"
-              className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Production &amp; Guarantee
             </a>
             <a
               href="#credit-card-fee"
-              className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Credit Card Surcharge
             </a>
             <a
               href="#privacy-policy"
-              className="text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
             >
               Privacy &amp; Data Security
             </a>
@@ -376,7 +376,7 @@ export default function Policies() {
             </Link>
             <Link
               to="/boutique"
-              className="inline-flex items-center gap-2 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:border-[#FAF8F5] transition-colors"
+              className="inline-flex items-center gap-2 min-h-[44px] border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:border-[#FAF8F5] transition-colors"
             >
               <span>Return to Studio Shop</span>
             </Link>
