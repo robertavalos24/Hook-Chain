@@ -22,6 +22,7 @@ import {
   NAMED_FIRESTORE_DATABASE_ID,
   readFirebaseAppletConfig
 } from "./server/studioAdminAuth";
+import { securityHeaders } from "./server/securityHeaders";
 import {
   assignUniquePublicSlugs,
   normalizePublicImageList,
@@ -643,6 +644,9 @@ async function getLiveAdminShippingFee(): Promise<number> {
 
 const app = express();
 app.set('trust proxy', 1);
+
+// Standard browser protections (HTTPS memory, no framing by other sites, no type sniffing)
+app.use(securityHeaders());
 
 // High performance Gzip & Deflate compression (excluding .well-known verification files)
 app.use(compression({
