@@ -11,21 +11,21 @@ export default function NotFound() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white flex flex-col justify-between">
+    <div className="min-h-screen bg-[#F5F0E8] text-[#1C1814] font-sans antialiased selection:bg-[#7A5D33] selection:text-white flex flex-col justify-between">
       {/* Studio Header Bar */}
       <StudioHeader />
 
       {/* Main 404 Hero Card */}
       <main className="flex-1 flex items-center justify-center px-4 py-16 sm:py-24">
-        <div className="max-w-xl w-full text-center space-y-8 bg-white border border-[#1C1917]/15 p-8 sm:p-12 rounded-3xl shadow-xs">
+        <div className="max-w-xl w-full text-center space-y-8 bg-white border border-[#1C1814]/15 p-8 sm:p-12 rounded-3xl shadow-xs">
           <div className="space-y-3">
-            <span className="text-xs uppercase tracking-[0.3em] font-mono text-[#008080] font-bold block">
+            <span className="text-xs uppercase tracking-[0.3em] font-mono text-[#7A5D33] font-bold block">
               404 &bull; Studio Waypoint
             </span>
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-serif font-light text-[#1C1917] leading-tight">
+            <h1 className="text-3xl sm:text-4xl md:text-5xl font-serif font-light text-[#1C1814] leading-tight">
               Page Not Found
             </h1>
-            <p className="text-sm sm:text-base text-[#1C1917]/75 font-normal leading-relaxed max-w-md mx-auto pt-2">
+            <p className="text-sm sm:text-base text-[#1C1814]/75 font-normal leading-relaxed max-w-md mx-auto pt-2">
               The page you are looking for does not exist or has been relocated within our Dallas workshop.
             </p>
           </div>
@@ -33,7 +33,7 @@ export default function NotFound() {
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
             <Link
               to="/home"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-[#1C1917] text-[#FAF8F5] px-8 py-4 text-xs font-semibold uppercase tracking-[0.22em] hover:bg-[#1C1917]/90 active:scale-[0.99] transition-all min-h-[44px] rounded-xl shadow-xs"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-[#1C1814] text-[#F5F0E8] px-8 py-4 text-xs font-semibold uppercase tracking-[0.22em] hover:bg-[#1C1814]/90 active:scale-[0.99] transition-all min-h-[44px] rounded-xl shadow-xs"
             >
               <ArrowLeft size={14} />
               <span>Return Home</span>
@@ -41,15 +41,15 @@ export default function NotFound() {
 
             <Link
               to="/boutique"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 border border-[#1C1917]/25 text-[#1C1917] px-8 py-4 text-xs font-semibold uppercase tracking-[0.22em] hover:bg-[#FAF8F5] hover:border-[#1C1917] active:scale-[0.99] transition-all min-h-[44px] rounded-xl"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 border border-[#1C1814]/25 text-[#1C1814] px-8 py-4 text-xs font-semibold uppercase tracking-[0.22em] hover:bg-[#F5F0E8] hover:border-[#1C1814] active:scale-[0.99] transition-all min-h-[44px] rounded-xl"
             >
-              <ShoppingBag size={14} className="text-[#008080]" />
+              <ShoppingBag size={14} className="text-[#7A5D33]" />
               <span>Visit Boutique</span>
             </Link>
           </div>
 
-          <div className="pt-4 border-t border-[#1C1917]/10 flex items-center justify-center gap-2 text-xs text-[#1C1917]/60">
-            <Sparkles size={12} className="text-[#008080]" />
+          <div className="pt-4 border-t border-[#1C1814]/10 flex items-center justify-center gap-2 text-xs text-[#1C1814]/60">
+            <Sparkles size={12} className="text-[#7A5D33]" />
             <span>Handcrafted Slow-Fashion &bull; Dallas, TX 75219</span>
           </div>
         </div>

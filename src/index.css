@@ -47,3 +47,230 @@
   background-color: rgba(0, 128, 128, 0.1);
   color: #008080;
 }
+
+/* ───────────────────────── Maison: public site only ─────────────────────────
+   Applies when <html data-site="maison"> (every route except /admin).
+   The admin keeps the Warm Studio look from index.html. */
+html[data-site="maison"] body {
+  background: #F5F0E8;
+  color: #1C1814;
+  font-family: 'Jost', 'Plus Jakarta Sans', system-ui, sans-serif;
+  letter-spacing: 0.005em;
+}
+html[data-site="maison"] h1,
+html[data-site="maison"] h2,
+html[data-site="maison"] h3,
+html[data-site="maison"] .font-serif,
+html[data-site="maison"] .font-serif-preview {
+  font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+html[data-site="maison"] .font-black,
+html[data-site="maison"] .font-extrabold { font-weight: 600; }
+html[data-site="maison"] ::selection { background: #1C1814; color: #F5F0E8; }
+
+/* Squarer, quieter surfaces */
+html[data-site="maison"] .rounded-lg,
+html[data-site="maison"] .rounded-xl,
+html[data-site="maison"] .rounded-2xl,
+html[data-site="maison"] .rounded-3xl,
+html[data-site="maison"] [class*="rounded-[" ] { border-radius: 2px; }
+html[data-site="maison"] .shadow-sm,
+html[data-site="maison"] .shadow-md,
+html[data-site="maison"] .shadow-lg,
+html[data-site="maison"] .shadow-xl,
+html[data-site="maison"] .shadow-2xl { box-shadow: 0 18px 40px -28px rgba(28, 24, 20, 0.35); }
+html[data-site="maison"] .rounded-full.mx-chip { border-radius: 2px; }
+
+/* Shared Maison pieces */
+.mx-label {
+  font-family: 'Jost', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+}
+.mx-display { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 400; line-height: 1.02; }
+.mx-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.75rem;
+  min-height: 48px; padding: 0 2rem;
+  font: 500 11px/1 'Jost', system-ui, sans-serif; letter-spacing: 0.26em; text-transform: uppercase;
+  border: 1px solid currentColor; border-radius: 0; background: transparent;
+  position: relative; isolation: isolate; overflow: hidden;
+  transition: color .5s var(--mx-ease), border-color .5s var(--mx-ease);
+}
+/* Hover: a fill rises from the bottom edge (transform only) */
+.mx-btn::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: var(--mx-fill, #1C1814);
+  transform: scaleY(0); transform-origin: 50% 100%;
+  transition: transform .55s var(--mx-ease);
+}
+.mx-btn:hover::before, .mx-btn:focus-visible::before { transform: scaleY(1); }
+.mx-btn:hover, .mx-btn:focus-visible { color: #F5F0E8; border-color: #1C1814; }
+.mx-btn--ink { background: #1C1814; color: #F5F0E8; border-color: #1C1814; --mx-fill: #7A5D33; }
+.mx-btn--ink:hover, .mx-btn--ink:focus-visible { border-color: #7A5D33; }
+.mx-btn--light { color: #F5F0E8; --mx-fill: #F5F0E8; }
+.mx-btn--light:hover, .mx-btn--light:focus-visible { color: #1C1814; border-color: #F5F0E8; }
+.mx-link { position: relative; }
+.mx-link::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -4px; height: 1px;
+  background: currentColor; transform: scaleX(0); transform-origin: right;
+  transition: transform .45s cubic-bezier(.2,.7,.2,1);
+}
+.mx-link:hover::after, .mx-link[aria-current="page"]::after { transform: scaleX(1); transform-origin: left; }
+
+/* ---------- Motion system ----------
+   One easing curve for everything: fast start, long soft landing. Durations 450–750ms.
+   Only transform and opacity animate, so nothing shifts the layout. */
+:root { --mx-ease: cubic-bezier(0.16, 1, 0.3, 1); }
+
+/* Scroll reveals (useMaisonReveal adds .is-in the first time an element is in view) */
+html[data-site="maison"] .mx-reveal,
+html[data-site="maison"] .mx-fade { opacity: 0; transform: translateY(16px); transition: opacity .75s var(--mx-ease), transform .75s var(--mx-ease); }
+html[data-site="maison"] .mx-reveal.is-in,
+html[data-site="maison"] .mx-fade.is-in { opacity: 1; transform: none; }
+html[data-site="maison"] .mx-fade:nth-child(2) { transition-delay: .08s; }
+html[data-site="maison"] .mx-fade:nth-child(3) { transition-delay: .16s; }
+
+/* Masked headline: the words slide up from behind an invisible edge */
+html[data-site="maison"] .mx-mask { overflow: hidden; padding-bottom: .08em; margin-bottom: -.08em; }
+html[data-site="maison"] .mx-mask > span { display: inline-block; transform: translateY(108%); transition: transform .75s var(--mx-ease); }
+html[data-site="maison"] .mx-mask.is-in > span { transform: none; }
+
+/* Product cards: slow 500ms lean-in, second photo cross-fades in on hover */
+.mx-card__img { transform: scale(1); transition: transform .5s var(--mx-ease), opacity .5s var(--mx-ease); }
+.mx-card__alt { opacity: 0; transform: scale(1); transition: opacity .5s var(--mx-ease), transform .5s var(--mx-ease); pointer-events: none; }
+@media (hover: hover) {
+  .mx-card:hover .mx-card__img, .mx-card:focus-visible .mx-card__img { transform: scale(1.04); }
+  .mx-card:hover .mx-card__alt, .mx-card:focus-visible .mx-card__alt { opacity: 1; transform: scale(1.04); }
+}
+/* Sold pieces stay in the archive look: softened photo and type, no loud badge */
+.mx-card--sold .mx-card__img { opacity: .55; filter: grayscale(.45); }
+.mx-card--sold .mx-card__alt { display: none; }
+.mx-card--sold h2, .mx-card--sold h3 { opacity: .6; }
+@media (hover: hover) { .mx-card--sold:hover .mx-card__img { opacity: .8; transform: scale(1.02); } }
+.mx-muted { opacity: .7; filter: grayscale(.4); }
+
+/* Page changes: ink curtain (View Transitions API; instant where unsupported) */
+@keyframes mx-curtain-out { to { opacity: 0; transform: translateY(-2%); } }
+@keyframes mx-curtain-in { from { opacity: 0; transform: translateY(3%); } to { opacity: 1; transform: none; } }
+html[data-site="maison"]::view-transition-old(root) { animation: mx-curtain-out .45s var(--mx-ease) both; }
+html[data-site="maison"]::view-transition-new(root) { animation: mx-curtain-in .7s var(--mx-ease) .12s both; }
+html[data-site="maison"]::view-transition-group(root) { background: #F5F0E8; }
+/* Shared element: the product photo travels from the card into the product page */
+html[data-vt-bag] .mx-vt-bag { view-transition-name: mx-bag; }
+html[data-site="maison"]::view-transition-group(mx-bag) { animation-duration: .7s; animation-timing-function: var(--mx-ease); z-index: 60; }
+html[data-site="maison"]::view-transition-old(mx-bag),
+html[data-site="maison"]::view-transition-new(mx-bag) { animation-duration: .7s; animation-timing-function: var(--mx-ease); height: 100%; object-fit: cover; overflow: hidden; }
+
+/* Checkout drawer: soft blurred backdrop, panel rises into place */
+@keyframes mx-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mx-panel-up { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+.mx-drawer { isolation: isolate; }
+.mx-drawer::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: rgba(28, 24, 20, .45); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  animation: mx-backdrop-in .5s var(--mx-ease) both;
+}
+.mx-drawer__panel { animation: mx-panel-up .6s var(--mx-ease) both; }
+
+/* Phone menu items rise in one after another */
+@keyframes mx-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-site="maison"] .mx-reveal,
+  html[data-site="maison"] .mx-fade { opacity: 1; transform: none; transition: none; }
+  html[data-site="maison"] .mx-mask > span { transform: none; transition: none; }
+  .mx-card__img, .mx-card__alt, .mx-btn, .mx-btn::before { transition: none; }
+  .mx-card:hover .mx-card__img, .mx-card:hover .mx-card__alt { transform: none; }
+  .mx-drawer::before, .mx-drawer__panel { animation: none; }
+  html[data-site="maison"]::view-transition-old(root),
+  html[data-site="maison"]::view-transition-new(root),
+  html[data-site="maison"]::view-transition-group(mx-bag),
+  html[data-site="maison"]::view-transition-old(mx-bag),
+  html[data-site="maison"]::view-transition-new(mx-bag) { animation: none; }
+}
+html[data-site="maison"] .hc-app-root { background: #F5F0E8; color: #1C1814; font-family: 'Jost', system-ui, sans-serif; }
+html[data-site="maison"] .hc-app-root ::selection { background: #1C1814; color: #F5F0E8; }
+html[data-site="maison"] .font-sans { font-family: 'Jost', system-ui, sans-serif; }
+
+/* Home cover: fixed full-screen photo that zooms out and fades as you scroll (driven by --p, 0 → 1).
+   The section itself is a one-screen spacer, so the page content scrolls up underneath it. */
+.mx-cover { --p: 0; height: 100svh; }
+.mx-cover__stage {
+  position: fixed; inset: 0; z-index: 40;
+  transform: scale(calc(1 - 0.2 * var(--p)));
+  opacity: clamp(0, calc(1.6 - var(--p) * 2), 1);
+  will-change: transform, opacity;
+}
+.mx-cover[data-passive] .mx-cover__stage { pointer-events: none; }
+.mx-cover[data-gone] .mx-cover__stage { visibility: hidden; }
+.mx-cover__img { transform: scale(calc(1.06 - 0.06 * var(--p))); transform-origin: 50% 50%; }
+.mx-cover__scrim {
+  background:
+    linear-gradient(180deg, rgba(28,24,20,.55) 0%, rgba(28,24,20,0) 22%, rgba(28,24,20,0) 55%, rgba(28,24,20,.7) 100%);
+}
+@media (min-width: 768px) {
+  .mx-cover__scrim {
+    background:
+      linear-gradient(90deg, rgba(28,24,20,.62) 0%, rgba(28,24,20,.25) 34%, rgba(28,24,20,0) 52%),
+      linear-gradient(180deg, rgba(28,24,20,.45) 0%, rgba(28,24,20,0) 18%, rgba(28,24,20,0) 70%, rgba(28,24,20,.35) 100%);
+  }
+}
+.mx-cover__copy { opacity: clamp(0, calc(1 - var(--p) * 2.2), 1); transform: translateY(calc(var(--p) * -4svh)); }
+.mx-cover__cue { opacity: clamp(0, calc(1 - var(--p) * 5), 1); }
+/* Compositor-driven version: the browser ties these to scroll directly (no JS per frame).
+   Same curve as the --p fallback: zoom out to 0.8, fade between 30% and 80% of the first screen. */
+@keyframes mx-cover-stage { 0% { transform: scale(1); opacity: 1; } 30% { opacity: 1; } 80% { opacity: 0; } 100% { transform: scale(.8); opacity: 0; } }
+@keyframes mx-cover-img { from { transform: scale(1.06); } to { transform: scale(1); } }
+@keyframes mx-cover-copy { 0% { opacity: 1; transform: none; } 45% { opacity: 0; } 100% { opacity: 0; transform: translateY(-4svh); } }
+@keyframes mx-cover-cue { 0% { opacity: 1; } 20% { opacity: 0; } 100% { opacity: 0; } }
+@supports (animation-timeline: scroll()) {
+  .mx-cover__stage, .mx-cover__img, .mx-cover__copy, .mx-cover__cue {
+    animation-duration: 1ms; animation-timing-function: linear; animation-fill-mode: both;
+    animation-timeline: scroll(root block); animation-range: 0 100svh;
+  }
+  .mx-cover__stage { animation-name: mx-cover-stage; }
+  .mx-cover__img { animation-name: mx-cover-img; }
+  .mx-cover__copy { animation-name: mx-cover-copy; }
+  .mx-cover__cue { animation-name: mx-cover-cue; }
+}
+.mx-cover__img { will-change: transform; }
+
+/* Cover arrival: the photo settles, then each headline line rises, then the buttons appear */
+@keyframes mx-photo-settle { from { opacity: 0; transform: scale(1.08); } to { opacity: 1; transform: none; } }
+@keyframes mx-line-up { from { transform: translateY(108%); } to { transform: none; } }
+@keyframes mx-soft-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.mx-cover__photo { animation: mx-photo-settle 1.6s var(--mx-ease) both; }
+.mx-cover__line { display: block; overflow: hidden; padding-bottom: .06em; margin-bottom: -.06em; }
+.mx-cover__line > span { display: inline-block; animation: mx-line-up .75s var(--mx-ease) .45s both; }
+.mx-cover__line + .mx-cover__line > span { animation-delay: .57s; }
+.mx-cover__actions { animation: mx-soft-in .7s var(--mx-ease) .85s both; }
+@keyframes mx-cue { 0% { transform: scaleY(0); } 50% { transform: scaleY(1); transform-origin: top; } 51% { transform-origin: bottom; } 100% { transform: scaleY(0); transform-origin: bottom; } }
+@media (prefers-reduced-motion: reduce) {
+  .mx-cover__stage { position: absolute; transform: none; opacity: 1; }
+  .mx-cover__img { transform: none; }
+  .mx-cover__photo, .mx-cover__line > span, .mx-cover__actions,
+  .mx-cover__stage, .mx-cover__img, .mx-cover__copy, .mx-cover__cue { animation: none; }
+}
+
+/* Maison: typewriter labels become spaced Jost capitals; pills become squared tags */
+html[data-site="maison"] .hc-app-root .font-mono { font-family: 'Jost', system-ui, sans-serif; letter-spacing: 0.16em; }
+html[data-site="maison"] .hc-app-root [class*="rounded-full"][class*="px-"] { border-radius: 0; }
+html[data-site="maison"] .hc-app-root .bg-white { background-color: #FBF8F3; }
+
+/* Product details list + fold-outs */
+.mx-spec { border-top: 1px solid rgba(28,24,20,.1); }
+.mx-spec__row { display: flex; justify-content: space-between; gap: 1.5rem; padding: .85rem 0; border-bottom: 1px solid rgba(28,24,20,.1); }
+.mx-spec__k { font: 500 10px/1.6 'Jost', system-ui, sans-serif; letter-spacing: .24em; text-transform: uppercase; color: #6B5D4F; padding-top: 2px; }
+.mx-spec__v { text-align: right; color: #1C1814; }
+.mx-acc { border-bottom: 1px solid rgba(28,24,20,.1); }
+.mx-acc:first-child { border-top: 1px solid rgba(28,24,20,.1); }
+.mx-acc summary { list-style: none; cursor: pointer; min-height: 52px; display: flex; align-items: center; justify-content: space-between;
+  font: 500 11px/1 'Jost', system-ui, sans-serif; letter-spacing: .24em; text-transform: uppercase; color: #1C1814; }
+.mx-acc summary::-webkit-details-marker { display: none; }
+.mx-acc summary::after { content: '+'; font: 300 20px/1 'Jost', system-ui, sans-serif; transition: transform .3s ease; }
+.mx-acc[open] summary::after { transform: rotate(45deg); }
+.mx-acc p { padding: 0 0 1.25rem; font-size: 14px; line-height: 1.8; color: #4A4037; }

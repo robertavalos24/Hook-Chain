@@ -307,11 +307,12 @@
     </script>
     
     <!-- Google Fonts for Premium Visual Identity (Asynchronously loaded to prevent render-blocking) -->
+    <script>document.documentElement.setAttribute("data-site",/^\/admin(\/|$)/.test(location.pathname)?"studio":"maison")</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Jost:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'">
     <noscript>
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600&display=swap">
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Jost:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600&display=swap">
     </noscript>
     
     <style>
@@ -608,46 +609,46 @@
     <!-- Core Brand Visual Identity overrides -->
     <style id="hc-brand-visual-identity">
       /* 1. Artisan Typography: Map Playfair Display to main headings & key titles with high contrast */
-      h1, h2, h3, .font-serif-preview {
+      html:not([data-site="maison"]) h1, html:not([data-site="maison"]) h2, html:not([data-site="maison"]) h3, html:not([data-site="maison"]) .font-serif-preview {
         font-family: 'Playfair Display', serif !important;
         letter-spacing: -0.01em;
         color: #1C1917;
       }
-      aside h1 {
+      html:not([data-site="maison"]) aside h1 {
         color: #1C1917 !important;
       }
       /* Soften the extreme font weights of system sans-serif when switching to serif */
-      .font-black, .font-extrabold {
+      html:not([data-site="maison"]) .font-black, html:not([data-site="maison"]) .font-extrabold {
         font-weight: 700 !important; 
       }
       
       /* 2. Canvas Texture: Soft organic noise on backgrounds */
-      body {
+      html:not([data-site="maison"]) body {
         background-color: #faf9f6 !important;
         background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.02'/%3E%3C/svg%3E") !important;
       }
 
       /* 3. Warm Tactile Shadows: Re-tint Tailwind shadows to match the amber/stone theme */
-      .shadow-sm, .shadow-md, .shadow-lg, .shadow-xl, .shadow-2xl {
+      html:not([data-site="maison"]) .shadow-sm, html:not([data-site="maison"]) .shadow-md, html:not([data-site="maison"]) .shadow-lg, html:not([data-site="maison"]) .shadow-xl, html:not([data-site="maison"]) .shadow-2xl {
         box-shadow: 0 4px 14px 0 rgba(120, 110, 100, 0.08), 0 2px 4px 0 rgba(120, 110, 100, 0.03) !important;
       }
-      .shadow-inner {
+      html:not([data-site="maison"]) .shadow-inner {
         box-shadow: inset 0 2px 4px 0 rgba(120, 110, 100, 0.06) !important;
       }
 
       /* 4. Fluid State Transitions & Tactile Micro-Interactions */
-      button, label.cursor-pointer, .cursor-pointer {
+      html:not([data-site="maison"]) button, html:not([data-site="maison"]) label.cursor-pointer, html:not([data-site="maison"]) .cursor-pointer {
         transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, background-color 0.2s ease !important;
       }
-      button:active, label.cursor-pointer:active {
+      html:not([data-site="maison"]) button:active, html:not([data-site="maison"]) label.cursor-pointer:active {
         transform: scale(0.97) !important;
       }
-      button:hover:not(:disabled), label.cursor-pointer:hover {
+      html:not([data-site="maison"]) button:hover:not(:disabled), html:not([data-site="maison"]) label.cursor-pointer:hover {
         box-shadow: 0 6px 20px 0 rgba(180, 140, 100, 0.12) !important;
       }
       
       /* Elevate Builder Cards */
-      .hc-modal-container {
+      html:not([data-site="maison"]) .hc-modal-container {
         border: 1px solid rgba(230, 220, 210, 0.8) !important;
         background-color: #fdfcfb !important;
       }

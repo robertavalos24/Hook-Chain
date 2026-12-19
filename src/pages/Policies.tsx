@@ -96,7 +96,7 @@ export default function Policies() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white flex flex-col">
+    <div className="min-h-screen bg-[#F5F0E8] text-[#1C1814] font-sans antialiased selection:bg-[#7A5D33] selection:text-white flex flex-col">
       {/* Studio Header */}
       <StudioHeader />
 
@@ -106,7 +106,7 @@ export default function Policies() {
         <div className="mb-8">
           <Link
             to="/boutique"
-            className="inline-flex items-center gap-2 min-h-[44px] text-xs uppercase tracking-[0.2em] text-[#1C1917]/80 hover:text-[#008080] font-semibold transition-colors"
+            className="inline-flex items-center gap-2 min-h-[44px] text-xs uppercase tracking-[0.2em] text-[#1C1814]/80 hover:text-[#7A5D33] font-semibold transition-colors"
           >
             <ArrowLeft size={14} />
             <span>Back to Shop</span>
@@ -114,43 +114,37 @@ export default function Policies() {
         </div>
 
         {/* Hero Section */}
-        <section className="mb-12 sm:mb-16 border-b border-[#1C1917]/15 pb-8 sm:pb-12">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#008080]"></span>
-            <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]">
-              Slow-Fashion Studio Transparency &bull; Dallas, TX 75219
-            </span>
-          </div>
-          <h1 className="text-3xl sm:text-5xl font-serif font-light tracking-tight text-[#1C1917] leading-tight">
-            Studio Policies &amp; Legal Disclaimers
+        <section className="mb-12 sm:mb-16 border-b border-[#1C1814]/15 pb-8 sm:pb-12">
+          <h1 className="mx-display mx-mask text-[48px] sm:text-[72px]">
+            <span>Studio policies</span>
           </h1>
-          <p className="mt-4 text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed max-w-2xl">
-            As an independent slow-fashion artisan studio, our bespoke commissions and limited 1-of-1 pieces are crafted by hand with dedicated structural tension, time, and custom materials. Please review our studio policies, deposit terms, and statutory notices below.
+          <p className="mt-5 text-[16px] text-[#4A4037] leading-[1.8] max-w-2xl">
+            Every bag is made by hand, so a few terms work differently from a large shop. Here is how refunds, deposits, production times and your data are handled.
           </p>
 
           {/* Quick-Nav Links */}
           <div className="mt-8 flex flex-wrap gap-2.5">
             <a
               href="#refund"
-              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1814]/20 bg-white hover:border-[#1C1814] hover:bg-[#1C1814] hover:text-[#F5F0E8] transition-all duration-200"
             >
               Refund &amp; Deposit Terms
             </a>
             <a
               href="#terms-craftsmanship"
-              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1814]/20 bg-white hover:border-[#1C1814] hover:bg-[#1C1814] hover:text-[#F5F0E8] transition-all duration-200"
             >
               Production &amp; Guarantee
             </a>
             <a
               href="#credit-card-fee"
-              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1814]/20 bg-white hover:border-[#1C1814] hover:bg-[#1C1814] hover:text-[#F5F0E8] transition-all duration-200"
             >
               Credit Card Surcharge
             </a>
             <a
               href="#privacy-policy"
-              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] transition-all duration-200"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1814]/20 bg-white hover:border-[#1C1814] hover:bg-[#1C1814] hover:text-[#F5F0E8] transition-all duration-200"
             >
               Privacy &amp; Data Security
             </a>
@@ -158,17 +152,17 @@ export default function Policies() {
         </section>
 
         {/* POLICY SECTION 1: Refund & Deposit Policy */}
-        <article id="refund" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1917]/15 rounded-2xl shadow-2xs scroll-mt-24">
-          <div className="flex items-center justify-between gap-4 border-b border-[#1C1917]/15 pb-5 mb-6">
+        <article id="refund" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1814]/15 rounded-2xl shadow-2xs scroll-mt-24">
+          <div className="flex items-center justify-between gap-4 border-b border-[#1C1814]/15 pb-5 mb-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#1C1917]/5 flex items-center justify-center text-[#1C1917]">
+              <div className="w-10 h-10 rounded-xl bg-[#1C1814]/5 flex items-center justify-center text-[#1C1814]">
                 <FileText size={20} />
               </div>
               <div>
-                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1917]">
+                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1814]">
                   Refund &amp; Deposit Policy
                 </h2>
-                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-mono font-semibold">
+                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1814]/75 font-mono font-semibold">
                   All Sales Final &bull; Bespoke Commitment
                 </span>
               </div>
@@ -178,7 +172,7 @@ export default function Policies() {
             </span>
           </div>
 
-          <div className="space-y-4 text-xs sm:text-sm text-[#1C1917]/90 font-normal leading-relaxed">
+          <div className="space-y-4 text-xs sm:text-sm text-[#1C1814]/90 font-normal leading-relaxed">
             <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-950 flex items-start gap-3">
               <AlertCircle size={18} className="text-red-700 shrink-0 mt-0.5" />
               <div>
@@ -203,11 +197,11 @@ export default function Policies() {
               </div>
             </div>
 
-            <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
+            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
               Scope of Final Sale Policy
             </h3>
             <p>This policy applies universally across all studio offerings:</p>
-            <ul className="list-disc list-inside space-y-1.5 pl-2 text-xs sm:text-sm text-[#1C1917]/90 font-normal">
+            <ul className="list-disc list-inside space-y-1.5 pl-2 text-xs sm:text-sm text-[#1C1814]/90 font-normal">
               <li>Custom bespoke commission requests, custom dye selections, and yarn shade matching.</li>
               <li>Ready-to-ship and 1-of-1 heirloom boutique pieces.</li>
               <li>Workshop rush expediting fees, custom hardware add-ons, and carrier shipping costs.</li>
@@ -216,17 +210,17 @@ export default function Policies() {
         </article>
 
         {/* POLICY SECTION 2: Craftsmanship Guarantee & Terms of Service */}
-        <article id="terms-craftsmanship" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1917]/15 rounded-2xl shadow-2xs scroll-mt-24">
-          <div className="flex items-center justify-between gap-4 border-b border-[#1C1917]/15 pb-5 mb-6">
+        <article id="terms-craftsmanship" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1814]/15 rounded-2xl shadow-2xs scroll-mt-24">
+          <div className="flex items-center justify-between gap-4 border-b border-[#1C1814]/15 pb-5 mb-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#1C1917]/5 flex items-center justify-center text-[#1C1917]">
+              <div className="w-10 h-10 rounded-xl bg-[#1C1814]/5 flex items-center justify-center text-[#1C1814]">
                 <ShieldCheck size={20} />
               </div>
               <div>
-                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1917]">
+                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1814]">
                   Production &amp; Craftsmanship Guarantee
                 </h2>
-                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-mono font-semibold">
+                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1814]/75 font-mono font-semibold">
                   48-Hour Review Window &bull; Structural Integrity
                 </span>
               </div>
@@ -236,22 +230,22 @@ export default function Policies() {
             </span>
           </div>
 
-          <div className="space-y-4 text-xs sm:text-sm text-[#1C1917]/90 font-normal leading-relaxed">
-            <h3 className="font-serif text-base font-normal text-[#1C1917]">
+          <div className="space-y-4 text-xs sm:text-sm text-[#1C1814]/90 font-normal leading-relaxed">
+            <h3 className="font-serif text-base font-normal text-[#1C1814]">
               1. Structural Craftsmanship Guarantee (48-Hour Review Window)
             </h3>
             <p>
-              While all sales are final, we stand fully behind the structural integrity of our slow-fashion artisan work. If your handcrafted bag exhibits a verified structural defect in craftsmanship or assembly upon delivery, please <Link to="/contact" className="text-[#008080] font-bold underline">contact the studio</Link> within <strong>48 hours of carrier receipt</strong> with clear photographic documentation. We will promptly evaluate and arrange studio repair or adjustment.
+              While all sales are final, we stand fully behind the structural integrity of our slow-fashion artisan work. If your handcrafted bag exhibits a verified structural defect in craftsmanship or assembly upon delivery, please <Link to="/contact" className="text-[#7A5D33] font-bold underline">contact the studio</Link> within <strong>48 hours of carrier receipt</strong> with clear photographic documentation. We will promptly evaluate and arrange studio repair or adjustment.
             </p>
 
-            <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
+            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
               2. Production Queues &amp; Studio Timelines
             </h3>
             <p>
               Production lead times begin once your non-refundable deposit or full checkout has cleared. Standard production takes <strong>5–7 business days, depending on when our T-shirt yarn is delivered</strong>. Ready-made boutique pieces dispatch within <strong>3&ndash;5 business days</strong>.
             </p>
 
-            <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
+            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
               3. Materials &amp; Fiber Care Guidelines
             </h3>
             <p>
@@ -261,7 +255,7 @@ export default function Policies() {
               <strong>Care Instructions:</strong> To preserve tension and silhouette structure, spot-clean with lukewarm water and mild detergent. Do not machine wash or tumble dry; lay flat to air-dry away from direct heat.
             </p>
 
-            <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
+            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
               4. Free Shipping &amp; Dallas Studio Pickup Protocol
             </h3>
             <p>
@@ -271,17 +265,17 @@ export default function Policies() {
         </article>
 
         {/* POLICY SECTION 3: Credit Card Processing Fee Notice */}
-        <article id="credit-card-fee" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1917]/15 rounded-2xl shadow-2xs scroll-mt-24">
-          <div className="flex items-center justify-between gap-4 border-b border-[#1C1917]/15 pb-5 mb-6">
+        <article id="credit-card-fee" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1814]/15 rounded-2xl shadow-2xs scroll-mt-24">
+          <div className="flex items-center justify-between gap-4 border-b border-[#1C1814]/15 pb-5 mb-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#1C1917]/5 flex items-center justify-center text-[#1C1917]">
+              <div className="w-10 h-10 rounded-xl bg-[#1C1814]/5 flex items-center justify-center text-[#1C1814]">
                 <CreditCard size={20} />
               </div>
               <div>
-                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1917]">
+                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1814]">
                   Credit Card Processing Fee Notice
                 </h2>
-                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-mono font-semibold">
+                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1814]/75 font-mono font-semibold">
                   Statutory Transparency &bull; Merchant Gateway Cost
                 </span>
               </div>
@@ -291,7 +285,7 @@ export default function Policies() {
             </span>
           </div>
 
-          <div className="space-y-4 text-xs sm:text-sm text-[#1C1917]/90 font-normal leading-relaxed">
+          <div className="space-y-4 text-xs sm:text-sm text-[#1C1814]/90 font-normal leading-relaxed">
             <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl text-amber-950">
               <strong className="font-bold block text-xs uppercase tracking-wider text-amber-950 mb-1">
                 💳 Statutory Credit Card Surcharge Notice
@@ -301,7 +295,7 @@ export default function Policies() {
               </p>
             </div>
 
-            <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
+            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
               Purpose &amp; Rate Transparency
             </h3>
             <p>
@@ -314,17 +308,17 @@ export default function Policies() {
         </article>
 
         {/* POLICY SECTION 4: Privacy Policy & Data Protection */}
-        <article id="privacy-policy" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1917]/15 rounded-2xl shadow-2xs scroll-mt-24">
-          <div className="flex items-center justify-between gap-4 border-b border-[#1C1917]/15 pb-5 mb-6">
+        <article id="privacy-policy" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1814]/15 rounded-2xl shadow-2xs scroll-mt-24">
+          <div className="flex items-center justify-between gap-4 border-b border-[#1C1814]/15 pb-5 mb-6">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#1C1917]/5 flex items-center justify-center text-[#1C1917]">
+              <div className="w-10 h-10 rounded-xl bg-[#1C1814]/5 flex items-center justify-center text-[#1C1814]">
                 <Lock size={20} />
               </div>
               <div>
-                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1917]">
+                <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1814]">
                   Privacy Policy &amp; Data Security
                 </h2>
-                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-mono font-semibold">
+                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1814]/75 font-mono font-semibold">
                   Zero Data Selling &bull; PCI-DSS Payment Isolation
                 </span>
               </div>
@@ -334,22 +328,22 @@ export default function Policies() {
             </span>
           </div>
 
-          <div className="space-y-4 text-xs sm:text-sm text-[#1C1917]/90 font-normal leading-relaxed">
-            <h3 className="font-serif text-base font-normal text-[#1C1917]">
+          <div className="space-y-4 text-xs sm:text-sm text-[#1C1814]/90 font-normal leading-relaxed">
+            <h3 className="font-serif text-base font-normal text-[#1C1814]">
               1. Information We Collect
             </h3>
             <p>
               We collect customer names, delivery addresses, email addresses, and phone numbers strictly for fulfilling bespoke commissions, communicating about production milestones, and providing digital receipts. We do not engage in unsolicited marketing campaigns.
             </p>
 
-            <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
+            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
               2. Payment Security (Square &amp; Stripe)
             </h3>
             <p>
               Payment card details are tokenized securely through Square Web Payments SDK or Stripe Elements. Hook &amp; Chain never handles, stores, or transmits raw credit card numbers on our servers. All transactions are protected via 256-bit SSL encryption.
             </p>
 
-            <h3 className="font-serif text-base font-normal text-[#1C1917] pt-2">
+            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
               3. Data Retention &amp; Non-Disclosure
             </h3>
             <p>
@@ -359,24 +353,24 @@ export default function Policies() {
         </article>
 
         {/* Contact Support Section */}
-        <section className="p-8 bg-[#1C1917] text-[#FAF8F5] rounded-2xl text-center space-y-4 shadow-sm">
-          <h2 className="font-serif text-2xl font-light text-[#FAF8F5]">
+        <section className="p-8 bg-[#1C1814] text-[#F5F0E8] rounded-2xl text-center space-y-4 shadow-sm">
+          <h2 className="font-serif text-2xl font-light text-[#F5F0E8]">
             Have Craftsmanship or Order Inquiries?
           </h2>
-          <p className="text-xs sm:text-sm text-[#FAF8F5] max-w-md mx-auto leading-relaxed font-normal">
+          <p className="text-xs sm:text-sm text-[#F5F0E8] max-w-md mx-auto leading-relaxed font-normal">
             Our studio is readily available to assist with custom commissions, shade matching, or status inquiries.
           </p>
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
             <Link
               to="/contact"
-              className="inline-flex items-center gap-2 bg-[#FAF8F5] text-[#1C1917] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:bg-[#008080] hover:text-[#FAF8F5] transition-colors min-h-[44px]"
+              className="inline-flex items-center gap-2 bg-[#F5F0E8] text-[#1C1814] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:bg-[#7A5D33] hover:text-[#F5F0E8] transition-colors min-h-[44px]"
             >
               <Mail size={14} />
               <span>Contact the studio</span>
             </Link>
             <Link
               to="/boutique"
-              className="inline-flex items-center gap-2 min-h-[44px] border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:border-[#FAF8F5] transition-colors"
+              className="inline-flex items-center gap-2 min-h-[44px] border border-[#F5F0E8]/30 text-[#F5F0E8] px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-[0.18em] hover:border-[#F5F0E8] transition-colors"
             >
               <span>Return to Studio Shop</span>
             </Link>

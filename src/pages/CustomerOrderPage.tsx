@@ -73,13 +73,13 @@ export default function CustomerOrderPage() {
   const isCompleted = statusLower === 'completed' || statusLower === 'paid & complete' || isPickedUp;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917]">
+    <div className="min-h-screen flex flex-col bg-[#F5F0E8] text-[#1C1814]">
       <StudioHeader />
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <div className="mb-6">
           <Link
             to="/boutique"
-            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-stone-600 hover:text-[#1C1917] min-h-[44px] py-2 transition-colors"
+            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-stone-600 hover:text-[#1C1814] min-h-[44px] py-2 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             Return to Boutique
@@ -88,7 +88,7 @@ export default function CustomerOrderPage() {
 
         {loading ? (
           <div className="bg-white border border-stone-200/80 rounded-2xl p-8 sm:p-10 shadow-sm text-center">
-            <div className="w-8 h-8 border-2 border-[#008080] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+            <div className="w-8 h-8 border-2 border-[#7A5D33] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
             <p className="text-sm text-stone-600 font-medium">Loading order status...</p>
           </div>
         ) : notFound || !orderData ? (
@@ -96,14 +96,14 @@ export default function CustomerOrderPage() {
             <div className="w-12 h-12 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center mx-auto">
               <Package className="w-6 h-6" />
             </div>
-            <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1917]">Order Not Found</h1>
+            <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1814]">Order Not Found</h1>
             <p className="text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
               We could not locate an order matching <span className="font-mono text-stone-800">{orderId}</span>. Please check your confirmation link or contact the Dallas studio for assistance.
             </p>
             <div className="pt-2">
               <Link
                 to="/boutique"
-                className="inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 bg-[#1C1917] text-white text-xs font-semibold uppercase tracking-[0.18em] rounded-lg hover:bg-stone-800 transition-colors"
+                className="inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 bg-[#1C1814] text-white text-xs font-semibold uppercase tracking-[0.18em] rounded-lg hover:bg-stone-800 transition-colors"
               >
                 Explore Boutique
               </Link>
@@ -116,13 +116,13 @@ export default function CustomerOrderPage() {
                 <p className="text-[11px] uppercase tracking-[0.2em] text-stone-500 font-semibold mb-1">
                   Hook &amp; Chain Studio · Order Status
                 </p>
-                <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1917]">
+                <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1814]">
                   Order <span className="font-mono text-xl sm:text-2xl">#{orderData.orderId}</span>
                 </h1>
               </div>
-              <div className="inline-flex items-center self-start sm:self-auto gap-2 px-3.5 py-2 rounded-full text-xs font-bold uppercase tracking-wider border bg-[#FAF8F5] border-stone-300 text-[#1C1917]">
+              <div className="inline-flex items-center self-start sm:self-auto gap-2 px-3.5 py-2 rounded-full text-xs font-bold uppercase tracking-wider border bg-[#F5F0E8] border-stone-300 text-[#1C1814]">
                 {isShipped ? (
-                  <Truck className="w-4 h-4 text-[#008080]" />
+                  <Truck className="w-4 h-4 text-[#7A5D33]" />
                 ) : isCompleted ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                 ) : (
@@ -133,26 +133,26 @@ export default function CustomerOrderPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200/80">
+              <div className="p-4 rounded-xl bg-[#F5F0E8] border border-stone-200/80">
                 <p className="text-[11px] uppercase tracking-[0.16em] text-stone-500 font-semibold mb-1">
                   Current Status
                 </p>
-                <p className="text-base font-bold text-[#1C1917]">{orderData.status}</p>
+                <p className="text-base font-bold text-[#1C1814]">{orderData.status}</p>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200/80">
+              <div className="p-4 rounded-xl bg-[#F5F0E8] border border-stone-200/80">
                 <p className="text-[11px] uppercase tracking-[0.16em] text-stone-500 font-semibold mb-1">
                   Delivery Method
                 </p>
-                <p className="text-base font-bold text-[#1C1917] flex items-center gap-2">
+                <p className="text-base font-bold text-[#1C1814] flex items-center gap-2">
                   {isPickup ? (
                     <>
-                      <MapPin className="w-4 h-4 text-[#008080] shrink-0" />
+                      <MapPin className="w-4 h-4 text-[#7A5D33] shrink-0" />
                       <span>Dallas Studio Pickup (75219)</span>
                     </>
                   ) : (
                     <>
-                      <Truck className="w-4 h-4 text-[#008080] shrink-0" />
+                      <Truck className="w-4 h-4 text-[#7A5D33] shrink-0" />
                       <span>Complimentary Shipping</span>
                     </>
                   )}
@@ -169,12 +169,12 @@ export default function CustomerOrderPage() {
                     </p>
                     <p className="text-sm text-stone-700 mt-1">
                       Carrier:{' '}
-                      <span className="font-semibold text-[#1C1917]">
+                      <span className="font-semibold text-[#1C1814]">
                         {orderData.carrier || 'USPS'}
                       </span>
                     </p>
                   </div>
-                  <div className="font-mono text-sm font-semibold text-[#1C1917] bg-white px-3 py-1.5 rounded-lg border border-stone-200 break-all">
+                  <div className="font-mono text-sm font-semibold text-[#1C1814] bg-white px-3 py-1.5 rounded-lg border border-stone-200 break-all">
                     {orderData.trackingNumber}
                   </div>
                 </div>
@@ -185,7 +185,7 @@ export default function CustomerOrderPage() {
                       href={orderData.trackingUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-[#008080] hover:bg-teal-800 text-white text-xs font-bold uppercase tracking-[0.16em] rounded-lg transition-colors shadow-sm"
+                      className="inline-flex items-center justify-center gap-2 w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-[#7A5D33] hover:bg-teal-800 text-white text-xs font-bold uppercase tracking-[0.16em] rounded-lg transition-colors shadow-sm"
                     >
                       <span>Track Package with {orderData.carrier || 'Carrier'}</span>
                       <ExternalLink className="w-4 h-4" />
@@ -194,7 +194,7 @@ export default function CustomerOrderPage() {
                 )}
               </div>
             ) : isPickup ? (
-              <div className="p-5 rounded-xl bg-[#FAF8F5] border border-stone-200/90 space-y-2">
+              <div className="p-5 rounded-xl bg-[#F5F0E8] border border-stone-200/90 space-y-2">
                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-stone-700">
                   Dallas Studio Pickup · Oak Lawn (75219)
                 </p>
@@ -205,7 +205,7 @@ export default function CustomerOrderPage() {
                 </p>
               </div>
             ) : (
-              <div className="p-5 rounded-xl bg-[#FAF8F5] border border-stone-200/90 space-y-2">
+              <div className="p-5 rounded-xl bg-[#F5F0E8] border border-stone-200/90 space-y-2">
                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-stone-700">
                   Tracking Information
                 </p>

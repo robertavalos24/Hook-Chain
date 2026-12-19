@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, Sparkles } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 
 const LOGO_TAP_WINDOW_MS = 1500;
 let moduleLogoTapCount = 0;
@@ -83,39 +83,83 @@ export function handleStudioLogoPointerUp(
 export interface StudioHeaderProps {
   currentPath?: string;
   cartCount?: number;
+  /** Transparent over a full-bleed hero until the visitor scrolls. */
+  overlay?: boolean;
 }
 
-export const StudioHeader: React.FC<StudioHeaderProps> = ({ cartCount = 0 }) => {
+const LEFT_NAV = [
+  { label: 'Ready-made', path: '/boutique' },
+  { label: 'Custom order', path: '/commission' },
+];
+const RIGHT_NAV = [
+  { label: 'Our story', path: '/about' },
+  { label: 'Archive', path: '/archive' },
+  { label: 'Contact', path: '/contact' },
+];
+
+export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
 
-  // Close mobile drawer on route transition
+  // Close the menu on route change
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname, location.hash]);
 
-  const navItems = [
-    { label: 'Home', path: '/' },
-    { label: 'Shop Ready-to-Ship', path: '/boutique' },
-    { label: 'Studio Archive', path: '/archive' },
-    { label: 'Custom Commission', path: '/commission' },
-    { label: 'Our Story', path: '/about' },
-    { label: 'Contact', path: '/contact' }
-  ];
+  useEffect(() => {
+    if (!overlay) return;
+    const onScroll = () => setScrolled(window.scrollY > window.innerHeight * 0.12);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [overlay]);
 
-  const isActive = (path: string) => {
-    if (path === '/') return location.pathname === '/' || location.pathname === '/home';
-    return location.pathname.startsWith(path);
-  };
+  useEffect(() => {
+    document.body.style.overflow = mobileMenuOpen ? 'hidden' : '';
+    return () => { document.body.style.overflow = ''; };
+  }, [mobileMenuOpen]);
+
+  const isActive = (path: string) => location.pathname.startsWith(path);
+  const clear = overlay && !scrolled && !mobileMenuOpen;
+  const ink = clear ? 'text-[#F5F0E8]' : 'text-[#1C1814]';
+
+  const navLink = (item: { label: string; path: string }) => (
+    <Link
+      key={item.path}
+      to={item.path}
+      aria-current={isActive(item.path) ? 'page' : undefined}
+      className="mx-label mx-link inline-flex items-center min-h-[44px] opacity-90 hover:opacity-100"
+    >
+      {item.label}
+    </Link>
+  );
 
   return (
-    <header className="sticky top-0 z-50 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#1C1917]/10 transition-colors">
-      <nav 
-        className="max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 py-4 sm:py-5 flex items-center justify-between"
+    <header
+      className={`${overlay ? 'fixed' : 'sticky'} top-0 inset-x-0 z-50 transition-[background-color,color,border-color] duration-500 ${ink} ${
+        clear ? 'bg-transparent border-b border-transparent' : 'bg-[#F5F0E8] border-b border-[#1C1814]/10'
+      }`}
+    >
+      <nav
+        className="max-w-[1440px] mx-auto px-5 sm:px-10 h-[72px] sm:h-[84px] grid grid-cols-[1fr_auto_1fr] items-center"
         aria-label="Studio Global Navigation"
       >
-        {/* Logo and Atelier Monogram (with 3-click admin trigger) */}
+        <div className="hidden lg:flex items-center gap-9">{LEFT_NAV.map(navLink)}</div>
+        <div className="lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center"
+            aria-label={mobileMenuOpen ? 'Close Menu' : 'Open Menu'}
+            aria-expanded={mobileMenuOpen}
+          >
+            {mobileMenuOpen ? <X size={22} strokeWidth={1.25} /> : <Menu size={22} strokeWidth={1.25} />}
+          </button>
+        </div>
+
+        {/* Wordmark (single tap: home · three taps: studio sign-in) */}
         <Link
           to="/"
           data-studio-logo="true"
@@ -126,104 +170,37 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ cartCount = 0 }) => 
           onPointerUp={(e) => {
             handleStudioLogoPointerUp(navigate, e.nativeEvent);
           }}
-          className="flex items-center group cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px]"
+          className="flex flex-col items-center cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px] justify-center text-center"
         >
-          <picture>
-            <source srcSet="/brand/wordmark.webp" type="image/webp" />
-            <img
-              src="/brand/wordmark.png"
-              alt="Hook & Chain"
-              width={840}
-              height={341}
-              className="h-12 sm:h-14 w-auto max-w-[62vw] sm:max-w-[240px] object-contain object-left"
-            />
-          </picture>
+          <span className="font-['Cormorant_Garamond',serif] text-[22px] sm:text-[28px] leading-none tracking-[0.22em] whitespace-nowrap pl-[0.22em]">
+            HOOK &amp; CHAIN
+          </span>
+          <span className="mx-label !text-[9px] sm:!text-[10px] !tracking-[0.42em] mt-1.5 opacity-70 pl-[0.42em]">Dallas, Texas</span>
         </Link>
 
-        {/* Desktop Navigation Links */}
-        <div className="hidden lg:flex items-center gap-6 xl:gap-8 text-xs uppercase tracking-[0.2em] font-semibold">
-          {navItems.map((item) => {
-            const active = isActive(item.path);
-            const isCommission = item.path === '/commission';
-            
-            if (isCommission) {
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className="border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-4 py-2.5 hover:bg-[#008080] hover:border-[#008080] transition-all duration-300 shadow-2xs min-h-[44px] inline-flex items-center justify-center cursor-pointer"
-                >
-                  {item.label}
-                </Link>
-              );
-            }
-
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={`py-2 transition-colors min-h-[44px] inline-flex items-center cursor-pointer relative ${
-                  active
-                    ? 'text-[#008080] font-bold after:content-[""] after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-[#008080]'
-                    : 'text-[#1C1917]/80 hover:text-[#1C1917]'
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </div>
-
-        {/* Mobile Hamburger Toggle Button */}
-        <div className="flex items-center gap-2 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2.5 rounded-lg border border-[#1C1917]/15 bg-white text-[#1C1917] hover:bg-[#FAF8F5] transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer"
-            aria-label={mobileMenuOpen ? 'Close Menu' : 'Open Menu'}
-            aria-expanded={mobileMenuOpen}
-          >
-            {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
+        <div className="hidden lg:flex items-center justify-end gap-9">{RIGHT_NAV.map(navLink)}</div>
+        <div className="lg:hidden flex justify-end">
+          <Link to="/boutique" className="mx-label min-h-[44px] inline-flex items-center">Shop</Link>
         </div>
       </nav>
 
-      {/* Mobile Drawer Navigation */}
+      {/* Full-screen menu (phones and tablets) */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-[#1C1917]/10 bg-[#FAF8F5] px-6 py-6 shadow-xl animate-fadeIn">
-          <div className="flex flex-col space-y-4">
-            {navItems.map((item) => {
-              const active = isActive(item.path);
-              const isCommission = item.path === '/commission';
-
-              if (isCommission) {
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-5 py-3.5 text-center text-xs uppercase tracking-[0.2em] font-semibold hover:bg-[#008080] transition-all min-h-[44px] flex items-center justify-center cursor-pointer"
-                  >
-                    {item.label}
-                  </Link>
-                );
-              }
-
-              return (
+        <div className="lg:hidden fixed inset-x-0 top-[72px] sm:top-[84px] bottom-0 bg-[#F5F0E8] text-[#1C1814] px-8 pt-10 pb-12 flex flex-col overflow-y-auto">
+          <ul className="flex flex-col gap-1">
+            {[{ label: 'Home', path: '/' }, ...LEFT_NAV, ...RIGHT_NAV, { label: 'Policies', path: '/policies' }].map((item) => (
+              <li key={item.path}>
                 <Link
-                  key={item.path}
                   to={item.path}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`text-xs uppercase tracking-[0.2em] font-semibold py-3 border-b border-[#1C1917]/10 min-h-[44px] flex items-center cursor-pointer ${
-                    active ? 'text-[#008080] font-bold' : 'text-[#1C1917]/85 hover:text-[#1C1917]'
-                  }`}
+                  className="flex items-baseline gap-4 py-3 min-h-[44px] border-b border-[#1C1814]/10"
                 >
-                  {item.label}
+                  <span className="font-['Cormorant_Garamond',serif] text-[34px] leading-none">{item.label}</span>
                 </Link>
-              );
-            })}
-          </div>
-          <div className="mt-6 pt-4 border-t border-[#1C1917]/15 flex items-center justify-between text-[11px] font-mono text-[#1C1917]/70">
+              </li>
+            ))}
+          </ul>
+          <div className="mt-auto pt-10 flex items-center justify-between mx-label !text-[10px] text-[#6B5D4F]">
             <span>Dallas, TX 75219</span>
             <span>LGBTQ+ &amp; Latinx Owned</span>
           </div>
