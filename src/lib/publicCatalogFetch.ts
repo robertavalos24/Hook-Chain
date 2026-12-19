@@ -13,7 +13,33 @@ function wait(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-export async function fetchPublicCatalog(): Promise<any> {
+// Pages share one recent copy so moving between them doesn't refetch (and flash a loading state).
+const CACHE_MS = 60_000;
+let cached: { at: number; body: any } | null = null;
+let inflight: Promise<any> | null = null;
+
+/** Recent catalog if one is held, else null (sync, for first render). */
+export function peekPublicCatalog(): any | null {
+  return cached && Date.now() - cached.at < CACHE_MS ? cached.body : null;
+}
+
+/** Cached for a minute; pass { fresh: true } to force a new request (e.g. a retry button). */
+export function fetchPublicCatalog(opts: { fresh?: boolean } = {}): Promise<any> {
+  if (!opts.fresh) {
+    const hit = peekPublicCatalog();
+    if (hit) return Promise.resolve(hit);
+    if (inflight) return inflight;
+  }
+  const req = requestPublicCatalog().then((body) => {
+    cached = { at: Date.now(), body };
+    return body;
+  });
+  inflight = req;
+  req.then(() => { if (inflight === req) inflight = null; }, () => { if (inflight === req) inflight = null; });
+  return req;
+}
+
+async function requestPublicCatalog(): Promise<any> {
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {

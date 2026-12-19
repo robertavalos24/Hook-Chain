@@ -139,7 +139,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
   return (
     <header
       className={`${overlay ? 'fixed' : 'sticky'} top-0 inset-x-0 z-50 transition-[background-color,color,border-color] duration-500 ${ink} ${
-        clear ? 'bg-transparent border-b border-transparent' : 'bg-[#F5F0E8]/95 backdrop-blur-md border-b border-[#1C1814]/10'
+        clear ? 'bg-transparent border-b border-transparent' : 'bg-[#F5F0E8] border-b border-[#1C1814]/10'
       }`}
     >
       <nav

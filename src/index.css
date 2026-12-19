@@ -221,6 +221,24 @@ html[data-site="maison"] .font-sans { font-family: 'Jost', system-ui, sans-serif
 }
 .mx-cover__copy { opacity: clamp(0, calc(1 - var(--p) * 2.2), 1); transform: translateY(calc(var(--p) * -4svh)); }
 .mx-cover__cue { opacity: clamp(0, calc(1 - var(--p) * 5), 1); }
+/* Compositor-driven version: the browser ties these to scroll directly (no JS per frame).
+   Same curve as the --p fallback: zoom out to 0.8, fade between 30% and 80% of the first screen. */
+@keyframes mx-cover-stage { 0% { transform: scale(1); opacity: 1; } 30% { opacity: 1; } 80% { opacity: 0; } 100% { transform: scale(.8); opacity: 0; } }
+@keyframes mx-cover-img { from { transform: scale(1.06); } to { transform: scale(1); } }
+@keyframes mx-cover-copy { 0% { opacity: 1; transform: none; } 45% { opacity: 0; } 100% { opacity: 0; transform: translateY(-4svh); } }
+@keyframes mx-cover-cue { 0% { opacity: 1; } 20% { opacity: 0; } 100% { opacity: 0; } }
+@supports (animation-timeline: scroll()) {
+  .mx-cover__stage, .mx-cover__img, .mx-cover__copy, .mx-cover__cue {
+    animation-duration: 1ms; animation-timing-function: linear; animation-fill-mode: both;
+    animation-timeline: scroll(root block); animation-range: 0 100svh;
+  }
+  .mx-cover__stage { animation-name: mx-cover-stage; }
+  .mx-cover__img { animation-name: mx-cover-img; }
+  .mx-cover__copy { animation-name: mx-cover-copy; }
+  .mx-cover__cue { animation-name: mx-cover-cue; }
+}
+.mx-cover__img { will-change: transform; }
+
 /* Cover arrival: the photo settles, then each headline line rises, then the buttons appear */
 @keyframes mx-photo-settle { from { opacity: 0; transform: scale(1.08); } to { opacity: 1; transform: none; } }
 @keyframes mx-line-up { from { transform: translateY(108%); } to { transform: none; } }
@@ -234,7 +252,8 @@ html[data-site="maison"] .font-sans { font-family: 'Jost', system-ui, sans-serif
 @media (prefers-reduced-motion: reduce) {
   .mx-cover__stage { position: absolute; transform: none; opacity: 1; }
   .mx-cover__img { transform: none; }
-  .mx-cover__photo, .mx-cover__line > span, .mx-cover__actions { animation: none; }
+  .mx-cover__photo, .mx-cover__line > span, .mx-cover__actions,
+  .mx-cover__stage, .mx-cover__img, .mx-cover__copy, .mx-cover__cue { animation: none; }
 }
 
 /* Maison: typewriter labels become spaced Jost capitals; pills become squared tags */

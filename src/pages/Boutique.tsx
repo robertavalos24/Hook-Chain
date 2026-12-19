@@ -26,6 +26,7 @@ import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
 import { PAGE_META } from '../lib/pageMeta';
+import { fetchPublicCatalog, peekPublicCatalog } from '../lib/publicCatalogFetch';
 
 export interface ProductReviewItem {
   id: string;
@@ -176,15 +177,11 @@ export default function Boutique() {
   }, [navigate]);
 
   // Hydrate boutique catalog exclusively via secure public catalog API
-  const loadBoutiqueCatalog = useCallback(() => {
-    setIsLoading(true);
+  const loadBoutiqueCatalog = useCallback((fresh = false) => {
+    if (fresh || !peekPublicCatalog()) setIsLoading(true);
     setLoadError(false);
 
-    fetch('/api/public/catalog')
-      .then(res => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
+    fetchPublicCatalog({ fresh })
       .then(json => {
         const publicBags = json?.data?.readyMadeBags;
         const allPublicBags = json?.data?.allReadyMadeBags || publicBags;
@@ -957,7 +954,18 @@ export default function Boutique() {
         emailEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         emailEl.focus();
       }
-      setCheckoutError('Please enter your email address to receive your order receipt and tracking.');
+      setCheckoutError('Add your email so we can send your receipt.');
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
+      document.getElementById('customer-email-input')?.focus();
+      setCheckoutError('That email address doesn’t look right. Please check it.');
+      return;
+    }
+
+    if (deliveryMethod === 'shipping' && !customerName.trim()) {
+      setCheckoutError('Add the name we should put on the parcel.');
       return;
     }
 
@@ -967,7 +975,7 @@ export default function Boutique() {
         addrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         addrEl.focus();
       }
-      setCheckoutError('Please enter your shipping address for insured studio dispatch.');
+      setCheckoutError('Add the address we should ship to.');
       return;
     }
 
@@ -982,14 +990,14 @@ export default function Boutique() {
       if (cardInstance && typeof cardInstance.tokenize === 'function') {
         const tokenResult = await cardInstance.tokenize();
         if (tokenResult.status !== 'OK' || !tokenResult.token) {
-          let formatted = 'Please enter your card number, expiration date, and CVV to complete your order.';
+          let formatted = 'Enter your card number, expiry date and security code.';
           if (tokenResult.errors && Array.isArray(tokenResult.errors) && tokenResult.errors.length > 0) {
             const fieldIssues = tokenResult.errors.map((err: any) => {
               const msg = (err.message || '').replace(/\.$/, '');
               return msg;
             }).filter(Boolean);
             if (fieldIssues.length > 0) {
-              formatted = `Please check your card details: ${fieldIssues.join(', ')}.`;
+              formatted = `Check your card details: ${fieldIssues.join(', ')}.`;
             }
           }
           setCheckoutError(formatted);
@@ -1023,7 +1031,7 @@ export default function Boutique() {
 
         const data = await response.json();
         if (!response.ok || !data.success) {
-          throw new Error(data.error || 'Failed to complete Square card authorization.');
+          throw new Error(data.error || 'Your card wasn’t charged. Please check the details and try again.');
         }
 
         // Show receipt in modal
@@ -1062,7 +1070,7 @@ export default function Boutique() {
       const data = await response.json();
 
       if (!response.ok || !data.success || !data.url) {
-        throw new Error(data.error || 'Failed to initialize Square secure checkout.');
+        throw new Error(data.error || 'Checkout couldn’t start. Please try again in a moment.');
       }
 
       if (data.sessionId && data.bagId) {
@@ -1074,7 +1082,7 @@ export default function Boutique() {
     } catch (err: any) {
       console.warn('Square Checkout Notice:', err.message || err);
       setCheckoutError(
-        err.message || 'Unable to connect to Square payment gateway. Please verify your card details.'
+        err.message || 'We couldn’t reach Square. Please try again in a moment.'
       );
       setIsProcessingCheckout(false);
     }
@@ -1083,6 +1091,10 @@ export default function Boutique() {
   // Handle Atelier Reservation for Dallas Studio Pickup (Dallas, TX 75219)
   const handleReserveBag = async () => {
     if (!selectedBag) return;
+    if (!customerEmail.trim() && !customerPhone.trim()) {
+      setCheckoutError('Add your email or phone so we can arrange your pickup.');
+      return;
+    }
 
     setIsReserving(true);
     setCheckoutError(null);
@@ -1103,7 +1115,7 @@ export default function Boutique() {
 
       const data = await response.json();
       if (!response.ok || !data.success) {
-        throw new Error(data.error || 'Unable to reserve this piece. Please verify availability.');
+        throw new Error(data.error || 'We couldn’t place the hold. Please try again.');
       }
 
       setOrderCompletedReceipt({
@@ -1115,7 +1127,7 @@ export default function Boutique() {
       setIsReserving(false);
     } catch (err: any) {
       console.error('Studio Reservation Error:', err);
-      setCheckoutError(err.message || 'Failed to reserve this bag for Dallas studio pickup.');
+      setCheckoutError(err.message || 'We couldn’t place the hold. Please try again.');
       setIsReserving(false);
     }
   };
@@ -1270,18 +1282,18 @@ export default function Boutique() {
       <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-8 md:px-12 py-8 sm:py-12">
         {/* Order Confirmed Banner */}
         {orderConfirmed && (
-          <div className="mb-10 p-6 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs animate-in fade-in slide-in-from-top-4 duration-500">
+          <div role="status" className="mx-drawer__panel mb-10 p-6 sm:p-8 bg-[#1C1814] text-[#F5F0E8] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-start gap-4">
-              <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-6 h-6 text-[#C9B38C] shrink-0 mt-1" />
               <div>
-                <h2 className="font-serif text-lg font-normal tracking-wide text-emerald-900">
-                  Payment Confirmed &mdash; Thank You For Supporting Slow Fashion
+                <h2 className="mx-display !text-[#F5F0E8] text-[26px] sm:text-[30px]">
+                  Thank you, your payment went through
                 </h2>
-                <p className="text-xs text-emerald-800 mt-1 leading-relaxed">
-                  Your Square order has been finalized. We are carefully packing your handcrafted 1-of-1 heirloom for immediate dispatch from our Dallas studio.
-                  {orderId && (
-                    <span className="block mt-1 font-mono text-xs text-emerald-700 font-semibold">
-                      Square Reference: {orderId}
+                <p className="text-[14px] text-[#F5F0E8]/75 mt-2 leading-relaxed max-w-xl">
+                  Your order is confirmed and the piece is yours. Shipped orders go out free within 3–5 business days; pickup orders are ready at our Dallas studio in 1–2 business days.
+                  {orderId && orderId !== '{CHECKOUT_ORDER_ID}' && (
+                    <span className="block mt-1 text-[13px] text-[#F5F0E8]/60">
+                      Order reference: {orderId}
                     </span>
                   )}
                 </p>
@@ -1289,9 +1301,9 @@ export default function Boutique() {
             </div>
             <Link
               to="/boutique"
-              className="text-xs uppercase tracking-widest text-emerald-800 font-bold underline hover:text-emerald-950 shrink-0 self-end sm:self-center"
+              className="mx-link text-[14px] text-[#F5F0E8] shrink-0 self-end sm:self-center min-h-[44px] inline-flex items-center"
             >
-              Dismiss
+              Close
             </Link>
           </div>
         )}
@@ -1301,7 +1313,7 @@ export default function Boutique() {
              PUBLIC PRODUCT PAGE VIEW (/boutique/<slug>)
              ========================================================== */
           isLoading ? (
-            <div className="mb-14" aria-hidden="true" data-testid="product-detail-skeleton">
+            <div className="mb-14" aria-hidden="true" data-testid="product-detail-skeleton" data-page-loading>
               <div className="mb-6 h-10" />
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 bg-white border border-[#1C1814]/10 rounded-2xl p-6 sm:p-10 shadow-xs">
                 <div className="lg:col-span-6">
@@ -1797,7 +1809,7 @@ export default function Boutique() {
 
             {/* Loading State */}
             {isLoading && (
-              <div className="py-24 text-center">
+              <div className="py-24 text-center" data-page-loading>
                 <div className="inline-block w-8 h-8 border-2 border-[#1C1814]/20 border-t-[#7A5D33] rounded-full animate-spin mb-4" />
                 <p className="text-xs uppercase tracking-[0.25em] text-[#1C1814]/60">
                   Loading bags...
@@ -1810,7 +1822,7 @@ export default function Boutique() {
               <div className="py-16 text-center bg-white border border-[#1C1814]/15 rounded-2xl p-8 max-w-md mx-auto shadow-2xs space-y-3">
                 <p className="font-serif text-lg text-[#1C1814]">Couldn&apos;t load bags, tap to retry</p>
                 <button
-                  onClick={loadBoutiqueCatalog}
+                  onClick={() => loadBoutiqueCatalog(true)}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] text-xs font-semibold uppercase tracking-wider hover:bg-[#7A5D33] hover:border-[#7A5D33] transition-all cursor-pointer"
                 >
                   Retry Catalog
@@ -1990,11 +2002,8 @@ export default function Boutique() {
             {/* Modal Header - Pinned */}
             <div className="p-4 sm:p-5 border-b border-[#1C1814]/10 bg-white flex items-center justify-between shrink-0">
               <div>
-                <span className="text-xs uppercase tracking-[0.2em] text-[#7A5D33] font-semibold block">
-                  Square Secure Checkout
-                </span>
-                <h3 className="font-serif text-lg sm:text-xl font-normal text-[#1C1814]">
-                  Buy {selectedBag.name}
+                <h3 className="mx-display text-[24px] sm:text-[28px] text-[#1C1814]">
+                  {orderCompletedReceipt ? (orderCompletedReceipt.isReservation ? 'On hold for you' : 'Order confirmed') : 'Checkout'}
                 </h3>
               </div>
               <button
@@ -2015,56 +2024,53 @@ export default function Boutique() {
                 </div>
                 {orderCompletedReceipt.isReservation ? (
                   <div>
-                    <span className="text-xs uppercase tracking-[0.25em] text-[#7A5D33] font-bold block">
-                      Dallas Studio Reservation Confirmed
-                    </span>
-                    <h3 className="font-serif text-2xl font-light text-[#1C1814] mt-1">
-                      Reserved for Studio Pickup
+                    <h3 className="mx-display text-[28px] text-[#1C1814]">
+                      We’re holding it for you
                     </h3>
-                    <p className="text-xs sm:text-sm text-[#1C1814]/85 mt-2 max-w-sm mx-auto leading-relaxed">
-                      We have secured <span className="font-semibold text-[#1C1814]">{orderCompletedReceipt.bagName || selectedBag?.name}</span> for you under reservation <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span>.
+                    <p className="text-[14px] text-[#4A4037] mt-2 max-w-sm mx-auto leading-relaxed">
+                      <span className="text-[#1C1814]">{orderCompletedReceipt.bagName || selectedBag?.name}</span> is set aside under hold number <span className="font-medium text-[#1C1814]">{orderCompletedReceipt.orderId}</span>. Nothing has been charged.
                     </p>
                     <div className="mt-4 p-4 bg-stone-50 border border-stone-200 rounded-xl text-left max-w-sm mx-auto space-y-2 text-xs">
                       <div className="flex items-center justify-between text-[#1C1814]/80 border-b border-stone-200/80 pb-2">
-                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1814]/80">Studio Location</span>
-                        <span className="font-semibold text-[#1C1814]">Dallas, TX 75219</span>
+                        <span className="text-[13px] text-[#6B5D4F]">Pickup</span>
+                        <span className="text-[#1C1814]">Our Dallas studio, 75219</span>
                       </div>
                       <div className="flex items-center justify-between text-[#1C1814]/80 border-b border-stone-200/80 pb-2">
-                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1814]/80">Pickup Window</span>
-                        <span className="font-semibold text-[#1C1814]">Ready in 1–2 Business Days</span>
+                        <span className="text-[13px] text-[#6B5D4F]">Ready</span>
+                        <span className="text-[#1C1814]">In 1–2 business days</span>
                       </div>
                       <div className="flex items-center justify-between text-[#1C1814]/80 pt-0.5">
-                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1814]/80">Hold Policy</span>
-                        <span className="font-bold text-[#7A5D33]">
-                          Held for {orderCompletedReceipt.holdDurationDays || holdDurationDays} days
+                        <span className="text-[13px] text-[#6B5D4F]">Held for</span>
+                        <span className="text-[#1C1814]">
+                          {orderCompletedReceipt.holdDurationDays || holdDurationDays} days
                           {orderCompletedReceipt.expiresAt && ` (until ${new Date(orderCompletedReceipt.expiresAt).toLocaleDateString()})`}
                         </span>
                       </div>
                     </div>
                     <p className="text-xs text-[#1C1814]/75 mt-3 max-w-xs mx-auto font-medium">
-                      Pay in-studio via Square contactless terminal upon inspection &amp; collection.
+                      You pay when you collect it, by card or phone tap. We’ll contact you to arrange a time.
                     </p>
                   </div>
                 ) : (
                   <div>
-                    <span className="text-xs uppercase tracking-[0.25em] text-[#7A5D33] font-bold block">
-                      Square Payment Authorized
-                    </span>
-                    <h3 className="font-serif text-2xl font-light text-[#1C1814] mt-1">
+                    <h3 className="mx-display text-[28px] text-[#1C1814]">
                       Thank you, it’s yours
                     </h3>
-                    <p className="text-xs sm:text-sm text-[#1C1814]/85 mt-2 max-w-sm mx-auto leading-relaxed">
-                      Thank you for supporting slow fashion. Your order <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span> has been confirmed.
+                    <p className="text-[14px] text-[#4A4037] mt-2 max-w-sm mx-auto leading-relaxed">
+                      Payment received. Your order number is <span className="font-medium text-[#1C1814]">{orderCompletedReceipt.orderId}</span>.{' '}
+                      {deliveryMethod === 'shipping'
+                        ? 'We’ll ship it free within 3–5 business days.'
+                        : 'It will be ready to collect from our Dallas studio in 1–2 business days. We’ll contact you to arrange a time.'}
                     </p>
                   </div>
                 )}
 
-                {orderCompletedReceipt.orderId && (
+                {orderCompletedReceipt.orderId && !orderCompletedReceipt.isReservation && (
                   <Link
                     to={`/orders/${encodeURIComponent(orderCompletedReceipt.orderId)}`}
                     className="inline-flex items-center gap-1.5 text-xs text-[#7A5D33] hover:underline font-bold"
                   >
-                    View Order Status &amp; Tracking <ExternalLink size={13} />
+                    Check your order status
                   </Link>
                 )}
 
@@ -2075,7 +2081,7 @@ export default function Boutique() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 text-xs text-[#7A5D33] hover:underline font-bold"
                   >
-                    View Official Square Receipt <ExternalLink size={13} />
+                    View your Square receipt <ExternalLink size={13} />
                   </a>
                 )}
 
@@ -2085,13 +2091,13 @@ export default function Boutique() {
                     setSelectedBag(null);
                     setOrderCompletedReceipt(null);
                   }}
-                  className="mt-4 px-8 py-3.5 bg-[#1C1814] text-[#F5F0E8] text-xs font-semibold uppercase tracking-[0.25em] rounded-xl hover:bg-[#7A5D33] transition-colors cursor-pointer min-h-[44px]"
+                  className="mt-4 mx-btn mx-btn--ink cursor-pointer"
                 >
-                  Return to Boutique
+                  Keep browsing
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleExecuteSquareCheckout} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <form noValidate onSubmit={handleExecuteSquareCheckout} className="flex flex-col flex-1 min-h-0 overflow-hidden">
                 {/* Scrollable Form Body */}
                 <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0">
                   {/* Selected Bag Preview */}
@@ -2120,11 +2126,11 @@ export default function Boutique() {
                           {selectedBag.name}
                         </h4>
                         <p className="text-xs text-[#1C1814]/80 line-clamp-1 mt-0.5 font-medium">
-                          1-of-1 Ready-Made Heirloom
+                          One of one, made by hand
                         </p>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-[#1C1814]/80 font-mono font-medium">Unit Total</span>
+                        <span className="text-xs text-[#1C1814]/80">Price</span>
                         <span className="text-base font-mono font-bold text-[#1C1814]">
                           ${getBagPrice(selectedBag).toFixed(2)}
                         </span>
@@ -2134,10 +2140,9 @@ export default function Boutique() {
 
                   {/* Delivery Selection */}
                   <div className="space-y-2">
-                    <label className="block text-xs font-semibold tracking-wider uppercase text-[#1C1814]/70">
-                      Fulfillment Method
-                    </label>
-                    <p className="text-xs text-[#1C1814]/75">Free shipping or Dallas studio pickup</p>
+                    <p className="block text-[13px] font-medium text-[#1C1814]">
+                      How would you like to receive it?
+                    </p>
                     <div className="grid grid-cols-2 gap-3">
                       <button
                         type="button"
@@ -2165,9 +2170,10 @@ export default function Boutique() {
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-medium">Dallas Studio Pickup</span>
+                          <span className="text-xs font-medium">Pick up in Dallas</span>
+                          <span className="text-xs font-mono font-bold">$0.00</span>
                         </div>
-                        <p className="text-xs text-[#1C1814]/80">Dallas Studio (75219)</p>
+                        <p className="text-xs text-[#1C1814]/80">Ready in 1–2 business days</p>
                       </button>
                     </div>
                   </div>
@@ -2175,22 +2181,22 @@ export default function Boutique() {
                   {/* Customer Info (Pre-populates Square checkout) */}
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85 mb-1">
-                        Your Name (Optional)
+                      <label className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                        {deliveryMethod === 'shipping' ? 'Full name' : 'Name'}
                       </label>
                       <input
                         type="text"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="e.g., Jordan Miller"
+                        placeholder="Jordan Miller"
                         className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85 mb-1">
-                          Email for Receipt
+                        <label className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                          Email
                         </label>
                         <input
                           id="customer-email-input"
@@ -2204,8 +2210,8 @@ export default function Boutique() {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85 mb-1">
-                          Mobile Number
+                        <label className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                          Phone (optional)
                         </label>
                         <input
                           type="tel"
@@ -2219,8 +2225,8 @@ export default function Boutique() {
 
                     {deliveryMethod === 'shipping' && (
                       <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85 mb-1">
-                          Destination Shipping Address
+                        <label className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                          Shipping address
                         </label>
                         <input
                           id="shipping-address-input"
@@ -2257,16 +2263,16 @@ export default function Boutique() {
                         </div>
                       )}
                       <div id="google-pay-button" className="w-full mb-3"></div>
-                      <div className="text-xs text-center text-[#1C1814]/75 my-4 uppercase tracking-widest font-semibold">
-                        — Or Pay With Card —
+                      <div className="text-[13px] text-center text-[#6B5D4F] my-4">
+                        Or pay by card
                       </div>
                     </div>
                   )}
 
                   {/* Square Web Payments Card Authorization */}
                   <div className="space-y-2.5 pt-1">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85">
-                      Encrypted Card Authorization (Square Web SDK)
+                    <label className="block text-[13px] font-medium text-[#1C1814]">
+                      Card details
                     </label>
                     <div className={`p-3.5 bg-white border rounded-xl transition-colors ${
                       checkoutError ? 'border-red-300 ring-1 ring-red-200' : 'border-stone-200'
@@ -2274,24 +2280,18 @@ export default function Boutique() {
                       {isSquareInitializing && (
                         <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#1C1814]/60">
                           <div className="w-3.5 h-3.5 border-2 border-[#1C1814]/20 border-t-[#7A5D33] rounded-full animate-spin" />
-                          <span>Initializing Square secure card field...</span>
+                          <span>Loading the secure card form…</span>
                         </div>
                       )}
-                      <div id="card-container" className="min-h-[85px]" />
+                      {!isSquareInitializing && !cardInstance && (
+                        <p className="py-2 text-[13px] leading-relaxed text-[#4A4037]">
+                          You’ll enter your card on Square’s secure payment page next.
+                        </p>
+                      )}
+                      <div id="card-container" className={cardInstance || isSquareInitializing ? 'min-h-[85px]' : ''} />
                     </div>
 
-                    {/* Inline Error Notice in Scroll Area */}
-                    {checkoutError && (
-                      <div className="p-3 bg-red-50/90 border border-red-200 rounded-xl text-xs text-red-900 leading-relaxed flex items-start gap-2 animate-in fade-in duration-200">
-                        <Info size={14} className="text-red-600 shrink-0 mt-0.5" />
-                        <div>
-                          <span className="font-semibold block text-xs uppercase tracking-wider text-red-800 font-semibold mb-0.5">
-                            Card Verification Notice
-                          </span>
-                          <span>{checkoutError}</span>
-                        </div>
-                      </div>
-                    )}
+
                   </div>
 
                   {/* Order Total Breakdown */}
@@ -2305,7 +2305,7 @@ export default function Boutique() {
                       <span className="font-mono">$0.00</span>
                     </div>
                     <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1814]">
-                      <span>Estimated Total</span>
+                      <span>Total</span>
                       <span className="font-mono text-[#7A5D33] text-base">
                         ${getBagPrice(selectedBag).toFixed(2)}
                       </span>
@@ -2314,7 +2314,7 @@ export default function Boutique() {
                 </div>
 
                 {/* Pinned Sticky Footer - ALWAYS 100% VISIBLE ON SCREEN */}
-                <div className="p-3.5 sm:p-4 border-t border-[#1C1814]/10 bg-white/98 backdrop-blur-md shrink-0 space-y-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+                <div className="p-3.5 sm:p-4 border-t border-[#1C1814]/10 bg-white shrink-0 space-y-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
                   {/* Real-time Inline Error in Footer */}
                   {checkoutError && (
                     <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 leading-snug flex items-center gap-2 animate-in fade-in duration-200">
@@ -2326,10 +2326,10 @@ export default function Boutique() {
                   {/* Due Summary Line */}
                   <div className="flex items-center justify-between text-xs px-1">
                     <div className="flex items-center gap-1.5 text-[#1C1814]/85 font-medium">
-                      <span className="font-bold text-[#1C1814]">Total Due</span>
+                      <span className="font-bold text-[#1C1814]">Total</span>
                       <span className="text-xs text-[#1C1814]/50">•</span>
                       <span className="text-xs text-[#7A5D33] font-bold">
-                        {deliveryMethod === 'shipping' ? 'Free Shipping' : 'Dallas Studio Pickup'}
+                        {deliveryMethod === 'shipping' ? 'Free shipping' : 'Pickup in Dallas'}
                       </span>
                     </div>
                     <span className="font-mono font-bold text-base text-[#1C1814]">
@@ -2342,43 +2342,41 @@ export default function Boutique() {
                     type="submit"
                     id="authorize-card-payment-btn"
                     disabled={isProcessingCheckout || isSquareInitializing || isReserving}
-                    className="w-full bg-[#1C1814] text-[#F5F0E8] py-4 text-xs uppercase tracking-[0.25em] font-semibold hover:bg-[#7A5D33] active:scale-[0.99] transition-all duration-200 disabled:opacity-50 cursor-pointer rounded-xl flex items-center justify-center gap-2 shadow-sm"
+                    className="w-full mx-btn mx-btn--ink !min-h-[52px] disabled:opacity-50 cursor-pointer"
                   >
                     {isProcessingCheckout ? (
                       <>
                         <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
-                        <span>Processing Authorization...</span>
+                        <span>Processing payment…</span>
                       </>
                     ) : isSquareInitializing ? (
                       <>
                         <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
-                        <span>Mounting Secure Checkout...</span>
+                        <span>Loading secure checkout…</span>
                       </>
                     ) : (
                       <>
-                        <ShieldCheck size={15} className="shrink-0 text-emerald-400" />
-                        <span>
-                          Authorize Payment ($
-                          {getBagPrice(selectedBag).toFixed(2)}
-                          )
-                        </span>
+                        <ShieldCheck size={15} className="shrink-0 text-[#C9B38C]" />
+                        <span>{cardInstance ? `Pay $${getBagPrice(selectedBag).toFixed(2)}` : `Continue to payment, $${getBagPrice(selectedBag).toFixed(2)}`}</span>
                       </>
                     )}
                   </button>
 
                   {/* Secondary Action: Reserve for Studio Pickup & Security Disclaimer */}
-                  <div className="flex items-center justify-between pt-1 px-1 text-xs">
+                  <div className={`flex items-center pt-1 px-1 text-xs ${deliveryMethod === 'pickup' ? 'justify-between' : 'justify-center'}`}>
+                    {deliveryMethod === 'pickup' && (
                     <button
                       type="button"
                       onClick={handleReserveBag}
                       disabled={isProcessingCheckout || isSquareInitializing || isReserving}
-                      className="uppercase tracking-widest text-[#1C1814]/80 hover:text-[#7A5D33] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-40 font-semibold"
+                      className="text-[13px] text-[#1C1814]/80 hover:text-[#7A5D33] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-40 min-h-[44px]"
                     >
-                      {isReserving ? 'Reserving Heirloom...' : 'Reserve for Studio Pickup'}
+                      {isReserving ? 'Holding it…' : 'Hold it and pay at pickup'}
                     </button>
-                    <div className="flex items-center gap-1.5 text-[#1C1814]/70 uppercase tracking-widest text-xs font-semibold">
+                    )}
+                    <div className="flex items-center gap-1.5 text-[#1C1814]/70 text-[12px]">
                       <ShieldCheck size={13} className="text-[#7A5D33]" />
-                      <span>Square 256-Bit SSL</span>
+                      <span>Secure payment by Square</span>
                     </div>
                   </div>
                 </div>

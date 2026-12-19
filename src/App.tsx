@@ -4,17 +4,18 @@ import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from
 import Home from './pages/Home';
 import NotFound from './pages/NotFound';
 
-const CommissionBuilder = lazy(() => import('./pages/CommissionBuilder'));
+const CommissionBuilder = lazy(loadCommission);
 const StudioWorkspace = lazy(() => import('./pages/StudioWorkspace'));
-const Boutique = lazy(() => import('./pages/Boutique'));
-const Archive = lazy(() => import('./pages/Archive'));
-const Policies = lazy(() => import('./pages/Policies'));
-const About = lazy(() => import('./pages/About'));
-const Contact = lazy(() => import('./pages/Contact'));
-const CustomerOrderPage = lazy(() => import('./pages/CustomerOrderPage'));
+const Boutique = lazy(loadBoutique);
+const Archive = lazy(loadArchive);
+const Policies = lazy(loadPolicies);
+const About = lazy(loadAbout);
+const Contact = lazy(loadContact);
+const CustomerOrderPage = lazy(loadCustomerOrder);
 
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
 import { useMaisonReveal } from './lib/useMaisonReveal';
+import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder } from './lib/routeChunks';
 
 function GlobalNavigationHandler() {
   const navigate = useNavigate();
@@ -73,6 +74,21 @@ function GlobalNavigationHandler() {
 const isAdminPath = (path: string) => /^\/admin(\/|$)/.test(path);
 
 /**
+ * Resolves once the new page has rendered without a loading placeholder (max ~400ms).
+ * Polls with timers: the browser pauses animation frames while a view transition is updating.
+ */
+function waitForPageReady(): Promise<void> {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const check = () => {
+      if (!document.querySelector('[data-page-loading]') || performance.now() - start > 400) resolve();
+      else setTimeout(check, 16);
+    };
+    setTimeout(check, 0);
+  });
+}
+
+/**
  * Maison theme flag + seamless page changes for the public site.
  * - Sets <html data-site="maison|studio"> so the admin keeps its own look.
  * - Plays the ink-curtain page change on same-site link clicks (View Transitions API).
@@ -88,6 +104,7 @@ function MaisonSiteChrome() {
   }, [location.pathname]);
 
   useEffect(() => {
+    let pending = false;
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const startVT = (document as any).startViewTransition;
@@ -104,24 +121,49 @@ function MaisonSiteChrome() {
       if (url.hash && url.pathname === window.location.pathname) return; // in-page anchor
       if (url.pathname === window.location.pathname && url.search === window.location.search) return;
       e.preventDefault();
-      // Shared-element photo: a product card's photo grows into the product page's main photo.
-      const card = anchor.closest('.mx-card');
-      const bagPhoto = (anchor.matches('[data-vt-bag]') ? anchor : card?.querySelector('[data-vt-bag]')) as HTMLElement | null;
-      const root = document.documentElement;
-      if (bagPhoto && /^\/boutique\/[^/]+/.test(url.pathname)) {
-        bagPhoto.style.setProperty('view-transition-name', 'mx-bag');
-        root.setAttribute('data-vt-bag', '');
-      }
-      const vt = startVT.call(document, () => {
-        if (bagPhoto) bagPhoto.style.removeProperty('view-transition-name');
-        flushSync(() => navigate(url.pathname + url.search + url.hash));
-        window.scrollTo(0, 0);
+      if (pending) return;
+      pending = true;
+      const to = url.pathname + url.search + url.hash;
+      // Load the next page's code and bag list first (max ~1.2s) so the transition shows the real page.
+      const ready = Promise.race([preloadRoute(url.pathname), new Promise((r) => setTimeout(r, 1200))]);
+      ready.then(() => {
+        // Shared-element photo: a product card's photo grows into the product page's main photo.
+        const card = anchor.closest('.mx-card');
+        const bagPhoto = (anchor.matches('[data-vt-bag]') ? anchor : card?.querySelector('[data-vt-bag]')) as HTMLElement | null;
+        const root = document.documentElement;
+        const shared = Boolean(bagPhoto && document.contains(bagPhoto) && /^\/boutique\/[^/]+/.test(url.pathname));
+        if (shared) {
+          bagPhoto!.style.setProperty('view-transition-name', 'mx-bag');
+          root.setAttribute('data-vt-bag', '');
+        }
+        const vt = startVT.call(document, () => {
+          if (shared) bagPhoto!.style.removeProperty('view-transition-name');
+          flushSync(() => navigate(to));
+          window.scrollTo(0, 0);
+          return waitForPageReady();
+        });
+        const done = () => { root.removeAttribute('data-vt-bag'); pending = false; };
+        if (vt?.finished) vt.finished.then(done, done); else done();
       });
-      const clear = () => root.removeAttribute('data-vt-bag');
-      if (vt?.finished) vt.finished.then(clear, clear); else clear();
     };
+    // Warm the next page as soon as a pointer rests on a link (or a finger touches it).
+    const warmed = new Set<string>();
+    const onIntent = (e: Event) => {
+      const anchor = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin || isAdminPath(url.pathname) || warmed.has(url.pathname)) return;
+      warmed.add(url.pathname);
+      preloadRoute(url.pathname);
+    };
+    document.addEventListener('pointerover', onIntent, { passive: true });
+    document.addEventListener('touchstart', onIntent, { passive: true });
     document.addEventListener('click', onClick, true);
-    return () => document.removeEventListener('click', onClick, true);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('pointerover', onIntent);
+      document.removeEventListener('touchstart', onIntent);
+    };
   }, [navigate]);
 
   return null;
@@ -130,7 +172,7 @@ function MaisonSiteChrome() {
 function StudioRouteFallback() {
   return (
     <div className="min-h-[50vh] flex items-center justify-center px-6 text-current">
-      <p className="mx-label opacity-60">Opening this page…</p>
+      <p className="mx-label opacity-60" data-page-loading>Opening this page…</p>
     </div>
   );
 }
