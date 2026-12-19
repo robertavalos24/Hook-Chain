@@ -1870,12 +1870,12 @@ export default function Boutique() {
                           onChange={(e) => setIsGift(e.target.checked)}
                           className="w-4 h-4 accent-[#7A5D33] cursor-pointer"
                         />
-                        <span>Make it a gift <span className="text-[#6B5D4F]">(+${GIFT_FEE})</span></span>
+                        <span>Wrap it as a gift <span className="text-[#6B5D4F]">(+${GIFT_FEE})</span></span>
                       </label>
                       {isGift && (
                         <div className="mt-1 space-y-1">
                           <label htmlFor="gift-note-input" className="block text-[13px] text-[#4A4037]">
-                            We’ll add a gift bag and write your note on a card, and leave the price out of the box. Note (optional):
+                            We’ll wrap it in a gift bag with your note handwritten inside, and leave the price out of the box. Leave a note (optional):
                           </label>
                           <textarea
                             id="gift-note-input"

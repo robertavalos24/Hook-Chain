@@ -31,7 +31,7 @@ const ready = orderConfirmationEmail(
   { isCustom: false }
 );
 assert.ok(ready.subject.includes("#AB12C"), "subject has the order number");
-assert.ok(ready.html.includes("Gift card &amp; bag") && ready.html.includes("$10.00"), "gift line shown");
+assert.ok(ready.html.includes("Gift wrap &amp; note") && ready.html.includes("$10.00"), "gift line shown");
 assert.ok(!ready.html.includes("<script>"), "notes are escaped");
 assert.ok(ready.html.includes("https://hookandchain.co/orders/boutique_1_ab12c"), "order status link");
 assert.ok(ready.html.includes("/brand/wordmark.png"), "logo in the email");

@@ -120,10 +120,11 @@ export const StudioFooter: React.FC = () => {
           <div>
             <Link to="/" data-studio-logo="true" className="inline-flex flex-col min-h-[44px]" aria-label="Hook & Chain home">
               <picture>
-                <source type="image/webp" srcSet="/brand/wordmark.webp" />
-                <img src="/brand/wordmark.png" alt="Hook & Chain" width={1200} height={326} loading="lazy" decoding="async" className="h-14 w-auto" />
+                <source type="image/webp" srcSet="/brand/monogram.webp" />
+                <img src="/brand/monogram.png" alt="" width={900} height={466} loading="lazy" decoding="async" className="h-14 w-auto" />
               </picture>
-              <span className="mx-label !text-[10px] !tracking-[0.42em] mt-3 text-[#C9B38C]">Atelier · Dallas</span>
+              <span className="mt-5 font-['Cormorant_Garamond',serif] text-[28px] leading-none tracking-[0.22em] whitespace-nowrap">HOOK &amp; CHAIN</span>
+              <span className="mx-label !text-[10px] !tracking-[0.42em] mt-2 text-[#C9B38C]">Atelier · Dallas</span>
             </Link>
             <p className="mt-6 max-w-sm text-[14px] leading-relaxed text-[#F5F0E8]/65">
               An independent crochet atelier. Every bag is made by hand, one at a time, in Dallas, Texas.

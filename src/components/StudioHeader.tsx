@@ -108,9 +108,9 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
     setMobileMenuOpen(false);
   }, [location.pathname, location.hash]);
 
+  // Every page: the elegant wordmark at the top, the Hook&Chain logo once you scroll.
   useEffect(() => {
-    if (!overlay) return;
-    const onScroll = () => setScrolled(window.scrollY > window.innerHeight * 0.12);
+    const onScroll = () => setScrolled(window.scrollY > (overlay ? window.innerHeight * 0.12 : 48));
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -170,19 +170,26 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
           onPointerUp={(e) => {
             handleStudioLogoPointerUp(navigate, e.nativeEvent);
           }}
-          className="flex flex-col items-center cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px] justify-center text-center"
+          aria-label="Hook & Chain home"
+          data-logo-shown={scrolled ? 'true' : undefined}
+          className="mx-brand cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px] text-center"
         >
-          <picture>
+          <span className="mx-brand__text flex flex-col items-center" aria-hidden={scrolled || undefined}>
+            <span className="font-['Cormorant_Garamond',serif] text-[22px] sm:text-[28px] leading-none tracking-[0.22em] whitespace-nowrap pl-[0.22em]">
+              HOOK &amp; CHAIN
+            </span>
+            <span className="mx-label !text-[9px] sm:!text-[10px] !tracking-[0.42em] mt-1.5 opacity-70 pl-[0.42em]">Dallas, Texas</span>
+          </span>
+          <picture className="mx-brand__logo" aria-hidden={!scrolled || undefined}>
             <source type="image/webp" srcSet="/brand/wordmark.webp" />
             <img
               src="/brand/wordmark.png"
-              alt="Hook & Chain"
+              alt=""
               width={1200}
               height={326}
               decoding="async"
-              fetchPriority="high"
               draggable={false}
-              className="h-[34px] sm:h-[44px] lg:h-[50px] w-auto select-none"
+              className="h-[36px] sm:h-[46px] w-auto select-none"
             />
           </picture>
         </Link>

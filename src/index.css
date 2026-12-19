@@ -335,3 +335,14 @@ html[data-site="studio"] .font-serif.text-base { font-size: 1.22rem; line-height
 html[data-site="studio"] h2.text-lg,
 html[data-site="studio"] h3.text-lg,
 html[data-site="studio"] .font-serif.text-lg { font-size: 1.4rem; line-height: 1.2; }
+
+/* Header brand: the elegant wordmark at rest; once you scroll, it rises away and
+   the Hook&Chain logo rises in behind it (same mask and easing as the cover headline). */
+.mx-brand { display: grid; place-items: center; overflow: hidden; padding: 4px 6px; }
+.mx-brand > * { grid-area: 1 / 1; transition: transform .75s var(--mx-ease), opacity .55s var(--mx-ease); will-change: transform, opacity; }
+.mx-brand__logo { transform: translateY(108%); opacity: 0; }
+.mx-brand[data-logo-shown] .mx-brand__text { transform: translateY(-108%); opacity: 0; }
+.mx-brand[data-logo-shown] .mx-brand__logo { transform: none; opacity: 1; transition-delay: .08s; }
+@media (prefers-reduced-motion: reduce) {
+  .mx-brand > *, .mx-brand__logo, .mx-brand[data-logo-shown] .mx-brand__text { transform: none; transition: opacity .2s linear; }
+}

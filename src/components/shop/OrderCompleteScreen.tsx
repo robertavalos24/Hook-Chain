@@ -54,7 +54,7 @@ export default function OrderCompleteScreen({ receipt, fallbackBagName, delivery
             </div>
           </div>
           <p className="text-xs text-[#1C1814]/75 mt-3 max-w-xs mx-auto font-medium">
-            You pay when you collect it, by card or phone tap{giftFee > 0 ? `, plus $${giftFee} for the gift card and bag` : ''}.
+            You pay when you collect it, by card or phone tap{giftFee > 0 ? `, plus $${giftFee} for the gift wrap and note` : ''}.
           </p>
           <PickupContactNote className="text-xs text-[#1C1814]/75 mt-2 max-w-xs mx-auto" />
         </div>

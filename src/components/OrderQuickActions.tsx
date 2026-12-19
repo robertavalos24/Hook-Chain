@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowRight, Copy, Mail, MessageSquare, Printer, Check } from 'lucide-react';
+import { ArrowRight, Copy, Mail, MessageSquare, Printer, Check, Star } from 'lucide-react';
+import { getAdminAuthHeaders } from './OrderPaymentActions';
 
 /**
  * One-tap next step for an order, plus quick ways to reach the customer.
@@ -40,9 +41,14 @@ interface Props {
   className?: string;
 }
 
+const isDelivered = (order: any) => /shipped|picked up|complete|delivered/.test(String(order?.status || '').toLowerCase());
+
 export default function OrderQuickActions({ order, onSetStatus, onPrintLabel, className = '' }: Props) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [reviewSentAt, setReviewSentAt] = useState<string>(String(order?.reviewRequestDispatchedAt || ''));
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState('');
   const step = nextStepFor(order);
   const id = String(order?.id || order?.orderId || '');
   const email = String(order?.customerEmail || (String(order?.customerContact || '').includes('@') ? order.customerContact : '') || '').trim();
@@ -66,6 +72,23 @@ export default function OrderQuickActions({ order, onSetStatus, onPrintLabel, cl
     }
   };
 
+  const askForReview = async () => {
+    if (reviewSentAt && !window.confirm(`You already asked ${order?.customerName || 'this customer'} for a review. Send it again?`)) return;
+    setReviewBusy(true);
+    setReviewError('');
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(id)}/review-request`, { method: 'POST', headers: getAdminAuthHeaders() });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || 'The review request didn’t send.');
+      setReviewSentAt(String(data.sentAt || new Date().toISOString()));
+      window.dispatchEvent(new CustomEvent('hc-admin-data-refresh'));
+    } catch (err: any) {
+      setReviewError(err.message || 'The review request didn’t send.');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
   const copyAddress = async () => {
     try {
       await navigator.clipboard.writeText(`${order?.customerName ? `${order.customerName}\n` : ''}${address}`);
@@ -79,6 +102,7 @@ export default function OrderQuickActions({ order, onSetStatus, onPrintLabel, cl
   const chip =
     'min-h-[40px] min-w-[40px] px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 text-xs cursor-pointer';
 
+  const canAskReview = Boolean(email) && isDelivered(order);
   if (!step && !email && !sms && !address) return null;
 
   return (
@@ -116,12 +140,26 @@ export default function OrderQuickActions({ order, onSetStatus, onPrintLabel, cl
           <span className="hidden sm:inline">Text</span>
         </a>
       )}
+      {canAskReview && (
+        <button
+          type="button"
+          onClick={askForReview}
+          disabled={reviewBusy}
+          data-testid={`order-ask-review-${id}`}
+          className={`${chip} disabled:opacity-50`}
+          title={reviewSentAt ? `Review asked ${new Date(reviewSentAt).toLocaleDateString()}. Tap to send again.` : 'Email a review link to the customer'}
+        >
+          {reviewSentAt ? <Check size={14} className="text-emerald-700" /> : <Star size={14} />}
+          <span>{reviewBusy ? 'Sending…' : reviewSentAt ? `Review asked ${new Date(reviewSentAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : 'Ask for a review'}</span>
+        </button>
+      )}
       {address && (
         <button type="button" onClick={copyAddress} className={chip} title="Copy name and address" aria-label="Copy shipping address">
           {copied ? <Check size={14} className="text-emerald-700" /> : <Copy size={14} />}
           <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy address'}</span>
         </button>
       )}
+      {reviewError && <p role="alert" className="basis-full text-xs text-red-800">{reviewError}</p>}
     </div>
   );
 }

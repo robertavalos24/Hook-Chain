@@ -131,13 +131,13 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
     ['Order', `#${escapeEmailHtml(num)}`],
     ['Bag', escapeEmailHtml(bag) + (order.yarnColorName && !bag.toLowerCase().includes(String(order.yarnColorName).toLowerCase()) ? `, ${escapeEmailHtml(order.yarnColorName)}` : '')],
   ];
-  if (giftFee > 0) items.push(['Gift card & bag', money(giftFee)]);
+  if (giftFee > 0) items.push(['Gift wrap & note', money(giftFee)]);
   items.push([owed > 0.009 ? 'Paid today' : 'Paid', money(paid)]);
   if (owed > 0.009) items.push(['Left to pay when it’s finished', `<strong>${money(owed)}</strong>`]);
   items.push(['Delivery', pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? `<br><span style="color:${C.muted};font-size:13px">${escapeEmailHtml(order.shippingAddress)}</span>` : ''}`]);
 
   const gift = order.isGift
-    ? p(`This is a gift. ${order.giftNote ? `We’ll write <em>“${escapeEmailHtml(order.giftNote)}”</em> on a card, add a gift bag` : 'We’ll add a gift bag'} and leave the price out of the box.`)
+    ? p(`This is a gift. We’ll wrap it in a gift bag${order.giftNote ? ` with your note handwritten inside: <em>“${escapeEmailHtml(order.giftNote)}”</em>,` : ''} and leave the price out of the box.`)
     : '';
   const policy = opts.isCustom
     ? `<p style="margin:18px 0 0;font-family:${SANS};font-size:12px;line-height:1.6;color:${C.muted}">Custom bags are made just for you, so custom orders and deposits can’t be refunded. <a href="${SITE}/policies#refund" style="color:${C.muted}">Studio policies</a></p>`
@@ -155,13 +155,13 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
     '',
     `Order: #${num}`,
     `Bag: ${bag}`,
-    ...(giftFee > 0 ? [`Gift card & bag: ${money(giftFee)}`] : []),
+    ...(giftFee > 0 ? [`Gift wrap & note: ${money(giftFee)}`] : []),
     `${owed > 0.009 ? 'Paid today' : 'Paid'}: ${money(paid)}`,
     ...(owed > 0.009 ? [`Left to pay when it's finished: ${money(owed)}`] : []),
     `Delivery: ${pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? ` to ${order.shippingAddress}` : ''}`}`,
     '',
     pickup ? pickupHowToText() : "You'll get an email with tracking when it's on its way.",
-    ...(order.isGift ? ['', `Gift: we'll add a gift bag${order.giftNote ? ` and write "${order.giftNote}" on a card` : ''}, and leave the price out.`] : []),
+    ...(order.isGift ? ['', `Gift: we'll wrap it in a gift bag${order.giftNote ? ` with your note "${order.giftNote}" handwritten inside` : ''}, and leave the price out.`] : []),
     '',
     `Check your order: ${orderLink(order)}`,
     ...(opts.isCustom ? ['', "Custom orders and deposits can't be refunded."] : []),
@@ -206,7 +206,7 @@ export function pickupReadyEmail(order: EmailOrder, photoUrl?: string): BuiltEma
   const giftFee = Number(order.giftFee || 0);
   const items: Array<[string, string]> = [['Order', `#${escapeEmailHtml(num)}`], ['Where', 'Our Dallas studio (75219)']];
   if (owed > 0.009) items.push(['To pay at pickup', `<strong>${money(owed)}</strong>`]);
-  else if (giftFee > 0 && Number(order.amountPaid || 0) === 0) items.push(['Gift card & bag, at pickup', money(giftFee)]);
+  else if (giftFee > 0 && Number(order.amountPaid || 0) === 0) items.push(['Gift wrap & note, at pickup', money(giftFee)]);
   const body =
     p(`Hi ${escapeEmailHtml(firstName(order))}, your ${escapeEmailHtml(bag)} is finished and ready for you.`) +
     rows(items) +

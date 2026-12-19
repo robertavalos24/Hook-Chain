@@ -524,7 +524,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
     variants = [
       {
         id: regVar?.id || 'var_chelsea_regular',
-        name: 'Regular',
+        name: 'Chelsea',
         retailPrice: Number(regVar?.retailPrice) || 80,
         imageUrl: regVar?.imageUrl || String(photo),
         yarnQuantity: regVar?.yarnQuantity,
@@ -533,23 +533,23 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
         isDefault: true
       },
       {
-        id: miniVar?.id || 'var_chelsea_mini',
-        name: 'Mini',
-        retailPrice: Number(miniVar?.retailPrice) || 60,
-        imageUrl: miniVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-        yarnQuantity: miniVar?.yarnQuantity,
-        description: miniVar?.description ? String(miniVar.description).trim() : undefined,
-        badge: miniVar?.badge ? String(miniVar.badge).trim() : undefined,
-        isDefault: false
-      },
-      {
         id: doubleVar?.id || 'var_chelsea_double',
-        name: 'Double',
+        name: 'Chelsea Double',
         retailPrice: Number(doubleVar?.retailPrice) || 180,
         imageUrl: doubleVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
         yarnQuantity: doubleVar?.yarnQuantity,
         description: doubleVar?.description ? String(doubleVar.description).trim() : undefined,
         badge: doubleVar?.badge ? String(doubleVar.badge).trim() : undefined,
+        isDefault: false
+      },
+      {
+        id: miniVar?.id || 'var_chelsea_mini',
+        name: 'Chelsea Mini',
+        retailPrice: Number(miniVar?.retailPrice) || 60,
+        imageUrl: miniVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
+        yarnQuantity: miniVar?.yarnQuantity,
+        description: miniVar?.description ? String(miniVar.description).trim() : undefined,
+        badge: miniVar?.badge ? String(miniVar.badge).trim() : undefined,
         isDefault: false
       }
     ];
@@ -618,6 +618,14 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
 function buildSilhouettesFromLiveRecipes(recipes: any[]): BaseSilhouette[] {
   const live = recipes.filter(isLiveBagRecipe);
   return live.map(convertRecipeToSilhouette);
+}
+
+/** "Chelsea Mini" stays as is; "Sam Clutch" + "Top Handles" becomes "Sam Clutch — Top Handles". */
+function bagDisplayName(modelName: string, variantName?: string): string {
+  const model = String(modelName || '').trim();
+  const variant = String(variantName || '').trim();
+  if (!variant) return model;
+  return variant.toLowerCase().includes(model.toLowerCase().replace(/^the\s+/i, '')) ? variant : `${model} — ${variant}`;
 }
 
 export default function CommissionBuilder({ initialModelName }: CommissionBuilderProps = {}) {
@@ -1648,7 +1656,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 className="w-full h-full object-cover"
               />
               <span className="absolute bottom-0 inset-x-0 bg-[#1C1814]/85 text-white text-[7px] font-mono text-center py-0.5 leading-none truncate px-0.5">
-                {selectedVariant ? selectedVariant.name.split(' ')[0] : 'Front'}
+                {selectedVariant ? selectedVariant.name : 'Front'}
               </span>
             </button>
 
@@ -1775,7 +1783,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   {/* Non-colliding Title and Price Badge */}
                   <div className="flex items-start justify-between gap-3 mb-2">
                     <h3 className="font-serif text-xl sm:text-2xl font-light text-[#1C1814] leading-tight">
-                      {variant.name}{typeof variant.retailPrice === 'number' && variant.retailPrice > 0 ? ` ($${variant.retailPrice})` : ''}
+                      {variant.name}
                     </h3>
                     {typeof variant.retailPrice === 'number' && variant.retailPrice > 0 ? (
                       <span className="font-mono text-sm font-semibold text-[#1C1814] bg-[#F5F0E8] px-2.5 py-1 rounded-lg border border-[#1C1814]/15 shrink-0 whitespace-nowrap">
@@ -2477,7 +2485,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <p className="text-xs font-serif font-medium text-[#1C1814] truncate">
-                  {selectedModel.name}{selectedVariant ? ` — ${selectedVariant.name}` : ''}
+                  {bagDisplayName(selectedModel.name, selectedVariant?.name)}
                 </p>
                 <span className="text-xs font-mono text-[#1C1814]/75 font-medium whitespace-nowrap">({selectedColor})</span>
               </div>
@@ -2592,7 +2600,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         className="w-full h-full object-cover"
                       />
                       <span className="absolute bottom-0 inset-x-0 bg-[#1C1814]/90 text-white text-[9px] font-mono text-center py-0.5 leading-none truncate px-0.5 font-medium">
-                        {selectedVariant ? selectedVariant.name.split(' ')[0] : 'Front'}
+                        {selectedVariant ? selectedVariant.name : 'Front'}
                       </span>
                     </button>
                     {selectedModel.galleryImages.map((imgUrl, idx) => (
@@ -2642,7 +2650,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               <div className="flex justify-between items-center font-medium text-[#1C1814]">
                 <span className="text-[#1C1814]/80">Silhouette:</span>
                 <span className="font-semibold text-right truncate pl-2">
-                  {selectedModel.name}{selectedVariant ? ` (${selectedVariant.name})` : ''}
+                  {bagDisplayName(selectedModel.name, selectedVariant?.name)}
                 </span>
               </div>
               <div className="flex justify-between items-center text-[#1C1814]">
@@ -2750,7 +2758,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     className="font-serif text-xl sm:text-2xl font-medium text-[#1C1814] truncate"
                     style={{ color: '#1C1814' }}
                   >
-                    {selectedModel.name}{selectedVariant ? ` — ${selectedVariant.name}` : ''}
+                    {bagDisplayName(selectedModel.name, selectedVariant?.name)}
                   </h2>
                   <span className="font-mono text-sm font-semibold text-[#1C1814] shrink-0 whitespace-nowrap" style={{ color: '#1C1814' }}>${totalInvestment.toFixed(2)}</span>
                 </div>
@@ -3540,7 +3548,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="font-medium text-[#1C1814]">
-                          {selectedModel.name}{selectedVariant ? ` — ${selectedVariant.name}` : ''}
+                          {bagDisplayName(selectedModel.name, selectedVariant?.name)}
                         </span>
                         <span className="font-mono font-semibold text-[#1C1814]">${effectiveBasePrice.toFixed(2)}</span>
                       </div>

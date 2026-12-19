@@ -654,12 +654,6 @@ app.set('trust proxy', 1);
 // Standard browser protections (HTTPS memory, no framing by other sites, no type sniffing)
 app.use(securityHeaders());
 
-// Page visits give the hourly review-email check a chance to run (it does nothing most of the time).
-app.use((req, _res, next) => {
-  if (req.method === "GET" && !req.path.startsWith("/api/") && !/\.[a-z0-9]{2,5}$/i.test(req.path)) maybeRunReviewSweep();
-  next();
-});
-
 // High performance Gzip & Deflate compression (excluding .well-known verification files)
 app.use(compression({
   filter: (req, res) => {
@@ -7276,19 +7270,19 @@ async function sendStudioMail(msg: { to: string; subject: string; html: string; 
 // Each follow-up email goes out once per order. A Firestore record
 // (customerEmails/<orderId>__<kind>) is created first; if it already exists, skip.
 const customerEmailMemory = new Set<string>();
-async function claimCustomerEmail(orderId: string, kind: "shipped" | "pickup" | "review"): Promise<boolean> {
+async function claimCustomerEmail(orderId: string, kind: "shipped" | "pickup"): Promise<boolean> {
   const key = `${orderId}__${kind}`;
   if (customerEmailMemory.has(key)) return false;
   customerEmailMemory.add(key);
   const db = getFirestoreInstance();
-  if (!db) return kind !== "review";
+  if (!db) return true;
   try {
     await db.collection("customerEmails").doc(key).create({ orderId, kind, createdAt: new Date().toISOString() });
     return true;
   } catch (err: any) {
     if (err?.code === 6 || /already exists/i.test(String(err?.message || ""))) return false;
-    // Can't confirm it wasn't sent before: only the review email (which runs on a sweep) holds back.
-    return kind !== "review";
+    // Couldn't check: send anyway (the status change itself only happens once).
+    return true;
   }
 }
 
@@ -7332,50 +7326,6 @@ async function sendOrderStatusEmailIfNeeded(order: any): Promise<void> {
   }
 }
 
-// Review requests: about a week after a bag ships or is picked up.
-// Runs at most once an hour while the site is getting visits, and only for
-// orders delivered 7 to 21 days ago, so older orders are never emailed.
-let lastReviewSweep = 0;
-async function runReviewRequestSweep(): Promise<void> {
-  if (/^(off|false|no)$/i.test(String(process.env.REVIEW_EMAILS || ""))) return;
-  const db = getFirestoreInstance();
-  if (!db) return;
-  try {
-    const snap = await db.collection("orders").get();
-    const now = Date.now();
-    let sent = 0;
-    for (const doc of snap.docs) {
-      if (sent >= 20) break;
-      const o: any = { id: doc.id, ...doc.data() };
-      if (o.reviewRequestDispatched === true) continue;
-      const status = String(o.status || "").toLowerCase();
-      if (/cancel|refund|donat|reserved/.test(status)) continue;
-      const delivered = new Date(o.pickedUpAt || o.shippedAt || 0).getTime();
-      if (!delivered) continue;
-      const days = (now - delivered) / 86400000;
-      if (days < 7 || days > 21) continue;
-      const to = orderCustomerEmail(o);
-      if (!to || !(await claimCustomerEmail(o.id, "review"))) continue;
-      const built = reviewRequestEmail(o, emailPhotoUrl(await resolveOrderBagPhotoUrl(o)));
-      if (await sendStudioMail({ to, ...built })) {
-        sent += 1;
-        await doc.ref.set({ reviewRequestDispatched: true, reviewRequestDispatchedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-        console.log(`[Review Email] sent for ${o.id}`);
-      } else {
-        await releaseCustomerEmail(o.id, "review");
-        break; // email login problem: try again next sweep
-      }
-    }
-  } catch (err: any) {
-    console.warn("[Review Email] sweep notice:", err?.message || err);
-  }
-}
-function maybeRunReviewSweep() {
-  if (Date.now() - lastReviewSweep < 60 * 60 * 1000) return;
-  lastReviewSweep = Date.now();
-  setTimeout(() => { void runReviewRequestSweep(); }, 0);
-}
-setTimeout(() => maybeRunReviewSweep(), 2 * 60 * 1000).unref?.();
 
 // ============================================================================
 // SINGLE AUTHORITATIVE ORDER CONFIRMATION EMAIL ENGINE
@@ -7935,6 +7885,43 @@ export async function sendOrderConfirmationEmailOnce(params: {
 }
 
 // Manual Admin Resend Confirmation Endpoint (Protected by requireAdminAuth + 24h Rate Limit + Audit Log)
+// "Ask for a review" button in the studio: emails the customer a review link for this order.
+app.post("/api/orders/:id/review-request", requireAdminAuth, async (req, res) => {
+  try {
+    const orderId = String(req.params.id || "").trim();
+    const order = orderId ? await findStudioOrderById(orderId) : null;
+    if (!order) return res.status(404).json({ success: false, error: "Order not found." });
+    const to = orderCustomerEmail(order);
+    if (!to) return res.status(400).json({ success: false, error: "This order has no email address to send to." });
+    const built = reviewRequestEmail(order, emailPhotoUrl(await resolveOrderBagPhotoUrl(order)));
+    const sent = await sendStudioMail({ to, ...built });
+    if (!sent) return res.status(502).json({ success: false, error: "The email didn't send. Check the studio email login and try again." });
+    const sentAt = new Date().toISOString();
+    let saved: any = { ...order, reviewRequestDispatched: true, reviewRequestDispatchedAt: sentAt };
+    try {
+      const { order: updated } = await runStudioOrderPaymentTransaction(String(order.id || orderId), (existing) => ({
+        updatedOrder: {
+          ...existing,
+          reviewRequestDispatched: true,
+          reviewRequestDispatchedAt: sentAt,
+          activityLog: [
+            ...(Array.isArray(existing.activityLog) ? existing.activityLog : []),
+            createActivityLogEntry({ action: "details_edited", actor: "Studio Admin", timestamp: sentAt, summary: `Asked ${to} for a review` })
+          ],
+          updatedAt: sentAt
+        }
+      }));
+      saved = updated;
+    } catch (saveErr: any) {
+      console.warn("[Review Request] sent, but saving the date failed:", saveErr?.message || saveErr);
+    }
+    return res.json({ success: true, sentAt, order: saved });
+  } catch (err: any) {
+    console.error("[Review Request] error:", err);
+    return res.status(500).json({ success: false, error: "Couldn't send the review request." });
+  }
+});
+
 app.post(["/api/orders/:id/resend-confirmation", "/api/orders/send-receipt"], requireAdminAuth, async (req, res) => {
   try {
     const orderId = String(req.params.id || req.body?.orderId || "").trim();
@@ -10141,7 +10128,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         isGift,
         giftNote,
         giftFee,
-        ...(isGift ? { notes: `Gift (+$${GIFT_FEE} card & bag)${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
+        ...(isGift ? { notes: `Gift wrap & note (+$${GIFT_FEE})${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         status: "Paid In Full",
         createdAt: timestamp,
         updatedAt: timestamp
@@ -10200,7 +10187,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         isGift,
         giftNote,
         giftFee,
-        ...(isGift ? { notes: `Gift (+$${GIFT_FEE} card & bag)${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
+        ...(isGift ? { notes: `Gift wrap & note (+$${GIFT_FEE})${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         status: "Paid In Full",
         createdAt: timestamp
       });
@@ -10485,7 +10472,7 @@ app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
         isGift,
         giftNote,
         giftFee: isGift ? GIFT_FEE : 0,
-        ...(isGift ? { notes: `Gift: add $${GIFT_FEE} for the card & bag at pickup${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
+        ...(isGift ? { notes: `Gift wrap & note: add $${GIFT_FEE} at pickup${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         createdAt: timestamp,
         updatedAt: timestamp
       });
