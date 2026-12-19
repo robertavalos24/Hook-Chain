@@ -11,6 +11,7 @@ import { isItemPublished } from '../lib/publishedFilter';
 import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
+import { hasRealPhoto, withRealPhotos } from '../lib/realPhotos';
 
 declare global {
   interface Window {
@@ -1081,14 +1082,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   // Dynamic bag-only colorway tinting cutout from Cloudinary
   // When active, Layer 2 renders the background-removed tinted bag directly over the authentic studio photo
-  const activeTintedCutoutUrl = useMemo(() => {
-    const clean = (selectedColor || '').toLowerCase().trim();
-    // For Beige or Leopard, no tint cutout overlay is applied
-    if (clean.includes('beige') || clean.includes('sand') || clean.includes('alabaster') || clean.includes('natural') || clean.includes('leopard')) {
-      return null;
-    }
-    return getBagTintedCutoutUrl(activeDisplayImage, activeColorSwatch.hex, selectedColor);
-  }, [activeDisplayImage, activeColorSwatch.hex, selectedColor]);
+  // Real photos only: no AI background removal or recolouring of the bag photo
+  const activeTintedCutoutUrl = useMemo((): string | null => null, []);
 
   // Reset cutout error whenever model or color changes so newly selected colors load cleanly
   useEffect(() => {
@@ -1365,7 +1360,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         if (res.ok) {
           const json = await res.json();
           if (Array.isArray(json?.data?.readyMadeBags)) {
-            setReadyMadeCatalogBags(json.data.readyMadeBags);
+            setReadyMadeCatalogBags(withRealPhotos(json.data.readyMadeBags).filter(hasRealPhoto));
           }
           if (typeof json?.data?.depositPercent === 'number' && json.data.depositPercent > 0 && json.data.depositPercent <= 100) {
             setDepositPercent(json.data.depositPercent);
@@ -2621,9 +2616,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               <span className="absolute bottom-2.5 left-2.5 bg-[#1C1814] text-white px-2.5 py-1 text-xs uppercase tracking-widest font-semibold rounded-full whitespace-nowrap shrink-0 shadow-xs">
                 {selectedModel.badge}
               </span>
-              {selectedColor.toLowerCase().includes('leopard') && !hasMatchingColorPhoto && (
+              {!hasMatchingColorPhoto && (
                 <span className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md text-[#1C1814]/80 border border-[#1C1814]/15 px-2.5 py-1 text-[10px] uppercase tracking-wider font-mono font-medium rounded-full whitespace-nowrap shrink-0 shadow-xs">
-                  Shown in sample color
+                  Photo shows another colour
                 </span>
               )}
               <div className="absolute bottom-2.5 right-2.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full border border-[#1C1814]/15 flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs">
@@ -2815,9 +2810,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 <span className="absolute bottom-3 left-3 bg-[#1C1814]/90 text-white backdrop-blur-md px-2.5 py-0.5 text-[8px] uppercase tracking-widest font-medium rounded-full whitespace-nowrap shrink-0">
                   {selectedModel.badge}
                 </span>
-                {selectedColor.toLowerCase().includes('leopard') && !hasMatchingColorPhoto && (
+                {!hasMatchingColorPhoto && (
                   <span className="absolute top-3 left-3 bg-white/95 backdrop-blur-md text-[#1C1814]/80 border border-[#1C1814]/10 px-2.5 py-0.5 text-[8px] uppercase tracking-wider font-mono font-medium rounded-full whitespace-nowrap shrink-0 shadow-xs">
-                    Shown in sample color
+                    Photo shows another colour
                   </span>
                 )}
                 {/* Active Color Swatch Pill on Bag Photo */}

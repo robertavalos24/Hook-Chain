@@ -15,14 +15,12 @@ import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLink
 // The cover photo: Sam Clutch in black, braided handle and gold hardware (chosen as the strongest photo).
 const COVER_BASE = 'https://res.cloudinary.com/k8ue88kp/image/upload';
 const COVER_ID = 'v1789697571/IMG_2396.jpg';
-// The bag is the original photo (IMG_2396); its background was widened with Cloudinary's
-// generative fill so the whole bag fits a full screen. Saved as fixed assets in the
-// "Website" folder so visitors never wait on the AI step.
-const COVER_WIDE_ID = 'v1797660596/Website/cover_sam_clutch_black_wide.jpg';
-const COVER_TALL_ID = 'v1797660603/Website/cover_sam_clutch_black_tall.jpg';
-const COVER_WIDE = `${COVER_BASE}/c_scale,w_2400/q_auto,f_auto/${COVER_WIDE_ID}`;
-const COVER_WIDE_SET = [1280, 1800, 2400].map((w) => `${COVER_BASE}/c_scale,w_${w}/q_auto,f_auto/${COVER_WIDE_ID} ${w}w`).join(', ');
-const COVER_TALL_SET = [600, 900, 1200].map((w) => `${COVER_BASE}/c_scale,w_${w}/q_auto,f_auto/${COVER_TALL_ID} ${w}w`).join(', ');
+// The real photo only (IMG_2396), no AI edits. Phones crop it to the screen; wider screens show the
+// whole photo on the right over a softly blurred copy of itself.
+const COVER_TALL_SET = [600, 900, 1200].map((w) => `${COVER_BASE}/c_fill,g_auto,ar_9:16,w_${w}/q_auto,f_auto/${COVER_ID} ${w}w`).join(', ');
+const COVER_WIDE = `${COVER_BASE}/c_limit,h_1600/q_auto,f_auto/${COVER_ID}`;
+const COVER_WIDE_SET = [900, 1200, 1600].map((h) => `${COVER_BASE}/c_limit,h_${h}/q_auto,f_auto/${COVER_ID} ${Math.round(h * 0.75)}w`).join(', ');
+const COVER_BACKDROP = `${COVER_BASE}/c_fill,ar_16:9,w_960,e_blur:1600,q_auto:low,f_auto/${COVER_ID}`;
 
 // Lookbook: editorial photos from the studio's Cloudinary library
 const LOOKBOOK = [
@@ -248,8 +246,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       }
     } catch (_) {}
     return {
-      imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
-      title: "Sam Clutch in Natural Linen",
+      imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2396.jpg",
+      title: "Sam Clutch in black",
       badge: "Heirloom #01",
       fallbackImage: FALLBACK_BAG_IMAGE
     };
@@ -327,7 +325,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       "Hook and Chain Dallas",
       "Hook and Chain Co"
     ],
-    "description": "Dallas studio (75219) selling one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately. Free shipping or Dallas studio pickup.",
+    "description": "Dallas studio (75219) selling handmade, ready-to-ship crochet bags. Custom commissions are available separately. Free shipping or Dallas studio pickup.",
     "url": "https://hookandchain.co",
     "priceRange": "$50 - $200",
     "currenciesAccepted": "USD",
@@ -441,19 +439,20 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
              revealing the rest of the page underneath. */}
         <section ref={coverRef} aria-label="Hook & Chain" className="mx-cover relative">
           <div className="mx-cover__stage overflow-hidden bg-[#1C1814]">
-            <picture className="mx-cover__img block w-full h-full">
+            <img src={COVER_BACKDROP} alt="" aria-hidden className="hidden md:block absolute inset-0 w-full h-full object-cover scale-110 opacity-70" />
+            <picture className="mx-cover__img relative block w-full h-full">
               <source media="(max-width: 767px)" srcSet={COVER_TALL_SET} sizes="100vw" />
               <img
                 src={COVER_WIDE}
                 srcSet={COVER_WIDE_SET}
-                sizes="100vw"
+                sizes="(max-width: 767px) 100vw, 60vw"
                 alt="Sam Clutch in black: hand-crocheted body, braided handle and gold hardware"
-                width={2400}
-                height={1350}
+                width={1200}
+                height={1600}
                 loading="eager"
                 {...({ fetchpriority: 'high' } as Record<string, string>)}
                 decoding="async"
-                className="mx-cover__photo w-full h-full object-cover"
+                className="mx-cover__photo w-full h-full object-cover md:object-contain md:object-[88%_50%]"
                 onError={fallbackImg}
               />
             </picture>
@@ -463,7 +462,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               <div className="max-w-[560px]">
                 <h1 className="mx-display !text-[#F5F0E8] text-[38px] sm:text-[72px] lg:text-[92px] tracking-[-0.01em]">
                   <span className="mx-cover__line"><span>Made by hand.</span></span>
-                  <span className="mx-cover__line"><span>Made once.</span></span>
+                  <span className="mx-cover__line"><span>Made for you.</span></span>
                 </h1>
               </div>
               <div className="mx-cover__actions mt-8 md:mt-10 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8 w-full max-w-[560px]">
@@ -499,7 +498,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         <section id="ready" aria-label="Ready-made" className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-24 sm:pt-32 pb-24">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
             <div>
-              <h2 className="mx-display mx-mask text-[44px] sm:text-[64px]"><span>Ready-made, one of each</span></h2>
+              <h2 className="mx-display mx-mask text-[44px] sm:text-[64px]"><span>Ready-made, ready to ship</span></h2>
             </div>
             <p className="max-w-sm text-[15px] leading-relaxed text-[#4A4037]">
               Each piece is crocheted once and never repeated. When it finds its owner, it is gone.

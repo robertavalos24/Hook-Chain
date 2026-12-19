@@ -27,7 +27,7 @@ export const SHIPPING_DETAILS = {
   }
 };
 
-// Matches the policy page: every bag is one of a kind and all sales are final.
+// Matches the policy page: all sales are final.
 export const RETURN_POLICY = {
   '@type': 'MerchantReturnPolicy',
   applicableCountry: 'US',
@@ -52,7 +52,7 @@ function offerFor(bag: ReadyMadeBag, inStock: boolean) {
 function describe(bag: ReadyMadeBag, name: string) {
   const prose = String(bagDetails(bag).prose || '').replace(/\s+/g, ' ').trim();
   return stripBagNameArticle(
-    prose.length > 20 ? prose : `${name}. A one-of-a-kind crochet bag, made by hand from T-shirt yarn in Dallas, Texas.`
+    prose.length > 20 ? prose : `${name}. A crochet bag made by hand from T-shirt yarn in Dallas, Texas.`
   );
 }
 
@@ -133,7 +133,7 @@ export function buildShopListSchema(bags: ReadyMadeBag[]): string {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
     name: 'Ready-made crochet bags | Hook & Chain',
-    description: 'One-of-a-kind crochet bags, clutches and totes, handmade in Dallas. Free US shipping or Dallas studio pickup.',
+    description: 'Crochet bags, clutches and totes, handmade in Dallas. Free US shipping or Dallas studio pickup.',
     url: `${SITE}/boutique`,
     numberOfItems: items.length,
     itemListElement: items

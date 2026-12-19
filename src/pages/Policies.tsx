@@ -184,7 +184,7 @@ export default function Policies() {
             <div>
               <h3 className="mx-display text-[22px] text-[#1C1814]">Ready-made bags</h3>
               <p className="mt-2">
-                Ready-made bags are one of a kind and all sales are final. If something arrives damaged or a seam comes loose, see the craftsmanship guarantee below and we’ll repair it.
+                Ready-made bags are made by hand and all sales are final. If something arrives damaged or a seam comes loose, see the craftsmanship guarantee below and we’ll repair it.
               </p>
             </div>
           </div>

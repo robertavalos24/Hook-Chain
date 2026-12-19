@@ -1,4 +1,4 @@
-/** A one-of-a-kind bag stays in stock while a payment session is open. */
+/** A bag stays held while a payment session is open. */
 export const CHECKOUT_HOLD_MS = 15 * 60 * 1000;
 
 export interface CheckoutHold {

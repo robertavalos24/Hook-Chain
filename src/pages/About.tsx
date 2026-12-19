@@ -5,6 +5,7 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { PAGE_META } from '../lib/pageMeta';
+import { realPhoto } from '../lib/realPhotos';
 
 interface Testimonial {
   id: string;
@@ -27,7 +28,8 @@ export const About: React.FC = () => {
       .then(data => {
         if (data.success && data.data) {
           if (data.data.makerPhotoUrl) {
-            setMakerPhotoUrl(data.data.makerPhotoUrl);
+            const maker = realPhoto(data.data.makerPhotoUrl);
+            if (maker) setMakerPhotoUrl(maker);
           }
           if (Array.isArray(data.data.testimonials)) {
             setTestimonials(data.data.testimonials);

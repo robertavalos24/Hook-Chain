@@ -1540,7 +1540,7 @@ export const MarketsRegisterManager: React.FC<{
                           ) : (
                             <div className="w-full h-full flex flex-col items-center justify-center text-[#1C1917]/30">
                               <Package size={28} className="mb-1 stroke-1" />
-                              <span className="text-[10px] uppercase font-mono tracking-widest">1-of-1 Piece</span>
+                              <span className="text-[10px] uppercase font-mono tracking-widest">Ready-made</span>
                             </div>
                           )}
 

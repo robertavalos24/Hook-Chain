@@ -268,7 +268,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     hc_email_care_guide: {
       description: "Care and washing instructions for artisan T-shirt yarn (polyester blend).",
       subject: "🧺 Artisan Care Guide for your Hook & Chain bag",
-      body: `Hi {customer_name},\n\nHere is your official Hook & Chain artisan care guide to keep your bag looking pristine:\n\n1. Spot clean with a damp cloth and mild soap.\n2. Reshape and lay flat to air dry; never tumble dry.\n3. Keep metal chains and hardware away from direct moisture.\n\nEnjoy your one-of-a-kind bag!\n\nHook & Chain Studio`
+      body: `Hi {customer_name},\n\nHere is your official Hook & Chain artisan care guide to keep your bag looking pristine:\n\n1. Spot clean with a damp cloth and mild soap.\n2. Reshape and lay flat to air dry; never tumble dry.\n3. Keep metal chains and hardware away from direct moisture.\n\nEnjoy your handmade bag!\n\nHook & Chain Studio`
     },
     hc_email_res_reminder: {
       description: "Reminder sent before a temporary ready-made reservation hold expires.",

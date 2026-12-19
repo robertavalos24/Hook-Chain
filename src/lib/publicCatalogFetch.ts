@@ -1,3 +1,4 @@
+import { hasRealPhoto, withRealPhotos } from "./realPhotos";
 /**
  * Fetches /api/public/catalog with a few quiet retries so a slow phone
  * connection or a cold server start does not leave a shopper on an empty page.
@@ -48,7 +49,13 @@ async function requestPublicCatalog(): Promise<any> {
       if (!res.ok) throw new Error(`Catalog request failed with status ${res.status}`);
       const body = await res.json();
       if (!body || body.success === false) throw new Error(body?.error || "Catalog response was empty");
-      return body;
+      // Real photos only (the server does this too; this also covers an older cached copy)
+      const clean = withRealPhotos(body);
+      if (clean?.data) {
+        if (Array.isArray(clean.data.readyMadeBags)) clean.data.readyMadeBags = clean.data.readyMadeBags.filter(hasRealPhoto);
+        if (Array.isArray(clean.data.allReadyMadeBags)) clean.data.allReadyMadeBags = clean.data.allReadyMadeBags.filter(hasRealPhoto);
+      }
+      return clean;
     } catch (err) {
       lastError = err;
       if (attempt < RETRY_DELAYS_MS.length) await wait(RETRY_DELAYS_MS[attempt]);

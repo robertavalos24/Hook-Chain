@@ -84,6 +84,6 @@ export function bagDetails(bag: any) {
     colour: colourRaw,
     size,
     rows,
-    prose: prose || `Crocheted by hand in our Dallas studio. There is only one ${silhouette || 'bag'} in this colour.`
+    prose: prose || `Crocheted by hand from T-shirt yarn in our Dallas studio.`
   };
 }
