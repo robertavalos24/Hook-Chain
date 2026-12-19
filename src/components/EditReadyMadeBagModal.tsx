@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatMeasurements } from '../lib/bagDetails';
 import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
@@ -27,6 +28,10 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     notes: string;
     isPhasedOut: boolean;
     isDraft: boolean;
+    width: string;
+    height: string;
+    depth: string;
+    handleDrop: string;
   }>({
     name: '',
     retailPrice: '',
@@ -37,7 +42,11 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     photoUrl: '',
     notes: '',
     isPhasedOut: false,
-    isDraft: false
+    isDraft: false,
+    width: '',
+    height: '',
+    depth: '',
+    handleDrop: ''
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +65,11 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         photoUrl: bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || bag.galleryImages?.[0] || '',
         notes: bag.notes || bag.description || '',
         isPhasedOut: Boolean(bag.isPhasedOut || bag.status === 'phased-out' || bag.status === 'archived'),
-        isDraft: !isItemPublished(bag)
+        isDraft: !isItemPublished(bag),
+        width: String(bag.measurements?.width ?? ''),
+        height: String(bag.measurements?.height ?? ''),
+        depth: String(bag.measurements?.depth ?? ''),
+        handleDrop: String(bag.measurements?.handleDrop ?? '')
       });
       setError(null);
     }
@@ -98,6 +111,15 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         imageUrl: formData.photoUrl.trim(),
         notes: formData.notes.trim(),
         description: formData.notes.trim(),
+        measurements: {
+          width: formData.width.trim(),
+          height: formData.height.trim(),
+          depth: formData.depth.trim(),
+          handleDrop: formData.handleDrop.trim()
+        },
+        dimensions: formatMeasurements({
+          width: formData.width, height: formData.height, depth: formData.depth, handleDrop: formData.handleDrop
+        }) || bag.dimensions || '',
         isPhasedOut: formData.isPhasedOut,
         isProductionReady: !formData.isDraft,
         isDraft: formData.isDraft,
@@ -315,6 +337,33 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 {formData.stock > 0 ? '🟢 Active in Studio' : '⚠️ Out of Stock'}
               </span>
             </div>
+          </div>
+
+          <div>
+            <p className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">
+              Measurements (inches)
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {([
+                ['width', 'Width'],
+                ['height', 'Height'],
+                ['depth', 'Depth'],
+                ['handleDrop', 'Handle drop']
+              ] as const).map(([key, label]) => (
+                <label key={key} className="block">
+                  <span className="block text-[11px] text-stone-500 mb-0.5">{label}</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={formData[key]}
+                    onChange={e => setFormData({ ...formData, [key]: e.target.value })}
+                    placeholder="e.g. 10"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-[11px] text-stone-500">Shown on the bag's page as its size. Leave blank if you haven't measured it.</p>
           </div>
 
           <div>

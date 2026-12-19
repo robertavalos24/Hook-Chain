@@ -1,4 +1,4 @@
-import { slugifyBagName } from '../pages/Boutique';
+import { slugifyBagName } from './shopBag';
 
 export interface NormalizedStudioReview {
   id: string;

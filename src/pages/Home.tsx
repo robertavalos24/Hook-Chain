@@ -9,6 +9,7 @@ import { isItemPublished } from '../lib/publishedFilter';
 import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
+import InstagramStrip from '../components/InstagramStrip';
 
 // The cover photo: Sam Clutch in black, braided handle and gold hardware (chosen as the strongest photo).
 const COVER_BASE = 'https://res.cloudinary.com/k8ue88kp/image/upload';
@@ -653,6 +654,9 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
             </div>
           </div>
         </section>
+
+        {/* ── INSTAGRAM (hidden until the studio connects Instagram) ── */}
+        <InstagramStrip />
 
         {/* ── 5. CUSTOM ORDER ─────────────────────────────────────── */}
         <section id="custom" aria-label="Custom order" className="bg-[#1C1814] text-[#F5F0E8]">

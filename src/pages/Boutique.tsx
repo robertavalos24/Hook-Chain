@@ -1,21 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link, useSearchParams, useNavigate, useParams } from 'react-router-dom';
-import { 
-  ShoppingBag, 
-  Archive, 
-  Sparkles, 
-  ShieldCheck, 
-  Truck, 
-  Clock, 
-  CheckCircle2, 
-  ArrowLeft,
-  X,
-  ExternalLink,
-  Lock,
-  Layers,
-  Info,
-  Star
-} from 'lucide-react';
+import { ShoppingBag, Archive, ShieldCheck, Truck, CheckCircle2, ArrowLeft, X, Info } from 'lucide-react';
 import { ReadyMadeBag } from '../lib/firebase';
 import { initializeSquarePayments } from '../utils/squarePayment';
 import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
@@ -27,35 +12,26 @@ import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
 import { PAGE_META } from '../lib/pageMeta';
 import { fetchPublicCatalog, peekPublicCatalog } from '../lib/publicCatalogFetch';
+import { bagDetails } from '../lib/bagDetails';
+import { buildProductSchema, buildShopListSchema } from '../lib/productSchema';
+import {
+  availabilityLabel,
+  getBagPrice,
+  getBagSlug,
+  getBagStock,
+  isBagAvailable,
+  isBagDonated,
+  isBagOnHold,
+  slugifyBagName,
+  type ProductReviewItem
+} from '../lib/shopBag';
+import ProductReviews from '../components/shop/ProductReviews';
+import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
+import { PickupContactNote } from '../components/PickupContactNote';
+import { trackSiteEvent } from '../lib/siteStats';
 
-export interface ProductReviewItem {
-  id: string;
-  bagId: string;
-  bagName?: string;
-  bagSlug?: string;
-  rating: number;
-  customerFirstName: string;
-  text: string;
-  photoUrl?: string;
-  approved: boolean;
-  createdAt?: string;
-}
-
-export function slugifyBagName(name: string): string {
-  return String(name || 'handcrafted-crochet-bag')
-    .replace(/^The\s+/i, '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-export function getBagSlug(bag: Partial<ReadyMadeBag> & { slug?: string }): string {
-  if (bag?.slug && typeof bag.slug === 'string' && bag.slug.trim()) {
-    return bag.slug.trim().toLowerCase();
-  }
-  return slugifyBagName(String(bag?.name || ''));
-}
+export { slugifyBagName, getBagSlug } from '../lib/shopBag';
+export type { ProductReviewItem } from '../lib/shopBag';
 
 export default function Boutique() {
   const navigate = useNavigate();
@@ -76,6 +52,8 @@ export default function Boutique() {
   // Checkout Modal State
   const [selectedBag, setSelectedBag] = useState<ReadyMadeBag | null>(null);
   const [deliveryMethod, setDeliveryMethod] = useState<'shipping' | 'pickup'>('shipping');
+  const [isGift, setIsGift] = useState(false);
+  const [giftNote, setGiftNote] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -86,6 +64,9 @@ export default function Boutique() {
   const [applePayInstance, setApplePayInstance] = useState<any>(null);
   const [isApplePayAvailable, setIsApplePayAvailable] = useState<boolean>(false);
   const activeApplePayRef = useRef<any>(null);
+  // The wallet buttons are wired once per drawer; these refs let them read the latest form values.
+  const validateCheckoutRef = useRef<() => boolean>(() => true);
+  const walletPaymentRef = useRef<((wallet: any, walletName: string, paymentReq?: any) => Promise<void>) | null>(null);
   const activePaymentRequestRef = useRef<any>(null);
   const [googlePayInstance, setGooglePayInstance] = useState<any>(null);
   const [isSquareInitializing, setIsSquareInitializing] = useState<boolean>(false);
@@ -248,81 +229,6 @@ export default function Boutique() {
     return () => window.removeEventListener('hc_settings_updated', handleSettingsUpdated);
   }, [loadBoutiqueCatalog]);
 
-  // Helper to identify donated bags (strictly hidden from public boutique)
-  const isBagDonated = (bag: ReadyMadeBag): boolean => {
-    if (!bag) return false;
-    const s = String(bag.status || '').trim().toLowerCase();
-    return Boolean(bag.isDonated === true || s === 'donated' || s.includes('donat'));
-  };
-
-  // Helper to extract numeric price from admin price fields (supports $105, $110, $113, etc.) - NO hardcoded fallbacks
-  const getBagPrice = (bag: ReadyMadeBag): number => {
-    if (!bag) return 0;
-    const candidates = [
-      (bag as any).retailPrice,
-      bag.price,
-      (bag as any).salePrice,
-      (bag as any).sale_price,
-      (bag as any).retail_price,
-      (bag as any).retailSurcharge
-    ];
-    for (const c of candidates) {
-      if (c !== undefined && c !== null && c !== '') {
-        const num = Number(c);
-        if (!isNaN(num) && num > 0) return num;
-      }
-    }
-    return 0;
-  };
-
-  // Helper to extract numeric stock exactly as admin uses
-  const getBagStock = (bag: ReadyMadeBag): number => {
-    return Number(bag.stock ?? bag.Current_Stock ?? bag.quantity ?? 0);
-  };
-
-  // Helper to determine if a bag is buyable: Active with quantity 1 or more AND a valid price saved in admin
-  // Phased Out, Donated, Archived, Sold, missing price, or quantity 0 means it isn't for sale.
-  const isBagOnHold = (bag: ReadyMadeBag): boolean => {
-    if (!bag) return false;
-    if ((bag as any).onHold === true) return true;
-    return String(bag.status || '').trim().toLowerCase() === 'on hold';
-  };
-
-  const availabilityLabel = (bag: ReadyMadeBag): string => {
-    if (isBagOnHold(bag)) return 'On hold';
-    if (isBagAvailable(bag)) return 'In stock';
-    if (bag.phasedOut || bag.status === 'Phased Out') return 'Phased out';
-    return 'Sold out';
-  };
-
-  const isBagAvailable = (bag: ReadyMadeBag): boolean => {
-    if (!bag) return false;
-    if (!isItemPublished(bag)) return false;
-    if (isBagDonated(bag)) return false;
-    if (isBagOnHold(bag)) return false;
-    const stock = getBagStock(bag);
-    if (stock < 1) return false;
-    const price = getBagPrice(bag);
-    if (price <= 0) return false;
-
-    if (bag.phasedOut === true || bag.isPhasedOut === true) return false;
-
-    const s = String(bag.status || '').trim().toLowerCase().replace(/[-_\s]+/g, ' ');
-    if (
-      s === 'phased out' ||
-      s === 'archived' ||
-      s === 'sold' ||
-      s === 'sold out' ||
-      s.includes('phased') ||
-      s.includes('archived') ||
-      s.includes('sold')
-    ) {
-      return false;
-    }
-
-    return s === 'active' || s === 'available' || s === '';
-  };
-
   // The Double Sort:
   // Primary: availability (Available & in stock first, phased-out/sold-out archived second)
   // Secondary: price (lowest to highest)
@@ -403,6 +309,29 @@ export default function Boutique() {
   useEffect(() => {
     setActivePhotoIndex(0);
   }, [normalizedRouteSlug, matchedProductBag?.id]);
+
+  // Once the shopper edits the form, an earlier "add your…" message no longer applies.
+  useEffect(() => {
+    setCheckoutError(null);
+  }, [customerName, customerEmail, customerPhone, shippingAddress, deliveryMethod]);
+
+  // Count one product view per piece per page visit.
+  useEffect(() => {
+    if (matchedProductBag?.id) trackSiteEvent('product_view', { bagId: String(matchedProductBag.id) });
+  }, [matchedProductBag?.id]);
+
+  // Hosted Square checkout returns here; count the purchase once per order.
+  useEffect(() => {
+    if (!orderConfirmed) return;
+    const key = `hc_purchase_${searchParams.get('order_id') || 'hosted'}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, '1');
+    } catch {
+      return;
+    }
+    trackSiteEvent('purchase');
+  }, [orderConfirmed, searchParams]);
 
   // Approved reviews assigned to the currently viewed product page bag
   const matchedBagReviews = useMemo(() => {
@@ -774,7 +703,9 @@ export default function Boutique() {
 
               const handleGooglePayClick = async (e: Event) => {
                 e.preventDefault();
-                await handleWalletPayment(googlePay, 'Google Pay', paymentRequest);
+                setCheckoutError(null);
+                if (!validateCheckoutRef.current()) return;
+                await walletPaymentRef.current?.(googlePay, 'Google Pay', paymentRequest);
               };
               googlePayContainer.addEventListener('click', handleGooglePayClick);
               googlePayCleanup = () => {
@@ -852,6 +783,8 @@ export default function Boutique() {
   const handleApplePayDirect = async (e: React.MouseEvent) => {
     e.preventDefault();
     if (!activeApplePayRef.current) return;
+    setCheckoutError(null);
+    if (!validateCheckoutDetails()) return;
     await handleWalletPayment(activeApplePayRef.current, 'Apple Pay', activePaymentRequestRef.current);
   };
 
@@ -907,7 +840,9 @@ export default function Boutique() {
           customerName: customerName.trim() || undefined,
           customerEmail: customerEmail.trim() || undefined,
           customerPhone: customerPhone.trim() || undefined,
-          shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)'
+          shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
+          isGift,
+          giftNote: isGift ? giftNote.trim() : ''
         })
       });
 
@@ -917,6 +852,7 @@ export default function Boutique() {
       }
 
       setOrderCompletedReceipt(data);
+      trackSiteEvent('purchase');
       setIsProcessingCheckout(false);
     } catch (err: any) {
       console.error(`${walletName} Checkout Error:`, err);
@@ -933,9 +869,52 @@ export default function Boutique() {
     }
     setSelectedBag(bag);
     setDeliveryMethod('shipping');
+    trackSiteEvent('checkout_open', { bagId: bag.id });
+    setIsGift(false);
+    setGiftNote('');
     setCheckoutError(null);
     setOrderCompletedReceipt(null);
   };
+
+  // Same contact checks for the card form and for Apple Pay / Google Pay.
+  const validateCheckoutDetails = (): boolean => {
+    // Validate required contact details with smooth scroll-to-focus
+    if (!customerEmail.trim()) {
+      const emailEl = document.getElementById('customer-email-input');
+      if (emailEl) {
+        emailEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        emailEl.focus();
+      }
+      setCheckoutError('Add your email so we can send your receipt.');
+      return false;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
+      document.getElementById('customer-email-input')?.focus();
+      setCheckoutError('That email address doesn’t look right. Please check it.');
+      return false;
+    }
+
+    if (deliveryMethod === 'shipping' && !customerName.trim()) {
+      setCheckoutError('Add the name we should put on the parcel.');
+      return false;
+    }
+
+    if (deliveryMethod === 'shipping' && !shippingAddress.trim()) {
+      const addrEl = document.getElementById('shipping-address-input');
+      if (addrEl) {
+        addrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        addrEl.focus();
+      }
+      setCheckoutError('Add the address we should ship to.');
+      return false;
+    }
+
+    return true;
+  };
+
+  validateCheckoutRef.current = validateCheckoutDetails;
+  walletPaymentRef.current = handleWalletPayment;
 
   const handleExecuteSquareCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -947,37 +926,7 @@ export default function Boutique() {
 
     setCheckoutError(null);
 
-    // Validate required contact details with smooth scroll-to-focus
-    if (!customerEmail.trim()) {
-      const emailEl = document.getElementById('customer-email-input');
-      if (emailEl) {
-        emailEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        emailEl.focus();
-      }
-      setCheckoutError('Add your email so we can send your receipt.');
-      return;
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
-      document.getElementById('customer-email-input')?.focus();
-      setCheckoutError('That email address doesn’t look right. Please check it.');
-      return;
-    }
-
-    if (deliveryMethod === 'shipping' && !customerName.trim()) {
-      setCheckoutError('Add the name we should put on the parcel.');
-      return;
-    }
-
-    if (deliveryMethod === 'shipping' && !shippingAddress.trim()) {
-      const addrEl = document.getElementById('shipping-address-input');
-      if (addrEl) {
-        addrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        addrEl.focus();
-      }
-      setCheckoutError('Add the address we should ship to.');
-      return;
-    }
+    if (!validateCheckoutDetails()) return;
 
     setIsProcessingCheckout(true);
 
@@ -1025,7 +974,9 @@ export default function Boutique() {
             customerName: customerName.trim() || undefined,
             customerEmail: customerEmail.trim() || undefined,
             customerPhone: customerPhone.trim() || undefined,
-            shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)'
+            shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
+            isGift,
+            giftNote: isGift ? giftNote.trim() : ''
           })
         });
 
@@ -1036,6 +987,7 @@ export default function Boutique() {
 
         // Show receipt in modal
         setOrderCompletedReceipt(data);
+        trackSiteEvent('purchase');
         setIsProcessingCheckout(false);
         return;
       }
@@ -1062,6 +1014,8 @@ export default function Boutique() {
           customerEmail: customerEmail.trim() || undefined,
           customerPhone: customerPhone.trim() || undefined,
           shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
+          isGift,
+          giftNote: isGift ? giftNote.trim() : '',
           successUrl: `${window.location.origin}/boutique?status=order_confirmed&order_id={CHECKOUT_ORDER_ID}`,
           cancelUrl: `${window.location.origin}/boutique`
         })
@@ -1109,7 +1063,9 @@ export default function Boutique() {
           customerName: customerName.trim() || undefined,
           customerEmail: customerEmail.trim() || undefined,
           customerPhone: customerPhone.trim() || undefined,
-          holdDurationDays
+          holdDurationDays,
+          isGift,
+          giftNote: isGift ? giftNote.trim() : ''
         })
       });
 
@@ -1133,140 +1089,13 @@ export default function Boutique() {
   };
 
   // Product Schema.org JSON-LD for Search Engine Rich Snippets (Prices & InStock availability)
-  const productSchemaJson = useMemo(() => {
-    if (normalizedRouteSlug && matchedProductBag) {
-      const bagPrice = getBagPrice(matchedProductBag);
-      const isAvail = isBagAvailable(matchedProductBag);
-      const bagSlug = getBagSlug(matchedProductBag);
-      const rawImg =
-        (matchedProductBag as any).photoUrl ||
-        matchedProductBag.imageUrl ||
-        (Array.isArray(matchedProductBag.photos) && matchedProductBag.photos.length > 0 ? matchedProductBag.photos[0] : '') ||
-        'https://hookandchain.co/icon-512.png';
-      const safeSchemaImg = normalizePublicImageUrl(rawImg) || 'https://hookandchain.co/icon-512.png';
-      const bagImage = safeSchemaImg.startsWith('http')
-        ? safeSchemaImg
-        : `https://hookandchain.co${safeSchemaImg.startsWith('/') ? '' : '/'}${safeSchemaImg}`;
-      const schemaName = stripBagNameArticle(matchedProductBag.name || 'Handcrafted Crochet Bag');
-
-      const productSchemaObj: Record<string, any> = {
-        '@context': 'https://schema.org',
-        '@type': 'Product',
-        '@id': `https://hookandchain.co/boutique/${bagSlug}#product`,
-        name: schemaName,
-        description: stripBagNameArticle(
-          matchedProductBag.description ||
-          `${schemaName} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain studio in Dallas, TX (75219).`
-        ),
-        image: [bagImage],
-        sku: `HC-${matchedProductBag.id || bagSlug}`,
-        category: 'Handbags & Clutches',
-        material: 'Premium T-Shirt Yarn',
-        brand: {
-          '@type': 'Brand',
-          name: 'Hook & Chain'
-        },
-        offers: {
-          '@type': 'Offer',
-          price: bagPrice.toFixed(2),
-          priceCurrency: 'USD',
-          availability: isAvail ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-          itemCondition: 'https://schema.org/NewCondition',
-          url: `https://hookandchain.co/boutique/${bagSlug}`,
-          seller: {
-            '@type': 'Organization',
-            name: 'Hook & Chain',
-            url: 'https://hookandchain.co'
-          }
-        }
-      };
-
-      if (matchedBagReviews.length > 0) {
-        const avgRating = (
-          matchedBagReviews.reduce((acc, r) => acc + Math.min(5, Math.max(1, Number(r.rating) || 5)), 0) /
-          matchedBagReviews.length
-        ).toFixed(1);
-        productSchemaObj.aggregateRating = {
-          '@type': 'AggregateRating',
-          ratingValue: avgRating,
-          reviewCount: String(matchedBagReviews.length),
-          bestRating: '5',
-          worstRating: '1'
-        };
-        productSchemaObj.review = matchedBagReviews.map((r) => ({
-          '@type': 'Review',
-          author: {
-            '@type': 'Person',
-            name: String(r.customerFirstName || 'Patron')
-          },
-          datePublished: String(r.createdAt || new Date().toISOString()).split('T')[0],
-          reviewBody: String(r.text || ''),
-          reviewRating: {
-            '@type': 'Rating',
-            ratingValue: String(Math.min(5, Math.max(1, Number(r.rating) || 5))),
-            bestRating: '5',
-            worstRating: '1'
-          }
-        }));
-      }
-
-      return JSON.stringify(productSchemaObj);
-    }
-
-    const inStockBags = bags.filter((b) => getBagStock(b) > 0);
-    const activeList = inStockBags.length > 0 ? inStockBags : bags;
-
-    const items = activeList.map((bag, index) => {
-      const bagPrice = getBagPrice(bag);
-      const isAvailable = getBagStock(bag) > 0;
-      const bagSlug = getBagSlug(bag);
-      const bagImage = bag.imageUrl
-        ? (bag.imageUrl.startsWith('http') ? bag.imageUrl : `https://hookandchain.co${bag.imageUrl.startsWith('/') ? '' : '/'}${bag.imageUrl}`)
-        : 'https://hookandchain.co/icon-512.png';
-
-      return {
-        '@type': 'ListItem',
-        position: index + 1,
-        item: {
-          '@type': 'Product',
-          '@id': `https://hookandchain.co/boutique/${bagSlug}`,
-          name: bag.name || 'Handcrafted Crochet Bag',
-          description: bag.description || `${bag.name} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain studio in Dallas, TX (75219). Hand-stitched with premium T-shirt yarn.`,
-          image: bagImage,
-          sku: `HC-${bag.id || index + 1}`,
-          category: 'Handbags & Clutches',
-          material: 'Premium T-Shirt Yarn',
-          brand: {
-            '@type': 'Brand',
-            name: 'Hook & Chain'
-          },
-          offers: {
-            '@type': 'Offer',
-            price: bagPrice.toFixed(2),
-            priceCurrency: 'USD',
-            availability: isAvailable ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-            itemCondition: 'https://schema.org/NewCondition',
-            url: `https://hookandchain.co/boutique/${bagSlug}`,
-            seller: {
-              '@type': 'Organization',
-              name: 'Hook & Chain',
-              url: 'https://hookandchain.co'
-            }
-          }
-        }
-      };
-    });
-
-    return JSON.stringify({
-      '@context': 'https://schema.org',
-      '@type': 'ItemList',
-      name: 'Ready-to-Ship Handcrafted Crochet Purses | Hook & Chain',
-      description: 'One-of-a-kind handcrafted heirloom crochet bags, clutches, and totes available for immediate dispatch or Dallas studio pickup.',
-      url: 'https://hookandchain.co/boutique',
-      numberOfItems: items.length,
-      itemListElement: items
-    });
-  }, [bags, normalizedRouteSlug, matchedProductBag, matchedBagReviews]);
+  const productSchemaJson = useMemo(
+    () =>
+      normalizedRouteSlug && matchedProductBag
+        ? buildProductSchema(matchedProductBag, matchedBagReviews)
+        : buildShopListSchema(bags),
+    [bags, normalizedRouteSlug, matchedProductBag, matchedBagReviews]
+  );
 
   return (
     <div className="min-h-screen bg-[#F5F0E8] text-[#1C1814] font-sans antialiased selection:bg-[#7A5D33] selection:text-white flex flex-col">
@@ -1290,7 +1119,7 @@ export default function Boutique() {
                   Thank you, your payment went through
                 </h2>
                 <p className="text-[14px] text-[#F5F0E8]/75 mt-2 leading-relaxed max-w-xl">
-                  Your order is confirmed and the piece is yours. Shipped orders go out free within 3–5 business days; pickup orders are ready at our Dallas studio in 1–2 business days.
+                  Your order is confirmed and the piece is yours. Shipped orders go out free within 3–5 business days. Pickup orders are ready at our Dallas studio in 1–2 business days; message us on Instagram or by email to choose a time.
                   {orderId && orderId !== '{CHECKOUT_ORDER_ID}' && (
                     <span className="block mt-1 text-[13px] text-[#F5F0E8]/60">
                       Order reference: {orderId}
@@ -1377,11 +1206,7 @@ export default function Boutique() {
                 return rawList.length > 0 ? rawList : [FALLBACK_BAG_IMAGE];
               })();
               const mainPhoto = galleryPhotos[Math.min(activePhotoIndex, galleryPhotos.length - 1)] || FALLBACK_BAG_IMAGE;
-              const dimensionsText = String((bag as any).dimensions || bag.specs || '').trim();
-              const styleText = String((bag as any).style || bag.category || 'Handcrafted Heirloom').trim();
-              const colorText = String((bag as any).color || '').trim();
-              const handleText = String((bag as any).handleStyle || '').trim();
-              const hardwareText = String((bag as any).hardwareColor || '').trim();
+              const details = bagDetails(bag);
 
               return (
                 <section data-testid="product-detail-page" className="mb-14">
@@ -1523,16 +1348,13 @@ export default function Boutique() {
                         {/* Description */}
                         <div className="pt-4 border-t border-[#1C1814]/10">
                           <h2 className="mx-label !text-[10px] text-[#6B5D4F] mb-3">
-                            The piece
+                            About this bag
                           </h2>
                           <p
                             data-testid="product-detail-description"
                             className="text-[15px] text-[#4A4037] leading-[1.8]"
                           >
-                            {bag.description ||
-                              (bag.specs
-                                ? bag.specs
-                                : 'Individually sculpted by hand in our Dallas studio with dense structural crochet ribbing, premium T-shirt yarn, and heirloom hardware.')}
+                            {details.prose}
                           </p>
                         </div>
 
@@ -1542,47 +1364,17 @@ export default function Boutique() {
                             Details
                           </h2>
                           <div className="mx-spec text-[14px]">
-                            <div className="mx-spec__row">
-                              <span className="mx-spec__k">
-                                Silhouette
-                              </span>
-                              <span className="mx-spec__v">
-                                {styleText}
-                              </span>
-                            </div>
-                            {dimensionsText && (
-                            <div className="mx-spec__row">
-                              <span className="mx-spec__k">
-                                Dimensions
-                              </span>
-                              <span
-                                data-testid="product-detail-dimensions"
-                                className="mx-spec__v"
-                              >
-                                {dimensionsText}
-                              </span>
-                            </div>
-                            )}
-                            {colorText && (
-                              <div className="mx-spec__row">
-                                <span className="mx-spec__k">
-                                  Yarn Palette
-                                </span>
-                                <span className="mx-spec__v">
-                                  {colorText}
+                            {details.rows.map((row) => (
+                              <div className="mx-spec__row" key={row.label}>
+                                <span className="mx-spec__k">{row.label}</span>
+                                <span
+                                  className="mx-spec__v"
+                                  {...(row.label === 'Size' ? { 'data-testid': 'product-detail-dimensions' } : {})}
+                                >
+                                  {row.value}
                                 </span>
                               </div>
-                            )}
-                            {(handleText || hardwareText) && (
-                              <div className="mx-spec__row">
-                                <span className="mx-spec__k">
-                                  Hardware &amp; Handle
-                                </span>
-                                <span className="mx-spec__v">
-                                  {[handleText, hardwareText].filter(Boolean).join(' • ')}
-                                </span>
-                              </div>
-                            )}
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -1606,6 +1398,14 @@ export default function Boutique() {
                             </button>
                             {isBagOnHold(bag) && (
                               <p className="text-sm text-[#1C1814]/75 leading-relaxed">{CHECKOUT_HOLD_MESSAGE}</p>
+                            )}
+                            {!isBagOnHold(bag) && (
+                              <Link
+                                to={`/commission?model=${encodeURIComponent(details.silhouette)}${details.colour ? `&colour=${encodeURIComponent(details.colour)}` : ''}`}
+                                className="w-full mx-btn mx-btn--ink !min-h-[54px]"
+                              >
+                                Make me one like this
+                              </Link>
                             )}
                           </>
                         ) : price <= 0 ? (
@@ -1641,127 +1441,7 @@ export default function Boutique() {
                     </div>
                   </div>
 
-                  {/* Product Reviews Section — Shown ONLY when approved reviews exist for this bag */}
-                  {matchedBagReviews.length > 0 && (
-                    <div
-                      data-testid="product-reviews-section"
-                      className="mt-20 pt-12 border-t border-[#1C1814]/10"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#1C1814]/10">
-                        <div>
-                          <span className="text-xs font-mono uppercase tracking-[0.2em] text-[#7A5D33] font-semibold block mb-1">
-                            Verified Collector Notes
-                          </span>
-                          <h2 className="font-serif text-2xl sm:text-3xl font-normal text-[#1C1814]">
-                            Reviews
-                          </h2>
-                        </div>
-                        <div className="flex items-center gap-3 bg-[#F5F0E8] px-4 py-2.5 rounded-xl border border-[#1C1814]/10">
-                          <div className="flex items-center gap-0.5 text-amber-500">
-                            {[1, 2, 3, 4, 5].map((starIdx) => {
-                              const avg =
-                                matchedBagReviews.reduce(
-                                  (sum, r) => sum + Math.min(5, Math.max(1, Number(r.rating) || 5)),
-                                  0
-                                ) / matchedBagReviews.length;
-                              return (
-                                <Star
-                                  key={starIdx}
-                                  size={15}
-                                  className={
-                                    starIdx <= Math.round(avg)
-                                      ? 'fill-amber-500 text-amber-500'
-                                      : 'text-stone-300'
-                                  }
-                                />
-                              );
-                            })}
-                          </div>
-                          <span className="font-mono text-sm font-bold text-[#1C1814]">
-                            {(
-                              matchedBagReviews.reduce(
-                                (sum, r) => sum + Math.min(5, Math.max(1, Number(r.rating) || 5)),
-                                0
-                              ) / matchedBagReviews.length
-                            ).toFixed(1)}
-                          </span>
-                          <span className="text-xs text-[#1C1814]/60 font-mono">
-                            ({matchedBagReviews.length}{' '}
-                            {matchedBagReviews.length === 1 ? 'review' : 'reviews'})
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
-                        {matchedBagReviews.map((rev) => {
-                          const stars = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5)));
-                          const revImgProps = rev.photoUrl
-                            ? getResponsiveImageProps(rev.photoUrl, {
-                                width: 320,
-                                height: 320,
-                                sizes: '120px'
-                              })
-                            : null;
-                          return (
-                            <article
-                              key={rev.id}
-                              data-testid={`product-review-card-${rev.id}`}
-                              className="p-5 rounded-xl bg-[#F5F0E8] border border-[#1C1814]/10 flex flex-col justify-between gap-4"
-                            >
-                              <div className="space-y-3">
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-1 text-amber-500" aria-label={`${stars} out of 5 stars`}>
-                                    {[1, 2, 3, 4, 5].map((s) => (
-                                      <Star
-                                        key={s}
-                                        size={14}
-                                        className={
-                                          s <= stars
-                                            ? 'fill-amber-500 text-amber-500'
-                                            : 'text-stone-300'
-                                        }
-                                      />
-                                    ))}
-                                  </div>
-                                  <span className="text-xs font-semibold text-[#1C1814]">
-                                    {rev.customerFirstName}
-                                  </span>
-                                </div>
-                                <p className="text-sm text-[#1C1814]/85 leading-relaxed font-normal">
-                                  {rev.text}
-                                </p>
-                              </div>
-
-                              {rev.photoUrl && revImgProps && (
-                                <div className="pt-2">
-                                  <picture className="inline-block">
-                                    {revImgProps.webpSrcSet && (
-                                      <source
-                                        type="image/webp"
-                                        srcSet={revImgProps.webpSrcSet}
-                                        sizes={revImgProps.sizes}
-                                      />
-                                    )}
-                                    <img
-                                      src={revImgProps.src}
-                                      srcSet={revImgProps.srcSet}
-                                      sizes={revImgProps.sizes}
-                                      width={96}
-                                      height={96}
-                                      loading="lazy"
-                                      decoding="async"
-                                      alt={`Review photo by ${rev.customerFirstName}`}
-                                      className="w-24 h-24 rounded-lg object-cover border border-[#1C1814]/15"
-                                    />
-                                  </picture>
-                                </div>
-                              )}
-                            </article>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                  <ProductReviews reviews={matchedBagReviews} />
                 </section>
               );
             })()
@@ -2018,84 +1698,16 @@ export default function Boutique() {
 
             {/* Modal Form or Receipt Confirmation */}
             {orderCompletedReceipt ? (
-              <div className="p-6 sm:p-8 flex-1 flex flex-col items-center justify-center text-center space-y-4">
-                <div className="w-14 h-14 rounded-full bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
-                  <CheckCircle2 size={32} />
-                </div>
-                {orderCompletedReceipt.isReservation ? (
-                  <div>
-                    <h3 className="mx-display text-[28px] text-[#1C1814]">
-                      We’re holding it for you
-                    </h3>
-                    <p className="text-[14px] text-[#4A4037] mt-2 max-w-sm mx-auto leading-relaxed">
-                      <span className="text-[#1C1814]">{orderCompletedReceipt.bagName || selectedBag?.name}</span> is set aside under hold number <span className="font-medium text-[#1C1814]">{orderCompletedReceipt.orderId}</span>. Nothing has been charged.
-                    </p>
-                    <div className="mt-4 p-4 bg-stone-50 border border-stone-200 rounded-xl text-left max-w-sm mx-auto space-y-2 text-xs">
-                      <div className="flex items-center justify-between text-[#1C1814]/80 border-b border-stone-200/80 pb-2">
-                        <span className="text-[13px] text-[#6B5D4F]">Pickup</span>
-                        <span className="text-[#1C1814]">Our Dallas studio, 75219</span>
-                      </div>
-                      <div className="flex items-center justify-between text-[#1C1814]/80 border-b border-stone-200/80 pb-2">
-                        <span className="text-[13px] text-[#6B5D4F]">Ready</span>
-                        <span className="text-[#1C1814]">In 1–2 business days</span>
-                      </div>
-                      <div className="flex items-center justify-between text-[#1C1814]/80 pt-0.5">
-                        <span className="text-[13px] text-[#6B5D4F]">Held for</span>
-                        <span className="text-[#1C1814]">
-                          {orderCompletedReceipt.holdDurationDays || holdDurationDays} days
-                          {orderCompletedReceipt.expiresAt && ` (until ${new Date(orderCompletedReceipt.expiresAt).toLocaleDateString()})`}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-xs text-[#1C1814]/75 mt-3 max-w-xs mx-auto font-medium">
-                      You pay when you collect it, by card or phone tap. We’ll contact you to arrange a time.
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <h3 className="mx-display text-[28px] text-[#1C1814]">
-                      Thank you, it’s yours
-                    </h3>
-                    <p className="text-[14px] text-[#4A4037] mt-2 max-w-sm mx-auto leading-relaxed">
-                      Payment received. Your order number is <span className="font-medium text-[#1C1814]">{orderCompletedReceipt.orderId}</span>.{' '}
-                      {deliveryMethod === 'shipping'
-                        ? 'We’ll ship it free within 3–5 business days.'
-                        : 'It will be ready to collect from our Dallas studio in 1–2 business days. We’ll contact you to arrange a time.'}
-                    </p>
-                  </div>
-                )}
-
-                {orderCompletedReceipt.orderId && !orderCompletedReceipt.isReservation && (
-                  <Link
-                    to={`/orders/${encodeURIComponent(orderCompletedReceipt.orderId)}`}
-                    className="inline-flex items-center gap-1.5 text-xs text-[#7A5D33] hover:underline font-bold"
-                  >
-                    Check your order status
-                  </Link>
-                )}
-
-                {orderCompletedReceipt.receiptUrl && (
-                  <a
-                    href={orderCompletedReceipt.receiptUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-[#7A5D33] hover:underline font-bold"
-                  >
-                    View your Square receipt <ExternalLink size={13} />
-                  </a>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedBag(null);
-                    setOrderCompletedReceipt(null);
-                  }}
-                  className="mt-4 mx-btn mx-btn--ink cursor-pointer"
-                >
-                  Keep browsing
-                </button>
-              </div>
+              <OrderCompleteScreen
+                receipt={orderCompletedReceipt}
+                fallbackBagName={selectedBag?.name}
+                deliveryMethod={deliveryMethod}
+                holdDurationDays={holdDurationDays}
+                onDone={() => {
+                  setSelectedBag(null);
+                  setOrderCompletedReceipt(null);
+                }}
+              />
             ) : (
               <form noValidate onSubmit={handleExecuteSquareCheckout} className="flex flex-col flex-1 min-h-0 overflow-hidden">
                 {/* Scrollable Form Body */}
@@ -2239,6 +1851,44 @@ export default function Boutique() {
                         />
                       </div>
                     )}
+
+                    {deliveryMethod === 'pickup' && (
+                      <PickupContactNote
+                        className="text-[13px] leading-relaxed text-[#4A4037]"
+                        lead="After you order, message us"
+                      />
+                    )}
+
+                    <div className="pt-1">
+                      <label className="flex items-center gap-2.5 text-[13px] text-[#1C1814] cursor-pointer min-h-[44px]">
+                        <input
+                          type="checkbox"
+                          data-testid="gift-checkbox"
+                          checked={isGift}
+                          onChange={(e) => setIsGift(e.target.checked)}
+                          className="w-4 h-4 accent-[#7A5D33] cursor-pointer"
+                        />
+                        <span>This is a gift</span>
+                      </label>
+                      {isGift && (
+                        <div className="mt-1 space-y-1">
+                          <label htmlFor="gift-note-input" className="block text-[13px] text-[#4A4037]">
+                            Gift note (optional). We’ll write it on a card and leave the price out of the box.
+                          </label>
+                          <textarea
+                            id="gift-note-input"
+                            data-testid="gift-note-input"
+                            value={giftNote}
+                            onChange={(e) => setGiftNote(e.target.value.slice(0, 200))}
+                            maxLength={200}
+                            rows={2}
+                            placeholder="Happy birthday, love you"
+                            className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33] resize-none"
+                          />
+                          <p className="text-[12px] text-[#6B5D4F] text-right">{giftNote.length}/200</p>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* 1-Click Digital Wallets (Square Apple Pay & Google Pay) */}
@@ -2310,6 +1960,10 @@ export default function Boutique() {
                         ${getBagPrice(selectedBag).toFixed(2)}
                       </span>
                     </div>
+                    <p className="pt-1 text-[12px] text-[#6B5D4F] font-normal">
+                      Each bag is one of a kind, so all sales are final.{' '}
+                      <Link to="/policies#refund" className="underline underline-offset-2 hover:text-[#7A5D33]">Read the policy</Link>
+                    </p>
                   </div>
                 </div>
 

@@ -13,7 +13,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
-import { getBagSlug, slugifyBagName } from '../pages/Boutique';
+import { getBagSlug, slugifyBagName } from '../lib/shopBag';
 import { auth, collection, db, onAuthStateChanged, onSnapshot } from '../lib/firebase';
 import { normalizeStudioReview, normalizeStudioReviewList } from '../lib/studioReviews';
 import { optimizeCloudinaryUrl, validateDirectImageUrl } from '../utils/cloudinary';
@@ -337,6 +337,25 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     }
   };
 
+  const handleQuickApprove = async (rev: StudioReviewItem) => {
+    try {
+      const res = await fetch(`/api/reviews/${encodeURIComponent(rev.id)}`, {
+        method: 'PUT',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ approved: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || `Failed to approve (${res.status})`);
+      const saved: StudioReviewItem = { ...rev, ...(data.review || {}), approved: true };
+      const next = reviews.map((r) => (r.id === rev.id ? saved : r));
+      setReviews(next);
+      if (onReviewsChange) onReviewsChange(next);
+      showToast('Review approved and shown on the bag page');
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to approve review.');
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!reviewToDelete) return;
     setIsDeleting(true);
@@ -540,7 +559,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-stone-100 text-stone-600 border border-stone-200">
-                            <span>Hidden</span>
+                            <span>Waiting for approval</span>
                           </span>
                         )}
                       </div>
@@ -556,6 +575,17 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
+                    {!rev.approved && (
+                      <button
+                        type="button"
+                        data-testid={`approve-review-btn-${rev.id}`}
+                        onClick={() => handleQuickApprove(rev)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-medium text-emerald-800 transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>Approve</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       data-testid={`edit-review-btn-${rev.id}`}

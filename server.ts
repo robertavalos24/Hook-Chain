@@ -29,8 +29,10 @@ import {
   normalizePublicImageUrl,
   stripBagNameArticle
 } from "./src/lib/publicMedia";
-import { htmlStatusForPath, isAdminWorkspacePath } from "./src/lib/publicRoutes";
+import { htmlStatusForPath, isAdminWorkspacePath, isCustomerPrivatePath } from "./src/lib/publicRoutes";
 import { readyMadePieceStock } from "./src/lib/readyMadeStock";
+import { bagDetails } from "./src/lib/bagDetails";
+import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import {
   CHECKOUT_HOLD_MESSAGE,
   checkoutHoldExpiryIso,
@@ -720,6 +722,9 @@ app.use((req, res, next) => {
     p.startsWith('/api') ||
     p === '/pos' ||
     p === '/orders' ||
+    p.startsWith('/orders/') ||
+    p.startsWith('/order/') ||
+    p.startsWith('/review/') ||
     p === '/materials' ||
     p === '/recipes' ||
     p === '/settings' ||
@@ -1706,7 +1711,15 @@ app.get("/api/public/catalog", async (req, res) => {
         isDraft: Boolean(b.isDraft),
         description: stripBagNameArticle(String(b.notes || b.description || "")),
         dimensions: String(b.dimensions || b.specs || ""),
-        specs: String(b.specs || b.dimensions || "")
+        specs: String(b.specs || b.dimensions || ""),
+        measurements: b.measurements && typeof b.measurements === "object"
+          ? {
+              width: String(b.measurements.width || ""),
+              height: String(b.measurements.height || ""),
+              depth: String(b.measurements.depth || ""),
+              handleDrop: String(b.measurements.handleDrop || "")
+            }
+          : undefined
       };
     };
 
@@ -2069,6 +2082,247 @@ app.get("/api/public/reviews", async (req, res) => {
     return res.json({ success: true, data: list, reviews: list });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message || "Failed to load reviews" });
+  }
+});
+
+// ---------- Buyer reviews ----------
+// A buyer opens /review/<orderId> (linked from their order status page and the review email).
+// Knowing the order ID is the proof of purchase; each order can leave one review, and every
+// buyer review arrives unapproved so the studio approves it in Admin → Reviews before it shows.
+// ── Visitor stats ─────────────────────────────────────────────
+// First-party, anonymous daily counters. No cookies, no IP addresses or
+// personal details are stored: each event only adds 1 to a daily total.
+const siteStatsLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  message: { ok: false }
+});
+
+const SITE_STAT_EVENTS: Record<string, string> = {
+  page_view: "pageViews",
+  product_view: "productViews",
+  checkout_open: "checkoutsOpened",
+  purchase: "purchases"
+};
+
+function statsDayKey(date = new Date()): string {
+  // Days roll over at midnight Dallas time.
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+function classifyReferrer(ref: unknown): string {
+  const raw = String(ref || "").trim();
+  if (!raw) return "direct";
+  let host = "";
+  try { host = new URL(raw).hostname.toLowerCase(); } catch { return "other"; }
+  if (host.endsWith("hookandchain.co")) return "";
+  if (host.includes("instagram")) return "instagram";
+  if (host.includes("tiktok")) return "tiktok";
+  if (host.includes("facebook") || host === "fb.com" || host.endsWith(".fb.com")) return "facebook";
+  if (host.includes("google")) return "google";
+  if (host.includes("bing") || host.includes("duckduckgo") || host.includes("yahoo")) return "other_search";
+  if (host.includes("etsy")) return "etsy";
+  if (host.includes("pinterest")) return "pinterest";
+  return "other";
+}
+
+function classifyPage(pathname: unknown): string {
+  const p = String(pathname || "/").split("?")[0].toLowerCase();
+  if (p === "/" || p === "") return "home";
+  if (p.startsWith("/boutique")) return "shop";
+  if (p.startsWith("/commission")) return "custom";
+  if (p.startsWith("/archive")) return "archive";
+  if (p.startsWith("/about")) return "about";
+  if (p.startsWith("/contact")) return "contact";
+  if (p.startsWith("/policies")) return "policies";
+  return "other";
+}
+
+app.post("/api/public/track", siteStatsLimiter, async (req, res) => {
+  res.status(204);
+  try {
+    const ua = String(req.headers["user-agent"] || "");
+    if (!ua || /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit/i.test(ua)) return res.end();
+    const field = SITE_STAT_EVENTS[String(req.body?.event || "")];
+    if (!field) return res.end();
+    const db = getFirestoreInstance();
+    if (!db) return res.end();
+
+    const update: Record<string, any> = { day: statsDayKey(), updatedAt: new Date().toISOString(), [field]: FieldValue.increment(1) };
+    if (field === "pageViews") {
+      update.pages = { [classifyPage(req.body?.path)]: FieldValue.increment(1) };
+      if (req.body?.visit === true) {
+        update.visits = FieldValue.increment(1);
+        const source = classifyReferrer(req.body?.ref);
+        if (source) update.sources = { [source]: FieldValue.increment(1) };
+      }
+    }
+    const bagId = String(req.body?.bagId || "");
+    if (field === "productViews" && /^[A-Za-z0-9_-]{1,80}$/.test(bagId)) {
+      update.products = { [bagId]: FieldValue.increment(1) };
+    }
+    await db.collection("siteStats").doc(statsDayKey()).set(update, { merge: true });
+  } catch (err: any) {
+    console.warn("[Site Stats] notice:", err?.message || err);
+  }
+  return res.end();
+});
+
+app.get("/api/admin/site-stats", requireAdminAuth, async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ error: "Stats are unavailable right now." });
+    const days = Math.min(90, Math.max(1, Number(req.query.days) || 30));
+    const keys: string[] = [];
+    for (let i = days - 1; i >= 0; i--) keys.push(statsDayKey(new Date(Date.now() - i * 86400000)));
+    const uniqueKeys = Array.from(new Set(keys));
+    const snaps = await db.getAll(...uniqueKeys.map((k) => db.collection("siteStats").doc(k)));
+    const rows = snaps.map((snap: any, i: number) => {
+      const d = snap.exists ? snap.data() : {};
+      return {
+        day: uniqueKeys[i],
+        visits: Number(d.visits || 0),
+        pageViews: Number(d.pageViews || 0),
+        productViews: Number(d.productViews || 0),
+        checkoutsOpened: Number(d.checkoutsOpened || 0),
+        purchases: Number(d.purchases || 0),
+        sources: d.sources || {},
+        pages: d.pages || {},
+        products: d.products || {}
+      };
+    });
+    // Top viewed pieces over the period, with names.
+    const productTotals: Record<string, number> = {};
+    for (const r of rows) for (const [id, n] of Object.entries(r.products)) productTotals[id] = (productTotals[id] || 0) + Number(n || 0);
+    const topIds = Object.entries(productTotals).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const topProducts = await Promise.all(topIds.map(async ([id, views]) => {
+      let name = id;
+      try {
+        const m = await db.collection("materials").doc(id).get();
+        if (m.exists) name = String((m.data() as any)?.name || id).replace(/^The\s+/i, "");
+      } catch {}
+      return { id, name, views };
+    }));
+    res.json({ days: rows.map(({ products, ...rest }: any) => rest), topProducts });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Couldn't load stats." });
+  }
+});
+
+// Opening the review page: generous, but still stops order-number guessing.
+const reviewLookupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many attempts from this connection. Please try again in a few minutes." }
+});
+
+// Sending a review: strict.
+const buyerReviewLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many attempts from this connection. Please try again in an hour." }
+});
+
+function isOrderReviewable(order: any): boolean {
+  const status = String(order?.status || "").toLowerCase();
+  if (/cancel|refund|void|declin|abandon/.test(status)) return false;
+  return Number(order?.amountPaid) > 0 || /complete|picked up|delivered|shipped|paid/.test(status);
+}
+
+function orderReviewPiece(order: any) {
+  const bagName = String(order?.bagName || order?.model || order?.baseModel || order?.recipeName || "").replace(/^The\s+/i, "").trim();
+  const bagId = String(order?.bagId || order?.readyMadeBagId || "").trim();
+  const bagSlug = String(order?.bagSlug || bagName)
+    .toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return { bagName, bagId, bagSlug };
+}
+
+async function findReviewForOrder(orderKeys: string[]): Promise<any | null> {
+  const keys = new Set(orderKeys.filter(Boolean).map(String));
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await db.collection("reviews").get();
+      let hit: any = null;
+      snap.forEach((d: any) => { const r = d.data(); if (r && keys.has(String(r.orderId || ""))) hit = { id: d.id, ...r }; });
+      if (hit) return hit;
+    } catch (_) {}
+  }
+  const localDb = await getStoredDatabase();
+  return (Array.isArray(localDb.reviews) ? localDb.reviews : []).find((r: any) => r && keys.has(String(r.orderId || ""))) || null;
+}
+
+app.get("/api/public/review-eligibility/:orderId", reviewLookupLimiter, async (req, res) => {
+  try {
+    const order = await findStudioOrderById(String(req.params.orderId || "").trim());
+    if (!order) return res.status(404).json({ success: false, error: "We couldn’t find that order." });
+    const piece = orderReviewPiece(order);
+    const existing = await findReviewForOrder([order.id, order.orderId, req.params.orderId]);
+    return res.json({
+      success: true,
+      eligible: isOrderReviewable(order) && !existing,
+      alreadyReviewed: Boolean(existing),
+      bagName: piece.bagName,
+      firstName: String(order.customerName || "").trim().split(/\s+/)[0] || ""
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: "Unable to check this order right now." });
+  }
+});
+
+app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const orderId = String(body.orderId || "").trim();
+    const customerFirstName = String(body.firstName || "").trim().slice(0, 40);
+    const text = String(body.text || "").trim().slice(0, 1500);
+    const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 0)));
+    if (!orderId) return res.status(400).json({ success: false, error: "Missing order number." });
+    if (!Number(body.rating)) return res.status(400).json({ success: false, error: "Choose a star rating." });
+    if (!customerFirstName) return res.status(400).json({ success: false, error: "Add your first name." });
+    if (text.length < 10) return res.status(400).json({ success: false, error: "Write at least a sentence about your bag." });
+
+    const order = await findStudioOrderById(orderId);
+    if (!order) return res.status(404).json({ success: false, error: "We couldn’t find that order." });
+    if (!isOrderReviewable(order)) return res.status(400).json({ success: false, error: "Reviews open once your order is paid." });
+    const existing = await findReviewForOrder([order.id, order.orderId, orderId]);
+    if (existing) return res.status(409).json({ success: false, error: "A review has already been left for this order. Thank you!" });
+
+    const piece = orderReviewPiece(order);
+    const nowIso = new Date().toISOString();
+    const reviewId = `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const reviewDoc = sanitizeForFirestore({
+      id: reviewId,
+      orderId: String(order.id || order.orderId || orderId),
+      bagId: piece.bagId,
+      bagName: piece.bagName,
+      bagSlug: piece.bagSlug,
+      rating,
+      customerFirstName,
+      text,
+      photoUrl: "",
+      source: "buyer",
+      approved: false,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+    const db = getFirestoreInstance();
+    if (db) await db.collection("reviews").doc(reviewId).set(reviewDoc, { merge: true });
+    const localDb = await getStoredDatabase();
+    if (!Array.isArray(localDb.reviews)) localDb.reviews = [];
+    localDb.reviews = [reviewDoc, ...localDb.reviews];
+    await saveStoredDatabase(localDb);
+    publicCatalogCache = null;
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Buyer Review Error]:", err);
+    return res.status(500).json({ success: false, error: "We couldn’t save your review. Please try again." });
   }
 });
 
@@ -3538,6 +3792,72 @@ app.post("/api/db/purge-test-records", requireAdminAuth, async (req, res) => {
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to purge test records" });
+  }
+});
+
+// Public Instagram feed for the home page.
+// Needs INSTAGRAM_ACCESS_TOKEN (an Instagram API long-lived token) set in Cloud Run.
+// Without it, or if Instagram is unreachable, the feed is empty and the home section stays hidden.
+type InstagramPost = { id: string; imageUrl: string; permalink: string; caption: string; timestamp: string; isVideo: boolean };
+let instagramFeedCache: { posts: InstagramPost[]; fetchedAt: number } | null = null;
+let instagramRuntimeToken = "";
+let instagramTokenRefreshedAt = 0;
+
+async function getInstagramToken(): Promise<string> {
+  const envToken = String(process.env.INSTAGRAM_ACCESS_TOKEN || "").trim();
+  if (!envToken) return "";
+  if (!instagramRuntimeToken) instagramRuntimeToken = envToken;
+  // Long-lived tokens last 60 days; refreshing at most once a day keeps a running server's copy fresh.
+  if (Date.now() - instagramTokenRefreshedAt > 24 * 60 * 60 * 1000) {
+    instagramTokenRefreshedAt = Date.now();
+    try {
+      const r = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(instagramRuntimeToken)}`);
+      if (r.ok) {
+        const j: any = await r.json();
+        if (j?.access_token) instagramRuntimeToken = String(j.access_token);
+      }
+    } catch {}
+  }
+  return instagramRuntimeToken;
+}
+
+app.get("/api/public/instagram-feed", async (_req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=600");
+  const ttl = 60 * 60 * 1000;
+  if (instagramFeedCache && Date.now() - instagramFeedCache.fetchedAt < ttl) {
+    return res.json({ posts: instagramFeedCache.posts });
+  }
+  const token = await getInstagramToken();
+  if (!token) return res.json({ posts: [] });
+  try {
+    const fields = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
+    const r = await fetch(`https://graph.instagram.com/me/media?fields=${fields}&limit=12&access_token=${encodeURIComponent(token)}`);
+    if (!r.ok) throw new Error(`Instagram responded ${r.status}`);
+    const j: any = await r.json();
+    const posts: InstagramPost[] = (Array.isArray(j?.data) ? j.data : [])
+      .map((m: any) => {
+        const isVideo = m.media_type === "VIDEO";
+        const imageUrl = String((isVideo ? m.thumbnail_url : m.media_url) || "");
+        const permalink = String(m.permalink || "");
+        if (!imageUrl.startsWith("https://") || !permalink.startsWith("https://www.instagram.com/")) return null;
+        return {
+          id: String(m.id || ""),
+          imageUrl,
+          permalink,
+          caption: String(m.caption || "").replace(/\s+/g, " ").trim().slice(0, 140),
+          timestamp: String(m.timestamp || ""),
+          isVideo
+        };
+      })
+      .filter(Boolean)
+      .slice(0, 8) as InstagramPost[];
+    instagramFeedCache = { posts, fetchedAt: Date.now() };
+    return res.json({ posts });
+  } catch (err: any) {
+    console.warn("[Instagram Feed] notice:", err?.message || err);
+    // Keep showing the last good feed if there is one; otherwise hide the section.
+    instagramFeedCache = { posts: instagramFeedCache?.posts || [], fetchedAt: Date.now() - ttl + 10 * 60 * 1000 };
+    return res.json({ posts: instagramFeedCache.posts });
   }
 });
 
@@ -8285,6 +8605,15 @@ app.get('/api/square/test-connection', requireAdminAuth, async (req, res) => {
 // Firestore DB instance for atomic inventory operations (declared at top of file)
 // (Background order receipt sweep removed: confirmation emails are sent strictly once from payment-success handlers)
 
+// Gift note sent from checkout: plain text, one short paragraph.
+function cleanGiftNote(value: unknown): string {
+  return String(value || "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+}
+
 // Atomic inventory decrement helper using Firestore transactions and local state sync
 async function atomicDecrementBagStock(bagId: string, transactionId: string, orderDetails?: any): Promise<{ success: boolean; decremented: boolean; currentStock?: number; error?: string }> {
   const db = getFirestoreInstance();
@@ -8375,7 +8704,11 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
         customerEmail: orderDetails.customerEmail,
         shippingAddress: orderDetails.shippingAddress,
         yarnColorName: orderDetails.yarnColor || "As Shown",
-        notes: `Square Payment Captured (Tx: ${transactionId})`,
+        notes: orderDetails.isGift
+          ? `Gift${orderDetails.giftNote ? ` - note: "${orderDetails.giftNote}"` : ""}. Square Payment Captured (Tx: ${transactionId})`
+          : `Square Payment Captured (Tx: ${transactionId})`,
+        isGift: Boolean(orderDetails.isGift),
+        giftNote: orderDetails.giftNote || "",
         customPrice: orderDetails.amount,
         source: "online",
         deliveryMethod: orderDetails.deliveryMethod || "shipping",
@@ -8658,6 +8991,8 @@ app.post('/api/square/webhook', async (req, res) => {
     let shippingAddress = '';
     let deliveryMethod = 'shipping';
     let shippingFee = 0;
+    let isGift = false;
+    let giftNote = '';
     let transactionId = `sq_webhook_${Date.now()}`;
     let orderId = '';
     let linkedStudioOrderId = '';
@@ -8750,6 +9085,11 @@ app.post('/api/square/webhook', async (req, res) => {
             if (ord.metadata?.shippingAddress) shippingAddress = ord.metadata.shippingAddress;
             if (ord.metadata?.deliveryMethod) deliveryMethod = ord.metadata.deliveryMethod;
             if (ord.metadata?.shippingFee) shippingFee = Number(ord.metadata.shippingFee) || 0;
+            if (ord.metadata?.giftNote) {
+              isGift = true;
+              const note = cleanGiftNote(ord.metadata.giftNote);
+              giftNote = note === '(gift, no note)' ? '' : note;
+            }
             if (ord.line_items?.[0]?.name && !ord.metadata?.bagName) {
               parsedItemName = ord.line_items[0].name;
             }
@@ -8930,7 +9270,9 @@ app.post('/api/square/webhook', async (req, res) => {
           customerPhone: buyerPhone,
           shippingAddress: shippingAddress,
           deliveryMethod: deliveryMethod,
-          shippingFee: shippingFee
+          shippingFee: shippingFee,
+          isGift,
+          giftNote
         });
       }
 
@@ -9418,6 +9760,8 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
   let heldBagId = "";
   try {
     const { bagId, bagName, sourceId, deliveryMethod, customerName, customerEmail, customerPhone, shippingAddress } = req.body;
+    const giftNote = cleanGiftNote(req.body?.giftNote);
+    const isGift = Boolean(req.body?.isGift) || Boolean(giftNote);
     if (!bagId || !sourceId) {
       return res.status(400).json({ error: "Missing bag selection or Square payment token." });
     }
@@ -9586,6 +9930,9 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         customerEmail: customerEmail ? customerEmail.trim() : "",
         customerPhone: customerPhone ? customerPhone.trim() : "",
         shippingAddress: isShipping ? (shippingAddress ? shippingAddress.trim() : "") : "Dallas Studio Pickup (75219)",
+        isGift,
+        giftNote,
+        ...(isGift ? { notes: `Gift${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         status: "Paid In Full",
         createdAt: timestamp,
         updatedAt: timestamp
@@ -9638,6 +9985,12 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         totalPrice: Number(verifiedTotalAmount),
         customerName,
         customerEmail,
+        customerPhone: customerPhone ? String(customerPhone).trim() : "",
+        deliveryMethod: isShipping ? "shipping" : "pickup",
+        shippingAddress: isShipping ? (shippingAddress ? String(shippingAddress).trim() : "") : "Dallas Studio Pickup (75219)",
+        isGift,
+        giftNote,
+        ...(isGift ? { notes: `Gift${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         status: "Paid In Full",
         createdAt: timestamp
       });
@@ -9720,6 +10073,29 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
     }
     const origin = req.headers.origin || "https://hookandchain.co";
     const bagName = String((bag as any).name || "Handcrafted bag").replace(/^The\s+/i, "");
+    // Square order metadata: at most 10 keys, each value up to 255 characters.
+    const meta = (value: unknown) => String(value || "").replace(/\s+/g, " ").trim().slice(0, 255);
+    const deliveryChoice = req.body?.deliveryMethod === "pickup" ? "pickup" : "shipping";
+    const sessionGiftNote = cleanGiftNote(req.body?.giftNote);
+    const sessionIsGift = Boolean(req.body?.isGift) || Boolean(sessionGiftNote);
+    const buyerEmail = meta(req.body?.customerEmail);
+    const orderMetadata: Record<string, string> = {
+      bagId,
+      bagName: meta(bagName),
+      source: "ready_made_storefront",
+      holdSessionId: sessionId,
+      deliveryMethod: deliveryChoice
+    };
+    const optionalMeta: Record<string, string> = {
+      customerName: meta(req.body?.customerName),
+      customerEmail: buyerEmail,
+      customerPhone: meta(req.body?.customerPhone),
+      shippingAddress: deliveryChoice === "shipping" ? meta(req.body?.shippingAddress) : "",
+      giftNote: sessionGiftNote || (sessionIsGift ? "(gift, no note)" : "")
+    };
+    for (const [key, value] of Object.entries(optionalMeta)) {
+      if (value) orderMetadata[key] = value;
+    }
     const response = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links`, {
       method: "POST",
       headers: {
@@ -9736,8 +10112,9 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
             quantity: "1",
             base_price_money: { amount: Math.round(price * 100), currency: "USD" }
           }],
-          metadata: { bagId, bagName, source: "ready_made_storefront", holdSessionId: sessionId }
+          metadata: orderMetadata
         },
+        ...(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail) ? { pre_populated_data: { buyer_email: buyerEmail } } : {}),
         checkout_options: {
           redirect_url: `${origin}/boutique/${encodeURIComponent(String((bag as any).slug || ""))}?status=order_confirmed`
         },
@@ -9800,6 +10177,8 @@ app.post("/api/ready-made/release-hold", async (req, res) => {
 app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
   try {
     const { bagId, bagName, customerName, customerEmail, customerPhone, holdDurationDays } = req.body;
+    const giftNote = cleanGiftNote(req.body?.giftNote);
+    const isGift = Boolean(req.body?.isGift) || Boolean(giftNote);
     if (!bagId) {
       return res.status(400).json({ error: "Missing bag selection for reservation." });
     }
@@ -9817,7 +10196,7 @@ app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
     const holdDays = typeof holdDurationDays === "number" && holdDurationDays > 0 ? holdDurationDays : 5;
     const expiresAtDate = new Date(now.getTime() + holdDays * 24 * 60 * 60 * 1000);
     const expiresAt = expiresAtDate.toISOString();
-    const pickupWindow = `Ready within 3–5 business days. Held for ${holdDays} days (until ${expiresAtDate.toLocaleDateString()}).`;
+    const pickupWindow = `Ready in 1–2 business days. Held for ${holdDays} days (until ${expiresAtDate.toLocaleDateString()}). The customer messages the studio to choose a pickup time.`;
 
     // Atomic Inventory Reservation inside runTransaction
     await db.runTransaction(async (transaction: any) => {
@@ -9869,6 +10248,9 @@ app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
         holdDurationDays: holdDays,
         expiresAt: expiresAt,
         pickupWindow: pickupWindow,
+        isGift,
+        giftNote,
+        ...(isGift ? { notes: `Gift${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         createdAt: timestamp,
         updatedAt: timestamp
       });
@@ -11001,6 +11383,69 @@ app.post(
   };
 
   // Search Engine Sitemap & Robots.txt Routes (Google, Yahoo, Bing Indexing)
+  // Google Merchant Center product feed (RSS 2.0 with the g: namespace).
+  // Add https://hookandchain.co/feeds/google-products.xml as a scheduled fetch feed in Merchant Center.
+  app.get("/feeds/google-products.xml", async (_req, res) => {
+    const xmlEscape = (value: unknown) =>
+      String(value ?? "")
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    try {
+      const bags = await loadBoutiqueBagsForRoutingCached();
+      const seen = new Set<string>();
+      const items = bags
+        .filter((b: any) => b.slug && b.isBuyable && Number(b.price) > 0 && !seen.has(b.slug) && seen.add(b.slug))
+        .map((b: any) => {
+          const details = bagDetails(b);
+          const prose = String(details.prose || "").replace(/\s+/g, " ").trim();
+          const description = (prose && prose.length > 20
+            ? prose
+            : `${b.name}. A one-of-a-kind bag crocheted by hand in Dallas, Texas from T-shirt yarn.`
+          ).slice(0, 4900);
+          const link = `https://hookandchain.co/boutique/${encodeURIComponent(b.slug)}`;
+          const image = String(b.imageUrl || "").startsWith("https://") ? b.imageUrl : "https://hookandchain.co/icon-512.png";
+          const lines = [
+            `<g:id>${xmlEscape(b.id || b.slug)}</g:id>`,
+            `<g:title>${xmlEscape(`${b.name} crochet bag`.slice(0, 150))}</g:title>`,
+            `<g:description>${xmlEscape(description)}</g:description>`,
+            `<g:link>${xmlEscape(link)}</g:link>`,
+            `<g:image_link>${xmlEscape(image)}</g:image_link>`,
+            `<g:availability>in_stock</g:availability>`,
+            `<g:price>${Number(b.price).toFixed(2)} USD</g:price>`,
+            `<g:condition>new</g:condition>`,
+            `<g:brand>Hook &amp; Chain</g:brand>`,
+            `<g:identifier_exists>no</g:identifier_exists>`,
+            `<g:google_product_category>3032</g:google_product_category>`,
+            `<g:product_type>Handbags &gt; Crochet bags</g:product_type>`,
+            `<g:handmade>yes</g:handmade>`,
+            `<g:shipping><g:country>US</g:country><g:price>0.00 USD</g:price></g:shipping>`
+          ];
+          if (details.colour) lines.push(`<g:color>${xmlEscape(details.colour.slice(0, 100))}</g:color>`);
+          return `    <item>\n      ${lines.join("\n      ")}\n    </item>`;
+        });
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
+  <channel>
+    <title>Hook &amp; Chain ready-made bags</title>
+    <link>https://hookandchain.co/boutique</link>
+    <description>One-of-a-kind crochet bags, handmade in Dallas, Texas.</description>
+${items.join("\n")}
+  </channel>
+</rss>`;
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=1800");
+      res.setHeader("X-Robots-Tag", "noindex");
+      return res.send(xml);
+    } catch (err: any) {
+      console.warn("[Google Feed] notice:", err?.message || err);
+      return res.status(503).type("text/plain").send("Product feed is temporarily unavailable.");
+    }
+  });
+
   app.get("/sitemap.xml", async (req, res) => {
     try {
       const bags = await loadBoutiqueBagsForRoutingCached();
@@ -11226,6 +11671,8 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
         price: Number(bag.price || 0).toFixed(2),
         availability: bag.isBuyable && bag.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
         itemCondition: "https://schema.org/NewCondition",
+        shippingDetails: SHIPPING_DETAILS,
+        hasMerchantReturnPolicy: RETURN_POLICY,
         seller: {
           "@type": "Organization",
           name: "Hook & Chain",
@@ -11325,6 +11772,17 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
         canonical: `${origin}${requestPath}`,
         image: "",
         noIndex: false,
+        status: 200
+      };
+    }
+    if (isCustomerPrivatePath(requestPath)) {
+      const isReview = requestPath.startsWith("/review/");
+      return {
+        title: isReview ? "Review your bag | Hook & Chain" : "Your order | Hook & Chain",
+        description: isReview ? "Tell us how your Hook & Chain bag is working out." : "Check the status of your Hook & Chain order.",
+        canonical: `${origin}${requestPath}`,
+        image: "",
+        noIndex: true,
         status: 200
       };
     }

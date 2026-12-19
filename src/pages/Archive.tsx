@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { bagDetails } from '../lib/bagDetails';
 import { Link } from 'react-router-dom';
 import { 
   Archive as ArchiveIcon, 
@@ -217,14 +218,14 @@ export default function Archive() {
                 className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[#1C1814] text-[#F5F0E8] text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#7A5D33] transition-all duration-300 shadow-2xs min-h-[44px]"
               >
                 <ShoppingBag size={14} />
-                <span>Shop Available Pieces</span>
+                <span>Shop ready-made bags</span>
                 <ArrowRight size={13} />
               </Link>
               <Link
                 to="/commission?model=The%20Sam%20Clutch"
                 className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full border border-[#1C1814]/25 bg-white text-[#1C1814] text-xs font-semibold uppercase tracking-[0.15em] hover:border-[#1C1814] transition-all duration-300 shadow-2xs min-h-[44px]"
               >
-                <span>Commission Bespoke</span>
+                <span>Start a custom order</span>
               </Link>
             </div>
           </div>
@@ -244,7 +245,7 @@ export default function Archive() {
 
             <div className="flex items-center gap-2 text-stone-500 font-mono text-[11px]">
               <Sparkles size={13} className="text-amber-800" />
-              <span>All archived designs can be reimagined via custom commission</span>
+              <span>Any bag here can be made again to order</span>
             </div>
           </div>
         </section>
@@ -286,7 +287,7 @@ export default function Archive() {
               to="/boutique"
               className="inline-flex items-center gap-2 min-h-[44px] bg-[#1C1814] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#7A5D33] transition-all shadow-2xs rounded-xl"
             >
-              <span>Visit Boutique</span>
+              <span>Visit the shop</span>
               <ArrowRight size={14} />
             </Link>
           </div>
@@ -297,7 +298,10 @@ export default function Archive() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
             {archivedBags.map((bag) => {
               const price = getBagPrice(bag);
-              const modelParam = bag.name.toLowerCase().includes('chelsea') ? 'Chelsea' : 'Sam Clutch';
+              const [nameFamily, ...nameRest] = String(bag.name || '').split(/\s+[-–—]\s+/);
+              const modelParam = nameFamily || (bag.name.toLowerCase().includes('chelsea') ? 'Chelsea' : 'Sam Clutch');
+              const colourParam = String((bag as any).color || nameRest.join(' - ') || '').trim();
+              const likeThisHref = `/commission?model=${encodeURIComponent(modelParam)}${colourParam ? `&colour=${encodeURIComponent(colourParam)}` : ''}`;
 
               return (
                 <article
@@ -358,7 +362,7 @@ export default function Archive() {
                     {/* Archived Status Tag */}
                     <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10">
                       <span className="bg-[#1C1814]/90 text-[#F5F0E8] text-xs font-mono uppercase tracking-[0.2em] px-3.5 py-1.5 rounded-full backdrop-blur-xs border border-white/20 shadow-2xs font-semibold">
-                        {bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out Edition' : 'Vault Archived • Sold'}
+                        {bag.phasedOut || bag.status === 'Phased Out' ? 'No longer made' : 'Sold'}
                       </span>
                     </div>
 
@@ -371,11 +375,8 @@ export default function Archive() {
                     <div>
                       {/* Category and Heirloom Label */}
                       <div className="flex items-center justify-between mb-2.5">
-                        <span className="text-xs uppercase tracking-[0.2em] text-[#1C1814]/75 font-semibold">
-                          {bag.category || 'Handcrafted Heirloom'}
-                        </span>
-                        <span className="text-[11px] font-mono text-stone-500 font-bold bg-stone-100 px-2 py-0.5 rounded border border-stone-200 uppercase tracking-wider">
-                          1-of-1 Edition
+                        <span className="text-[13px] text-[#6B5D4F]">
+                          {modelParam}
                         </span>
                       </div>
 
@@ -386,18 +387,15 @@ export default function Archive() {
 
                       {/* Short Description */}
                       <p className="mt-2.5 text-xs sm:text-sm text-[#1C1814]/85 line-clamp-2 leading-relaxed font-normal">
-                        {bag.description ||
-                          (bag.specs
-                            ? bag.specs
-                            : 'Sculpted with dense crochet ribbing, durable hardware, and slow-crafted structural tension.')}
+                        {bagDetails(bag).prose}
                       </p>
                     </div>
 
                     {/* Pricing & Re-Commission Action Section (NO Acquire button) */}
-                    <div className="mt-7 pt-5 border-t border-[#1C1814]/15 flex items-center justify-between gap-4">
+                    <div className="mt-7 pt-5 border-t border-[#1C1814]/15 flex flex-col gap-4">
                       <div>
-                        <span className="block text-xs uppercase tracking-[0.2em] text-[#1C1814]/75 font-bold font-mono">
-                          Archived Price
+                        <span className="block text-[12px] text-[#6B5D4F]">
+                          Sold for
                         </span>
                         {price > 0 ? (
                           <span className="text-2xl font-mono font-bold text-[#1C1814] tracking-tight">
@@ -405,26 +403,25 @@ export default function Archive() {
                           </span>
                         ) : (
                           <span className="text-base font-serif italic font-normal text-[#1C1814]/70 tracking-tight">
-                            Vault Piece
+                            Price on request
                           </span>
                         )}
                       </div>
 
                       {/* Commission Similar Piece Button (Replaces Acquire Button) */}
                       <Link
-                        to={`/commission?model=${encodeURIComponent(modelParam)}`}
-                        className="px-5 py-3 rounded-xl border border-[#1C1814]/25 hover:border-[#1C1814] hover:bg-[#1C1814] hover:text-white text-[#1C1814] text-xs font-semibold uppercase tracking-[0.15em] transition-all duration-300 min-h-[44px] flex items-center gap-1.5 shadow-2xs"
-                        title={`Commission a bespoke piece inspired by ${bag.name}`}
+                        to={likeThisHref}
+                        className="mx-btn w-full whitespace-nowrap"
+                        title={`Order a custom ${modelParam}${colourParam ? ` in ${colourParam}` : ''}`}
                       >
-                        <span>Commission Similar</span>
-                        <ArrowRight size={13} />
+                        <span>Make me one like this</span>
                       </Link>
                     </div>
 
                     {/* Micro-Spec Footer */}
                     <div className="mt-3.5 pt-2.5 border-t border-[#1C1814]/10 flex items-center gap-1.5 text-[11px] font-mono text-[#1C1814]/70">
                       <Clock size={12} className="text-amber-800 shrink-0" />
-                      <span>Claimed archive piece · Made-to-order turnaround is 5–7 business days.</span>
+                      <span>Made to order in 5–7 business days, depending on when the yarn arrives.</span>
                     </div>
                   </div>
                 </article>
@@ -437,28 +434,27 @@ export default function Archive() {
         <section className="mt-16 sm:mt-24 p-8 sm:p-12 bg-white border border-[#1C1814]/10 rounded-2xl shadow-2xs">
           <div className="max-w-3xl">
             <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#7A5D33] mb-2 block">
-              Bespoke Reimagination
+              Custom order
             </span>
             <h2 className="text-2xl sm:text-3xl font-serif font-light text-[#1C1814]">
-              Adored an Archived Silhouette?
+              Love a bag that’s already gone?
             </h2>
             <p className="mt-3 text-xs sm:text-sm text-[#1C1814]/90 font-normal leading-relaxed">
-              Every bag in our archive began as a bespoke vision. If an archived colorway or silhouette catches your eye, our Dallas artisan studio accepts custom commissions with custom handle drops, signature yarn cord hues, and premium hardware options.
+              We can make any of these again. Choose the style, yarn colour, handle and hardware, and we’ll crochet it for you in Dallas. Custom orders are made just for you, so they can’t be refunded.
             </p>
             <div className="mt-6 flex flex-wrap gap-4">
               <Link
-                to="/commission?model=The%20Sam%20Clutch"
+                to="/commission"
                 className="bg-[#1C1814] hover:bg-[#7A5D33] text-white px-6 py-3.5 rounded-xl text-xs uppercase tracking-[0.2em] transition-all shadow-xs inline-flex items-center gap-2 min-h-[44px]"
               >
-                <span>Launch Commission Builder</span>
-                <ArrowRight size={14} />
+                <span>Start a custom order</span>
               </Link>
               <Link
                 to="/boutique"
                 className="border border-[#1C1814]/25 hover:border-[#1C1814] bg-white hover:bg-stone-50 px-6 py-3.5 rounded-xl text-xs uppercase tracking-[0.2em] transition-all min-h-[44px] inline-flex items-center gap-2"
               >
                 <ShoppingBag size={14} />
-                <span>Shop Available Ready-to-Ship Bags</span>
+                <span>Shop ready-made bags</span>
               </Link>
             </div>
           </div>

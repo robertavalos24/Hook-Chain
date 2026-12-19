@@ -128,7 +128,7 @@ export default function Policies() {
               href="#refund"
               className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1814]/20 bg-white hover:border-[#1C1814] hover:bg-[#1C1814] hover:text-[#F5F0E8] transition-all duration-200"
             >
-              Refund &amp; Deposit Terms
+              Refunds and deposits
             </a>
             <a
               href="#terms-craftsmanship"
@@ -160,52 +160,33 @@ export default function Policies() {
               </div>
               <div>
                 <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1814]">
-                  Refund &amp; Deposit Policy
+                  Refunds and deposits
                 </h2>
-                <span className="text-xs uppercase tracking-[0.2em] text-[#1C1814]/75 font-mono font-semibold">
-                  All Sales Final &bull; Bespoke Commitment
-                </span>
               </div>
             </div>
-            <span className="text-xs uppercase tracking-[0.2em] font-mono px-3 py-1 bg-amber-100 border border-amber-300 text-amber-950 font-bold rounded-full">
-              Strict Terms
-            </span>
           </div>
 
-          <div className="space-y-4 text-xs sm:text-sm text-[#1C1814]/90 font-normal leading-relaxed">
-            <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-red-950 flex items-start gap-3">
-              <AlertCircle size={18} className="text-red-700 shrink-0 mt-0.5" />
-              <div>
-                <strong className="font-medium block text-xs uppercase tracking-wider text-red-900 mb-1">
-                  Strict No-Refunds Policy
-                </strong>
-                <p className="text-xs sm:text-sm text-red-950 leading-relaxed font-normal">
-                  <strong>The studio refund policy is strictly no refunds upon purchase.</strong> Every Hook and Chain handbag, clutch, or tote is an individually handcrafted artisan creation, and custom commissions are made strictly to customer specifications. Because of the bespoke, labor-intensive nature of hand-crocheted goods, all sales are final upon placement.
-                </p>
-              </div>
+          <div className="space-y-5 text-[15px] text-[#1C1814]/90 leading-relaxed">
+            <div className="p-5 border-l-2 border-[#7A5D33] bg-[#F5F0E8]">
+              <h3 className="mx-display text-[22px] text-[#1C1814]">Custom orders can’t be refunded</h3>
+              <p className="mt-2">
+                A custom order is crocheted just for you, in the style, colour, handle and hardware you choose. We buy the yarn and hardware as soon as you order, so custom orders and their deposits are not refundable, including if you change your mind.
+              </p>
             </div>
 
-            <div className="p-4 bg-amber-50/60 border border-amber-200/60 rounded-xl text-amber-950 flex items-start gap-3">
-              <Sparkles size={18} className="text-amber-700 shrink-0 mt-0.5" />
-              <div>
-                <strong className="font-medium block text-xs uppercase tracking-wider text-amber-900 mb-1">
-                  Mandatory Non-Refundable Materials Deposit
-                </strong>
-                <p className="text-xs sm:text-sm text-amber-950 leading-relaxed font-normal">
-                  <strong>A deposit is strictly required in order to source raw materials</strong> (including custom yarn skeins, macrame cord strands, solid metal hardware, chains, and notions) and reserve dedicated workshop production hours. Because materials are purchased and committed immediately upon order placement, <strong>all deposits are 100% non-refundable under all circumstances</strong>.
-                </p>
-              </div>
+            <div>
+              <h3 className="mx-display text-[22px] text-[#1C1814]">Deposits</h3>
+              <p className="mt-2">
+                Custom orders start with a deposit, which pays for the materials and holds your place in the queue. Deposits are non-refundable.
+              </p>
             </div>
 
-            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
-              Scope of Final Sale Policy
-            </h3>
-            <p>This policy applies universally across all studio offerings:</p>
-            <ul className="list-disc list-inside space-y-1.5 pl-2 text-xs sm:text-sm text-[#1C1814]/90 font-normal">
-              <li>Custom bespoke commission requests, custom dye selections, and yarn shade matching.</li>
-              <li>Ready-to-ship and 1-of-1 heirloom boutique pieces.</li>
-              <li>Workshop rush expediting fees, custom hardware add-ons, and carrier shipping costs.</li>
-            </ul>
+            <div>
+              <h3 className="mx-display text-[22px] text-[#1C1814]">Ready-made bags</h3>
+              <p className="mt-2">
+                Ready-made bags are one of a kind and all sales are final. If something arrives damaged or a seam comes loose, see the craftsmanship guarantee below and we’ll repair it.
+              </p>
+            </div>
           </div>
         </article>
 
