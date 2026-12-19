@@ -78,7 +78,7 @@ export function isBagOnHold(bag: ReadyMadeBag): boolean {
 export function availabilityLabel(bag: ReadyMadeBag): string {
   if (isBagOnHold(bag)) return 'On hold';
   if (isBagAvailable(bag)) return 'In stock';
-  if (bag.phasedOut || bag.status === 'Phased Out') return 'Phased out';
+  // Sold-out bags can always be made again, so there's no separate "retired" label
   return 'Sold out';
 }
 

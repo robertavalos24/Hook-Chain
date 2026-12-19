@@ -86,7 +86,7 @@ ${items}
     <section>
       <h2>Studio policies</h2>
       <p>Free shipping or Dallas studio pickup.</p>
-      <p>Ready-made bags are one-of-a-kind and ready to ship. Custom commissions are made to order in about 5 to 7 business days.</p>
+      <p>Ready-made bags are handmade and ready to ship. Custom commissions are made to order in about 5 to 7 business days.</p>
       <p>All sales are final. If a piece has a structural craftsmanship defect, <a href="/contact">contact the studio</a> within 48 hours of delivery with photos.</p>
       <p><a href="/policies">Refund, terms, shipping, and privacy</a> · <a href="/boutique">Shop ready-to-ship</a> · <a href="/commission">Custom commissions</a> · <a href="/about">Our story</a> · <a href="/contact">Contact</a></p>
     </section>

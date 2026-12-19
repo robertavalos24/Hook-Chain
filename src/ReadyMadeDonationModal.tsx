@@ -284,7 +284,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
               {onHandStock === 1 && (
                 <div className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200/80 px-3 py-2 rounded-xl flex items-center gap-2">
                   <Sparkles size={14} className="text-amber-600 shrink-0" />
-                  <span>1-of-1 Piece &mdash; will be permanently marked as Donated.</span>
+                  <span>This piece will be marked as Donated.</span>
                 </div>
               )}
               {isOutOfStock && (

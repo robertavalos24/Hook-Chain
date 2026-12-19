@@ -19,6 +19,7 @@ import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
 import { PAGE_META } from '../lib/pageMeta';
+import { hasRealPhoto, withRealPhotos } from '../lib/realPhotos';
 
 export default function Archive() {
   const [bags, setBags] = useState<ReadyMadeBag[]>([]);
@@ -96,11 +97,12 @@ export default function Archive() {
         return res.json();
       })
       .then((json) => {
-        const publicBags = json?.data?.allReadyMadeBags || json?.data?.readyMadeBags;
+        const data = withRealPhotos(json?.data);
+        const publicBags = data?.allReadyMadeBags || data?.readyMadeBags;
         if (Array.isArray(publicBags)) {
           setBags(
             publicBags
-              .filter((b: any) => isItemPublished(b) && !isBagDonated(b))
+              .filter((b: any) => isItemPublished(b) && !isBagDonated(b) && hasRealPhoto(b))
               .map((b: any) => ({
                 ...b,
                 name: String(b.name || 'Handcrafted Crochet Bag').replace(/^The\s+/i, '')
@@ -239,7 +241,7 @@ export default function Archive() {
               </span>
               <span className="text-[#1C1814]/30">&bull;</span>
               <span className="text-stone-500">
-                1-of-1 editions claimed by patrons
+                Any of these can be made again
               </span>
             </div>
 
@@ -362,7 +364,7 @@ export default function Archive() {
                     {/* Archived Status Tag */}
                     <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10">
                       <span className="bg-[#1C1814]/90 text-[#F5F0E8] text-xs font-mono uppercase tracking-[0.2em] px-3.5 py-1.5 rounded-full backdrop-blur-xs border border-white/20 shadow-2xs font-semibold">
-                        {bag.phasedOut || bag.status === 'Phased Out' ? 'No longer made' : 'Sold'}
+                        Sold out
                       </span>
                     </div>
 

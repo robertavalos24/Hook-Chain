@@ -34,6 +34,7 @@ import { readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
+import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
 import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import {
@@ -2023,11 +2024,12 @@ app.get("/api/public/catalog", async (req, res) => {
 
     const publicPricing = filterPublishedPricing(adminPricing, silhouettes);
 
-    const catalogBody = {
+    // Only real photos on the store: bags whose only photos were AI-made stay hidden until a real photo is added
+    const catalogBody = withRealPhotos({
       success: true,
       data: {
-        readyMadeBags,
-        allReadyMadeBags,
+        readyMadeBags: readyMadeBags.filter(hasRealPhoto),
+        allReadyMadeBags: allReadyMadeBags.filter(hasRealPhoto),
         silhouettes,
         palette,
         pricing: publicPricing,
@@ -2042,7 +2044,7 @@ app.get("/api/public/catalog", async (req, res) => {
         reviews: approvedReviews,
         socialProfiles
       }
-    };
+    });
     publicCatalogCache = { at: Date.now(), body: catalogBody };
     res.setHeader("Cache-Control", "public, max-age=15");
     return res.json(catalogBody);
@@ -6886,7 +6888,7 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
         }
       }
 
-      // If requested, restore inventory for associated 1-of-1 bag
+      // If requested, restore inventory for the associated bag
       if (restoreInventory && associatedBagId) {
         try {
           const bagRef = db.collection("materials").doc(String(associatedBagId));
@@ -10048,7 +10050,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         },
         location_id: config.locationId,
         buyer_email_address: (customerEmail && customerEmail.includes("@")) ? customerEmail.trim() : undefined,
-        note: `Hook & Chain Boutique 1-of-1: ${String(bagData.name || bagName || "Artisan Bag").replace(/^The\s+/i, "")} (${customerName || "Patron"})`
+        note: `Hook & Chain ready-made: ${String(bagData.name || bagName || "Artisan Bag").replace(/^The\s+/i, "")} (${customerName || "Patron"})`
       })
     });
 
@@ -10076,7 +10078,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         const currentStock = readyMadePieceStock(liveData);
 
         if (currentStock <= 0) {
-          throw new Error(`This 1-of-1 piece (${liveData.name || bagName}) was just acquired by another patron.`);
+          throw new Error(`Sorry, ${liveData.name || bagName} just sold out. We can make you another as a custom order.`);
         }
 
         finalStock = Math.max(0, currentStock - 1);
@@ -10432,7 +10434,7 @@ app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
           : 0;
 
         if (currentStock <= 0) {
-          throw new Error(`This 1-of-1 piece (${bagData.name || bagName}) was already reserved or acquired.`);
+          throw new Error(`Sorry, ${bagData.name || bagName} just sold out. We can make you another as a custom order.`);
         }
 
         transaction.update(bagRef, {
@@ -11549,6 +11551,7 @@ app.post(
       rawMaterials
       .filter(isReadyMadeItemRecord)
       .filter(isItemPublished)
+      .filter(hasRealPhoto)
       .filter((b) => !isBagDonated(b, donatedBagKeys))
       .map((b) => {
         const cleanName = stripBagNameArticle(String(b.name || "Handcrafted Crochet Bag").replace(/^The\s+/i, ""));
@@ -11568,10 +11571,11 @@ app.post(
             ? b.galleryImages
             : []
         );
+        const realPhotos = rawPhotos.filter((u: string) => !isAiPhoto(u));
         const imageUrl = normalizePublicImageUrl(
-          b.photoUrl ||
-          b.imageUrl ||
-          (rawPhotos.length > 0 ? rawPhotos[0] : "") ||
+          (isAiPhoto(b.photoUrl) ? "" : b.photoUrl) ||
+          (isAiPhoto(b.imageUrl) ? "" : b.imageUrl) ||
+          (realPhotos.length > 0 ? realPhotos[0] : "") ||
           b.photo ||
           b.image ||
           "https://hookandchain.co/icon-512.png"
@@ -11587,7 +11591,7 @@ app.post(
           phasedOut: phased,
           status: b.status || (phased ? "Phased Out" : ""),
           imageUrl: String(imageUrl),
-          description: stripBagNameArticle(String(b.notes || b.description || `${cleanName} — Handcrafted 1-of-1 slow-fashion crochet bag from Hook & Chain in Dallas, TX 75219.`)),
+          description: stripBagNameArticle(String(b.notes || b.description || `${cleanName} — handmade crochet bag from Hook & Chain in Dallas, TX 75219.`)),
           dimensions: String(b.dimensions || b.specs || ""),
           material: String(b.material || b.fiber || b.yarnName || b.yarn || b.colorway || "")
         };
@@ -11638,7 +11642,7 @@ app.post(
           const prose = String(details.prose || "").replace(/\s+/g, " ").trim();
           const description = (prose && prose.length > 20
             ? prose
-            : `${b.name}. A one-of-a-kind bag crocheted by hand in Dallas, Texas from T-shirt yarn.`
+            : `${b.name}. A bag crocheted by hand in Dallas, Texas from T-shirt yarn.`
           ).slice(0, 4900);
           const link = `https://hookandchain.co/boutique/${encodeURIComponent(b.slug)}`;
           const image = String(b.imageUrl || "").startsWith("https://") ? b.imageUrl : "https://hookandchain.co/icon-512.png";
@@ -11666,7 +11670,7 @@ app.post(
   <channel>
     <title>Hook &amp; Chain ready-made bags</title>
     <link>https://hookandchain.co/boutique</link>
-    <description>One-of-a-kind crochet bags, handmade in Dallas, Texas.</description>
+    <description>Crochet bags, handmade in Dallas, Texas.</description>
 ${items.join("\n")}
   </channel>
 </rss>`;
@@ -11870,7 +11874,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     const pageTitle = `${bagName} — $${Number(bag.price || 0).toFixed(2)} | Hook & Chain Boutique • Dallas, TX`;
     const desc = stripBagNameArticle(
       bag.description ||
-      `${bagName} ($${Number(bag.price || 0).toFixed(2)}) — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup.`
+      `${bagName} ($${Number(bag.price || 0).toFixed(2)}) — handmade crochet bag by Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup.`
     );
     const canonicalUrl = `https://hookandchain.co/boutique/${bag.slug}`;
     const normalizedImage = normalizePublicImageUrl(bag.imageUrl) || "https://hookandchain.co/icon-512.png";
@@ -11986,10 +11990,10 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       const bagName = stripBagNameArticle(bag.name);
       const title = `${bagName}${priceLabel ? ` — ${priceLabel}` : ""} | Hook & Chain • Dallas 75219`;
       const detail = stripBagNameArticle(String(bag.description || "")).replace(/\s+/g, " ").trim();
-      const stockLine = bag.onHold ? "On hold." : bag.isBuyable ? "In stock." : "Sold.";
+      const stockLine = bag.onHold ? "On hold." : bag.isBuyable ? "In stock." : "Sold out; we can make you another.";
       const description = detail
         ? `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — ${detail.slice(0, 160)} ${stockLine} Free shipping or Dallas studio pickup.`
-        : `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — one-of-a-kind crochet bag by Hook & Chain in Dallas, TX 75219. ${stockLine} Free shipping or Dallas studio pickup.`;
+        : `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — handmade crochet bag by Hook & Chain in Dallas, TX 75219. ${stockLine} Free shipping or Dallas studio pickup.`;
       return {
         title,
         description,

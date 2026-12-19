@@ -422,7 +422,7 @@ export default function Boutique() {
       const prodTitle = `${displayName}${bagPrice > 0 ? ` — $${bagPrice.toFixed(2)}` : ''} | Hook & Chain Boutique • Dallas, TX`;
       const prodDesc = stripBagNameArticle(
         matchedProductBag.description ||
-        `${displayName}${bagPrice > 0 ? ` ($${bagPrice.toFixed(2)})` : ''} — Handcrafted 1-of-1 crochet bag by Hook & Chain in Dallas, TX 75219. ${availabilityLabel(matchedProductBag)}. Free shipping or Dallas studio pickup.`
+        `${displayName}${bagPrice > 0 ? ` ($${bagPrice.toFixed(2)})` : ''} — handmade crochet bag by Hook & Chain in Dallas, TX 75219. ${availabilityLabel(matchedProductBag)}. Free shipping or Dallas studio pickup.`
       );
 
       document.title = prodTitle;
@@ -532,7 +532,7 @@ export default function Boutique() {
         '@context': 'https://schema.org',
         '@type': 'ItemList',
         name: 'Ready-to-Ship Handcrafted Crochet Purses | Hook & Chain',
-        description: 'One-of-a-kind handcrafted heirloom crochet bags, clutches, and totes available for immediate dispatch or Dallas studio pickup.',
+        description: 'Handmade crochet bags, clutches and totes, ready to ship or to pick up at our Dallas studio.',
         url: 'https://hookandchain.co/boutique',
         numberOfItems: inStockBags.length,
         itemListElement: inStockBags.map((bag, index) => {
@@ -549,7 +549,7 @@ export default function Boutique() {
             item: {
               '@type': 'Product',
               name: listName,
-              description: stripBagNameArticle(bag.description || `${listName} - Handcrafted slow-fashion 1-of-1 heirloom crochet bag by Hook & Chain studio in Dallas, TX (75219).`),
+              description: stripBagNameArticle(bag.description || `${listName} - Handmade crochet bag by Hook & Chain studio in Dallas, TX (75219).`),
               image: bagImage,
               sku: `HC-${bag.id || index + 1}`,
               brand: {
@@ -1315,7 +1315,7 @@ export default function Boutique() {
                       <div className="space-y-7">
                         <div>
                           <div className="flex flex-wrap items-center gap-3 mb-5">
-                            <span className="mx-label !text-[10px] text-[#7A5D33]">One of one · Ready-made</span>
+                            <span className="mx-label !text-[10px] text-[#7A5D33]">Ready-made · Made by hand</span>
                             <span className="text-[#1C1814]/30">·</span>
                             <span className="mx-label !text-[10px] text-[#6B5D4F]">{availabilityLabel(bag)}</span>
                           </div>
@@ -1639,7 +1639,7 @@ export default function Boutique() {
                         )}
                         {price > 0 && isSoldOut && (
                           <span className="mx-card__status mt-2 text-[14px] italic min-h-[44px] inline-flex items-center text-[#6B5D4F]">
-                            {isBagOnHold(bag) ? 'On hold' : bag.phasedOut || bag.status === 'Phased Out' ? 'Phased out' : 'Sold'}
+                            {isBagOnHold(bag) ? 'On hold' : 'Sold out'}
                           </span>
                         )}
                       </div>
@@ -1740,7 +1740,7 @@ export default function Boutique() {
                           {selectedBag.name}
                         </h4>
                         <p className="text-xs text-[#1C1814]/80 line-clamp-1 mt-0.5 font-medium">
-                          One of one, made by hand
+                          Made by hand in Dallas
                         </p>
                       </div>
                       <div className="flex items-center justify-between">
@@ -1969,7 +1969,7 @@ export default function Boutique() {
                       </span>
                     </div>
                     <p className="pt-1 text-[12px] text-[#6B5D4F] font-normal">
-                      Each bag is one of a kind, so all sales are final.{' '}
+                      Each bag is made by hand, so all sales are final.{' '}
                       <Link to="/policies#refund" className="underline underline-offset-2 hover:text-[#7A5D33]">Read the policy</Link>
                     </p>
                   </div>

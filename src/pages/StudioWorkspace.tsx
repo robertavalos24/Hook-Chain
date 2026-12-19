@@ -4105,7 +4105,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <p className="text-xs text-stone-500 max-w-sm mx-auto mt-1 mb-4 font-sans">
                       {readyMadeFilter === 'phased-out'
                         ? 'Items that reach 0 stock or are phased out will appear in this archive vault.'
-                        : 'Click "Build Ready-Made Item" to formulate a 1-of-1 handcrafted piece.'}
+                        : 'Click "Build Ready-Made Item" to add a ready-made bag.'}
                     </p>
                     {readyMadeFilter !== 'all' && (
                       <button
@@ -4871,7 +4871,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         Restore Ready-Made Bag Inventory (+1 Stock)
                       </span>
                       <span className="text-[11px] text-stone-500 block mt-0.5">
-                        Release the 1-of-1 piece ({orderToDelete.bagName || 'Reserved Bag'}) back to "Available" status in the boutique catalogue.
+                        Put the bag ({orderToDelete.bagName || 'Reserved Bag'}) back to "Available" status in the boutique catalogue.
                       </span>
                     </div>
                   </label>

@@ -26,9 +26,9 @@ const fixtureHtml = applyStorefrontHtml(raw, {
       description: "Leopard Chelsea, sold."
     }
   ],
-  title: "Hook & Chain | One-of-a-Kind Crochet Bags • Dallas 75219",
+  title: "Hook & Chain | Handmade Crochet Bags • Dallas 75219",
   description:
-    "Hook & Chain is a Dallas studio (75219) selling one-of-a-kind, ready-to-ship crochet bags. Free shipping or Dallas studio pickup. Custom commissions are available separately.",
+    "Hook & Chain is a Dallas studio (75219) selling handmade, ready-to-ship crochet bags. Free shipping or Dallas studio pickup. Custom commissions are available separately.",
   canonical: "https://hookandchain.co/"
 });
 
@@ -50,7 +50,7 @@ expect(!/name="keywords"/i.test(fixtureHtml), "keywords tag should be removed");
 expect(!/twitter:site/i.test(fixtureHtml), "twitter:site should be removed");
 expect(!/twitter:creator/i.test(fixtureHtml), "twitter:creator should be removed");
 expect(!fixtureHtml.includes(">Product Title<"), "empty hover title should not remain");
-expect(fixtureHtml.includes("one-of-a-kind, ready-to-ship"), "homepage description should match the shop");
+expect(fixtureHtml.includes("handmade, ready-to-ship"), "homepage description should match the shop");
 
 const catalogResponse = await fetch("https://hookandchain.co/api/public/catalog");
 if (!catalogResponse.ok) {
@@ -70,9 +70,9 @@ if (!catalogResponse.ok) {
       dimensions: String(bag.dimensions || ""),
       material: String(bag.material || bag.color || "")
     })),
-    title: "Hook & Chain | One-of-a-Kind Crochet Bags • Dallas 75219",
+    title: "Hook & Chain | Handmade Crochet Bags • Dallas 75219",
     description:
-      "Hook & Chain is a Dallas studio (75219) selling one-of-a-kind, ready-to-ship crochet bags. Free shipping or Dallas studio pickup. Custom commissions are available separately.",
+      "Hook & Chain is a Dallas studio (75219) selling handmade, ready-to-ship crochet bags. Free shipping or Dallas studio pickup. Custom commissions are available separately.",
     canonical: "https://hookandchain.co/"
   });
   const outDir = "/tmp/hc-prerender";
@@ -102,7 +102,7 @@ if (!catalogResponse.ok) {
         description: String(sample.description || "")
       },
       title: `${sample.name} — $${Number(sample.price).toFixed(2)} | Hook & Chain • Dallas 75219`,
-      description: `${sample.name} ($${Number(sample.price).toFixed(2)}) — one-of-a-kind crochet bag by Hook & Chain in Dallas, TX 75219. In stock. Free shipping or Dallas studio pickup.`,
+      description: `${sample.name} ($${Number(sample.price).toFixed(2)}) — handmade crochet bag by Hook & Chain in Dallas, TX 75219. In stock. Free shipping or Dallas studio pickup.`,
       canonical: `https://hookandchain.co/boutique/${sample.slug}`
     });
     fs.mkdirSync(path.join(outDir, "boutique"), { recursive: true });
