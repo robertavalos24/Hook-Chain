@@ -466,9 +466,11 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                   <span className="mx-cover__line"><span>Made once.</span></span>
                 </h1>
               </div>
-              <div className="mx-cover__actions mt-8 md:mt-10 flex flex-row gap-3 sm:gap-4 w-full max-w-[520px]">
-                <Link to="/boutique" className="mx-btn mx-btn--light flex-1 !px-3 sm:!px-8">Ready-made</Link>
-                <Link to="/commission" className="mx-btn mx-btn--light flex-1 !px-3 sm:!px-8">Custom order</Link>
+              <div className="mx-cover__actions mt-8 md:mt-10 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8 w-full max-w-[560px]">
+                <Link to="/boutique" className="mx-btn mx-btn--solid-light w-full sm:w-auto !px-10">Shop ready-made bags</Link>
+                <Link to="/commission" className="mx-label mx-link min-h-[44px] inline-flex items-center justify-center sm:justify-start text-[#F5F0E8]/85 hover:text-[#F5F0E8]">
+                  or design your own
+                </Link>
               </div>
             </div>
 
@@ -663,12 +665,12 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         <section id="custom" aria-label="Custom order" className="bg-[#1C1814] text-[#F5F0E8]">
           <div className="max-w-[1440px] mx-auto px-6 sm:px-10 py-24 sm:py-32 grid lg:grid-cols-[1fr_1.2fr] gap-16">
             <div >
-              <h2 className="mx-display mx-mask !text-[#F5F0E8] text-[44px] sm:text-[64px] mb-8"><span>Made to your measure</span></h2>
+              <h2 className="mx-display mx-mask !text-[#F5F0E8] text-[44px] sm:text-[64px] mb-8"><span>Don’t see the one?</span></h2>
               <p className="max-w-md text-[16px] leading-[1.8] text-[#F5F0E8]/75">
-                Choose a silhouette, the colour of the yarn, the handle and the hardware. We crochet it for you in
-                5–7 business days, depending on when the yarn arrives. A 50% deposit starts the work.
+                We’ll crochet one just for you. Choose the bag, the size, the details and the colour, and it’s ready in
+                5–7 business days, depending on when the yarn arrives. Half now, half when it’s finished.
               </p>
-              <Link to="/commission" className="mt-10 mx-btn mx-btn--light">Start a custom order</Link>
+              <Link to="/commission" className="mt-10 mx-btn mx-btn--light">Design your own</Link>
             </div>
 
             <div >
