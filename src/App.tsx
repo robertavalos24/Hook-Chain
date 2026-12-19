@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { flushSync } from 'react-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import Home from './pages/Home';
 import NotFound from './pages/NotFound';
 
@@ -68,10 +69,55 @@ function GlobalNavigationHandler() {
   return null;
 }
 
+const isAdminPath = (path: string) => /^\/admin(\/|$)/.test(path);
+
+/**
+ * Maison theme flag + seamless page changes for the public site.
+ * - Sets <html data-site="maison|studio"> so the admin keeps its own look.
+ * - Plays the ink-curtain page change on same-site link clicks (View Transitions API).
+ *   Browsers without it, reduced-motion visitors, and anything under /admin just navigate normally.
+ */
+function MaisonSiteChrome() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-site', isAdminPath(location.pathname) ? 'studio' : 'maison');
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const startVT = (document as any).startViewTransition;
+      if (typeof startVT !== 'function') return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor || anchor.closest('[data-studio-logo="true"]')) return;
+      if (anchor.target && anchor.target !== '_self') return;
+      if (anchor.hasAttribute('download') || anchor.dataset.noTransition !== undefined) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      if (isAdminPath(url.pathname) || isAdminPath(window.location.pathname)) return;
+      if (url.hash && url.pathname === window.location.pathname) return; // in-page anchor
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+      e.preventDefault();
+      startVT.call(document, () => {
+        flushSync(() => navigate(url.pathname + url.search + url.hash));
+        window.scrollTo(0, 0);
+      });
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [navigate]);
+
+  return null;
+}
+
 function StudioRouteFallback() {
   return (
-    <div className="min-h-[50vh] flex items-center justify-center px-6 text-[#1C1917]">
-      <p className="text-sm tracking-wide">Opening this page…</p>
+    <div className="min-h-[50vh] flex items-center justify-center px-6 text-current">
+      <p className="mx-label opacity-60">Opening this page…</p>
     </div>
   );
 }
@@ -80,7 +126,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <GlobalNavigationHandler />
-      <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white">
+      <MaisonSiteChrome />
+      <div className="hc-app-root min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white">
         <Suspense fallback={<StudioRouteFallback />}>
         <Routes>
           <Route path="/" element={<Home />} />

@@ -186,7 +186,7 @@ export const About: React.FC = () => {
   }, [makerPhotoUrl]);
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased flex flex-col selection:bg-[#008080] selection:text-white">
+    <div className="min-h-screen bg-[#F5F0E8] text-[#1C1814] font-sans antialiased flex flex-col selection:bg-[#7A5D33] selection:text-white">
       {/* Studio Global Navigation */}
       <StudioHeader />
 
@@ -199,18 +199,18 @@ export const About: React.FC = () => {
           
           {/* Text Column */}
           <div className="lg:col-span-7 space-y-6">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 shadow-2xs">
-              <span className="w-2 h-2 rounded-full bg-[#008080]" />
-              <span className="text-xs font-mono tracking-[0.2em] uppercase text-[#1C1917] font-semibold">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1814]/15 shadow-2xs">
+              <span className="w-2 h-2 rounded-full bg-[#7A5D33]" />
+              <span className="text-xs font-mono tracking-[0.2em] uppercase text-[#1C1814] font-semibold">
                 Dallas Studio &bull; 75219
               </span>
             </div>
 
-            <h1 id="story-heading" className="text-4xl sm:text-6xl font-serif font-light tracking-tight text-[#1C1917] leading-tight">
+            <h1 id="story-heading" className="text-4xl sm:text-6xl font-serif font-light tracking-tight text-[#1C1814] leading-tight">
               Our Story
             </h1>
 
-            <div className="space-y-4 text-base sm:text-lg text-[#1C1917]/90 leading-relaxed font-normal">
+            <div className="space-y-4 text-base sm:text-lg text-[#1C1814]/90 leading-relaxed font-normal">
               <p>
                 Hook &amp; Chain started the way a lot of good things do, with a little boredom and a ball of yarn. I picked up crochet to fill the quiet hours, and before long I was making bags.
               </p>
@@ -222,10 +222,10 @@ export const About: React.FC = () => {
 
           {/* Maker Photo Column (Placeholder or Admin Configured) */}
           <div className="lg:col-span-5">
-            <div className="relative p-3 sm:p-5 bg-white border border-[#1C1917]/10 rounded-3xl shadow-sm overflow-hidden">
+            <div className="relative p-3 sm:p-5 bg-white border border-[#1C1814]/10 rounded-3xl shadow-sm overflow-hidden">
               <div className="relative aspect-[4/5] rounded-2xl overflow-hidden bg-[#FAF9F6]">
                 <img
-                  src={makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg'}
+                  src={makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/c_fill,g_auto,w_1000,h_1250,q_auto,f_auto/v1789295753/IMG_2274_1.jpg'}
                   alt="Hook & Chain Maker and Artisan"
                   className="w-full h-full object-cover object-center"
                   onError={(e) => {
@@ -241,7 +241,7 @@ export const About: React.FC = () => {
                     <p className="font-serif italic text-lg sm:text-xl font-light">
                       Handmade stitch by stitch
                     </p>
-                    <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#FAF8F5]/80">
+                    <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#F5F0E8]/80">
                       Dallas Studio Table
                     </p>
                   </div>
@@ -257,19 +257,19 @@ export const About: React.FC = () => {
         <section 
           id="namesake" 
           aria-labelledby="namesake-heading" 
-          className="scroll-mt-28 p-8 sm:p-14 lg:p-16 bg-white border border-[#1C1917]/15 rounded-3xl shadow-2xs space-y-8"
+          className="scroll-mt-28 p-8 sm:p-14 lg:p-16 bg-white border border-[#1C1814]/15 rounded-3xl shadow-2xs space-y-8"
         >
           <div className="max-w-3xl space-y-6">
-            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#008080] font-semibold">
+            <div className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#7A5D33] font-semibold">
               <Sparkles size={14} />
               <span>Studio Heritage</span>
             </div>
 
-            <h2 id="namesake-heading" className="text-3xl sm:text-5xl font-serif font-light text-[#1C1917] tracking-tight">
+            <h2 id="namesake-heading" className="text-3xl sm:text-5xl font-serif font-light text-[#1C1814] tracking-tight">
               The Namesake Tradition
             </h2>
 
-            <div className="space-y-4 text-base sm:text-lg text-[#1C1917]/90 leading-relaxed font-normal">
+            <div className="space-y-4 text-base sm:text-lg text-[#1C1814]/90 leading-relaxed font-normal">
               <p>
                 Every Hook &amp; Chain silhouette is named after the person who bought the very first one. When someone takes home the first version of a new base bag, that design carries their name from then on. Sam Clutch and Chelsea are named for real people who believed in this studio early on, many of them early supporters who became my first customers. Our newest silhouette, Ella B, arrives this week.
               </p>
@@ -282,7 +282,7 @@ export const About: React.FC = () => {
             <div className="pt-4">
               <Link
                 to="/commission"
-                className="inline-flex items-center justify-center gap-2.5 border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] px-8 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#008080] hover:border-[#008080] transition-all duration-300 shadow-xs cursor-pointer min-h-[48px] group"
+                className="inline-flex items-center justify-center gap-2.5 border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-8 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#7A5D33] hover:border-[#7A5D33] transition-all duration-300 shadow-xs cursor-pointer min-h-[48px] group"
               >
                 <span>Start your commission</span>
                 <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
@@ -297,10 +297,10 @@ export const About: React.FC = () => {
         {testimonials && testimonials.length > 0 && (
           <section aria-labelledby="testimonials-heading" className="space-y-8">
             <div className="text-center max-w-2xl mx-auto space-y-3">
-              <span className="text-xs font-mono uppercase tracking-[0.2em] text-[#008080] font-semibold">
+              <span className="text-xs font-mono uppercase tracking-[0.2em] text-[#7A5D33] font-semibold">
                 Patron Impressions
               </span>
-              <h2 id="testimonials-heading" className="text-3xl sm:text-4xl font-serif font-light text-[#1C1917]">
+              <h2 id="testimonials-heading" className="text-3xl sm:text-4xl font-serif font-light text-[#1C1814]">
                 Words From Our Collectors
               </h2>
             </div>
@@ -309,31 +309,31 @@ export const About: React.FC = () => {
               {testimonials.map((t) => (
                 <div
                   key={t.id}
-                  className="bg-white border border-[#1C1917]/15 p-6 sm:p-8 rounded-2xl shadow-2xs flex flex-col justify-between space-y-6"
+                  className="bg-white border border-[#1C1814]/15 p-6 sm:p-8 rounded-2xl shadow-2xs flex flex-col justify-between space-y-6"
                 >
                   <div className="space-y-4">
-                    <Quote size={20} className="text-[#008080]/60" />
-                    <p className="text-sm text-[#1C1917]/90 leading-relaxed italic font-normal">
+                    <Quote size={20} className="text-[#7A5D33]/60" />
+                    <p className="text-sm text-[#1C1814]/90 leading-relaxed italic font-normal">
                       &ldquo;{t.quote}&rdquo;
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-3 pt-4 border-t border-[#1C1917]/10">
+                  <div className="flex items-center gap-3 pt-4 border-t border-[#1C1814]/10">
                     {t.photoUrl ? (
                       <img
                         src={t.photoUrl}
                         alt={t.name}
-                        className="w-10 h-10 rounded-full object-cover border border-[#1C1917]/20"
+                        className="w-10 h-10 rounded-full object-cover border border-[#1C1814]/20"
                       />
                     ) : (
-                      <div className="w-10 h-10 rounded-full bg-[#FAF8F5] border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917]/60">
+                      <div className="w-10 h-10 rounded-full bg-[#F5F0E8] border border-[#1C1814]/20 flex items-center justify-center text-[#1C1814]/60">
                         <User size={18} />
                       </div>
                     )}
                     <div>
-                      <p className="font-semibold text-xs text-[#1C1917]">{t.name}</p>
+                      <p className="font-semibold text-xs text-[#1C1814]">{t.name}</p>
                       {t.silhouette && (
-                        <p className="text-[11px] font-mono text-[#1C1917]/70 uppercase tracking-wider">{t.silhouette}</p>
+                        <p className="text-[11px] font-mono text-[#1C1814]/70 uppercase tracking-wider">{t.silhouette}</p>
                       )}
                     </div>
                   </div>

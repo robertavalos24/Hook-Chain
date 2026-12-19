@@ -9,7 +9,8 @@ All code, architecture, and UI implementations must look, feel, and function as 
 - **Data Footprint:** NEVER use base64 image strings saved to localStorage (this causes 5MB quota crashes). ALWAYS use direct Image URLs (e.g., Cloudinary, AWS) for image uploads in Admin Panels.
 
 ## 2. ORGANIC "WARM STUDIO MINIMAL" UI
-- **Core Palette:** Warm Sand/Linen backgrounds (#FAF8F5, #FAF9F6), Studio Charcoal/Off-Black text (#1C1917), and Deep Peacock Teal, Soft Sage Green (#F0FDF4), and Warm Amber (#EAB308, #92400E) accents.
+- **Admin (/admin) Palette:** Warm Sand/Linen backgrounds (#FAF8F5, #FAF9F6), Studio Charcoal/Off-Black text (#1C1917), and Deep Peacock Teal, Soft Sage Green (#F0FDF4), and Warm Amber (#EAB308, #92400E) accents.
+- **Public site ("Maison") Palette:** Every route except /admin uses the Maison theme (set by `<html data-site="maison">`, see `src/index.css`). Ivory #F5F0E8 backgrounds, ink #1C1814 text, antique gold #7A5D33 accents (#C9B38C on dark), muted text #4A4037 / #6B5D4F, rules #DDD3C4. Type: Cormorant Garamond (display) + Jost (body). Square corners, spaced uppercase labels (`.mx-label`), `.mx-btn` buttons, `.mx-reveal` scroll reveals, ink-curtain page changes. Do not restyle the admin with Maison classes.
 - **Typography Pairing:** Editorial Serifs (Cormorant Garamond, Playfair Display, Cinzel, Fraunces) for headlines; modern geometric sans-serifs (Plus Jakarta Sans, Outfit, Manrope) for UI controls and navigation; Space Grotesk for pricing, dimensions, and specs.
 - **Tactile Micro-Interactions:** Purposeful, grounded CSS transitions (200–300ms ease-out) that evoke physical craftsmanship. Strictly avoid generic AI design tropes (neon gradients, oversaturated purple drop-shadows, floating cards).
 - **Accessibility:** Ensure touch targets are at least 44x44px for mobile devices.

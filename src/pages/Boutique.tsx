@@ -361,6 +361,22 @@ export default function Boutique() {
     return sortedBags.filter((bag) => isBagAvailable(bag) || isBagOnHold(bag));
   }, [sortedBags]);
 
+  // Maison filter chips: group pieces by silhouette (the part of the name before " - ")
+  const bagFamily = (bag: { name?: string }) => String(bag?.name || '').split(/\s[-–—]\s/)[0].trim();
+  const [familyFilter, setFamilyFilter] = useState<string>('All');
+  const families = useMemo(() => {
+    const seen = new Map<string, number>();
+    visibleBags.forEach((b) => {
+      const f = bagFamily(b);
+      if (f) seen.set(f, (seen.get(f) || 0) + 1);
+    });
+    return Array.from(seen.keys());
+  }, [visibleBags]);
+  const shownBags = useMemo(
+    () => (familyFilter === 'All' ? visibleBags : visibleBags.filter((b) => bagFamily(b) === familyFilter)),
+    [visibleBags, familyFilter]
+  );
+
   // Resolve product page bag when /boutique/:slug is active (checks published active and sold-out ready-made bags)
   const matchedProductBag = useMemo(() => {
     if (!normalizedRouteSlug) return null;
@@ -780,14 +796,14 @@ export default function Boutique() {
             style: {
               input: {
                 backgroundColor: '#FFFFFF',
-                color: '#1C1917',
+                color: '#1C1814',
                 fontSize: '14px'
               },
               'input::placeholder': {
                 color: '#A8A29E'
               },
               '.input-container.is-focus': {
-                borderColor: '#008080'
+                borderColor: '#7A5D33'
               }
             }
           });
@@ -1242,7 +1258,7 @@ export default function Boutique() {
   }, [bags, normalizedRouteSlug, matchedProductBag, matchedBagReviews]);
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] font-sans antialiased selection:bg-[#008080] selection:text-white flex flex-col">
+    <div className="min-h-screen bg-[#F5F0E8] text-[#1C1814] font-sans antialiased selection:bg-[#7A5D33] selection:text-white flex flex-col">
       {/* Schema.org Product Rich Results Structured Data */}
       <script
         type="application/ld+json"
@@ -1288,9 +1304,9 @@ export default function Boutique() {
           isLoading ? (
             <div className="mb-14" aria-hidden="true" data-testid="product-detail-skeleton">
               <div className="mb-6 h-10" />
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 bg-white border border-[#1C1917]/10 rounded-2xl p-6 sm:p-10 shadow-xs">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 bg-white border border-[#1C1814]/10 rounded-2xl p-6 sm:p-10 shadow-xs">
                 <div className="lg:col-span-6">
-                  <div className="aspect-[4/5] w-full min-h-[280px] bg-[#F5F2EC] rounded-2xl border border-[#1C1917]/10" />
+                  <div className="aspect-[4/5] w-full min-h-[280px] bg-[#F5F2EC] rounded-2xl border border-[#1C1814]/10" />
                 </div>
                 <div className="lg:col-span-6 space-y-6 min-h-[280px]">
                   <div className="h-4 w-40 bg-[#F5F2EC] rounded" />
@@ -1301,26 +1317,26 @@ export default function Boutique() {
                     <div className="h-16 bg-[#F5F2EC] rounded-xl" />
                     <div className="h-16 bg-[#F5F2EC] rounded-xl" />
                   </div>
-                  <div className="h-12 w-full bg-[#1C1917]/10 rounded-xl" />
+                  <div className="h-12 w-full bg-[#1C1814]/10 rounded-xl" />
                 </div>
               </div>
             </div>
           ) : !matchedProductBag || !isItemPublished(matchedProductBag) ? (
             <div
               data-testid="bag-not-found-view"
-              className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 sm:p-12 max-w-lg mx-auto shadow-2xs my-8"
+              className="py-20 text-center bg-white border border-[#1C1814]/10 rounded-2xl p-8 sm:p-12 max-w-lg mx-auto shadow-2xs my-8"
             >
-              <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
-              <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1917] mb-2 font-normal">
+              <ShoppingBag className="w-10 h-10 text-[#1C1814]/30 mx-auto mb-4" />
+              <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1814] mb-2 font-normal">
                 This item isn't available
               </h1>
-              <p className="text-xs sm:text-sm text-[#1C1917]/80 leading-relaxed mb-6 font-normal">
+              <p className="text-xs sm:text-sm text-[#1C1814]/80 leading-relaxed mb-6 font-normal">
                 This item isn&apos;t available right now. Explore our current ready-to-ship collection or commission a custom piece.
               </p>
               <Link
                 to="/boutique"
                 data-testid="back-to-boutique-link"
-                className="bg-[#1C1917] text-[#FAF8F5] px-6 py-3.5 rounded-xl text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#008080] transition-all inline-flex items-center justify-center gap-2 min-h-[44px]"
+                className="bg-[#1C1814] text-[#F5F0E8] px-6 py-3.5 rounded-xl text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#7A5D33] transition-all inline-flex items-center justify-center gap-2 min-h-[44px]"
               >
                 <ArrowLeft size={14} />
                 <span>Back to Boutique</span>
@@ -1362,17 +1378,19 @@ export default function Boutique() {
                     <Link
                       to="/boutique"
                       data-testid="product-back-to-boutique"
-                      className="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-[0.18em] text-[#1C1917]/70 hover:text-[#008080] transition-colors py-2"
+                      className="inline-flex items-center gap-2 mx-label !text-[10px] text-[#6B5D4F] hover:text-[#1C1814] transition-colors min-h-[44px]"
                     >
-                      <ArrowLeft size={14} />
-                      <span>Back to Ready-Made Boutique</span>
+                      <ArrowLeft size={13} strokeWidth={1.25} />
+                      <span>Ready-made</span>
+                      <span className="text-[#1C1814]/30">/</span>
+                      <span className="text-[#1C1814]">{bag.name}</span>
                     </Link>
                   </div>
 
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 bg-white border border-[#1C1917]/10 rounded-2xl p-6 sm:p-10 shadow-xs">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-start">
                     {/* Left Column: Photo Gallery */}
-                    <div className="lg:col-span-6 space-y-4">
-                      <div className="relative aspect-[4/5] w-full min-h-[280px] bg-[#F5F2EC] rounded-2xl overflow-hidden border border-[#1C1917]/10">
+                    <div className="lg:col-span-7 space-y-4">
+                      <div className="relative aspect-[4/5] w-full min-h-[280px] bg-[#EAE3D6] overflow-hidden">
                         {(() => {
                           const mainImgProps = getResponsiveImageProps(mainPhoto, {
                             width: 1000,
@@ -1416,17 +1434,11 @@ export default function Boutique() {
                         <div className="absolute top-4 left-4 z-10">
                           <span
                             data-testid="product-availability-badge"
-                            className={`inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-[0.18em] px-3.5 py-1.5 rounded-full font-semibold shadow-2xs ${
-                              isAvail
-                                ? 'bg-emerald-900/95 text-[#FAF8F5] border border-emerald-400/30'
-                                : 'bg-stone-800/95 text-[#FAF8F5] border border-white/20'
+                            className={`inline-flex items-center gap-2 mx-label !text-[9px] px-3 py-2 ${
+                              isAvail ? 'bg-[#F5F0E8]/92 text-[#1C1814]' : 'bg-[#1C1814]/90 text-[#F5F0E8]'
                             }`}
                           >
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                isAvail ? 'bg-emerald-400' : 'bg-stone-400'
-                              }`}
-                            />
+                            <span className={`w-1.5 h-1.5 rounded-full ${isAvail ? 'bg-[#7A5D33]' : 'bg-[#F5F0E8]/60'}`} />
                             <span>{availabilityLabel(matchedProductBag)}</span>
                           </span>
                         </div>
@@ -1442,10 +1454,10 @@ export default function Boutique() {
                               key={`${photoUrl}-${idx}`}
                               type="button"
                               onClick={() => setActivePhotoIndex(idx)}
-                              className={`relative w-20 h-24 rounded-xl overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
+                              className={`relative w-20 h-24 overflow-hidden border shrink-0 transition-all cursor-pointer ${
                                 idx === activePhotoIndex
-                                  ? 'border-[#008080] ring-2 ring-[#008080]/20'
-                                  : 'border-[#1C1917]/10 opacity-70 hover:opacity-100'
+                                  ? 'border-[#1C1814]'
+                                  : 'border-transparent opacity-60 hover:opacity-100'
                               }`}
                             >
                               <img
@@ -1464,28 +1476,18 @@ export default function Boutique() {
                     </div>
 
                     {/* Right Column: Editorial Product Details & Acquire CTA */}
-                    <div className="lg:col-span-6 flex flex-col justify-between">
-                      <div className="space-y-6">
+                    <div className="lg:col-span-5 flex flex-col lg:sticky lg:top-[110px]">
+                      <div className="space-y-7">
                         <div>
-                          <div className="flex flex-wrap items-center gap-2.5 mb-3">
-                            <span className="text-xs uppercase tracking-[0.2em] text-[#008080] font-semibold font-mono">
-                              1-of-1 Ready-Made Original
-                            </span>
-                            <span className="text-[#1C1917]/30">•</span>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold uppercase tracking-wider ${
-                                isAvail
-                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                  : 'bg-stone-100 text-stone-600 border border-stone-200'
-                              }`}
-                            >
-                              {availabilityLabel(bag)}
-                            </span>
+                          <div className="flex flex-wrap items-center gap-3 mb-5">
+                            <span className="mx-label !text-[10px] text-[#7A5D33]">One of one · Ready-made</span>
+                            <span className="text-[#1C1814]/30">·</span>
+                            <span className="mx-label !text-[10px] text-[#6B5D4F]">{availabilityLabel(bag)}</span>
                           </div>
 
                           <h1
                             data-testid="product-detail-title"
-                            className="font-serif text-3xl sm:text-4xl font-normal text-[#1C1917] tracking-tight leading-tight min-h-[2.5rem]"
+                            className="mx-display text-[40px] sm:text-[52px] leading-[1.05] min-h-[2.5rem]"
                           >
                             {bag.name}
                           </h1>
@@ -1494,29 +1496,29 @@ export default function Boutique() {
                             {price > 0 ? (
                               <span
                                 data-testid="product-detail-price"
-                                className="text-3xl font-mono font-bold text-[#1C1917] tracking-tight"
+                                className="text-[20px] tracking-[0.04em] text-[#1C1814]"
                               >
                                 ${price.toFixed(2)}
                               </span>
                             ) : (
-                              <span className="text-lg font-serif italic text-[#1C1917]/70">
+                              <span className="text-lg font-serif italic text-[#1C1814]/70">
                                 Price coming soon
                               </span>
                             )}
-                            <span className="text-xs font-mono text-[#1C1917]/60 uppercase tracking-wider">
+                            <span className="mx-label !text-[9px] text-[#6B5D4F]">
                               USD · Tax included where applicable
                             </span>
                           </div>
                         </div>
 
                         {/* Description */}
-                        <div className="pt-4 border-t border-[#1C1917]/10">
-                          <h2 className="text-xs font-mono uppercase tracking-[0.18em] text-[#1C1917]/60 font-semibold mb-2">
-                            Studio Notes &amp; Description
+                        <div className="pt-4 border-t border-[#1C1814]/10">
+                          <h2 className="mx-label !text-[10px] text-[#6B5D4F] mb-3">
+                            The piece
                           </h2>
                           <p
                             data-testid="product-detail-description"
-                            className="text-sm text-[#1C1917]/85 leading-relaxed font-normal"
+                            className="text-[15px] text-[#4A4037] leading-[1.8]"
                           >
                             {bag.description ||
                               (bag.specs
@@ -1526,46 +1528,46 @@ export default function Boutique() {
                         </div>
 
                         {/* Dimensions & Specifications from Item Data */}
-                        <div className="pt-4 border-t border-[#1C1917]/10 space-y-3">
-                          <h2 className="text-xs font-mono uppercase tracking-[0.18em] text-[#1C1917]/60 font-semibold">
-                            Dimensions &amp; Specifications
+                        <div className="pt-4 border-t border-[#1C1814]/10 space-y-3">
+                          <h2 className="mx-label !text-[10px] text-[#6B5D4F]">
+                            Details
                           </h2>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10">
-                              <span className="block text-[10px] font-mono uppercase tracking-wider text-[#1C1917]/50">
+                          <div className="mx-spec text-[14px]">
+                            <div className="mx-spec__row">
+                              <span className="mx-spec__k">
                                 Silhouette
                               </span>
-                              <span className="font-semibold text-[#1C1917] mt-0.5 block">
+                              <span className="mx-spec__v">
                                 {styleText}
                               </span>
                             </div>
-                            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10">
-                              <span className="block text-[10px] font-mono uppercase tracking-wider text-[#1C1917]/50">
+                            <div className="mx-spec__row">
+                              <span className="mx-spec__k">
                                 Dimensions / Specs
                               </span>
                               <span
                                 data-testid="product-detail-dimensions"
-                                className="font-mono font-semibold text-[#1C1917] mt-0.5 block"
+                                className="mx-spec__v"
                               >
                                 {dimensionsText || 'Standard Studio Proportions · Handcrafted 1-of-1'}
                               </span>
                             </div>
                             {colorText && (
-                              <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10">
-                                <span className="block text-[10px] font-mono uppercase tracking-wider text-[#1C1917]/50">
+                              <div className="mx-spec__row">
+                                <span className="mx-spec__k">
                                   Yarn Palette
                                 </span>
-                                <span className="font-semibold text-[#008080] mt-0.5 block">
+                                <span className="mx-spec__v">
                                   {colorText}
                                 </span>
                               </div>
                             )}
                             {(handleText || hardwareText) && (
-                              <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10">
-                                <span className="block text-[10px] font-mono uppercase tracking-wider text-[#1C1917]/50">
+                              <div className="mx-spec__row">
+                                <span className="mx-spec__k">
                                   Hardware &amp; Handle
                                 </span>
-                                <span className="font-semibold text-[#1C1917] mt-0.5 block">
+                                <span className="mx-spec__v">
                                   {[handleText, hardwareText].filter(Boolean).join(' • ')}
                                 </span>
                               </div>
@@ -1575,10 +1577,10 @@ export default function Boutique() {
                       </div>
 
                       {/* Fulfillment Badge & Primary Acquire Action */}
-                      <div className="mt-8 pt-6 border-t border-[#1C1917]/15 space-y-4">
-                        <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/15 text-xs font-mono text-[#1C1917]">
-                          <Truck size={15} className="text-[#008080] shrink-0" />
-                          <span className="font-medium">Free shipping or Dallas studio pickup</span>
+                      <div className="mt-8 pt-6 border-t border-[#1C1814]/15 space-y-4">
+                        <div className="flex items-center gap-2 mx-label !text-[10px] text-[#4A4037]">
+                          <Truck size={14} strokeWidth={1.25} className="text-[#7A5D33] shrink-0" />
+                          <span>Free shipping or Dallas studio pickup</span>
                         </div>
 
                         {!isAvail ? (
@@ -1587,19 +1589,19 @@ export default function Boutique() {
                               type="button"
                               disabled
                               data-testid="product-acquire-btn"
-                              className="w-full py-4 px-6 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.22em] cursor-not-allowed min-h-[48px]"
+                              className="w-full mx-btn !min-h-[54px] border-[#1C1814]/20 text-[#6B5D4F] cursor-not-allowed"
                             >
                               {isBagOnHold(bag) ? 'On hold' : 'Sold out'}
                             </button>
                             {isBagOnHold(bag) && (
-                              <p className="text-sm text-[#1C1917]/75 leading-relaxed">{CHECKOUT_HOLD_MESSAGE}</p>
+                              <p className="text-sm text-[#1C1814]/75 leading-relaxed">{CHECKOUT_HOLD_MESSAGE}</p>
                             )}
                           </>
                         ) : price <= 0 ? (
                           <button
                             type="button"
                             disabled
-                            className="w-full py-4 px-6 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.22em] cursor-not-allowed min-h-[48px]"
+                            className="w-full mx-btn !min-h-[54px] border-[#1C1814]/20 text-[#6B5D4F] cursor-not-allowed"
                           >
                             Price coming soon
                           </button>
@@ -1608,12 +1610,23 @@ export default function Boutique() {
                             type="button"
                             data-testid="product-acquire-btn"
                             onClick={() => handleInitiateSquareCheckout(bag)}
-                            className="w-full py-4 px-6 rounded-xl bg-[#1C1917] hover:bg-[#008080] active:scale-[0.99] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.22em] transition-all duration-300 shadow-sm cursor-pointer min-h-[48px] flex items-center justify-center gap-2"
+                            className="w-full mx-btn mx-btn--ink !min-h-[54px] cursor-pointer"
                           >
                             <span>Acquire</span>
-                            <ArrowRight size={15} />
+                            <ArrowRight size={15} strokeWidth={1.25} />
                           </button>
                         )}
+
+                        <div className="pt-4">
+                          <details className="mx-acc">
+                            <summary>Shipping &amp; pickup</summary>
+                            <p>Free shipping within the US, or collect from the Dallas studio (75219). Ready-made pieces ship in 3–5 business days.</p>
+                          </details>
+                          <details className="mx-acc">
+                            <summary>Care</summary>
+                            <p>Spot clean with cool water and a mild soap, then reshape and dry flat. Keep out of long, direct sun to protect the colour.</p>
+                          </details>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1622,18 +1635,18 @@ export default function Boutique() {
                   {matchedBagReviews.length > 0 && (
                     <div
                       data-testid="product-reviews-section"
-                      className="mt-10 bg-white border border-[#1C1917]/10 rounded-2xl p-6 sm:p-10 shadow-xs"
+                      className="mt-20 pt-12 border-t border-[#1C1814]/10"
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#1C1917]/10">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[#1C1814]/10">
                         <div>
-                          <span className="text-xs font-mono uppercase tracking-[0.2em] text-[#008080] font-semibold block mb-1">
+                          <span className="text-xs font-mono uppercase tracking-[0.2em] text-[#7A5D33] font-semibold block mb-1">
                             Verified Collector Notes
                           </span>
-                          <h2 className="font-serif text-2xl sm:text-3xl font-normal text-[#1C1917]">
+                          <h2 className="font-serif text-2xl sm:text-3xl font-normal text-[#1C1814]">
                             Reviews
                           </h2>
                         </div>
-                        <div className="flex items-center gap-3 bg-[#FAF8F5] px-4 py-2.5 rounded-xl border border-[#1C1917]/10">
+                        <div className="flex items-center gap-3 bg-[#F5F0E8] px-4 py-2.5 rounded-xl border border-[#1C1814]/10">
                           <div className="flex items-center gap-0.5 text-amber-500">
                             {[1, 2, 3, 4, 5].map((starIdx) => {
                               const avg =
@@ -1654,7 +1667,7 @@ export default function Boutique() {
                               );
                             })}
                           </div>
-                          <span className="font-mono text-sm font-bold text-[#1C1917]">
+                          <span className="font-mono text-sm font-bold text-[#1C1814]">
                             {(
                               matchedBagReviews.reduce(
                                 (sum, r) => sum + Math.min(5, Math.max(1, Number(r.rating) || 5)),
@@ -1662,7 +1675,7 @@ export default function Boutique() {
                               ) / matchedBagReviews.length
                             ).toFixed(1)}
                           </span>
-                          <span className="text-xs text-[#1C1917]/60 font-mono">
+                          <span className="text-xs text-[#1C1814]/60 font-mono">
                             ({matchedBagReviews.length}{' '}
                             {matchedBagReviews.length === 1 ? 'review' : 'reviews'})
                           </span>
@@ -1683,7 +1696,7 @@ export default function Boutique() {
                             <article
                               key={rev.id}
                               data-testid={`product-review-card-${rev.id}`}
-                              className="p-5 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10 flex flex-col justify-between gap-4"
+                              className="p-5 rounded-xl bg-[#F5F0E8] border border-[#1C1814]/10 flex flex-col justify-between gap-4"
                             >
                               <div className="space-y-3">
                                 <div className="flex items-center justify-between gap-2">
@@ -1700,11 +1713,11 @@ export default function Boutique() {
                                       />
                                     ))}
                                   </div>
-                                  <span className="text-xs font-semibold text-[#1C1917]">
+                                  <span className="text-xs font-semibold text-[#1C1814]">
                                     {rev.customerFirstName}
                                   </span>
                                 </div>
-                                <p className="text-sm text-[#1C1917]/85 leading-relaxed font-normal">
+                                <p className="text-sm text-[#1C1814]/85 leading-relaxed font-normal">
                                   {rev.text}
                                 </p>
                               </div>
@@ -1728,7 +1741,7 @@ export default function Boutique() {
                                       loading="lazy"
                                       decoding="async"
                                       alt={`Review photo by ${rev.customerFirstName}`}
-                                      className="w-24 h-24 rounded-lg object-cover border border-[#1C1917]/15"
+                                      className="w-24 h-24 rounded-lg object-cover border border-[#1C1814]/15"
                                     />
                                   </picture>
                                 </div>
@@ -1745,86 +1758,51 @@ export default function Boutique() {
           )
         ) : (
           <>
-            {/* Studio Hero Header */}
-            <section className="mb-10 sm:mb-14">
-              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[#1C1917]/15 pb-8">
-                <div className="max-w-2xl">
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#008080]"></span>
-                    <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1917]">
-                      Slow-Fashion Studio &bull; Dallas, TX 75219
-                    </span>
-                  </div>
-                  <h1 className="text-3xl sm:text-5xl font-serif font-light tracking-tight text-[#1C1917] leading-tight">
-                    Ready-Made Boutique
-                  </h1>
-                  <p className="mt-4 text-xs sm:text-sm text-[#1C1917]/85 font-normal leading-relaxed">
-                    Each piece below is an individually sculpted 1-of-1 original, hand-crocheted with structural tension and premium fiber cords in our Dallas workspace. Available for immediate studio pickup or prompt insured shipment.
-                  </p>
-                  <div className="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1917]/15 text-xs text-[#1C1917] font-mono font-medium shadow-2xs">
-                    <Truck size={13} className="text-[#008080]" />
-                    <span>Free shipping or Dallas studio pickup · Ships in 3–5 business days</span>
-                  </div>
-                </div>
+            {/* Maison listing header */}
+            <section className="mb-12 sm:mb-16 pt-6 sm:pt-10 text-center">
+              <p className="mx-label text-[#7A5D33] mb-5">Ready-made · One of one</p>
+              <h1 className="mx-display text-[48px] sm:text-[76px]">
+                The <em>ready-made</em> pieces
+              </h1>
+              <p className="mt-6 max-w-xl mx-auto text-[15px] sm:text-[16px] leading-[1.8] text-[#4A4037]">
+                Each bag is crocheted by hand in our Dallas atelier, once. Ready for studio pickup or free shipping in 3–5 business days.
+              </p>
 
-                {/* Atelier Transparency Badges */}
-                <div className="flex flex-wrap gap-4 text-xs text-[#1C1917] font-medium pt-2 lg:pt-0">
-                  <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
-                    <Sparkles size={14} className="text-[#008080]" />
-                    <span>1-of-1 Heirloom Originals</span>
-                  </div>
-                  <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
-                    <Truck size={14} className="text-amber-800" />
-                    <span>Prompt Dispatch (1&ndash;2 Days)</span>
-                  </div>
-                  <div className="flex items-center gap-2 bg-white border border-[#1C1917]/15 px-3.5 py-2 rounded-lg shadow-2xs">
-                    <ShieldCheck size={14} className="text-stone-800" />
-                    <span>Square 256-Bit SSL Checkout</span>
-                  </div>
+              <div className="mt-12 flex flex-col md:flex-row items-center justify-between gap-6 border-y border-[#1C1814]/10 py-4">
+                <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Filter by silhouette">
+                  {['All', ...families].map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setFamilyFilter(f)}
+                      aria-pressed={familyFilter === f}
+                      className={`mx-label !text-[10px] px-4 min-h-[40px] border transition-colors ${
+                        familyFilter === f
+                          ? 'bg-[#1C1814] text-[#F5F0E8] border-[#1C1814]'
+                          : 'border-[#1C1814]/15 text-[#1C1814] hover:border-[#1C1814]'
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
                 </div>
-              </div>
-
-              {/* Controls Bar: Inventory Counts + Sleek Archive Toggle */}
-              <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3 text-xs text-[#1C1917]/80 font-medium">
+                <div className="flex items-center gap-6 mx-label !text-[10px] text-[#6B5D4F]">
                   <span>
-                    <strong className="font-bold text-[#1C1917]">{availableCount}</strong>{' '}
-                    {availableCount === 1 ? 'bag available' : 'bags available'} to ship
+                    {availableCount} {availableCount === 1 ? 'piece' : 'pieces'} available
                   </span>
-                  {soldOutCount > 0 && (
-                    <>
-                      <span className="text-[#1C1917]/40">&bull;</span>
-                      <span>
-                        <strong className="font-bold text-[#1C1917]">{soldOutCount}</strong>{' '}
-                        archived in studio vault
-                      </span>
-                    </>
-                  )}
+                  <Link to="/archive" id="view-archive-link" className="mx-link inline-flex items-center gap-2 min-h-[44px] text-[#1C1814]">
+                    <Archive size={13} strokeWidth={1.25} />
+                    The archive{soldOutCount > 0 ? ` (${soldOutCount})` : ''}
+                  </Link>
                 </div>
-
-                {/* Link to Dedicated Studio Archive */}
-                <Link
-                  to="/archive"
-                  id="view-archive-link"
-                  className="group flex items-center gap-2.5 px-4 py-2.5 rounded-full border border-[#1C1917]/20 bg-white hover:border-[#1C1917] text-[#1C1917] text-xs tracking-wider uppercase transition-all duration-300 min-h-[44px] shadow-2xs"
-                >
-                  <Archive
-                    size={14}
-                    className="text-[#1C1917]/60 group-hover:scale-110 transition-transform duration-300"
-                  />
-                  <span className="font-medium text-[11px]">
-                    View Studio Archive{soldOutCount > 0 ? ` (${soldOutCount} Sold)` : ''}
-                  </span>
-                  <ArrowRight size={13} className="text-[#1C1917]/40 group-hover:translate-x-0.5 transition-transform" />
-                </Link>
               </div>
             </section>
 
             {/* Loading State */}
             {isLoading && (
               <div className="py-24 text-center">
-                <div className="inline-block w-8 h-8 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin mb-4" />
-                <p className="text-xs uppercase tracking-[0.25em] text-[#1C1917]/60">
+                <div className="inline-block w-8 h-8 border-2 border-[#1C1814]/20 border-t-[#7A5D33] rounded-full animate-spin mb-4" />
+                <p className="text-xs uppercase tracking-[0.25em] text-[#1C1814]/60">
                   Loading bags...
                 </p>
               </div>
@@ -1832,11 +1810,11 @@ export default function Boutique() {
 
             {/* Error State */}
             {!isLoading && loadError && (
-              <div className="py-16 text-center bg-white border border-[#1C1917]/15 rounded-2xl p-8 max-w-md mx-auto shadow-2xs space-y-3">
-                <p className="font-serif text-lg text-[#1C1917]">Couldn&apos;t load bags, tap to retry</p>
+              <div className="py-16 text-center bg-white border border-[#1C1814]/15 rounded-2xl p-8 max-w-md mx-auto shadow-2xs space-y-3">
+                <p className="font-serif text-lg text-[#1C1814]">Couldn&apos;t load bags, tap to retry</p>
                 <button
                   onClick={loadBoutiqueCatalog}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#1C1917] bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold uppercase tracking-wider hover:bg-[#008080] hover:border-[#008080] transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] text-xs font-semibold uppercase tracking-wider hover:bg-[#7A5D33] hover:border-[#7A5D33] transition-all cursor-pointer"
                 >
                   Retry Catalog
                 </button>
@@ -1845,24 +1823,24 @@ export default function Boutique() {
 
             {/* Empty State: shown only when zero bags are Available */}
             {!isLoading && !loadError && availableCount === 0 && (
-              <div className="py-20 text-center bg-white border border-[#1C1917]/10 rounded-2xl p-8 max-w-lg mx-auto shadow-2xs">
-                <ShoppingBag className="w-10 h-10 text-[#1C1917]/30 mx-auto mb-4" />
-                <h3 className="font-serif text-xl text-[#1C1917] mb-2 font-normal">
+              <div className="py-20 text-center bg-white border border-[#1C1814]/10 rounded-2xl p-8 max-w-lg mx-auto shadow-2xs">
+                <ShoppingBag className="w-10 h-10 text-[#1C1814]/30 mx-auto mb-4" />
+                <h3 className="font-serif text-xl text-[#1C1814] mb-2 font-normal">
                   All Ready-Made Pieces Currently Claimed
                 </h3>
-                <p className="text-xs sm:text-sm text-[#1C1917]/85 leading-relaxed mb-6 font-normal">
+                <p className="text-xs sm:text-sm text-[#1C1814]/85 leading-relaxed mb-6 font-normal">
                   Every ready-to-ship piece has found a patron. You can view past creations in our archive or commission an heirloom made precisely to your specifications.
                 </p>
                 <div className="flex flex-col sm:flex-row justify-center gap-3">
                   <Link
                     to="/archive"
-                    className="border border-[#1C1917]/30 px-6 py-3 text-xs uppercase tracking-widest hover:border-[#1C1917] transition-all inline-flex items-center justify-center min-h-[44px]"
+                    className="border border-[#1C1814]/30 px-6 py-3 text-xs uppercase tracking-widest hover:border-[#1C1814] transition-all inline-flex items-center justify-center min-h-[44px]"
                   >
                     View Studio Archive
                   </Link>
                   <Link
                     to="/commission?model=Sam%20Clutch"
-                    className="bg-[#1C1917] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1917]/90 transition-all shadow-2xs inline-flex items-center justify-center min-h-[44px]"
+                    className="bg-[#1C1814] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1814]/90 transition-all shadow-2xs inline-flex items-center justify-center min-h-[44px]"
                   >
                     Commission Bespoke Bag &rarr;
                   </Link>
@@ -1870,181 +1848,101 @@ export default function Boutique() {
               </div>
             )}
 
-            {/* Product Grid: 1 Col Mobile, 2 Col Tablet, 3 Col Desktop (Warm Studio Minimal) */}
+            {/* Product grid (Maison) */}
             {!isLoading && visibleBags.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
-                {visibleBags.map((bag) => {
+              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 sm:gap-x-6 gap-y-14">
+                {shownBags.map((bag) => {
                   const price = getBagPrice(bag);
                   const isSoldOut = !isBagAvailable(bag);
                   const bagSlug = getBagSlug(bag);
+                  const family = bagFamily(bag);
+                  const colourway = String(bag.name || '').slice(family.length).replace(/^\s*[-–—]\s*/, '');
+                  const rawCardImg =
+                    (bag as any).photoUrl ||
+                    bag.imageUrl ||
+                    (Array.isArray(bag.photos) ? bag.photos[0] : '') ||
+                    FALLBACK_BAG_IMAGE;
+                  const cardImgProps = getResponsiveImageProps(rawCardImg, {
+                    width: 800,
+                    height: 1000,
+                    sizes: '(max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 25vw'
+                  });
 
                   return (
                     <article
                       key={bag.id}
                       id={`bag-card-${bag.id}`}
                       onClick={() => navigate(`/boutique/${bagSlug}`)}
-                      className={`group relative flex flex-col bg-white border rounded-2xl overflow-hidden transition-all duration-300 cursor-pointer ${
-                        isSoldOut
-                          ? 'border-[#1C1917]/10 opacity-90'
-                          : 'border-[#1C1917]/10 hover:border-[#1C1917]/30 shadow-xs hover:shadow-md'
-                      }`}
+                      className="group relative flex flex-col cursor-pointer"
                     >
-                      {/* Bag Image Presentation Container */}
                       <Link
                         to={`/boutique/${bagSlug}`}
                         onClick={(e) => e.stopPropagation()}
-                        className="relative aspect-[4/5] w-full bg-[#F5F2EC] overflow-hidden block"
+                        className="relative aspect-[4/5] w-full bg-[#EAE3D6] overflow-hidden block"
                       >
-                        {(() => {
-                          const rawCardImg =
-                            (bag as any).photoUrl ||
-                            bag.imageUrl ||
-                            (Array.isArray(bag.photos) ? bag.photos[0] : '') ||
-                            FALLBACK_BAG_IMAGE;
-                          const cardImgProps = getResponsiveImageProps(rawCardImg, {
-                            width: 800,
-                            height: 1000,
-                            sizes: '(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw'
-                          });
-                          return (
-                            <picture className="block w-full h-full">
-                              {cardImgProps.webpSrcSet && (
-                                <source
-                                  type="image/webp"
-                                  srcSet={cardImgProps.webpSrcSet}
-                                  sizes={cardImgProps.sizes}
-                                />
-                              )}
-                              <img
-                                src={cardImgProps.src || optimizeCloudinaryUrl(rawCardImg, 'f_auto,q_auto,w_800')}
-                                srcSet={cardImgProps.srcSet}
-                                sizes={cardImgProps.sizes}
-                                width={cardImgProps.width}
-                                height={cardImgProps.height}
-                                alt={bag.name}
-                                className={`w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-102 ${
-                                  isSoldOut ? 'filter grayscale-25 opacity-80' : ''
-                                }`}
-                                loading="lazy"
-                                decoding="async"
-                                onError={(e) => {
-                                  const img = e.currentTarget;
-                                  if (!img.dataset.fallback) {
-                                    img.dataset.fallback = 'true';
-                                    img.src = FALLBACK_BAG_IMAGE;
-                                    img.className = 'w-full h-full object-contain p-10 opacity-40 bg-stone-100';
-                                  }
-                                }}
-                              />
-                            </picture>
-                          );
-                        })()}
-
-                        {/* Minimalist Stock Tag for In-Stock Items */}
-                        {!isSoldOut && (
-                          <div className="absolute top-4 left-4 flex flex-col gap-1.5 z-10">
-                            <span className="bg-[#1C1917]/95 text-[#FAF8F5] text-xs font-mono uppercase tracking-[0.2em] px-3.5 py-1.5 rounded-full backdrop-blur-xs border border-white/20 shadow-2xs font-semibold">
-                              1-of-1 Studio
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Refined Sold Out / Phased Out Dark Overlay & Banner */}
-                        {isSoldOut && (
-                          <div className="absolute inset-0 bg-[#1C1917]/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-20 transition-opacity duration-300">
-                            <div className="bg-[#1C1917]/95 border border-[#FAF8F5]/30 text-[#FAF8F5] px-6 py-2.5 rounded-full shadow-lg">
-                              <span className="font-sans font-bold text-xs uppercase tracking-[0.25em] text-[#FAF8F5]">
-                                {isBagOnHold(bag) ? 'On hold' : bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out Edition' : 'Vault Archived \u2022 Sold'}
-                              </span>
-                            </div>
-                          </div>
-                        )}
+                        <picture className="block w-full h-full">
+                          {cardImgProps.webpSrcSet && (
+                            <source type="image/webp" srcSet={cardImgProps.webpSrcSet} sizes={cardImgProps.sizes} />
+                          )}
+                          <img
+                            src={cardImgProps.src || optimizeCloudinaryUrl(rawCardImg, 'f_auto,q_auto,w_800')}
+                            srcSet={cardImgProps.srcSet}
+                            sizes={cardImgProps.sizes}
+                            width={cardImgProps.width}
+                            height={cardImgProps.height}
+                            alt={bag.name}
+                            className={`w-full h-full object-cover object-center transition-transform duration-[1400ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover:scale-[1.04] ${
+                              isSoldOut ? 'grayscale-[25%] opacity-80' : ''
+                            }`}
+                            loading="lazy"
+                            decoding="async"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (!img.dataset.fallback) {
+                                img.dataset.fallback = 'true';
+                                img.src = FALLBACK_BAG_IMAGE;
+                                img.className = 'w-full h-full object-contain p-10 opacity-40 bg-[#EAE3D6]';
+                              }
+                            }}
+                          />
+                        </picture>
+                        <span className="absolute top-3 left-3 mx-label !text-[9px] bg-[#F5F0E8]/90 text-[#1C1814] px-2.5 py-1.5">
+                          {isBagOnHold(bag) ? 'On hold' : isSoldOut ? 'Sold' : 'One of one'}
+                        </span>
+                        <span className="absolute inset-x-0 bottom-0 py-4 text-center mx-label !text-[10px] text-[#F5F0E8] bg-[#1C1814]/70 translate-y-full group-hover:translate-y-0 transition-transform duration-500">
+                          View the piece
+                        </span>
                       </Link>
 
-                      {/* Card Details Body (Editorial Serif & Space Grotesk Hierarchy) */}
-                      <div className="flex-1 flex flex-col justify-between p-6 sm:p-7 bg-white">
-                        <div>
-                          {/* Category or Spec Tag */}
-                          <div className="flex items-center justify-between mb-2.5">
-                            <span className="text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-semibold">
-                              {bag.category || 'Handcrafted Heirloom'}
-                            </span>
-                            <span className="text-[11px] font-mono text-[#008080] font-semibold">
-                              {availabilityLabel(bag)}
-                            </span>
-                          </div>
+                      <div className="pt-5 text-center flex flex-col items-center">
+                        <h2 className="mx-display text-[22px] sm:text-[26px] leading-tight">
+                          <Link to={`/boutique/${bagSlug}`} onClick={(e) => e.stopPropagation()}>
+                            {family || bag.name}
+                          </Link>
+                        </h2>
+                        {colourway && <p className="mt-1 mx-label !text-[9px] text-[#6B5D4F]">{colourway}</p>}
+                        <p className="mt-2.5 text-[14px] tracking-[0.06em] text-[#1C1814]">
+                          {price > 0 ? `$${price.toFixed(0)}` : <em className="text-[#6B5D4F]">Price coming soon</em>}
+                        </p>
 
-                          {/* Bag Name in Editorial Serif (Cormorant Garamond / Playfair Display feel) */}
-                          <h2 className="font-serif text-2xl font-normal text-[#1C1917] tracking-tight group-hover:text-[#008080] transition-colors duration-200 line-clamp-2 break-words">
-                            <Link
-                              to={`/boutique/${bagSlug}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="hover:underline"
-                            >
-                              {bag.name}
-                            </Link>
-                          </h2>
-
-                          {/* Short Description or Materials Spec */}
-                          <p className="mt-2.5 text-xs sm:text-sm text-[#1C1917]/85 line-clamp-2 leading-relaxed font-normal">
-                            {bag.description ||
-                              (bag.specs
-                                ? bag.specs
-                                : 'Sculpted with dense crochet ribbing, durable hardware, and slow-crafted structural tension.')}
-                          </p>
-                        </div>
-
-                        {/* Pricing & Purchase Action Section */}
-                        <div className="mt-7 pt-5 border-t border-[#1C1917]/15 flex items-center justify-between gap-4">
-                          <div>
-                            <span className="block text-xs uppercase tracking-[0.2em] text-[#1C1917]/75 font-bold font-mono">
-                              Artisan Price
-                            </span>
-                            {price > 0 ? (
-                              <span className="text-2xl font-mono font-bold text-[#1C1917] tracking-tight">
-                                ${price.toFixed(2)}
-                              </span>
-                            ) : (
-                              <span className="text-base font-serif italic font-normal text-[#1C1917]/70 tracking-tight">
-                                Price coming soon
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Primary Action Button */}
-                          {price <= 0 ? (
-                            <span className="text-xs font-mono uppercase tracking-wider text-stone-500 py-3.5 px-3">
-                              Price coming soon
-                            </span>
-                          ) : isSoldOut ? (
-                            <button
-                              type="button"
-                              disabled
-                              onClick={(e) => e.stopPropagation()}
-                              className="px-6 py-3.5 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold uppercase tracking-[0.2em] cursor-not-allowed min-h-[44px]"
-                            >
-                              {isBagOnHold(bag) ? 'On hold' : bag.phasedOut || bag.status === 'Phased Out' ? 'Phased Out' : 'Sold Out'}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              id={`purchase-btn-${bag.id}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleInitiateSquareCheckout(bag);
-                              }}
-                              className="px-6 py-3.5 rounded-xl bg-[#1C1917] hover:bg-[#008080] active:scale-[0.98] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.2em] transition-all duration-300 shadow-2xs cursor-pointer min-h-[44px] flex items-center gap-2"
-                            >
-                              <span>Acquire</span>
-                              <ArrowRight size={14} />
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="mt-3.5 pt-2.5 border-t border-[#1C1917]/10 flex items-center gap-1.5 text-[11px] font-mono text-[#1C1917]/70">
-                          <Truck size={12} className="text-[#008080] shrink-0" />
-                          <span>Free shipping or Dallas studio pickup · Ships in 3–5 business days</span>
-                        </div>
+                        {price > 0 && !isSoldOut && (
+                          <button
+                            type="button"
+                            id={`purchase-btn-${bag.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleInitiateSquareCheckout(bag);
+                            }}
+                            className="mt-3 mx-label !text-[10px] mx-link inline-flex items-center gap-2 min-h-[44px] text-[#7A5D33] hover:text-[#1C1814]"
+                          >
+                            Acquire <ArrowRight size={12} strokeWidth={1.25} />
+                          </button>
+                        )}
+                        {price > 0 && isSoldOut && (
+                          <span className="mt-3 mx-label !text-[10px] min-h-[44px] inline-flex items-center text-[#6B5D4F]">
+                            {isBagOnHold(bag) ? 'On hold' : bag.phasedOut || bag.status === 'Phased Out' ? 'Phased out' : 'Sold'}
+                          </span>
+                        )}
                       </div>
                     </article>
                   );
@@ -2054,32 +1952,20 @@ export default function Boutique() {
           </>
         )}
 
-        {/* Studio Commission Callout Section */}
-        <section className="mt-16 sm:mt-24 p-8 sm:p-12 bg-white border border-[#1C1917]/10 rounded-2xl shadow-2xs">
-          <div className="max-w-3xl">
-            <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#008080] mb-2 block">
-              Made-To-Order Studio
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-serif font-light text-[#1C1917]">
-              Seeking a Custom Palette or Specific Silhouette?
+        {/* Custom order callout (Maison dark band) */}
+        <section className="mt-24 sm:mt-32 bg-[#1C1814] text-[#F5F0E8] px-8 sm:px-14 py-16 sm:py-20 grid md:grid-cols-[1.3fr_1fr] gap-10 items-end">
+          <div>
+            <p className="mx-label text-[#C9B38C] mb-4">Custom order</p>
+            <h2 className="mx-display !text-[#F5F0E8] text-[36px] sm:text-[52px]">
+              Looking for another colour <em>or silhouette?</em>
             </h2>
-            <p className="mt-3 text-xs sm:text-sm text-[#1C1917]/90 font-normal leading-relaxed">
-              If your desired hue is currently archived or you wish to choose specific hardware finishes, our Dallas studio accepts bespoke commissions with a turnaround of 5–7 business days, depending on when our T-shirt yarn is delivered.
+            <p className="mt-5 max-w-lg text-[15px] leading-[1.8] text-[#F5F0E8]/75">
+              Choose the yarn, handle and hardware and we will crochet it for you in 5–7 business days, depending on when the yarn arrives.
             </p>
-            <div className="mt-6 flex flex-wrap gap-4">
-              <Link
-                to="/commission?model=Sam%20Clutch"
-                className="bg-[#1C1917] hover:bg-[#1C1917]/90 text-white px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all shadow-xs"
-              >
-                Open Commission Builder &rarr;
-              </Link>
-              <Link
-                to="/archive"
-                className="border border-[#1C1917]/20 hover:border-[#1C1917] px-6 py-3 text-xs uppercase tracking-[0.2em] transition-all cursor-pointer inline-flex items-center justify-center min-h-[44px]"
-              >
-                Explore Namesake Archive
-              </Link>
-            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row md:flex-col lg:flex-row gap-3 md:justify-self-end">
+            <Link to="/commission?model=Sam%20Clutch" className="mx-btn mx-btn--light">Begin a custom order</Link>
+            <Link to="/archive" className="mx-btn mx-btn--light !border-[#F5F0E8]/30">The archive</Link>
           </div>
         </section>
       </main>
@@ -2094,14 +1980,14 @@ export default function Boutique() {
             if (e.target === e.currentTarget) setSelectedBag(null);
           }}
         >
-          <div className="bg-[#FAF8F5] text-[#1C1917] w-full max-w-lg h-[92dvh] sm:h-[85dvh] max-h-[720px] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in slide-in-from-bottom-6 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 flex flex-col">
+          <div className="bg-[#F5F0E8] text-[#1C1814] w-full max-w-lg h-[92dvh] sm:h-[85dvh] max-h-[720px] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in slide-in-from-bottom-6 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 flex flex-col">
             {/* Modal Header - Pinned */}
-            <div className="p-4 sm:p-5 border-b border-[#1C1917]/10 bg-white flex items-center justify-between shrink-0">
+            <div className="p-4 sm:p-5 border-b border-[#1C1814]/10 bg-white flex items-center justify-between shrink-0">
               <div>
-                <span className="text-xs uppercase tracking-[0.2em] text-[#008080] font-semibold block">
+                <span className="text-xs uppercase tracking-[0.2em] text-[#7A5D33] font-semibold block">
                   Square Secure Checkout
                 </span>
-                <h3 className="font-serif text-lg sm:text-xl font-normal text-[#1C1917]">
+                <h3 className="font-serif text-lg sm:text-xl font-normal text-[#1C1814]">
                   Acquire {selectedBag.name}
                 </h3>
               </div>
@@ -2118,50 +2004,50 @@ export default function Boutique() {
             {/* Modal Form or Receipt Confirmation */}
             {orderCompletedReceipt ? (
               <div className="p-6 sm:p-8 flex-1 flex flex-col items-center justify-center text-center space-y-4">
-                <div className="w-14 h-14 rounded-full bg-[#008080]/10 text-[#008080] flex items-center justify-center">
+                <div className="w-14 h-14 rounded-full bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
                   <CheckCircle2 size={32} />
                 </div>
                 {orderCompletedReceipt.isReservation ? (
                   <div>
-                    <span className="text-xs uppercase tracking-[0.25em] text-[#008080] font-bold block">
+                    <span className="text-xs uppercase tracking-[0.25em] text-[#7A5D33] font-bold block">
                       Dallas Studio Reservation Confirmed
                     </span>
-                    <h3 className="font-serif text-2xl font-light text-[#1C1917] mt-1">
+                    <h3 className="font-serif text-2xl font-light text-[#1C1814] mt-1">
                       Reserved for Studio Pickup
                     </h3>
-                    <p className="text-xs sm:text-sm text-[#1C1917]/85 mt-2 max-w-sm mx-auto leading-relaxed">
-                      We have secured <span className="font-semibold text-[#1C1917]">{orderCompletedReceipt.bagName || selectedBag?.name}</span> for you under reservation <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span>.
+                    <p className="text-xs sm:text-sm text-[#1C1814]/85 mt-2 max-w-sm mx-auto leading-relaxed">
+                      We have secured <span className="font-semibold text-[#1C1814]">{orderCompletedReceipt.bagName || selectedBag?.name}</span> for you under reservation <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span>.
                     </p>
                     <div className="mt-4 p-4 bg-stone-50 border border-stone-200 rounded-xl text-left max-w-sm mx-auto space-y-2 text-xs">
-                      <div className="flex items-center justify-between text-[#1C1917]/80 border-b border-stone-200/80 pb-2">
-                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1917]/80">Studio Location</span>
-                        <span className="font-semibold text-[#1C1917]">Dallas, TX 75219</span>
+                      <div className="flex items-center justify-between text-[#1C1814]/80 border-b border-stone-200/80 pb-2">
+                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1814]/80">Studio Location</span>
+                        <span className="font-semibold text-[#1C1814]">Dallas, TX 75219</span>
                       </div>
-                      <div className="flex items-center justify-between text-[#1C1917]/80 border-b border-stone-200/80 pb-2">
-                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1917]/80">Pickup Window</span>
-                        <span className="font-semibold text-[#1C1917]">Ready in 1–2 Business Days</span>
+                      <div className="flex items-center justify-between text-[#1C1814]/80 border-b border-stone-200/80 pb-2">
+                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1814]/80">Pickup Window</span>
+                        <span className="font-semibold text-[#1C1814]">Ready in 1–2 Business Days</span>
                       </div>
-                      <div className="flex items-center justify-between text-[#1C1917]/80 pt-0.5">
-                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1917]/80">Hold Policy</span>
-                        <span className="font-bold text-[#008080]">
+                      <div className="flex items-center justify-between text-[#1C1814]/80 pt-0.5">
+                        <span className="text-xs uppercase tracking-wider font-bold text-[#1C1814]/80">Hold Policy</span>
+                        <span className="font-bold text-[#7A5D33]">
                           Held for {orderCompletedReceipt.holdDurationDays || holdDurationDays} days
                           {orderCompletedReceipt.expiresAt && ` (until ${new Date(orderCompletedReceipt.expiresAt).toLocaleDateString()})`}
                         </span>
                       </div>
                     </div>
-                    <p className="text-xs text-[#1C1917]/75 mt-3 max-w-xs mx-auto font-medium">
+                    <p className="text-xs text-[#1C1814]/75 mt-3 max-w-xs mx-auto font-medium">
                       Pay in-studio via Square contactless terminal upon inspection &amp; collection.
                     </p>
                   </div>
                 ) : (
                   <div>
-                    <span className="text-xs uppercase tracking-[0.25em] text-[#008080] font-bold block">
+                    <span className="text-xs uppercase tracking-[0.25em] text-[#7A5D33] font-bold block">
                       Square Payment Authorized
                     </span>
-                    <h3 className="font-serif text-2xl font-light text-[#1C1917] mt-1">
+                    <h3 className="font-serif text-2xl font-light text-[#1C1814] mt-1">
                       Heirloom Acquired
                     </h3>
-                    <p className="text-xs sm:text-sm text-[#1C1917]/85 mt-2 max-w-sm mx-auto leading-relaxed">
+                    <p className="text-xs sm:text-sm text-[#1C1814]/85 mt-2 max-w-sm mx-auto leading-relaxed">
                       Thank you for supporting slow fashion. Your order <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span> has been confirmed.
                     </p>
                   </div>
@@ -2170,7 +2056,7 @@ export default function Boutique() {
                 {orderCompletedReceipt.orderId && (
                   <Link
                     to={`/orders/${encodeURIComponent(orderCompletedReceipt.orderId)}`}
-                    className="inline-flex items-center gap-1.5 text-xs text-[#008080] hover:underline font-bold"
+                    className="inline-flex items-center gap-1.5 text-xs text-[#7A5D33] hover:underline font-bold"
                   >
                     View Order Status &amp; Tracking <ExternalLink size={13} />
                   </Link>
@@ -2181,7 +2067,7 @@ export default function Boutique() {
                     href={orderCompletedReceipt.receiptUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-[#008080] hover:underline font-bold"
+                    className="inline-flex items-center gap-1.5 text-xs text-[#7A5D33] hover:underline font-bold"
                   >
                     View Official Square Receipt <ExternalLink size={13} />
                   </a>
@@ -2193,7 +2079,7 @@ export default function Boutique() {
                     setSelectedBag(null);
                     setOrderCompletedReceipt(null);
                   }}
-                  className="mt-4 px-8 py-3.5 bg-[#1C1917] text-[#FAF8F5] text-xs font-semibold uppercase tracking-[0.25em] rounded-xl hover:bg-[#008080] transition-colors cursor-pointer min-h-[44px]"
+                  className="mt-4 px-8 py-3.5 bg-[#1C1814] text-[#F5F0E8] text-xs font-semibold uppercase tracking-[0.25em] rounded-xl hover:bg-[#7A5D33] transition-colors cursor-pointer min-h-[44px]"
                 >
                   Return to Boutique
                 </button>
@@ -2203,7 +2089,7 @@ export default function Boutique() {
                 {/* Scrollable Form Body */}
                 <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0">
                   {/* Selected Bag Preview */}
-                  <div className="flex gap-4 p-3.5 bg-white border border-[#1C1917]/10 rounded-xl">
+                  <div className="flex gap-4 p-3.5 bg-white border border-[#1C1814]/10 rounded-xl">
                     <img
                       src={optimizeCloudinaryUrl(
                         (selectedBag as any).photoUrl || selectedBag.imageUrl || (Array.isArray(selectedBag.photos) ? selectedBag.photos[0] : '') || FALLBACK_BAG_IMAGE,
@@ -2224,16 +2110,16 @@ export default function Boutique() {
                     />
                     <div className="flex-1 flex flex-col justify-between">
                       <div>
-                        <h4 className="font-serif text-sm font-medium text-[#1C1917] line-clamp-1">
+                        <h4 className="font-serif text-sm font-medium text-[#1C1814] line-clamp-1">
                           {selectedBag.name}
                         </h4>
-                        <p className="text-xs text-[#1C1917]/80 line-clamp-1 mt-0.5 font-medium">
+                        <p className="text-xs text-[#1C1814]/80 line-clamp-1 mt-0.5 font-medium">
                           1-of-1 Ready-Made Heirloom
                         </p>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-[#1C1917]/80 font-mono font-medium">Unit Total</span>
-                        <span className="text-base font-mono font-bold text-[#1C1917]">
+                        <span className="text-xs text-[#1C1814]/80 font-mono font-medium">Unit Total</span>
+                        <span className="text-base font-mono font-bold text-[#1C1814]">
                           ${getBagPrice(selectedBag).toFixed(2)}
                         </span>
                       </div>
@@ -2242,17 +2128,17 @@ export default function Boutique() {
 
                   {/* Delivery Selection */}
                   <div className="space-y-2">
-                    <label className="block text-xs font-semibold tracking-wider uppercase text-[#1C1917]/70">
+                    <label className="block text-xs font-semibold tracking-wider uppercase text-[#1C1814]/70">
                       Fulfillment Method
                     </label>
-                    <p className="text-xs text-[#1C1917]/75">Free shipping or Dallas studio pickup</p>
+                    <p className="text-xs text-[#1C1814]/75">Free shipping or Dallas studio pickup</p>
                     <div className="grid grid-cols-2 gap-3">
                       <button
                         type="button"
                         onClick={() => setDeliveryMethod('shipping')}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           deliveryMethod === 'shipping'
-                            ? 'border-[#008080] bg-[#008080]/5 ring-1 ring-[#008080]'
+                            ? 'border-[#7A5D33] bg-[#7A5D33]/5 ring-1 ring-[#7A5D33]'
                             : 'border-stone-200 bg-white hover:bg-stone-50'
                         }`}
                       >
@@ -2260,7 +2146,7 @@ export default function Boutique() {
                           <span className="text-xs font-medium">Free shipping</span>
                           <span className="text-xs font-mono font-bold">$0.00</span>
                         </div>
-                        <p className="text-xs text-[#1C1917]/80">Ships in 3–5 business days</p>
+                        <p className="text-xs text-[#1C1814]/80">Ships in 3–5 business days</p>
                       </button>
 
                       <button
@@ -2268,14 +2154,14 @@ export default function Boutique() {
                         onClick={() => setDeliveryMethod('pickup')}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           deliveryMethod === 'pickup'
-                            ? 'border-[#008080] bg-[#008080]/5 ring-1 ring-[#008080]'
+                            ? 'border-[#7A5D33] bg-[#7A5D33]/5 ring-1 ring-[#7A5D33]'
                             : 'border-stone-200 bg-white hover:bg-stone-50'
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-xs font-medium">Dallas Studio Pickup</span>
                         </div>
-                        <p className="text-xs text-[#1C1917]/80">Dallas Studio (75219)</p>
+                        <p className="text-xs text-[#1C1814]/80">Dallas Studio (75219)</p>
                       </button>
                     </div>
                   </div>
@@ -2283,7 +2169,7 @@ export default function Boutique() {
                   {/* Customer Info (Pre-populates Square checkout) */}
                   <div className="space-y-3">
                     <div>
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85 mb-1">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85 mb-1">
                         Your Name (Optional)
                       </label>
                       <input
@@ -2291,13 +2177,13 @@ export default function Boutique() {
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="e.g., Jordan Miller"
-                        className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080] focus:ring-1 focus:ring-[#008080]"
+                        className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85 mb-1">
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85 mb-1">
                           Email for Receipt
                         </label>
                         <input
@@ -2307,12 +2193,12 @@ export default function Boutique() {
                           value={customerEmail}
                           onChange={(e) => setCustomerEmail(e.target.value)}
                           placeholder="jordan@example.com"
-                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080] focus:ring-1 focus:ring-[#008080]"
+                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85 mb-1">
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85 mb-1">
                           Mobile Number
                         </label>
                         <input
@@ -2320,14 +2206,14 @@ export default function Boutique() {
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
                           placeholder="(214) 555-0199"
-                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080] focus:ring-1 focus:ring-[#008080]"
+                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]"
                         />
                       </div>
                     </div>
 
                     {deliveryMethod === 'shipping' && (
                       <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85 mb-1">
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85 mb-1">
                           Destination Shipping Address
                         </label>
                         <input
@@ -2337,7 +2223,7 @@ export default function Boutique() {
                           value={shippingAddress}
                           onChange={(e) => setShippingAddress(e.target.value)}
                           placeholder="Street address, City, State, ZIP"
-                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#008080] focus:ring-1 focus:ring-[#008080]"
+                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]"
                         />
                       </div>
                     )}
@@ -2365,7 +2251,7 @@ export default function Boutique() {
                         </div>
                       )}
                       <div id="google-pay-button" className="w-full mb-3"></div>
-                      <div className="text-xs text-center text-[#1C1917]/75 my-4 uppercase tracking-widest font-semibold">
+                      <div className="text-xs text-center text-[#1C1814]/75 my-4 uppercase tracking-widest font-semibold">
                         — Or Pay With Card —
                       </div>
                     </div>
@@ -2373,15 +2259,15 @@ export default function Boutique() {
 
                   {/* Square Web Payments Card Authorization */}
                   <div className="space-y-2.5 pt-1">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1917]/85">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-[#1C1814]/85">
                       Encrypted Card Authorization (Square Web SDK)
                     </label>
                     <div className={`p-3.5 bg-white border rounded-xl transition-colors ${
                       checkoutError ? 'border-red-300 ring-1 ring-red-200' : 'border-stone-200'
                     }`}>
                       {isSquareInitializing && (
-                        <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#1C1917]/60">
-                          <div className="w-3.5 h-3.5 border-2 border-[#1C1917]/20 border-t-[#008080] rounded-full animate-spin" />
+                        <div className="py-3 flex items-center justify-center gap-2 text-xs text-[#1C1814]/60">
+                          <div className="w-3.5 h-3.5 border-2 border-[#1C1814]/20 border-t-[#7A5D33] rounded-full animate-spin" />
                           <span>Initializing Square secure card field...</span>
                         </div>
                       )}
@@ -2404,17 +2290,17 @@ export default function Boutique() {
 
                   {/* Order Total Breakdown */}
                   <div className="p-3.5 bg-stone-100 rounded-xl space-y-1.5 text-xs">
-                    <div className="flex justify-between text-[#1C1917]/85 font-medium">
+                    <div className="flex justify-between text-[#1C1814]/85 font-medium">
                       <span>Subtotal</span>
                       <span className="font-mono">${getBagPrice(selectedBag).toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between text-[#1C1917]/85 font-medium">
+                    <div className="flex justify-between text-[#1C1814]/85 font-medium">
                       <span>Shipping</span>
                       <span className="font-mono">$0.00</span>
                     </div>
-                    <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1917]">
+                    <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1814]">
                       <span>Estimated Total</span>
-                      <span className="font-mono text-[#008080] text-base">
+                      <span className="font-mono text-[#7A5D33] text-base">
                         ${getBagPrice(selectedBag).toFixed(2)}
                       </span>
                     </div>
@@ -2422,7 +2308,7 @@ export default function Boutique() {
                 </div>
 
                 {/* Pinned Sticky Footer - ALWAYS 100% VISIBLE ON SCREEN */}
-                <div className="p-3.5 sm:p-4 border-t border-[#1C1917]/10 bg-white/98 backdrop-blur-md shrink-0 space-y-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+                <div className="p-3.5 sm:p-4 border-t border-[#1C1814]/10 bg-white/98 backdrop-blur-md shrink-0 space-y-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
                   {/* Real-time Inline Error in Footer */}
                   {checkoutError && (
                     <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 leading-snug flex items-center gap-2 animate-in fade-in duration-200">
@@ -2433,14 +2319,14 @@ export default function Boutique() {
 
                   {/* Due Summary Line */}
                   <div className="flex items-center justify-between text-xs px-1">
-                    <div className="flex items-center gap-1.5 text-[#1C1917]/85 font-medium">
-                      <span className="font-bold text-[#1C1917]">Total Due</span>
-                      <span className="text-xs text-[#1C1917]/50">•</span>
-                      <span className="text-xs text-[#008080] font-bold">
+                    <div className="flex items-center gap-1.5 text-[#1C1814]/85 font-medium">
+                      <span className="font-bold text-[#1C1814]">Total Due</span>
+                      <span className="text-xs text-[#1C1814]/50">•</span>
+                      <span className="text-xs text-[#7A5D33] font-bold">
                         {deliveryMethod === 'shipping' ? 'Free Shipping' : 'Dallas Studio Pickup'}
                       </span>
                     </div>
-                    <span className="font-mono font-bold text-base text-[#1C1917]">
+                    <span className="font-mono font-bold text-base text-[#1C1814]">
                       ${getBagPrice(selectedBag).toFixed(2)}
                     </span>
                   </div>
@@ -2450,7 +2336,7 @@ export default function Boutique() {
                     type="submit"
                     id="authorize-card-payment-btn"
                     disabled={isProcessingCheckout || isSquareInitializing || isReserving}
-                    className="w-full bg-[#1C1917] text-[#FAF8F5] py-4 text-xs uppercase tracking-[0.25em] font-semibold hover:bg-[#008080] active:scale-[0.99] transition-all duration-200 disabled:opacity-50 cursor-pointer rounded-xl flex items-center justify-center gap-2 shadow-sm"
+                    className="w-full bg-[#1C1814] text-[#F5F0E8] py-4 text-xs uppercase tracking-[0.25em] font-semibold hover:bg-[#7A5D33] active:scale-[0.99] transition-all duration-200 disabled:opacity-50 cursor-pointer rounded-xl flex items-center justify-center gap-2 shadow-sm"
                   >
                     {isProcessingCheckout ? (
                       <>
@@ -2480,12 +2366,12 @@ export default function Boutique() {
                       type="button"
                       onClick={handleReserveBag}
                       disabled={isProcessingCheckout || isSquareInitializing || isReserving}
-                      className="uppercase tracking-widest text-[#1C1917]/80 hover:text-[#008080] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-40 font-semibold"
+                      className="uppercase tracking-widest text-[#1C1814]/80 hover:text-[#7A5D33] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-40 font-semibold"
                     >
                       {isReserving ? 'Reserving Heirloom...' : 'Reserve for Studio Pickup'}
                     </button>
-                    <div className="flex items-center gap-1.5 text-[#1C1917]/70 uppercase tracking-widest text-xs font-semibold">
-                      <ShieldCheck size={13} className="text-[#008080]" />
+                    <div className="flex items-center gap-1.5 text-[#1C1814]/70 uppercase tracking-widest text-xs font-semibold">
+                      <ShieldCheck size={13} className="text-[#7A5D33]" />
                       <span>Square 256-Bit SSL</span>
                     </div>
                   </div>

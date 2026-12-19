@@ -11,6 +11,7 @@ import {
   STUDIO_TIKTOK_URL
 } from '../lib/socialLinks';
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const InstagramIcon: React.FC<{ size?: number; className?: string }> = ({ size = 17, className = "" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
@@ -102,144 +103,67 @@ export const StudioFooter: React.FC = () => {
   const hasPinterest = Boolean(socials.pinterest && socials.pinterest.trim().length > 0);
   const hasFacebook = Boolean(socials.facebook && socials.facebook.trim().length > 0);
 
+  const follow: { label: string; href: string }[] = [
+    ...(hasInstagram ? [{ label: `Instagram ${instagramHandle}`, href: instagramUrl }] : []),
+    ...(hasTiktok ? [{ label: `TikTok ${tiktokHandle}`, href: tiktokUrl }] : []),
+    ...(hasEtsy ? [{ label: 'Etsy', href: etsyUrl }] : []),
+    ...(hasPinterest ? [{ label: 'Pinterest', href: socials.pinterest as string }] : []),
+    ...(hasFacebook ? [{ label: 'Facebook', href: socials.facebook as string }] : []),
+  ];
+  const col = 'flex flex-col';
+  const item = 'inline-flex items-center min-h-[40px] text-[14px] text-[#F5F0E8]/75 hover:text-[#F5F0E8] transition-colors';
+
   return (
-    <footer className="bg-[#FAF8F5] border-t border-[#1C1917]/15 py-12 2xl:py-16 text-xs text-[#1C1917]">
-      <div className="max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 space-y-8">
-        
-        {/* Top Tier: Monogram & Brand Statement */}
-        <div className="flex flex-col md:flex-row items-center justify-between gap-6 pb-8 border-b border-[#1C1917]/15">
-          <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
-            <Link to="/" data-studio-logo="true" className="flex items-center min-h-[44px]">
-              <picture>
-                <source srcSet="/brand/wordmark.webp" type="image/webp" />
-                <img
-                  src="/brand/wordmark.png"
-                  alt="Hook & Chain"
-                  width={840}
-                  height={341}
-                  className="h-14 sm:h-16 w-auto max-w-[240px] object-contain"
-                />
-              </picture>
+    <footer className="bg-[#1C1814] text-[#F5F0E8]">
+      <div className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-20 pb-10">
+        <div className="grid gap-12 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
+          <div>
+            <Link to="/" data-studio-logo="true" className="inline-flex flex-col min-h-[44px]" aria-label="Hook & Chain home">
+              <span className="font-['Cormorant_Garamond',serif] text-[30px] leading-none tracking-[0.22em] whitespace-nowrap">HOOK &amp; CHAIN</span>
+              <span className="mx-label !text-[10px] !tracking-[0.42em] mt-2 text-[#C9B38C]">Atelier · Dallas</span>
             </Link>
-            <div className="h-6 w-[1px] bg-[#1C1917]/20 hidden sm:block" />
-            <p className="text-xs text-[#1C1917]/80 max-w-md font-normal leading-relaxed">
-              Independent slow-fashion artisan studio in Dallas, TX 75219. Handcrafted bespoke bags and signature silhouettes.
+            <p className="mt-6 max-w-sm text-[14px] leading-relaxed text-[#F5F0E8]/65">
+              An independent crochet atelier. Every bag is made by hand, one at a time, in Dallas, Texas.
             </p>
-          </div>
-
-          {/* Social Media Link Icons - Hiding any with a blank URL */}
-          <div className="flex items-center gap-4">
-            {hasInstagram && (
-              <a
-                href={instagramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`Follow ${instagramHandle} on Instagram`}
-                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
-                aria-label={`Instagram ${instagramHandle}`}
-              >
-                <InstagramIcon size={17} />
-              </a>
-            )}
-
-            {hasTiktok && (
-              <a
-                href={tiktokUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`Follow ${tiktokHandle} on TikTok`}
-                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
-                aria-label={`TikTok ${tiktokHandle}`}
-              >
-                <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.97v7.54c-.03 2.58-1.14 5.1-3.08 6.78-2.22 1.95-5.36 2.7-8.24 2.05-3.04-.67-5.63-2.84-6.68-5.75-1.17-3.23-.39-7.05 1.98-9.52 2.1-2.23 5.31-3.21 8.35-2.58.01 1.45.01 2.89.01 4.34-1.57-.45-3.32-.23-4.67.66-1.39.91-2.18 2.53-2.02 4.19.14 1.68 1.3 3.16 2.91 3.65 1.69.52 3.61.12 4.89-.99 1.05-.91 1.63-2.28 1.63-3.69V.02z" />
-                </svg>
-              </a>
-            )}
-
-            {hasEtsy && (
-              <a
-                href={etsyUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Etsy"
-                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
-                aria-label="Etsy"
-              >
-                <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M8.56 4.75c0-.32.04-.52.58-.56l5.42-.04c.96 0 1.5.81 1.88 2.35l.33 1.25h1.06l-.19-4.79s-1.08.06-1.81.06H5.19L3.5 3.04v1.02l1.29.15c.9.1 1.12.38 1.19 1.23 0 0 .08 2.62.08 6.94 0 4.31-.08 6.92-.08 6.92-.06.81-.29 1.1-1.19 1.21l-1.29.15v1.02l1.69-.02h10.29c.96 0 2.27.06 2.27.06.12-1.29.75-4.96.81-5.4h-1.06l-.65 1.88c-.69 1.83-1.56 2.19-3.23 2.19h-3.6c-1.19 0-1.46-.46-1.46-1.42v-5.73s2.15 0 2.85.06c.73.06 1.17.27 1.35 1.17l.29 1.31h1.08l-.06-3.35.12-3.38H14.1l-.33 1.44c-.19.85-.52 1.02-1.35 1.1-.88.08-2.85.08-2.85.08V4.75z" />
-                </svg>
-              </a>
-            )}
-
-            {hasPinterest && (
-              <a
-                href={socials.pinterest}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="View Hook & Chain on Pinterest"
-                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
-                aria-label="Pinterest"
-              >
-                <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 0a12 12 0 0 0-4.37 23.18c-.06-.99-.11-2.51.02-3.6.13-.98.88-6.09.88-6.09s-.22-.45-.22-1.12c0-1.05.61-1.83 1.37-1.83.65 0 .96.49.96 1.07 0 .65-.41 1.63-.63 2.53-.18.76.38 1.38 1.13 1.38 1.36 0 2.4-1.43 2.4-3.5 0-1.83-1.32-3.11-3.2-3.11-2.34 0-3.71 1.76-3.71 3.57 0 .71.27 1.47.61 1.88.07.08.08.15.06.24-.06.27-.21.88-.24 1-.04.17-.13.2-.3.12-1.14-.53-1.85-2.19-1.85-3.53 0-2.87 2.08-5.5 6.01-5.5 3.15 0 5.6 2.25 5.6 5.25 0 3.13-1.97 5.65-4.71 5.65-.92 0-1.78-.48-2.08-1.04l-.56 2.15c-.2 1.01-.75 2.28-1.12 3.11A12.003 12.003 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-                </svg>
-              </a>
-            )}
-
-            {hasFacebook && (
-              <a
-                href={socials.facebook}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Connect with Hook & Chain on Facebook"
-                className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
-                aria-label="Facebook"
-              >
-                <FacebookIcon size={17} />
-              </a>
-            )}
-
-            <a
-              href="mailto:hookanchain@gmail.com"
-              title="Email Hook & Chain Studio"
-              className="w-11 h-11 rounded-full border border-[#1C1917]/20 flex items-center justify-center text-[#1C1917] hover:text-[#008080] hover:border-[#008080] hover:bg-white transition-all shadow-2xs"
-              aria-label="Email"
-            >
-              <Mail size={17} />
+            <a href="mailto:hookanchain@gmail.com" className="mt-6 inline-flex items-center gap-2 min-h-[44px] text-[14px] text-[#C9B38C] hover:text-[#F5F0E8] transition-colors">
+              <Mail size={15} strokeWidth={1.25} /> hookanchain@gmail.com
             </a>
           </div>
+
+          <div className={col}>
+            <p className="mx-label text-[#C9B38C] mb-4">The house</p>
+            <Link to="/boutique" className={item}>Ready-made</Link>
+            <Link to="/commission" className={item}>Custom order</Link>
+            <Link to="/archive" className={item}>Archive</Link>
+            <Link to="/about" className={item}>Our story</Link>
+          </div>
+
+          <div className={col}>
+            <p className="mx-label text-[#C9B38C] mb-4">Client services</p>
+            <Link to="/contact" className={item}>Contact</Link>
+            <Link to="/policies" className={item}>Studio policies &amp; legal</Link>
+            <a href="mailto:hookanchain@gmail.com" className={item}>Email the studio</a>
+          </div>
+
+          <div className={col}>
+            <p className="mx-label text-[#C9B38C] mb-4">Follow</p>
+            {follow.map((f) => (
+              <a key={f.href} href={f.href} target="_blank" rel="noopener noreferrer" className={item}>{f.label}</a>
+            ))}
+          </div>
         </div>
 
-        {/* Middle Tier: Navigation Links */}
-        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-8 gap-y-0 sm:gap-y-3 font-semibold uppercase tracking-[0.2em] text-[11px] text-[#1C1917]/85">
-          <Link to="/" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Home</Link>
-          <Link to="/boutique" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Shop Ready-to-Ship</Link>
-          <Link to="/archive" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Studio Archive</Link>
-          <Link to="/commission" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Custom Commission</Link>
-          <Link to="/about" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Our Story</Link>
-          <Link to="/contact" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Contact</Link>
-          <Link to="/policies" className="inline-flex items-center min-h-[44px] hover:text-[#008080] transition-colors">Studio Policies &amp; Legal</Link>
-        </div>
-
-        {/* Bottom Tier: LGBTQ+ & Latinx Owned + Copyright + Contact Email */}
-        <div className="pt-6 border-t border-[#1C1917]/15 flex flex-col md:flex-row items-center justify-between gap-4 text-[#1C1917]/80 text-xs">
-          <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-4 gap-y-1 text-center md:text-left">
-            {/* REQUIRED LINE ON EVERY PAGE */}
-            <span className="font-semibold text-[#1C1917]">LGBTQ+ &amp; Latinx Owned</span>
-            <span className="hidden sm:inline text-[#1C1917]/30">&bull;</span>
+        {/* REQUIRED LINE ON EVERY PAGE */}
+        <div className="mt-16 pt-8 border-t border-[#F5F0E8]/15 flex flex-col md:flex-row md:items-center justify-between gap-4 text-[12px] text-[#F5F0E8]/60">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="mx-label !text-[11px] text-[#F5F0E8]">LGBTQ+ &amp; Latinx Owned</span>
+            <span aria-hidden="true">·</span>
             <span>Welcoming Transgender-Safe Space</span>
-            <span className="hidden sm:inline text-[#1C1917]/30">&bull;</span>
+            <span aria-hidden="true">·</span>
             <span>Dallas, TX 75219</span>
           </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 font-mono text-[11px]">
-            <span>Inquiries: <a href="mailto:hookanchain@gmail.com" className="text-[#008080] hover:underline font-semibold">hookanchain@gmail.com</a></span>
-            <span className="text-[#1C1917]/30">&bull;</span>
-            <span>&copy; {new Date().getFullYear()} Hook &amp; Chain Studio</span>
-          </div>
+          <span>&copy; {new Date().getFullYear()} Hook &amp; Chain Studio</span>
         </div>
-
       </div>
     </footer>
   );
