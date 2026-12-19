@@ -1913,7 +1913,8 @@ app.get("/api/public/catalog", async (req, res) => {
             surcharge: surchargeVal,
             isAnimalPrint: Boolean(m.isAnimalPrint || mappedColor?.isAnimalPrint || name.toLowerCase().includes("leopard")),
             imageUrl: String(m.imageUrl || ""),
-            inStock: (Number(m.stock ?? m.Current_Stock ?? 1) || 0) > 0
+            // Yarn amounts aren't tracked; every listed colour can be ordered.
+            inStock: true
           };
         });
     }
@@ -9711,27 +9712,12 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
     const orderId = commissionOrder.id || `comm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const timestamp = new Date().toISOString();
 
-    // 2. Atomic Inventory Lock & Order Receipt inside runTransaction
-    let decrementedYarn = false;
+    // 2. Order receipt inside runTransaction.
+    // Yarn amounts aren't tracked: the studio keeps colours only, so a custom
+    // order never checks or reduces yarn stock (and can't fail after payment).
+    const decrementedYarn = false;
 
     await db.runTransaction(async (transaction: any) => {
-      // If a yarn material is linked, lock and decrement atomically
-      if (selectedYarnId) {
-        const yarnRef = db.collection("materials").doc(String(selectedYarnId));
-        const yarnSnap = await transaction.get(yarnRef);
-        if (yarnSnap.exists) {
-          const yarnData = yarnSnap.data();
-          const currentStock = typeof yarnData.stock === "number" ? yarnData.stock : 0;
-          if (currentStock <= 0) {
-            throw new Error(`Selected yarn (${yarnData.name || selectedYarnId}) is currently out of stock.`);
-          }
-          transaction.update(yarnRef, {
-            stock: Math.max(0, currentStock - 1),
-            updatedAt: timestamp
-          });
-          decrementedYarn = true;
-        }
-      }
 
       // Record atomic order receipt in Firestore orders collection
       const initialPayments: OrderPaymentEntry[] = [

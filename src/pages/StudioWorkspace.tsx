@@ -7,6 +7,7 @@ import {
   Sparkles,
   Package,
   Camera,
+  ChevronDown,
   Users,
   CreditCard,
   Settings,
@@ -44,6 +45,7 @@ import {
   Star,
   Menu
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import StudioTodayPanel from '../components/StudioTodayPanel';
@@ -122,6 +124,8 @@ import StudioSearch from '../components/StudioSearch';
 import QuickAddBagSheet from '../components/QuickAddBagSheet';
 import SalesReport from '../components/SalesReport';
 import CustomerList from '../components/CustomerList';
+import YarnColoursCard from '../components/YarnColoursCard';
+import { buildMonthReport, monthKey } from '../lib/studioReports';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
@@ -386,7 +390,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     brand: '',
     link: '',
     color: '',
-    hex: '#7A5D33',
+    hex: '#008080',
     lowStockThreshold: 3
   });
 
@@ -1235,7 +1239,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       unitCost: Number(newMaterial.unitCost) || 0,
       retailSurcharge: Number(newMaterial.retailSurcharge) || 0,
       premiumSurcharge: Number(newMaterial.retailSurcharge) || 0,
-      hex: newMaterial.hex || '#7A5D33',
+      hex: newMaterial.hex || '#008080',
       color: newMaterial.color || newMaterial.name,
       lowStockThreshold: Number(newMaterial.lowStockThreshold) || 3,
       createdAt: new Date().toISOString(),
@@ -1255,7 +1259,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       brand: '',
       link: '',
       color: '',
-      hex: '#7A5D33',
+      hex: '#008080',
       lowStockThreshold: 3
     });
 
@@ -1995,27 +1999,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, [activeOrders, recipes, materials]);
 
   // Low Stock Items: STRICTLY triggered only if current stock is insufficient to fulfill active orders
-  const lowStockMaterials = useMemo(() => {
-    const alerts: Array<any & { deficit: number; requiredForOrders: number; orderCount: number }> = [];
+  // The studio keeps yarn colours only and doesn't count yarn or supplies,
+  // so there are no shortage alerts to raise.
+  const lowStockMaterials: Array<any & { deficit: number; requiredForOrders: number; orderCount: number }> = useMemo(() => [], []);
 
-    materials.forEach(m => {
-      if (m.category === 'Ready-Made Items' || m.unit === 'bags') return;
-      const stock = Number(m.stock || 0);
-      const demand = activeOrdersMaterialDemand.get(String(m.id));
-
-      if (demand && demand.required > stock) {
-        const deficit = demand.required - stock;
-        alerts.push({
-          ...m,
-          deficit,
-          requiredForOrders: demand.required,
-          orderCount: demand.orderCount
-        });
-      }
-    });
-
-    return alerts;
-  }, [materials, activeOrdersMaterialDemand]);
+  // Money paid in so far this month (by payment date)
+  const paidThisMonth = useMemo(() => buildMonthReport(orders, monthKey(Date.now())).collected, [orders]);
 
   // Completed & Settled Orders
   const completedOrders = useMemo(() => {
@@ -2438,284 +2427,71 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
+        {/* Navigation: daily screens first; the rest folds away */}
         <nav
           data-testid="admin-sidebar-nav"
-          className={`${isMobileNavOpen ? 'flex' : 'hidden'} md:flex flex-col p-4 space-y-5 flex-1 overflow-y-auto`}
+          aria-label="Studio menu"
+          className={`${isMobileNavOpen ? 'flex' : 'hidden'} md:flex flex-col p-4 gap-5 flex-1 overflow-y-auto`}
         >
-          <div>
-            <button
-              onClick={() => {
-                setActiveTab('dashboard');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'dashboard'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <LayoutDashboard size={16} />
-                <span>Studio Overview</span>
-              </div>
-            </button>
-          </div>
-
-          {/* Orders Group */}
-          <div className="space-y-1">
-            <div className="px-3.5 text-[10px] font-mono uppercase tracking-[0.18em] text-stone-400 font-semibold">
-              Orders
-            </div>
-            <button
-              onClick={() => {
-                setActiveTab('orders');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'orders'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <ShoppingBag size={16} />
-                <span>Orders Queue</span>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('kanban');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'kanban'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Kanban size={16} />
-                <span>Production Kanban</span>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('quotes');
-                setIsMobileNavOpen(false);
-              }}
-              data-testid="sidebar-quotes-tab"
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'quotes'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Calculator size={16} />
-                <span>Custom Quotes</span>
-              </div>
-            </button>
-          </div>
-
-          {/* Inventory Group */}
-          <div className="space-y-1">
-            <div className="px-3.5 text-[10px] font-mono uppercase tracking-[0.18em] text-stone-400 font-semibold">
-              Inventory
-            </div>
-            <button
-              onClick={() => {
-                setActiveTab('ready-made');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'ready-made'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Package size={16} />
-                <span>Ready-Made Items</span>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('materials');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'materials'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Layers size={16} />
-                <span>Materials &amp; Stock</span>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('recipes');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'recipes'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Sparkles size={16} />
-                <span>Recipe Matrix</span>
-              </div>
-            </button>
-          </div>
-
-          {/* Sales Group */}
-          <div className="space-y-1">
-            <div className="px-3.5 text-[10px] font-mono uppercase tracking-[0.18em] text-stone-400 font-semibold">
-              Sales
-            </div>
-            <button
-              onClick={() => {
-                setActiveTab('pos');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'pos'
-                  ? 'bg-[#7A5D33] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-emerald-50 hover:text-emerald-900'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <CreditCard size={16} />
-                <span>POS Register</span>
-              </div>
-              <span className="text-[10px] px-1.5 py-0.5 bg-emerald-600 text-white rounded font-mono font-bold">
-                LIVE
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('markets');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'markets'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Compass size={16} />
-                <span>Markets &amp; Pop-ups</span>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('reviews');
-                setIsMobileNavOpen(false);
-              }}
-              data-testid="sidebar-reviews-tab"
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'reviews'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Star size={16} />
-                <span>Reviews</span>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('customers');
-                setIsMobileNavOpen(false);
-              }}
-              data-testid="sidebar-customers-tab"
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'customers'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Users size={16} />
-                <span>Customers</span>
-              </div>
-            </button>
-          </div>
-
-          {/* Money Group */}
-          <div className="space-y-1">
-            <div className="px-3.5 text-[10px] font-mono uppercase tracking-[0.18em] text-stone-400 font-semibold">
-              Money
-            </div>
-            <button
-              data-testid="nav-money-dashboard"
-              onClick={() => {
-                setActiveTab('money');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'money'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <DollarSign size={16} />
-                <span>Money Dashboard</span>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('bookkeeping');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'bookkeeping'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Receipt size={16} />
-                <span>Bookkeeping &amp; Tax</span>
-              </div>
-            </button>
-          </div>
-
-          {/* Studio Parameters at the bottom */}
-          <div className="pt-2 border-t border-stone-100">
-            <button
-              onClick={() => {
-                setActiveTab('settings');
-                setIsMobileNavOpen(false);
-              }}
-              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all cursor-pointer ${
-                activeTab === 'settings'
-                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
-                  : 'text-stone-600 hover:bg-stone-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Settings size={16} />
-                <span>Studio Parameters</span>
-              </div>
-            </button>
-          </div>
+          {(() => {
+            type NavItem = { id: typeof activeTab; label: string; Icon: LucideIcon; testId?: string };
+            const daily: NavItem[] = [
+              { id: 'dashboard', label: 'Today', Icon: LayoutDashboard },
+              { id: 'orders', label: 'Orders', Icon: ShoppingBag },
+              { id: 'ready-made', label: 'Ready-made bags', Icon: Package },
+              { id: 'customers', label: 'Customers', Icon: Users, testId: 'sidebar-customers-tab' },
+              { id: 'reviews', label: 'Reviews', Icon: Star, testId: 'sidebar-reviews-tab' },
+              { id: 'money', label: 'Money', Icon: DollarSign, testId: 'nav-money-dashboard' },
+            ];
+            const tools: NavItem[] = [
+              { id: 'kanban', label: 'Production board', Icon: Kanban },
+              { id: 'quotes', label: 'Quote a price', Icon: Calculator, testId: 'sidebar-quotes-tab' },
+              { id: 'pos', label: 'In-person register', Icon: CreditCard },
+              { id: 'markets', label: 'Markets & pop-ups', Icon: Compass },
+              { id: 'bookkeeping', label: 'Bookkeeping & tax', Icon: Receipt },
+            ];
+            const setup: NavItem[] = [
+              { id: 'recipes', label: 'Custom order styles', Icon: Sparkles },
+              { id: 'materials', label: 'Yarn colours & supplies', Icon: Layers },
+              { id: 'settings', label: 'Settings', Icon: Settings },
+            ];
+            const item = ({ id, label, Icon, testId }: NavItem) => (
+              <button
+                key={id}
+                type="button"
+                data-testid={testId}
+                aria-current={activeTab === id ? 'page' : undefined}
+                onClick={() => {
+                  setActiveTab(id);
+                  setIsMobileNavOpen(false);
+                }}
+                className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2 rounded-xl text-[13px] transition-colors cursor-pointer ${
+                  activeTab === id ? 'bg-[#1C1917] text-white font-medium' : 'text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                <Icon size={16} />
+                <span>{label}</span>
+              </button>
+            );
+            const fold = (title: string, items: NavItem[]) => (
+              <details className="group" open={items.some((i) => i.id === activeTab) || undefined}>
+                <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[40px] px-3.5 flex items-center justify-between text-[11px] uppercase tracking-[0.16em] text-stone-500 cursor-pointer select-none hover:text-stone-800">
+                  <span>{title}</span>
+                  <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-1 space-y-1">{items.map(item)}</div>
+              </details>
+            );
+            return (
+              <>
+                <div className="space-y-1">{daily.map(item)}</div>
+                <div className="space-y-2 border-t border-[#1C1917]/10 pt-4">
+                  {fold('More tools', tools)}
+                  {fold('Setup', setup)}
+                </div>
+              </>
+            );
+          })()}
         </nav>
 
         {/* Footer Actions */}
@@ -2746,19 +2522,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               Hook &amp; Chain studio, Dallas
             </span>
             <h2 className="text-[26px] sm:text-[28px] font-serif text-[#1C1917] truncate leading-tight">
-              {activeTab === 'dashboard' && 'Overview'}
+              {activeTab === 'dashboard' && 'Today'}
               {activeTab === 'money' && 'Money'}
               {activeTab === 'orders' && 'Orders'}
-              {activeTab === 'quotes' && 'Custom Quotes'}
+              {activeTab === 'quotes' && 'Quote a price'}
               {activeTab === 'kanban' && 'Production board'}
-              {activeTab === 'materials' && 'Materials & stock'}
-              {activeTab === 'recipes' && 'Recipes & margins'}
+              {activeTab === 'materials' && 'Yarn colours & supplies'}
+              {activeTab === 'recipes' && 'Custom order styles'}
               {activeTab === 'ready-made' && 'Ready-made bags'}
               {activeTab === 'markets' && 'Markets & pop-ups'}
               {activeTab === 'reviews' && 'Reviews'}
               {activeTab === 'customers' && 'Customers'}
               {activeTab === 'pos' && 'In-person register'}
-              {activeTab === 'bookkeeping' && 'Bookkeeping'}
+              {activeTab === 'bookkeeping' && 'Bookkeeping & tax'}
               {activeTab === 'settings' && 'Settings'}
             </h2>
           </div>
@@ -2806,7 +2582,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
         {activeTab === 'dashboard' && (
           <div className="p-3 sm:p-8 space-y-5 sm:space-y-8 max-w-7xl">
-            {/* ONE row of 4 KPI cards: Active orders, Ready-to-ship, Balance due, Shortage alerts */}
+            {/* ONE row of 4 KPI cards: Active orders, Ready-to-ship, Balance due, Paid this month */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
                 <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Active orders</span>
@@ -2832,19 +2608,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
-              <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col justify-between ${
-                lowStockMaterials.length > 0 ? 'bg-amber-50/70 border-amber-200' : 'bg-white border-stone-200/70'
-              }`}>
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Shortage alerts</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('money')}
+                className="text-left p-4 sm:p-5 rounded-2xl border bg-white border-stone-200/70 flex flex-col justify-between hover:border-stone-300 cursor-pointer"
+              >
+                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Paid this month</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
-                  <span className={`text-2xl sm:text-3xl font-serif font-bold ${lowStockMaterials.length > 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
-                    {lowStockMaterials.length}
+                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">
+                    ${paidThisMonth.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                   </span>
-                  <span className="text-xs text-stone-400 font-mono">
-                    {lowStockMaterials.length > 0 ? 'unmet demand' : 'stocked'}
-                  </span>
+                  <span className="text-xs text-stone-400 font-mono">see report</span>
                 </div>
-              </div>
+              </button>
             </div>
 
             {/* Needs attention today: late or due orders, balances, shortages, reviews */}
@@ -2855,59 +2631,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               onNavigate={(tab) => setActiveTab(tab)}
             />
 
-            {/* Anonymous website visitor counts */}
-            <VisitorStatsCard />
-
-            {/* Low Stock Reorder Watchlist - Active Order Demand */}
-            {lowStockMaterials.length > 0 && (
-              <div className="bg-white rounded-2xl border border-amber-200/80 overflow-hidden">
-                <div className="bg-amber-50/60 px-6 py-4 border-b border-amber-200/60 flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-amber-900 font-serif font-bold text-base">
-                    <AlertCircle size={18} className="text-amber-600" />
-                    <span>Shortage Alerts ({lowStockMaterials.length})</span>
-                  </div>
-                  <button
-                    onClick={() => setActiveTab('materials')}
-                    className="text-xs font-mono uppercase text-amber-800 hover:underline cursor-pointer"
-                  >
-                    Materials &rarr;
-                  </button>
-                </div>
-                <div className="divide-y divide-stone-100">
-                  {lowStockMaterials.slice(0, 5).map(m => (
-                    <div key={m.id} className="px-6 py-3.5 flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-xs text-stone-900">{m.name}</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                            Short by {m.deficit} {m.unit || 'units'}
-                          </span>
-                        </div>
-                        <span className="text-xs text-stone-600 font-mono">
-                          Need {m.requiredForOrders} {m.unit || 'units'} across {m.orderCount} order(s) &bull; On hand: {m.stock || 0}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <span className="text-xs font-mono text-rose-600 font-bold">
-                          {m.stock} on hand
-                        </span>
-                        {m.link && (
-                          <a
-                            href={m.link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-stone-500 hover:text-stone-900 text-xs flex items-center gap-1 font-medium bg-stone-100 px-2.5 py-1 rounded-lg"
-                          >
-                            <span>Order More</span>
-                            <ExternalLink size={12} />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Compact Pipeline Strip & 5-Row Recent Orders */}
             <OrderStatusDashboard
@@ -2940,6 +2663,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 }
               }}
             />
+
+            {/* Anonymous website visitor counts */}
+            <VisitorStatsCard />
           </div>
         )}
 
@@ -3961,15 +3687,26 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
         {/* Tab 3: RAW MATERIALS & HARDWARE CATALOG */}
         {activeTab === 'materials' && (
-          <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
-            {/* Header & Actions */}
-            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+          <div className="p-3 sm:p-8 space-y-6 max-w-7xl">
+            <YarnColoursCard
+              materials={materials}
+              onEdit={(m) => handleOpenEditMaterial(m)}
+              onAdd={() => setIsAddMaterialModalOpen(true)}
+            />
+
+            {/* Full materials list with costs: optional, folded away */}
+            <details className="group bg-white rounded-2xl border border-stone-200 shadow-xs">
+              <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[56px] px-5 sm:px-6 flex items-center justify-between gap-3 cursor-pointer select-none">
+                <span>
+                  <span className="block font-serif text-base text-[#1C1917]">All supplies, costs &amp; margins</span>
+                  <span className="block text-xs text-stone-500">Optional. Hardware, packaging and cost per bag, if you want to track them.</span>
+                </span>
+                <ChevronDown size={16} className="text-stone-500 transition-transform group-open:rotate-180 shrink-0" />
+              </summary>
+            <div className="p-4 sm:p-6 pt-0 sm:pt-0">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                 <div>
-                  <h3 className="font-serif font-bold text-xl">Studio Materials Matrix</h3>
-                  <p className="text-xs text-stone-500 mt-1">
-                    Manage yarn skeins, T-shirt yarn palettes, metal hardware, and packaging with unit COGS and stock tracking.
-                  </p>
+                  <h3 className="sr-only">Supplies</h3>
                 </div>
                 <button
                   onClick={() => setIsAddMaterialModalOpen(true)}
@@ -4173,6 +3910,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </table>
               </div>
             </div>
+            </details>
 
             {/* Edit Raw Material Modal */}
             <EditMaterialModal
@@ -4908,15 +4646,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
-                        value={newMaterial.hex || '#7A5D33'}
+                        value={newMaterial.hex || '#008080'}
                         onChange={e => setNewMaterial({ ...newMaterial, hex: e.target.value })}
                         className="w-9 h-9 p-0.5 rounded-lg border border-stone-300 cursor-pointer shrink-0"
                       />
                       <input
                         type="text"
-                        value={newMaterial.hex || '#7A5D33'}
+                        value={newMaterial.hex || '#008080'}
                         onChange={e => setNewMaterial({ ...newMaterial, hex: e.target.value })}
-                        placeholder="#7A5D33"
+                        placeholder="#008080"
                         className="w-full px-2.5 py-2 bg-white border border-stone-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>

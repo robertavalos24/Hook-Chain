@@ -254,7 +254,7 @@ export function OrderStatusDashboard({
               onClick={() => onNavigate("kanban")}
               className="min-h-[44px] px-2 text-xs font-mono font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
             >
-              Production Kanban &rarr;
+              Production board &rarr;
             </button>
           )}
         </div>

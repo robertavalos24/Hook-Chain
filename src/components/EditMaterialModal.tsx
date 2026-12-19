@@ -23,7 +23,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
     retailSurcharge: 0,
     brand: '',
     color: '',
-    hex: '#7A5D33',
+    hex: '#008080',
     link: ''
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,7 +40,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
         retailSurcharge: Number(material.retailSurcharge || material.premiumSurcharge || 0),
         brand: material.brand || '',
         color: material.color || '',
-        hex: material.hex || '#7A5D33',
+        hex: material.hex || '#008080',
         link: material.link || ''
       });
       setError(null);
@@ -211,7 +211,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
               <div className="flex items-center gap-2">
                 <input
                   type="color"
-                  value={formData.hex || '#7A5D33'}
+                  value={formData.hex || '#008080'}
                   onChange={e => setFormData({ ...formData, hex: e.target.value })}
                   className="w-9 h-9 p-0.5 rounded-lg border border-stone-300 cursor-pointer shrink-0"
                 />
@@ -219,7 +219,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                   type="text"
                   value={formData.hex}
                   onChange={e => setFormData({ ...formData, hex: e.target.value })}
-                  placeholder="#7A5D33"
+                  placeholder="#008080"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>

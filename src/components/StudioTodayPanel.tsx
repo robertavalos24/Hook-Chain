@@ -72,7 +72,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
       {nothingToDo ? (
         <div className="px-6 py-8 text-center text-sm text-stone-600 flex flex-col items-center gap-2">
           <CheckCircle2 size={22} className="text-emerald-600" />
-          All caught up: nothing is late, owed, short or waiting for review.
+          All caught up: nothing is late, owed or waiting for review.
         </div>
       ) : (
         <div className="divide-y divide-stone-100">
