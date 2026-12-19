@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { PickupContactNote } from '../components/PickupContactNote';
 import { useParams, Link } from 'react-router-dom';
 import { StudioHeader } from '../components/StudioHeader';
 import { StudioFooter } from '../components/StudioFooter';
@@ -185,7 +186,7 @@ export default function CustomerOrderPage() {
                       href={orderData.trackingUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-[#7A5D33] hover:bg-teal-800 text-white text-xs font-bold uppercase tracking-[0.16em] rounded-lg transition-colors shadow-sm"
+                      className="inline-flex items-center justify-center gap-2 w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-[#7A5D33] hover:bg-[#1C1814] text-white text-xs font-bold uppercase tracking-[0.16em] rounded-lg transition-colors shadow-sm"
                     >
                       <span>Track Package with {orderData.carrier || 'Carrier'}</span>
                       <ExternalLink className="w-4 h-4" />
@@ -201,8 +202,9 @@ export default function CustomerOrderPage() {
                 <p className="text-sm text-stone-600 leading-relaxed">
                   {isPickedUp
                     ? 'This order has been marked as picked up from our Dallas studio.'
-                    : 'Your piece is scheduled for pickup at our Dallas studio. Check back here anytime for status updates.'}
+                    : 'Your piece will be ready at our Dallas studio. Check back here for status updates.'}
                 </p>
+                {!isPickedUp && <PickupContactNote className="text-sm text-stone-600 leading-relaxed" />}
               </div>
             ) : (
               <div className="p-5 rounded-xl bg-[#F5F0E8] border border-stone-200/90 space-y-2">
@@ -212,6 +214,16 @@ export default function CustomerOrderPage() {
                 <p className="text-sm text-stone-600 leading-relaxed">
                   Your tracking link will appear on this page as soon as your parcel is dispatched from our Dallas studio.
                 </p>
+              </div>
+            )}
+
+            {(isShipped || isCompleted) && orderId && (
+              <div className="p-5 border border-[#1C1814]/10 bg-[#FBF8F3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <p className="mx-display text-[22px] text-[#1C1814]">How is your bag?</p>
+                  <p className="text-[14px] text-[#4A4037] mt-1">A few words help other people choose, and mean a lot to a small studio.</p>
+                </div>
+                <Link to={`/review/${encodeURIComponent(orderId)}`} className="mx-btn mx-btn--ink shrink-0">Leave a review</Link>
               </div>
             )}
           </div>

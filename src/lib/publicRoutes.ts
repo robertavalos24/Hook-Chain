@@ -20,6 +20,11 @@ export function normalizeRequestPath(path: string): string {
   return withoutQuery || "/";
 }
 
+/** Private per-customer pages (order status, leave a review): real pages, but never indexed. */
+export function isCustomerPrivatePath(path: string): boolean {
+  return /^\/(orders?|review)\/[^/]+$/.test(normalizeRequestPath(path));
+}
+
 export function isAdminWorkspacePath(path: string): boolean {
   const normalized = normalizeRequestPath(path);
   return normalized === "/admin" || normalized.startsWith("/admin/");
@@ -34,6 +39,7 @@ export function htmlStatusForPath(path: string, matchedBag = false): number {
   if (matchedBag) return 200;
   if (normalized.startsWith("/boutique/") && normalized.length > "/boutique/".length) return 404;
   if (isAdminWorkspacePath(normalized)) return 200;
+  if (isCustomerPrivatePath(normalized)) return 200;
   if (PUBLIC_PAGE_PATHS.has(normalized)) return 200;
   return 404;
 }

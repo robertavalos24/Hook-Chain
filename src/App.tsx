@@ -12,10 +12,12 @@ const Policies = lazy(loadPolicies);
 const About = lazy(loadAbout);
 const Contact = lazy(loadContact);
 const CustomerOrderPage = lazy(loadCustomerOrder);
+const LeaveReview = lazy(loadLeaveReview);
 
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
 import { useMaisonReveal } from './lib/useMaisonReveal';
-import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder } from './lib/routeChunks';
+import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder, loadLeaveReview } from './lib/routeChunks';
+import { trackSiteEvent } from './lib/siteStats';
 
 function GlobalNavigationHandler() {
   const navigate = useNavigate();
@@ -101,6 +103,10 @@ function MaisonSiteChrome() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-site', isAdminPath(location.pathname) ? 'studio' : 'maison');
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!isAdminPath(location.pathname)) trackSiteEvent('page_view');
   }, [location.pathname]);
 
   useEffect(() => {
@@ -192,6 +198,7 @@ export default function App() {
           <Route path="/boutique/:slug" element={<Boutique />} />
           <Route path="/orders/:orderId" element={<CustomerOrderPage />} />
           <Route path="/order/:orderId" element={<CustomerOrderPage />} />
+          <Route path="/review/:orderId" element={<LeaveReview />} />
           <Route path="/archive" element={<Archive />} />
           <Route path="/policies" element={<Policies />} />
           <Route path="/about" element={<About />} />

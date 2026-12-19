@@ -1382,6 +1382,23 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     loadYarnMaterials();
   }, []);
 
+  // ?colour= from "Make me one like this": preselect the closest matching yarn once the palette is loaded
+  const colourParamAppliedRef = useRef(false);
+  useEffect(() => {
+    if (colourParamAppliedRef.current || availableYarns.length === 0) return;
+    const params = new URLSearchParams(location.search);
+    const wanted = String(params.get('colour') || params.get('color') || '').toLowerCase().trim();
+    if (!wanted) return;
+    const match =
+      availableYarns.find((y) => y.name.toLowerCase() === wanted) ||
+      availableYarns.find((y) => y.name.toLowerCase().includes(wanted) || wanted.includes(y.name.toLowerCase()));
+    colourParamAppliedRef.current = true;
+    if (match) {
+      setSelectedColor(match.name);
+      setSelectedYarn(match);
+    }
+  }, [availableYarns, location.search]);
+
   // Keep selectedYarn synchronized with availableYarns
   useEffect(() => {
     if (availableYarns.length > 0) {
@@ -2106,12 +2123,19 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     }, 40);
   };
 
+  const [acceptedNoRefund, setAcceptedNoRefund] = useState(false);
+
   const handleLivePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     setPaymentError(null);
 
+    if (!acceptedNoRefund) {
+      setPaymentError('Please tick the box to confirm you understand custom orders can’t be refunded.');
+      return;
+    }
+
     if (!customerInfo.firstName || !customerInfo.lastName || !customerInfo.email) {
-      setPaymentError('Patron legal name and email are required for your studio receipt.');
+      setPaymentError('Add your first name, last name and email so we can send your receipt.');
       return;
     }
 
@@ -2326,6 +2350,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   const handleApplePayClick = async (e: React.MouseEvent) => {
     e.preventDefault();
+    if (!acceptedNoRefund) {
+      setPaymentError('Please tick the box to confirm you understand custom orders can’t be refunded.');
+      return;
+    }
     if (!activeApplePayRef.current) {
       setPaymentError('Apple Pay is not available on this browser or requires Safari on iOS/macOS. Please use the card authorization below.');
       return;
@@ -2347,6 +2375,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   const handleGooglePayClick = async (e: React.MouseEvent) => {
     e.preventDefault();
+    if (!acceptedNoRefund) {
+      setPaymentError('Please tick the box to confirm you understand custom orders can’t be refunded.');
+      return;
+    }
     if (!activeGooglePayRef.current) {
       setPaymentError('Google Pay is not available on this browser. Please use the card authorization below.');
       return;
@@ -2848,8 +2880,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <div className="flex justify-between items-center text-xs text-[#7A5D33] font-semibold gap-2">
                       <span className="truncate">
                         {payFull
-                          ? 'Pay in Full Due Today (100%)'
-                          : `${effectiveDepositPercent}% Deposit Due Today`}
+                          ? 'Due today (paid in full)'
+                          : `Due today (${effectiveDepositPercent}% deposit)`}
                       </span>
                       <span className="font-mono text-sm font-bold shrink-0 whitespace-nowrap">${depositAmount.toFixed(2)}</span>
                     </div>
@@ -3523,20 +3555,20 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         <span className="font-mono font-medium">{yarnSurcharge > 0 ? `+$${yarnSurcharge.toFixed(2)}` : 'Included'}</span>
                       </div>
                       <div className="pt-2 border-t border-[#1C1814]/15 flex justify-between items-baseline">
-                        <span className="font-serif italic text-base text-[#1C1814] font-medium">Checkout Total</span>
+                        <span className="font-serif italic text-base text-[#1C1814] font-medium">Total</span>
                         <span className="font-mono text-lg font-bold text-[#1C1814]">${totalInvestment.toFixed(2)}</span>
                       </div>
                       <div className="flex justify-between items-center text-[#7A5D33] font-semibold">
                         <span>
                           {payFull
-                            ? 'Pay in Full Due Today (100%)'
-                            : `${effectiveDepositPercent}% Deposit Due Today`}
+                            ? 'Due today (paid in full)'
+                            : `Due today (${effectiveDepositPercent}% deposit)`}
                         </span>
                         <span className="font-mono text-sm font-bold">${depositAmount.toFixed(2)}</span>
                       </div>
                       {!payFull && remainingBalanceAmount > 0 && (
                         <div className="flex justify-between items-center text-[#1C1814]/80 font-mono text-[11px]">
-                          <span>Remaining Balance Due Upon Completion</span>
+                          <span>Rest due when your bag is finished</span>
                           <span className="font-semibold">${remainingBalanceAmount.toFixed(2)}</span>
                         </div>
                       )}
@@ -3546,27 +3578,27 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                         <div className="flex flex-col space-y-1.5">
                           <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                            Patron First Name
+                            First name
                           </label>
                           <input
                             type="text"
                             value={customerInfo.firstName}
                             onChange={(e) => setCustomerInfo({ ...customerInfo, firstName: e.target.value })}
                             required
-                            placeholder="e.g. Eleanor"
+                            placeholder="Jordan"
                             className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
                           />
                         </div>
                         <div className="flex flex-col space-y-1.5">
                           <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                            Patron Last Name
+                            Last name
                           </label>
                           <input
                             type="text"
                             value={customerInfo.lastName}
                             onChange={(e) => setCustomerInfo({ ...customerInfo, lastName: e.target.value })}
                             required
-                            placeholder="e.g. Vance"
+                            placeholder="Miller"
                             className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
                           />
                         </div>
@@ -3574,30 +3606,44 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
                       <div className="flex flex-col space-y-1.5">
                         <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                          Email Address for Studio Receipt & Tracking
+                          Email
                         </label>
                         <input
                           type="email"
                           value={customerInfo.email}
                           onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
                           required
-                          placeholder="patron@domain.com"
+                          placeholder="jordan@example.com"
                           className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
                         />
                       </div>
 
                       <div className="flex flex-col space-y-1.5">
                         <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                          Special Studio Notes (Dimensions, Hardware Preference)
+                          Anything we should know? (optional)
                         </label>
                         <textarea
                           value={customerInfo.notes}
                           onChange={(e) => setCustomerInfo({ ...customerInfo, notes: e.target.value })}
                           rows={3}
-                          placeholder="Custom strap drop length, monogram request, or styling note..."
+                          placeholder="A different handle length, a colour you have in mind, a date you need it by…"
                           className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814] resize-none"
                         />
                       </div>
+
+                      <label className="flex items-start gap-3 p-4 bg-[#F5F0E8] border border-[#1C1814]/10 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-testid="custom-no-refund-ack"
+                          checked={acceptedNoRefund}
+                          onChange={(e) => setAcceptedNoRefund(e.target.checked)}
+                          className="mt-1 h-4 w-4 accent-[#1C1814] shrink-0"
+                        />
+                        <span className="text-[14px] leading-relaxed text-[#1C1814]">
+                          I understand this bag is made just for me, so custom orders and deposits can’t be refunded.{' '}
+                          <Link to="/policies#refund" className="underline underline-offset-2 text-[#7A5D33]">Read the policy</Link>
+                        </span>
+                      </label>
 
                       {/* Express Digital Wallets: Apple Pay & Google Pay */}
                       {(isApplePayAvailable || isGooglePayAvailable) && (
@@ -3659,7 +3705,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       {/* Clean Minimal OR Divider */}
                       {(isApplePayAvailable || isGooglePayAvailable) && (
                         <div className="text-xs uppercase tracking-widest text-[#1C1814]/70 font-semibold text-center my-4 border-b border-[#1C1814]/15 leading-[0.1em]">
-                          <span className="bg-white px-3">Or Pay With Card</span>
+                          <span className="bg-white px-3">Or pay by card</span>
                         </div>
                       )}
 
@@ -3685,7 +3731,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           onClick={handleBack}
                           className="w-full sm:w-auto text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80 hover:text-[#1C1814] transition-colors duration-300 py-3 cursor-pointer min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                         >
-                          &larr; Amend Selections
+                          Back
                         </button>
                         {totalInvestment > 0 && depositAmount > 0 ? (
                           <button
@@ -3694,14 +3740,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                             className="w-full sm:w-auto border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1814]/90 disabled:opacity-50 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                           >
                             {isProcessingPayment
-                              ? 'Authorizing Payment...'
+                              ? 'Processing payment…'
                               : payFull
-                              ? `Authorize Full Payment ($${depositAmount.toFixed(2)})`
-                              : `Authorize ${effectiveDepositPercent}% Deposit ($${depositAmount.toFixed(2)})`}
+                              ? `Pay $${depositAmount.toFixed(2)}`
+                              : `Pay $${depositAmount.toFixed(2)} deposit`}
                           </button>
                         ) : (
                           <div className="px-6 py-3.5 bg-stone-100 rounded-xl text-xs font-mono uppercase tracking-wider text-stone-500 font-semibold border border-stone-200">
-                            Price coming soon &bull; Checkout Unavailable
+                            Price coming soon
                           </div>
                         )}
                       </div>

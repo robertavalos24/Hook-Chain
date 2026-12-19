@@ -45,6 +45,7 @@ import {
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import StudioTodayPanel from '../components/StudioTodayPanel';
+import VisitorStatsCard from '../components/VisitorStatsCard';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished, normalizePublishFields } from '../lib/publishedFilter';
 import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
@@ -2782,6 +2783,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               onOpenOrder={(order) => setEditOrderModalTarget(order)}
               onNavigate={(tab) => setActiveTab(tab)}
             />
+
+            {/* Anonymous website visitor counts */}
+            <VisitorStatsCard />
 
             {/* Low Stock Reorder Watchlist - Active Order Demand */}
             {lowStockMaterials.length > 0 && (

@@ -426,6 +426,11 @@ export function ProductionKanbanBoard({
                             <span className="truncate max-w-[190px]" title={order.customerName || 'Anonymous Collector'}>
                               {order.customerName || 'Anonymous Collector'}
                             </span>
+                            {(order as any).isGift && (
+                              <span className="ml-auto shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                Gift
+                              </span>
+                            )}
                           </div>
 
                           {(order.customerEmail || order.customerContact) && (

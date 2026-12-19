@@ -347,6 +347,15 @@ export function OrderStatusDashboard({
                     <div className="min-w-0 flex-1 grid grid-cols-1 sm:grid-cols-12 items-center gap-2 sm:gap-4">
                       <div className="sm:col-span-4 font-medium text-sm text-[#1C1917] truncate">
                         {order.customerName || "Customer Order"}
+                        {(order as any).isGift && (
+                          <span
+                            data-testid={`order-gift-badge-${order.id}`}
+                            title={(order as any).giftNote ? `Gift note: ${(order as any).giftNote}` : "Gift"}
+                            className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border bg-amber-50 text-amber-800 border-amber-200"
+                          >
+                            Gift
+                          </span>
+                        )}
                       </div>
                       <div className="sm:col-span-5 text-xs text-stone-500 truncate">
                         {itemLabel}

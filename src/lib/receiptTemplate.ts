@@ -361,6 +361,12 @@ Dallas, TX 75219
   `.trim();
 }
 
+/** Link to the buyer review page for this order. */
+export function reviewLinkFor(order: ReceiptOrderData): string {
+  const id = String(order.id || order.orderId || '').trim();
+  return `https://hookandchain.co/review/${encodeURIComponent(id)}`;
+}
+
 export function generateReviewRequestHtml(order: ReceiptOrderData): string {
   const customerName = order.customerName || 'Valued Patron';
   const displayId = order.orderNumber || order.orderId || order.id || 'N/A';
@@ -404,7 +410,10 @@ export function generateReviewRequestHtml(order: ReceiptOrderData): string {
                   As an independent artisan atelier, patron photos and feedback mean the world to us.
                 </p>
                 <p style="margin: 8px 0 0 0; font-size: 12px; color: #78716C;">
-                  If you have a quick moment, simply reply directly to this email with a photo of your bag in action or a few words on how it feels. With your permission, we would love to feature your styling in our collector lookbook.
+                  If you have a quick moment, leave a short review. It appears on the shop once we’ve read it. You can also reply to this email with a photo of your bag in action.
+                </p>
+                <p style="margin: 18px 0 0;">
+                  <a href="${reviewLinkFor(order)}" style="display: inline-block; background-color: #1C1814; color: #F5F0E8; text-decoration: none; padding: 12px 26px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase;">Leave a review</a>
                 </p>
               </div>
               <p style="margin: 0; font-size: 12px; color: #78716C;">
@@ -449,7 +458,10 @@ We hope you are loving your new ${pieceName}!
 
 Every stitch was cast by hand in our Dallas studio with deliberate care and craftsmanship. As an independent artisan workshop, patron reviews and photos mean the world to us.
 
-If you have a quick moment, simply reply to this email with a photo of your bag in action or a few words about how you like it!
+If you have a quick moment, leave a short review here:
+${reviewLinkFor(order)}
+
+You can also reply to this email with a photo of your bag in action.
 
 Thank you for supporting slow fashion,
 Hook & Chain Atelier

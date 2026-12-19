@@ -453,6 +453,7 @@ interface PrintableOrderInvoiceModalProps {
 export const PrintableOrderInvoiceModal: React.FC<
   PrintableOrderInvoiceModalProps
 > = ({ order, onClose }) => {
+  const [giftSlip, setGiftSlip] = React.useState(false);
   if (!order) return null;
 
   const invoice = buildPrintableOrderInvoiceData(order);
@@ -497,6 +498,20 @@ export const PrintableOrderInvoiceModal: React.FC<
           <div className="flex items-center gap-2">
             <button
               type="button"
+              data-testid="invoice-gift-slip-toggle"
+              onClick={() => setGiftSlip((v) => !v)}
+              aria-pressed={giftSlip}
+              title="A packing slip with the gift note and no prices"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs ${
+                giftSlip
+                  ? 'bg-[#1C1917] text-white border-[#1C1917]'
+                  : 'bg-white hover:bg-stone-100 text-stone-800 border-stone-300'
+              }`}
+            >
+              <span>{giftSlip ? 'Show invoice' : 'Gift slip'}</span>
+            </button>
+            <button
+              type="button"
               data-testid="invoice-download-pdf-btn"
               onClick={handleDownloadPdf}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
@@ -524,10 +539,37 @@ export const PrintableOrderInvoiceModal: React.FC<
           </div>
         </div>
 
+        {giftSlip && (
+          <div
+            data-testid="gift-slip-document"
+            className="p-10 sm:p-14 text-center text-[#1C1917] bg-white space-y-6"
+          >
+            <img
+              src="/brand/wordmark.png"
+              alt="Hook & Chain"
+              width={840}
+              height={341}
+              className="h-12 w-auto object-contain mx-auto"
+            />
+            <p className="font-serif text-2xl leading-snug">A gift for you</p>
+            <p className="text-sm text-stone-600">{invoice.items[0]?.name || 'Handmade bag'}</p>
+            {order.giftNote ? (
+              <p className="font-serif text-xl leading-relaxed max-w-md mx-auto whitespace-pre-line">
+                &ldquo;{String(order.giftNote)}&rdquo;
+              </p>
+            ) : (
+              <p className="text-sm text-stone-400 print:hidden">No gift note on this order.</p>
+            )}
+            <p className="text-xs text-stone-500 pt-6 border-t border-stone-200 max-w-sm mx-auto">
+              Crocheted by hand in Dallas, Texas. hookandchain.co
+            </p>
+          </div>
+        )}
+
         {/* Printable Invoice Body */}
         <div
           data-testid="printable-invoice-document"
-          className="p-6 sm:p-8 space-y-6 text-[#1C1917] bg-white max-h-[82vh] overflow-y-auto print:max-h-none print:overflow-visible"
+          className={`${giftSlip ? 'hidden' : ''} p-6 sm:p-8 space-y-6 text-[#1C1917] bg-white max-h-[82vh] overflow-y-auto print:max-h-none print:overflow-visible`}
         >
           {/* Studio Header with Hook & Chain Logo */}
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b border-stone-200">
