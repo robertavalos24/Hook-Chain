@@ -926,7 +926,7 @@ export function BookkeepingLedger({
                 }
                 setIsAddModalOpen(true);
               }}
-              className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-colors shadow-2xs cursor-pointer"
+              className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-colors shadow-2xs cursor-pointer"
             >
               {categoryFilter === 'donation' ? (
                 <>
@@ -969,7 +969,7 @@ export function BookkeepingLedger({
               data-testid="bookkeeping-totals-scope-label"
               className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold uppercase tracking-wider border ${
                 hasActiveBookkeepingFilters
-                  ? 'bg-teal-50 text-[#008080] border-teal-200'
+                  ? 'bg-teal-50 text-[#7A5D33] border-teal-200'
                   : 'bg-stone-100 text-stone-700 border-stone-200'
               }`}
             >
@@ -1043,10 +1043,10 @@ export function BookkeepingLedger({
           {/* Card 4: Net Studio Profit */}
           <div className={`p-4 rounded-xl border ${stats.netProfit >= 0 ? 'bg-teal-50/70 border-teal-200' : 'bg-amber-50/70 border-amber-200'}`}>
             <div className="flex items-center justify-between">
-              <span className={`text-[10px] font-mono uppercase tracking-wider font-bold block ${stats.netProfit >= 0 ? 'text-[#008080]' : 'text-amber-900'}`}>
+              <span className={`text-[10px] font-mono uppercase tracking-wider font-bold block ${stats.netProfit >= 0 ? 'text-[#7A5D33]' : 'text-amber-900'}`}>
                 Net Studio Profit
               </span>
-              <TrendingUp size={14} className={stats.netProfit >= 0 ? 'text-[#008080]' : 'text-amber-700'} />
+              <TrendingUp size={14} className={stats.netProfit >= 0 ? 'text-[#7A5D33]' : 'text-amber-700'} />
             </div>
             <div data-testid="bookkeeping-total-net-profit" className={`text-2xl font-serif font-bold mt-1 ${stats.netProfit >= 0 ? 'text-teal-950' : 'text-amber-950'}`}>
               ${stats.netProfit.toFixed(2)}
@@ -1089,7 +1089,7 @@ export function BookkeepingLedger({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search description, bag name, event, client..."
-                className="w-full pl-9 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                className="w-full pl-9 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
               />
               {searchQuery && (
                 <button
@@ -1107,7 +1107,7 @@ export function BookkeepingLedger({
                 data-testid="bookkeeping-type-filter-select"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value as 'all' | 'income' | 'expense')}
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080] cursor-pointer"
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33] cursor-pointer"
               >
                 <option value="all">All Types (Income &amp; Expense)</option>
                 <option value="income">Income Only (Sales &amp; Markets)</option>
@@ -1122,7 +1122,7 @@ export function BookkeepingLedger({
                 data-testid="bookkeeping-date-from-input"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+                className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33]"
               />
             </div>
 
@@ -1133,7 +1133,7 @@ export function BookkeepingLedger({
                 data-testid="bookkeeping-date-to-input"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+                className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33]"
               />
             </div>
           </div>
@@ -1301,7 +1301,7 @@ export function BookkeepingLedger({
                             {entry.customerName && entry.customerName.trim() && entry.customerName.toLowerCase() !== 'walk-up customer' && entry.customerName.toLowerCase() !== 'walk-up patron' && (
                               <div className="text-[11px] font-medium text-stone-700 flex items-center gap-1 mt-0.5 flex-wrap">
                                 <span className="text-[10px] uppercase font-mono tracking-wider text-stone-400">Client:</span>
-                                <span className="text-[#008080] font-semibold break-words">{entry.customerName}</span>
+                                <span className="text-[#7A5D33] font-semibold break-words">{entry.customerName}</span>
                               </div>
                             )}
                           </div>
@@ -1324,7 +1324,7 @@ export function BookkeepingLedger({
                               Market Space Fee
                             </span>
                           ) : (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-100 text-[#008080] border border-teal-200">
+                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-100 text-[#7A5D33] border border-teal-200">
                               Market POS Sale
                             </span>
                           )
@@ -1511,7 +1511,7 @@ export function BookkeepingLedger({
           <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-teal-50 text-[#008080] border border-teal-100">
+                <div className="p-1.5 rounded-lg bg-teal-50 text-[#7A5D33] border border-teal-100">
                   <Edit2 size={16} />
                 </div>
                 <div>
@@ -1546,7 +1546,7 @@ export function BookkeepingLedger({
                   value={editForm.eventName}
                   onChange={(e) => setEditForm({ ...editForm, eventName: e.target.value })}
                   placeholder="e.g. Dallas LGBTQ+ Community Center, Dallas Farmers Market"
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -1559,7 +1559,7 @@ export function BookkeepingLedger({
                   value={editForm.customerName}
                   onChange={(e) => setEditForm({ ...editForm, customerName: e.target.value })}
                   placeholder="e.g. Chelsea Tribble, Alfredo Ortiz"
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -1573,7 +1573,7 @@ export function BookkeepingLedger({
                   value={editForm.itemName}
                   onChange={(e) => setEditForm({ ...editForm, itemName: e.target.value })}
                   placeholder="e.g. Sam Clutch - Sky Blue"
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -1590,7 +1590,7 @@ export function BookkeepingLedger({
                     value={editForm.retailValue}
                     onChange={(e) => setEditForm({ ...editForm, retailValue: parseFloat(e.target.value) || 0 })}
                     placeholder="80.00"
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
@@ -1604,7 +1604,7 @@ export function BookkeepingLedger({
                     required
                     value={editForm.quantity}
                     onChange={(e) => setEditForm({ ...editForm, quantity: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -1618,7 +1618,7 @@ export function BookkeepingLedger({
                     type="date"
                     value={editForm.date}
                     onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
@@ -1629,7 +1629,7 @@ export function BookkeepingLedger({
                   <select
                     value={editForm.receiptStatus}
                     onChange={(e) => setEditForm({ ...editForm, receiptStatus: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   >
                     <option value="Completed">Completed</option>
                     <option value="Pending">Pending</option>
@@ -1647,7 +1647,7 @@ export function BookkeepingLedger({
                   value={editForm.notes}
                   onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
                   placeholder="Charity donation receipt, tax exemption deduction notes..."
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -1665,7 +1665,7 @@ export function BookkeepingLedger({
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="min-h-[44px] px-5 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="min-h-[44px] px-5 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-xl font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isSaving ? (
                     <>
@@ -1691,7 +1691,7 @@ export function BookkeepingLedger({
                 <div className={`p-1.5 rounded-lg border ${
                   formState.category === 'donation'
                     ? 'bg-amber-50 text-amber-700 border-amber-200'
-                    : 'bg-teal-50 text-[#008080] border-teal-100'
+                    : 'bg-teal-50 text-[#7A5D33] border-teal-100'
                 }`}>
                   {formState.category === 'donation' ? <Heart size={16} /> : <Receipt size={16} />}
                 </div>
@@ -1730,7 +1730,7 @@ export function BookkeepingLedger({
                         setFormState({ ...formState, category: newCat });
                       }
                     }}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   >
                     <option value="donation">Charitable Donation</option>
                     <option value="expense">Operating Expense (Utilities, Tools, Software, Overhead)</option>
@@ -1749,7 +1749,7 @@ export function BookkeepingLedger({
                     required
                     value={formState.date}
                     onChange={(e) => setFormState({ ...formState, date: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -1794,7 +1794,7 @@ export function BookkeepingLedger({
                   placeholder={formState.category === 'donation' ? 'e.g. Resource Center Dallas' : 'e.g. Dallas LGBTQ+ Community Center, Dallas Farmers Market'}
                   value={formState.eventName}
                   onChange={(e) => setFormState({ ...formState, eventName: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -1808,7 +1808,7 @@ export function BookkeepingLedger({
                     placeholder="e.g. Chelsea Tribble, Alfredo Ortiz (optional)"
                     value={formState.customerName}
                     onChange={(e) => setFormState({ ...formState, customerName: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               )}
@@ -1882,7 +1882,7 @@ export function BookkeepingLedger({
                           value={readyMadeSearch}
                           onChange={(e) => setReadyMadeSearch(e.target.value)}
                           placeholder="Search ready-made bags by model, color, or title..."
-                          className="w-full pl-8 pr-7 py-1.5 bg-white border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                          className="w-full pl-8 pr-7 py-1.5 bg-white border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                         />
                         {readyMadeSearch && (
                           <button
@@ -1903,7 +1903,7 @@ export function BookkeepingLedger({
                             <button
                               type="button"
                               onClick={() => setFormState((prev) => ({ ...prev, isCustomBag: true }))}
-                              className="block mx-auto mt-1.5 text-[11px] font-mono text-[#008080] underline cursor-pointer"
+                              className="block mx-auto mt-1.5 text-[11px] font-mono text-[#7A5D33] underline cursor-pointer"
                             >
                               Log as a custom or uncataloged piece instead
                             </button>
@@ -1931,7 +1931,7 @@ export function BookkeepingLedger({
                                 }}
                                 className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
                                   isSelected
-                                    ? 'bg-teal-50/70 border-[#008080] shadow-2xs ring-1 ring-[#008080]'
+                                    ? 'bg-teal-50/70 border-[#7A5D33] shadow-2xs ring-1 ring-[#7A5D33]'
                                     : 'bg-white border-stone-200 hover:border-stone-300 hover:bg-stone-50/70'
                                 }`}
                               >
@@ -1948,7 +1948,7 @@ export function BookkeepingLedger({
                                       <span className="font-serif font-bold text-xs text-stone-900 truncate block">
                                         {bag.name}
                                       </span>
-                                      {isSelected && <Check size={13} className="text-[#008080] shrink-0" />}
+                                      {isSelected && <Check size={13} className="text-[#7A5D33] shrink-0" />}
                                     </div>
                                     <div className="flex items-center gap-2 mt-0.5">
                                       <span className="text-[10px] text-stone-500 font-mono truncate">
@@ -2017,7 +2017,7 @@ export function BookkeepingLedger({
                         placeholder="e.g. Bespoke Custom Clutch (Gold Ribbon & Silk)"
                         value={formState.itemName}
                         onChange={(e) => setFormState({ ...formState, itemName: e.target.value })}
-                        className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                        className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>
                   )}
@@ -2036,7 +2036,7 @@ export function BookkeepingLedger({
                     placeholder="e.g. Sam Clutch, T-Shirt Yarn Skeins, Studio Scissors"
                     value={formState.itemName}
                     onChange={(e) => setFormState({ ...formState, itemName: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               )}
@@ -2051,7 +2051,7 @@ export function BookkeepingLedger({
                     min={1}
                     value={formState.quantity}
                     onChange={(e) => setFormState({ ...formState, quantity: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
@@ -2069,7 +2069,7 @@ export function BookkeepingLedger({
                       const val = parseFloat(e.target.value) || 0;
                       setFormState({ ...formState, amount: val, retailValue: val });
                     }}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -2083,7 +2083,7 @@ export function BookkeepingLedger({
                   placeholder={formState.category === 'donation' ? 'Charity donation receipt, gala auction notes, tax exemption deduction...' : 'Slow-fashion artisan details, tax write-off justification, batch notes...'}
                   value={formState.notes}
                   onChange={(e) => setFormState({ ...formState, notes: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -2098,7 +2098,7 @@ export function BookkeepingLedger({
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
                 >
                   {isSaving ? 'Writing to Firestore...' : formState.category === 'donation' ? 'Save Donation Record' : 'Write Record to Firestore'}
                 </button>

@@ -52,7 +52,7 @@ export class AdminErrorBoundary extends React.Component<
           <button
             type="button"
             onClick={this.handleRetry}
-            className="mt-6 min-h-[44px] inline-flex items-center px-4 py-2 rounded-xl bg-[#1C1917] text-white text-xs font-mono uppercase tracking-wider hover:bg-[#008080] transition-colors"
+            className="mt-6 min-h-[44px] inline-flex items-center px-4 py-2 rounded-xl bg-[#1C1917] text-white text-xs font-mono uppercase tracking-wider hover:bg-[#7A5D33] transition-colors"
           >
             Try this view again
           </button>

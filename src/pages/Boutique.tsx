@@ -29,6 +29,7 @@ import ProductReviews from '../components/shop/ProductReviews';
 import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
 import { PickupContactNote } from '../components/PickupContactNote';
 import { trackSiteEvent } from '../lib/siteStats';
+import { GIFT_FEE, GIFT_FEE_LABEL } from '../lib/gift';
 
 export { slugifyBagName, getBagSlug } from '../lib/shopBag';
 export type { ProductReviewItem } from '../lib/shopBag';
@@ -801,7 +802,7 @@ export default function Boutique() {
 
     const price = getBagPrice(selectedBag);
     const shippingFee = 0;
-    const totalAmount = price + shippingFee;
+    const totalAmount = price + shippingFee + (isGift ? GIFT_FEE : 0);
 
     try {
       if (paymentReq && typeof paymentReq.update === 'function') {
@@ -932,7 +933,7 @@ export default function Boutique() {
 
     const price = getBagPrice(selectedBag);
     const shippingFee = 0;
-    const totalAmount = price + shippingFee;
+    const totalAmount = price + shippingFee + (isGift ? GIFT_FEE : 0);
 
     try {
       // 1. If in-app Square card instance is mounted, tokenize first!
@@ -1703,6 +1704,7 @@ export default function Boutique() {
                 fallbackBagName={selectedBag?.name}
                 deliveryMethod={deliveryMethod}
                 holdDurationDays={holdDurationDays}
+                giftFee={isGift ? GIFT_FEE : 0}
                 onDone={() => {
                   setSelectedBag(null);
                   setOrderCompletedReceipt(null);
@@ -1868,12 +1870,12 @@ export default function Boutique() {
                           onChange={(e) => setIsGift(e.target.checked)}
                           className="w-4 h-4 accent-[#7A5D33] cursor-pointer"
                         />
-                        <span>This is a gift</span>
+                        <span>Wrap it as a gift <span className="text-[#6B5D4F]">(+${GIFT_FEE})</span></span>
                       </label>
                       {isGift && (
                         <div className="mt-1 space-y-1">
                           <label htmlFor="gift-note-input" className="block text-[13px] text-[#4A4037]">
-                            Gift note (optional). We’ll write it on a card and leave the price out of the box.
+                            We’ll wrap it in a gift bag with your note handwritten inside, and leave the price out of the box. Leave a note (optional):
                           </label>
                           <textarea
                             id="gift-note-input"
@@ -1954,10 +1956,16 @@ export default function Boutique() {
                       <span>Shipping</span>
                       <span className="font-mono">$0.00</span>
                     </div>
+                    {isGift && (
+                      <div className="flex justify-between text-[#1C1814]/85 font-medium" data-testid="gift-fee-line">
+                        <span>{GIFT_FEE_LABEL}</span>
+                        <span className="font-mono">${GIFT_FEE.toFixed(2)}</span>
+                      </div>
+                    )}
                     <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1814]">
                       <span>Total</span>
                       <span className="font-mono text-[#7A5D33] text-base">
-                        ${getBagPrice(selectedBag).toFixed(2)}
+                        ${(getBagPrice(selectedBag) + (isGift ? GIFT_FEE : 0)).toFixed(2)}
                       </span>
                     </div>
                     <p className="pt-1 text-[12px] text-[#6B5D4F] font-normal">
@@ -1987,7 +1995,7 @@ export default function Boutique() {
                       </span>
                     </div>
                     <span className="font-mono font-bold text-base text-[#1C1814]">
-                      ${getBagPrice(selectedBag).toFixed(2)}
+                      ${(getBagPrice(selectedBag) + (isGift ? GIFT_FEE : 0)).toFixed(2)}
                     </span>
                   </div>
 
@@ -2011,7 +2019,7 @@ export default function Boutique() {
                     ) : (
                       <>
                         <ShieldCheck size={15} className="shrink-0 text-[#C9B38C]" />
-                        <span>{cardInstance ? `Pay $${getBagPrice(selectedBag).toFixed(2)}` : `Continue to payment, $${getBagPrice(selectedBag).toFixed(2)}`}</span>
+                        <span>{(() => { const due = (getBagPrice(selectedBag) + (isGift ? GIFT_FEE : 0)).toFixed(2); return cardInstance ? `Pay $${due}` : `Continue to payment, $${due}`; })()}</span>
                       </>
                     )}
                   </button>

@@ -490,7 +490,7 @@ export const PrintableOrderInvoiceModal: React.FC<
         {/* Top Action Bar (Hidden when printing) */}
         <div className="px-6 py-4 bg-[#FAF8F5] border-b border-stone-200 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="flex items-center gap-2">
-            <Printer size={17} className="text-[#008080]" />
+            <Printer size={17} className="text-[#7A5D33]" />
             <span className="font-serif font-bold text-base text-[#1C1917]">
               Printable Invoice &amp; Receipt
             </span>
@@ -523,7 +523,7 @@ export const PrintableOrderInvoiceModal: React.FC<
               type="button"
               data-testid="invoice-print-btn"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1C1917] hover:bg-[#008080] text-white font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white font-mono text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
             >
               <Printer size={14} />
               <span>Print invoice</span>

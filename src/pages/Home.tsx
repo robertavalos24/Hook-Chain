@@ -10,6 +10,7 @@ import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
 import InstagramStrip from '../components/InstagramStrip';
+import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
 
 // The cover photo: Sam Clutch in black, braided handle and gold hardware (chosen as the strongest photo).
 const COVER_BASE = 'https://res.cloudinary.com/k8ue88kp/image/upload';
@@ -711,6 +712,23 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               )}
             </div>
           </div>
+        </section>
+
+        {/* ── THE MARK: the H&C monogram as a maker's sign-off ─────── */}
+        <section aria-label="Our mark" className="px-6 py-24 sm:py-32 text-center">
+          <picture className="mx-fade inline-block">
+            <source type="image/webp" srcSet="/brand/monogram.webp" />
+            <img src="/brand/monogram.png" alt="Hook & Chain" width={900} height={466} loading="lazy" decoding="async" className="h-24 sm:h-28 w-auto mx-auto" />
+          </picture>
+          <h2 className="mx-display mx-mask mt-10 text-[30px] sm:text-[40px] text-[#1C1814]"><span>Made by hand in Dallas, one bag at a time.</span></h2>
+          <a
+            href={STUDIO_INSTAGRAM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-8 inline-flex items-center min-h-[44px] mx-label mx-link text-[#6B5D4F]"
+          >
+            Follow the studio {STUDIO_INSTAGRAM_HANDLE}
+          </a>
         </section>
       </main>
 

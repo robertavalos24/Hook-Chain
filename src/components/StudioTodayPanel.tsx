@@ -61,7 +61,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
     <section aria-labelledby="studio-today-heading" className="bg-white rounded-2xl border border-stone-200/70 overflow-hidden">
       <div className="px-5 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-3">
         <h2 id="studio-today-heading" className="font-serif font-bold text-base text-[#1C1917] flex items-center gap-2">
-          <CalendarClock size={18} className="text-[#008080]" />
+          <CalendarClock size={18} className="text-[#7A5D33]" />
           Needs attention today
         </h2>
         <span className="text-xs font-mono text-stone-500">
@@ -72,7 +72,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
       {nothingToDo ? (
         <div className="px-6 py-8 text-center text-sm text-stone-600 flex flex-col items-center gap-2">
           <CheckCircle2 size={22} className="text-emerald-600" />
-          All caught up: nothing is late, owed, short or waiting for review.
+          All caught up: nothing is late, owed or waiting for review.
         </div>
       ) : (
         <div className="divide-y divide-stone-100">
@@ -101,7 +101,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 ))}
               </ul>
               {urgent.length > 6 && (
-                <button type="button" onClick={() => onNavigate("kanban")} className="px-5 pb-3 min-h-[44px] text-xs font-mono uppercase text-[#008080] hover:underline">
+                <button type="button" onClick={() => onNavigate("kanban")} className="px-5 pb-3 min-h-[44px] text-xs font-mono uppercase text-[#7A5D33] hover:underline">
                   See all {urgent.length} on the Kanban &rarr;
                 </button>
               )}
@@ -125,7 +125,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 ))}
               </ul>
               {owed.length > 4 && (
-                <button type="button" onClick={() => onNavigate("money")} className="px-5 pb-3 min-h-[44px] text-xs font-mono uppercase text-[#008080] hover:underline">
+                <button type="button" onClick={() => onNavigate("money")} className="px-5 pb-3 min-h-[44px] text-xs font-mono uppercase text-[#7A5D33] hover:underline">
                   See all {owed.length} in the Money Dashboard &rarr;
                 </button>
               )}
@@ -139,7 +139,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 <AlertCircle size={15} className="text-amber-600" />
                 {lowStockCount} material{lowStockCount === 1 ? " is" : "s are"} short for open orders
               </span>
-              <span className="text-xs font-mono uppercase text-[#008080]">Materials &rarr;</span>
+              <span className="text-xs font-mono uppercase text-[#7A5D33]">Materials &rarr;</span>
             </button>
           )}
 
@@ -150,7 +150,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 <Star size={15} className="text-amber-500" />
                 {pendingReviews} review{pendingReviews === 1 ? "" : "s"} waiting for approval
               </span>
-              <span className="text-xs font-mono uppercase text-[#008080]">Reviews &rarr;</span>
+              <span className="text-xs font-mono uppercase text-[#7A5D33]">Reviews &rarr;</span>
             </button>
           ) : null}
         </div>

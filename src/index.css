@@ -274,3 +274,75 @@ html[data-site="maison"] .hc-app-root .bg-white { background-color: #FBF8F3; }
 .mx-acc summary::after { content: '+'; font: 300 20px/1 'Jost', system-ui, sans-serif; transition: transform .3s ease; }
 .mx-acc[open] summary::after { transform: rotate(45deg); }
 .mx-acc p { padding: 0 0 1.25rem; font-size: 14px; line-height: 1.8; color: #4A4037; }
+
+/* ── Studio (admin): the storefront's ivory, ink and gold, tuned for daily work ──
+   Scoped to html[data-site="studio"], which App sets only under /admin. */
+html[data-site="studio"] {
+  /* Tailwind's teal utilities become warm gold tints */
+  --color-teal-50: #F7F1E7;
+  --color-teal-100: #EFE5D3;
+  --color-teal-200: #E2D2B4;
+  --color-teal-300: #CDB389;
+  --color-teal-500: #9A7A4A;
+  --color-teal-600: #7A5D33;
+  --color-teal-700: #6A4F2A;
+  --color-teal-800: #5A4224;
+  --color-teal-900: #46341C;
+  --color-teal-950: #2E2212;
+}
+html[data-site="studio"] body { background: #F5F0E8; color: #1C1814; }
+html[data-site="studio"] .hc-app-root { background: #F5F0E8; color: #1C1814; font-family: 'Jost', system-ui, sans-serif; }
+html[data-site="studio"] .hc-app-root ::selection { background: #1C1814; color: #F5F0E8; }
+html[data-site="studio"] .font-sans { font-family: 'Jost', system-ui, sans-serif; }
+html[data-site="studio"] h1,
+html[data-site="studio"] h2,
+html[data-site="studio"] h3,
+html[data-site="studio"] .font-serif {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: inherit;
+}
+html[data-site="studio"] .font-black,
+html[data-site="studio"] .font-extrabold { font-weight: 600; }
+/* Typewriter labels and figures become Jost with even-width numbers */
+html[data-site="studio"] .font-mono {
+  font-family: 'Jost', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+html[data-site="studio"] .font-mono.uppercase,
+html[data-site="studio"] .uppercase[class*="tracking-"] { letter-spacing: 0.12em; }
+/* Softer, squarer corners like the storefront; round pills and avatars stay round */
+html[data-site="studio"] .rounded-lg,
+html[data-site="studio"] .rounded-xl { border-radius: 4px; }
+html[data-site="studio"] .rounded-2xl,
+html[data-site="studio"] .rounded-3xl { border-radius: 6px; }
+/* Cards sit on ivory: warm paper white instead of stark white */
+html[data-site="studio"] .hc-app-root .bg-white { background-color: #FCFAF6; }
+html[data-site="studio"] .hc-app-root .bg-\[\#FAF8F5\],
+html[data-site="studio"] .hc-app-root .bg-\[\#FAF9F6\] { background-color: #F5F0E8; }
+/* Keyboard focus is always visible */
+html[data-site="studio"] .hc-app-root :focus-visible:not(input):not(textarea):not(select) { outline: 2px solid #7A5D33; outline-offset: 2px; }
+/* Cormorant's old-style figures read "0" as "o": use lining figures for numbers */
+html[data-site="studio"] .hc-app-root { font-variant-numeric: lining-nums; }
+html[data-site="studio"] .font-serif { font-variant-numeric: lining-nums tabular-nums; }
+/* Cormorant runs small: lift the small serif headings so they hold their own beside Jost */
+html[data-site="studio"] h2.text-base,
+html[data-site="studio"] h3.text-base,
+html[data-site="studio"] h2.text-sm,
+html[data-site="studio"] h3.text-sm,
+html[data-site="studio"] .font-serif.text-base { font-size: 1.22rem; line-height: 1.25; }
+html[data-site="studio"] h2.text-lg,
+html[data-site="studio"] h3.text-lg,
+html[data-site="studio"] .font-serif.text-lg { font-size: 1.4rem; line-height: 1.2; }
+
+/* Header brand: the elegant wordmark at rest; once you scroll, it rises away and
+   the Hook&Chain logo rises in behind it (same mask and easing as the cover headline). */
+.mx-brand { display: grid; place-items: center; overflow: hidden; padding: 4px 6px; }
+.mx-brand > * { grid-area: 1 / 1; transition: transform .75s var(--mx-ease), opacity .55s var(--mx-ease); will-change: transform, opacity; }
+.mx-brand__logo { transform: translateY(108%); opacity: 0; }
+.mx-brand[data-logo-shown] .mx-brand__text { transform: translateY(-108%); opacity: 0; }
+.mx-brand[data-logo-shown] .mx-brand__logo { transform: none; opacity: 1; transition-delay: .08s; }
+@media (prefers-reduced-motion: reduce) {
+  .mx-brand > *, .mx-brand__logo, .mx-brand[data-logo-shown] .mx-brand__text { transform: none; transition: opacity .2s linear; }
+}

@@ -62,7 +62,7 @@ function getActionBadge(action: OrderActivityAction): {
       return {
         label: 'Balance Link Sent',
         badgeClass: 'bg-teal-50 text-teal-900 border-teal-200',
-        icon: <Link2 size={11} className="text-[#008080]" />,
+        icon: <Link2 size={11} className="text-[#7A5D33]" />,
       };
     case 'order_created':
       return {
@@ -112,7 +112,7 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Clock size={13} className="text-[#008080]" />
+          <Clock size={13} className="text-[#7A5D33]" />
           <span className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold">
             Order Activity Log ({sortedEntries.length})
           </span>
@@ -149,7 +149,7 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
                 className="relative bg-white rounded-lg border border-stone-200/90 p-2.5 shadow-2xs text-[11px]"
               >
                 {/* Timeline dot */}
-                <span className="absolute -left-[21px] top-3.5 w-2.5 h-2.5 rounded-full bg-[#008080] ring-2 ring-[#FAF8F5]" />
+                <span className="absolute -left-[21px] top-3.5 w-2.5 h-2.5 rounded-full bg-[#7A5D33] ring-2 ring-[#FAF8F5]" />
 
                 {/* Header: Action Badge, Who, When */}
                 <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
@@ -303,7 +303,7 @@ export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Mail size={13} className="text-[#008080]" />
+          <Mail size={13} className="text-[#7A5D33]" />
           <span className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold">
             Messages ({sortedEntries.length})
           </span>
@@ -332,7 +332,7 @@ export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
                 data-testid={`message-log-entry-${msg.type}`}
                 className="relative bg-white rounded-lg border border-stone-200/90 p-2.5 shadow-2xs text-[11px]"
               >
-                <span className="absolute -left-[21px] top-3.5 w-2.5 h-2.5 rounded-full bg-[#008080] ring-2 ring-[#FAF8F5]" />
+                <span className="absolute -left-[21px] top-3.5 w-2.5 h-2.5 rounded-full bg-[#7A5D33] ring-2 ring-[#FAF8F5]" />
 
                 <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
                   <div className="flex items-center gap-1.5 flex-wrap">

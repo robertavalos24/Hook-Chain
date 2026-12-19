@@ -38,5 +38,8 @@ jobs:
       - name: Page text for search engines
         run: npm run test:page-snapshot
 
+      - name: Email template checks
+        run: npm run test:emails
+
       - name: Storefront smoke test
         run: npm run test:smoke

@@ -18,11 +18,12 @@ interface Props {
   fallbackBagName?: string;
   deliveryMethod: 'shipping' | 'pickup';
   holdDurationDays: number;
+  giftFee?: number;
   onDone: () => void;
 }
 
 /** The checkout drawer's last screen: a paid order, or a pickup hold. */
-export default function OrderCompleteScreen({ receipt, fallbackBagName, deliveryMethod, holdDurationDays, onDone }: Props) {
+export default function OrderCompleteScreen({ receipt, fallbackBagName, deliveryMethod, holdDurationDays, giftFee = 0, onDone }: Props) {
   return (
     <div className="p-6 sm:p-8 flex-1 flex flex-col items-center justify-center text-center space-y-4">
       <div className="w-14 h-14 rounded-full bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
@@ -53,7 +54,7 @@ export default function OrderCompleteScreen({ receipt, fallbackBagName, delivery
             </div>
           </div>
           <p className="text-xs text-[#1C1814]/75 mt-3 max-w-xs mx-auto font-medium">
-            You pay when you collect it, by card or phone tap.
+            You pay when you collect it, by card or phone tap{giftFee > 0 ? `, plus $${giftFee} for the gift wrap and note` : ''}.
           </p>
           <PickupContactNote className="text-xs text-[#1C1814]/75 mt-2 max-w-xs mx-auto" />
         </div>

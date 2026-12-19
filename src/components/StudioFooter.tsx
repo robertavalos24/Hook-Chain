@@ -119,7 +119,11 @@ export const StudioFooter: React.FC = () => {
         <div className="grid gap-12 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div>
             <Link to="/" data-studio-logo="true" className="inline-flex flex-col min-h-[44px]" aria-label="Hook & Chain home">
-              <span className="font-['Cormorant_Garamond',serif] text-[30px] leading-none tracking-[0.22em] whitespace-nowrap">HOOK &amp; CHAIN</span>
+              <picture>
+                <source type="image/webp" srcSet="/brand/monogram.webp" />
+                <img src="/brand/monogram.png" alt="" width={900} height={466} loading="lazy" decoding="async" className="h-14 w-auto" />
+              </picture>
+              <span className="mt-5 font-['Cormorant_Garamond',serif] text-[28px] leading-none tracking-[0.22em] whitespace-nowrap">HOOK &amp; CHAIN</span>
               <span className="mx-label !text-[10px] !tracking-[0.42em] mt-2 text-[#C9B38C]">Atelier · Dallas</span>
             </Link>
             <p className="mt-6 max-w-sm text-[14px] leading-relaxed text-[#F5F0E8]/65">

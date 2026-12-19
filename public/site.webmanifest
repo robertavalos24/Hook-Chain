@@ -4,8 +4,8 @@
   "description": "One-of-a-kind, ready-to-ship crochet bags from a Dallas studio.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#FAF8F5",
-  "theme_color": "#FAF8F5",
+  "background_color": "#F5F0E8",
+  "theme_color": "#F5F0E8",
   "icons": [
     {
       "src": "/icon-192.png",

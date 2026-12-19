@@ -345,7 +345,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
       <div className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="p-2 rounded-xl bg-teal-50 text-[#008080] border border-teal-100">
+            <span className="p-2 rounded-xl bg-teal-50 text-[#7A5D33] border border-teal-100">
               <DollarSign size={18} />
             </span>
             <div>
@@ -464,7 +464,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateToOwed}
-                  className="text-[#008080] hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
+                  className="text-[#7A5D33] hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
                 >
                   <span>View Owed</span>
                   <ArrowUpRight size={11} />
@@ -483,7 +483,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
             <span className="text-xs font-mono uppercase tracking-wider text-stone-500 font-semibold">
               Paid This Week
             </span>
-            <span className="p-1.5 rounded-lg bg-teal-50 text-[#008080] border border-teal-200">
+            <span className="p-1.5 rounded-lg bg-teal-50 text-[#7A5D33] border border-teal-200">
               <Clock size={14} />
             </span>
           </div>
@@ -537,7 +537,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
           <div className="flex items-center justify-between gap-2 mb-4">
             <div>
               <div className="flex items-center gap-2">
-                <TrendingUp size={16} className="text-[#008080]" />
+                <TrendingUp size={16} className="text-[#7A5D33]" />
                 <h4 className="font-serif font-bold text-base text-[#1C1917]">
                   Payments Over Time (
                   {timeRange === 'week'
@@ -556,7 +556,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               <span className="text-[10px] uppercase tracking-wider text-stone-400 block">
                 Range Total
               </span>
-              <span className="text-sm font-bold text-[#008080]">
+              <span className="text-sm font-bold text-[#7A5D33]">
                 ${metrics.depositsCollectedInRange.toFixed(2)}
               </span>
             </div>
@@ -601,7 +601,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                 />
                 <Bar
                   dataKey="amount"
-                  fill="#008080"
+                  fill="#7A5D33"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={44}
                 />
@@ -692,7 +692,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
             <button
               type="button"
               onClick={onNavigateToOwed}
-              className="px-3.5 py-1.5 rounded-xl bg-[#1C1917] hover:bg-[#008080] text-white text-xs font-mono font-semibold transition-colors cursor-pointer self-start sm:self-auto"
+              className="px-3.5 py-1.5 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-mono font-semibold transition-colors cursor-pointer self-start sm:self-auto"
             >
               Open &ldquo;Owed&rdquo; Orders Filter &rarr;
             </button>
@@ -748,7 +748,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => onOpenSendBalanceLink(order)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#008080] hover:bg-[#006666] text-white font-mono text-[11px] font-semibold transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#7A5D33] hover:bg-[#006666] text-white font-mono text-[11px] font-semibold transition-colors cursor-pointer"
                             >
                               <Link2 size={11} />
                               <span>Send balance link</span>
