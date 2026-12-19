@@ -175,7 +175,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
           <span className="font-['Cormorant_Garamond',serif] text-[22px] sm:text-[28px] leading-none tracking-[0.22em] whitespace-nowrap pl-[0.22em]">
             HOOK &amp; CHAIN
           </span>
-          <span className="mx-label !text-[9px] sm:!text-[10px] !tracking-[0.42em] mt-1.5 opacity-70 pl-[0.42em]">Atelier · Dallas</span>
+          <span className="mx-label !text-[9px] sm:!text-[10px] !tracking-[0.42em] mt-1.5 opacity-70 pl-[0.42em]">Dallas, Texas</span>
         </Link>
 
         <div className="hidden lg:flex items-center justify-end gap-9">{RIGHT_NAV.map(navLink)}</div>
@@ -188,14 +188,13 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
       {mobileMenuOpen && (
         <div className="lg:hidden fixed inset-x-0 top-[72px] sm:top-[84px] bottom-0 bg-[#F5F0E8] text-[#1C1814] px-8 pt-10 pb-12 flex flex-col overflow-y-auto">
           <ul className="flex flex-col gap-1">
-            {[{ label: 'Home', path: '/' }, ...LEFT_NAV, ...RIGHT_NAV, { label: 'Policies', path: '/policies' }].map((item, idx) => (
+            {[{ label: 'Home', path: '/' }, ...LEFT_NAV, ...RIGHT_NAV, { label: 'Policies', path: '/policies' }].map((item) => (
               <li key={item.path}>
                 <Link
                   to={item.path}
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-baseline gap-4 py-3 min-h-[44px] border-b border-[#1C1814]/10"
                 >
-                  <span className="mx-label text-[#7A5D33] w-6">{String(idx + 1).padStart(2, '0')}</span>
                   <span className="font-['Cormorant_Garamond',serif] text-[34px] leading-none">{item.label}</span>
                 </Link>
               </li>

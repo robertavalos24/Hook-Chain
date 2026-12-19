@@ -202,20 +202,11 @@ export default function Archive() {
         <section className="mb-12 sm:mb-16 border-b border-[#1C1814]/10 pb-8 sm:pb-12">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 sm:gap-8">
             <div className="max-w-3xl">
-              <div className="flex items-center gap-2 mb-3">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono uppercase tracking-[0.2em] bg-stone-200/70 text-[#1C1814] border border-[#1C1814]/10 font-bold">
-                  <ArchiveIcon size={12} className="text-[#7A5D33]" />
-                  <span>Permanent Retrospective</span>
-                </span>
-                <span className="text-xs uppercase tracking-[0.2em] text-[#7A5D33] font-semibold">
-                  Dallas 75219 Studio
-                </span>
-              </div>
-              <h1 className="font-serif text-3xl sm:text-5xl lg:text-6xl font-light tracking-tight text-[#1C1814] leading-[1.1]">
-                Studio <span className="italic font-normal">Archive</span>
+              <h1 className="mx-display mx-mask text-[48px] sm:text-[72px]">
+                <span>The archive</span>
               </h1>
-              <p className="mt-4 text-sm sm:text-base text-[#1C1814]/85 font-normal leading-relaxed max-w-2xl">
-                A photographic record of past 1-of-1 slow-fashion heirloom pieces handcrafted in our Dallas workshop. Each archived creation reflects our signature dense ribbing, tension-calibrated cord weave, and bespoke artisan finishes.
+              <p className="mt-5 text-[16px] text-[#4A4037] leading-[1.8] max-w-2xl">
+                Pieces that have already found their owners. Any of them can be made again in your colours as a custom order.
               </p>
             </div>
 

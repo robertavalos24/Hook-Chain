@@ -115,17 +115,11 @@ export default function Policies() {
 
         {/* Hero Section */}
         <section className="mb-12 sm:mb-16 border-b border-[#1C1814]/15 pb-8 sm:pb-12">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#7A5D33]"></span>
-            <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1814]">
-              Slow-Fashion Studio Transparency &bull; Dallas, TX 75219
-            </span>
-          </div>
-          <h1 className="text-3xl sm:text-5xl font-serif font-light tracking-tight text-[#1C1814] leading-tight">
-            Studio Policies &amp; Legal Disclaimers
+          <h1 className="mx-display mx-mask text-[48px] sm:text-[72px]">
+            <span>Studio policies</span>
           </h1>
-          <p className="mt-4 text-xs sm:text-sm text-[#1C1814]/85 font-normal leading-relaxed max-w-2xl">
-            As an independent slow-fashion artisan studio, our bespoke commissions and limited 1-of-1 pieces are crafted by hand with dedicated structural tension, time, and custom materials. Please review our studio policies, deposit terms, and statutory notices below.
+          <p className="mt-5 text-[16px] text-[#4A4037] leading-[1.8] max-w-2xl">
+            Every bag is made by hand, so a few terms work differently from a large shop. Here is how refunds, deposits, production times and your data are handled.
           </p>
 
           {/* Quick-Nav Links */}

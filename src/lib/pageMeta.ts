@@ -24,7 +24,7 @@ const ABOUT_META: PageMeta = {
   description:
     "Hook & Chain is an LGBTQ+ and Latinx-owned studio in Dallas, TX 75219 making one-of-a-kind, ready-to-ship crochet bags. Custom commissions are available separately.",
   canonical: `${SITE_ORIGIN}/about`,
-  heading: "Our Story",
+  heading: "Our story",
   intro: [
     "Hook & Chain started the way a lot of good things do, with a little boredom and a ball of yarn. I picked up crochet to fill the quiet hours, and before long I was making bags.",
     "One day a friend spotted the purse I was working on and fell in love with it. She bought it on the spot, before I'd even thought about selling anything. That first sale turned a hobby into Hook & Chain.",
@@ -51,7 +51,7 @@ export const PAGE_META = {
     description:
       "Custom commissions from Hook & Chain in Dallas, TX 75219, made to order in about 5 to 7 business days. Ready-made bags are one-of-a-kind and ready to ship. Free shipping or Dallas studio pickup.",
     canonical: `${SITE_ORIGIN}/commission`,
-    heading: "The Bespoke Commission",
+    heading: "Custom order",
     intro: [
       "Every custom piece is made by hand from premium T-shirt yarn in our Dallas studio, in about 5 to 7 business days.",
       "Choose your style, yarn color, handle and hardware, then pick free shipping or Dallas studio pickup (75219)."
@@ -75,7 +75,7 @@ export const PAGE_META = {
     description:
       "Contact Hook & Chain in Dallas, TX 75219 about one-of-a-kind ready-to-ship bags, custom commissions, or Dallas studio pickup.",
     canonical: `${SITE_ORIGIN}/contact`,
-    heading: "Connect With the Studio",
+    heading: "Contact the studio",
     intro: [
       "Have questions about a custom commission, shade matching, or studio pickup? We would love to hear from you.",
       "Email: hookanchain@gmail.com · Instagram: @hook_an_chain · Dallas, TX 75219."
@@ -85,7 +85,7 @@ export const PAGE_META = {
     title: "Studio Archive | Hook & Chain • Dallas 75219",
     description: "Past one-of-a-kind crochet bags from Hook & Chain in Dallas, TX 75219.",
     canonical: `${SITE_ORIGIN}/archive`,
-    heading: "Studio Archive",
+    heading: "The archive",
     intro: [
       "A record of past one-of-a-kind crochet bags handmade in our Dallas studio.",
       "Looking for something similar? Shop ready-to-ship bags or start a custom commission."

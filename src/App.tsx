@@ -14,6 +14,7 @@ const Contact = lazy(() => import('./pages/Contact'));
 const CustomerOrderPage = lazy(() => import('./pages/CustomerOrderPage'));
 
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
+import { useMaisonReveal } from './lib/useMaisonReveal';
 
 function GlobalNavigationHandler() {
   const navigate = useNavigate();
@@ -80,6 +81,7 @@ const isAdminPath = (path: string) => /^\/admin(\/|$)/.test(path);
 function MaisonSiteChrome() {
   const location = useLocation();
   const navigate = useNavigate();
+  useMaisonReveal(!isAdminPath(location.pathname));
 
   useEffect(() => {
     document.documentElement.setAttribute('data-site', isAdminPath(location.pathname) ? 'studio' : 'maison');
@@ -102,10 +104,21 @@ function MaisonSiteChrome() {
       if (url.hash && url.pathname === window.location.pathname) return; // in-page anchor
       if (url.pathname === window.location.pathname && url.search === window.location.search) return;
       e.preventDefault();
-      startVT.call(document, () => {
+      // Shared-element photo: a product card's photo grows into the product page's main photo.
+      const card = anchor.closest('.mx-card');
+      const bagPhoto = (anchor.matches('[data-vt-bag]') ? anchor : card?.querySelector('[data-vt-bag]')) as HTMLElement | null;
+      const root = document.documentElement;
+      if (bagPhoto && /^\/boutique\/[^/]+/.test(url.pathname)) {
+        bagPhoto.style.setProperty('view-transition-name', 'mx-bag');
+        root.setAttribute('data-vt-bag', '');
+      }
+      const vt = startVT.call(document, () => {
+        if (bagPhoto) bagPhoto.style.removeProperty('view-transition-name');
         flushSync(() => navigate(url.pathname + url.search + url.hash));
         window.scrollTo(0, 0);
       });
+      const clear = () => root.removeAttribute('data-vt-bag');
+      if (vt?.finished) vt.finished.then(clear, clear); else clear();
     };
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);

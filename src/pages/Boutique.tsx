@@ -8,7 +8,6 @@ import {
   Truck, 
   Clock, 
   CheckCircle2, 
-  ArrowRight, 
   ArrowLeft,
   X,
   ExternalLink,
@@ -1390,7 +1389,7 @@ export default function Boutique() {
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-start">
                     {/* Left Column: Photo Gallery */}
                     <div className="lg:col-span-7 space-y-4">
-                      <div className="relative aspect-[4/5] w-full min-h-[280px] bg-[#EAE3D6] overflow-hidden">
+                      <div className="mx-vt-bag relative aspect-[4/5] w-full min-h-[280px] bg-[#EAE3D6] overflow-hidden">
                         {(() => {
                           const mainImgProps = getResponsiveImageProps(mainPhoto, {
                             width: 1000,
@@ -1416,9 +1415,7 @@ export default function Boutique() {
                                 {...({ fetchpriority: "high" } as Record<string, string>)}
                                 decoding="async"
                                 alt={bag.name}
-                                className={`w-full h-full object-cover object-center transition-all duration-300 ${
-                                  !isAvail ? 'filter grayscale-25 opacity-85' : ''
-                                }`}
+                                className={`w-full h-full object-cover object-center ${!isAvail ? 'mx-muted' : ''}`}
                                 onError={(e) => {
                                   const img = e.currentTarget;
                                   if (!img.dataset.fallback) {
@@ -1541,17 +1538,19 @@ export default function Boutique() {
                                 {styleText}
                               </span>
                             </div>
+                            {dimensionsText && (
                             <div className="mx-spec__row">
                               <span className="mx-spec__k">
-                                Dimensions / Specs
+                                Dimensions
                               </span>
                               <span
                                 data-testid="product-detail-dimensions"
                                 className="mx-spec__v"
                               >
-                                {dimensionsText || 'Standard Studio Proportions · Handcrafted 1-of-1'}
+                                {dimensionsText}
                               </span>
                             </div>
+                            )}
                             {colorText && (
                               <div className="mx-spec__row">
                                 <span className="mx-spec__k">
@@ -1612,8 +1611,7 @@ export default function Boutique() {
                             onClick={() => handleInitiateSquareCheckout(bag)}
                             className="w-full mx-btn mx-btn--ink !min-h-[54px] cursor-pointer"
                           >
-                            <span>Acquire</span>
-                            <ArrowRight size={15} strokeWidth={1.25} />
+                            <span>Buy now</span>
                           </button>
                         )}
 
@@ -1760,9 +1758,8 @@ export default function Boutique() {
           <>
             {/* Maison listing header */}
             <section className="mb-12 sm:mb-16 pt-6 sm:pt-10 text-center">
-              <p className="mx-label text-[#7A5D33] mb-5">Ready-made · One of one</p>
-              <h1 className="mx-display text-[48px] sm:text-[76px]">
-                The <em>ready-made</em> pieces
+              <h1 className="mx-display mx-mask text-[48px] sm:text-[76px]">
+                <span>Ready-made pieces</span>
               </h1>
               <p className="mt-6 max-w-xl mx-auto text-[15px] sm:text-[16px] leading-[1.8] text-[#4A4037]">
                 Each bag is crocheted by hand in our Dallas atelier, once. Ready for studio pickup or free shipping in 3–5 business days.
@@ -1862,6 +1859,9 @@ export default function Boutique() {
                     bag.imageUrl ||
                     (Array.isArray(bag.photos) ? bag.photos[0] : '') ||
                     FALLBACK_BAG_IMAGE;
+                  const altCardImg = (Array.isArray(bag.photos) ? bag.photos : []).find(
+                    (u: string) => typeof u === 'string' && u && u !== rawCardImg
+                  );
                   const cardImgProps = getResponsiveImageProps(rawCardImg, {
                     width: 800,
                     height: 1000,
@@ -1873,11 +1873,12 @@ export default function Boutique() {
                       key={bag.id}
                       id={`bag-card-${bag.id}`}
                       onClick={() => navigate(`/boutique/${bagSlug}`)}
-                      className="group relative flex flex-col cursor-pointer"
+                      className={`mx-card group relative flex flex-col cursor-pointer ${isSoldOut ? 'mx-card--sold' : ''}`}
                     >
                       <Link
                         to={`/boutique/${bagSlug}`}
                         onClick={(e) => e.stopPropagation()}
+                        data-vt-bag
                         className="relative aspect-[4/5] w-full bg-[#EAE3D6] overflow-hidden block"
                       >
                         <picture className="block w-full h-full">
@@ -1891,9 +1892,7 @@ export default function Boutique() {
                             width={cardImgProps.width}
                             height={cardImgProps.height}
                             alt={bag.name}
-                            className={`w-full h-full object-cover object-center transition-transform duration-[1400ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover:scale-[1.04] ${
-                              isSoldOut ? 'grayscale-[25%] opacity-80' : ''
-                            }`}
+                            className="mx-card__img w-full h-full object-cover object-center"
                             loading="lazy"
                             decoding="async"
                             onError={(e) => {
@@ -1906,12 +1905,19 @@ export default function Boutique() {
                             }}
                           />
                         </picture>
-                        <span className="absolute top-3 left-3 mx-label !text-[9px] bg-[#F5F0E8]/90 text-[#1C1814] px-2.5 py-1.5">
-                          {isBagOnHold(bag) ? 'On hold' : isSoldOut ? 'Sold' : 'One of one'}
-                        </span>
-                        <span className="absolute inset-x-0 bottom-0 py-4 text-center mx-label !text-[10px] text-[#F5F0E8] bg-[#1C1814]/70 translate-y-full group-hover:translate-y-0 transition-transform duration-500">
-                          View the piece
-                        </span>
+                        {altCardImg && (
+                          <img
+                            src={optimizeCloudinaryUrl(altCardImg, 'f_auto,q_auto,c_fill,w_800,h_1000')}
+                            alt=""
+                            aria-hidden="true"
+                            loading="lazy"
+                            decoding="async"
+                            className="mx-card__alt absolute inset-0 w-full h-full object-cover object-center"
+                          />
+                        )}
+                        {isBagOnHold(bag) && (
+                          <span className="absolute top-3 left-3 text-[12px] bg-[#F5F0E8]/90 text-[#1C1814] px-2.5 py-1">On hold</span>
+                        )}
                       </Link>
 
                       <div className="pt-5 text-center flex flex-col items-center">
@@ -1920,7 +1926,7 @@ export default function Boutique() {
                             {family || bag.name}
                           </Link>
                         </h2>
-                        {colourway && <p className="mt-1 mx-label !text-[9px] text-[#6B5D4F]">{colourway}</p>}
+                        {colourway && <p className="mt-1 text-[14px] text-[#6B5D4F]">{colourway}</p>}
                         <p className="mt-2.5 text-[14px] tracking-[0.06em] text-[#1C1814]">
                           {price > 0 ? `$${price.toFixed(0)}` : <em className="text-[#6B5D4F]">Price coming soon</em>}
                         </p>
@@ -1933,13 +1939,13 @@ export default function Boutique() {
                               e.stopPropagation();
                               handleInitiateSquareCheckout(bag);
                             }}
-                            className="mt-3 mx-label !text-[10px] mx-link inline-flex items-center gap-2 min-h-[44px] text-[#7A5D33] hover:text-[#1C1814]"
+                            className="mt-2 text-[14px] mx-link inline-flex items-center min-h-[44px] text-[#7A5D33] hover:text-[#1C1814]"
                           >
-                            Acquire <ArrowRight size={12} strokeWidth={1.25} />
+                            Buy now
                           </button>
                         )}
                         {price > 0 && isSoldOut && (
-                          <span className="mt-3 mx-label !text-[10px] min-h-[44px] inline-flex items-center text-[#6B5D4F]">
+                          <span className="mx-card__status mt-2 text-[14px] italic min-h-[44px] inline-flex items-center text-[#6B5D4F]">
                             {isBagOnHold(bag) ? 'On hold' : bag.phasedOut || bag.status === 'Phased Out' ? 'Phased out' : 'Sold'}
                           </span>
                         )}
@@ -1957,7 +1963,7 @@ export default function Boutique() {
           <div>
             <p className="mx-label text-[#C9B38C] mb-4">Custom order</p>
             <h2 className="mx-display !text-[#F5F0E8] text-[36px] sm:text-[52px]">
-              Looking for another colour <em>or silhouette?</em>
+              Looking for another colour or silhouette?
             </h2>
             <p className="mt-5 max-w-lg text-[15px] leading-[1.8] text-[#F5F0E8]/75">
               Choose the yarn, handle and hardware and we will crochet it for you in 5–7 business days, depending on when the yarn arrives.
@@ -1973,14 +1979,14 @@ export default function Boutique() {
       {/* Live Square Checkout Drawer / Modal (Zero Simulation) */}
       {selectedBag && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-stone-950/70 backdrop-blur-xs"
+          className="mx-drawer fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedBag(null);
           }}
         >
-          <div className="bg-[#F5F0E8] text-[#1C1814] w-full max-w-lg h-[92dvh] sm:h-[85dvh] max-h-[720px] rounded-t-2xl sm:rounded-2xl shadow-2xl border border-stone-200 overflow-hidden animate-in fade-in slide-in-from-bottom-6 sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 flex flex-col">
+          <div className="bg-[#F5F0E8] text-[#1C1814] w-full max-w-lg h-[92dvh] sm:h-[85dvh] max-h-[720px] shadow-2xl border border-stone-200 overflow-hidden mx-drawer__panel flex flex-col">
             {/* Modal Header - Pinned */}
             <div className="p-4 sm:p-5 border-b border-[#1C1814]/10 bg-white flex items-center justify-between shrink-0">
               <div>
@@ -1988,7 +1994,7 @@ export default function Boutique() {
                   Square Secure Checkout
                 </span>
                 <h3 className="font-serif text-lg sm:text-xl font-normal text-[#1C1814]">
-                  Acquire {selectedBag.name}
+                  Buy {selectedBag.name}
                 </h3>
               </div>
               <button
@@ -2045,7 +2051,7 @@ export default function Boutique() {
                       Square Payment Authorized
                     </span>
                     <h3 className="font-serif text-2xl font-light text-[#1C1814] mt-1">
-                      Heirloom Acquired
+                      Thank you, it’s yours
                     </h3>
                     <p className="text-xs sm:text-sm text-[#1C1814]/85 mt-2 max-w-sm mx-auto leading-relaxed">
                       Thank you for supporting slow fashion. Your order <span className="font-mono font-bold">#{orderCompletedReceipt.orderId}</span> has been confirmed.

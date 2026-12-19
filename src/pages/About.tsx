@@ -199,15 +199,8 @@ export const About: React.FC = () => {
           
           {/* Text Column */}
           <div className="lg:col-span-7 space-y-6">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1814]/15 shadow-2xs">
-              <span className="w-2 h-2 rounded-full bg-[#7A5D33]" />
-              <span className="text-xs font-mono tracking-[0.2em] uppercase text-[#1C1814] font-semibold">
-                Dallas Studio &bull; 75219
-              </span>
-            </div>
-
-            <h1 id="story-heading" className="text-4xl sm:text-6xl font-serif font-light tracking-tight text-[#1C1814] leading-tight">
-              Our Story
+            <h1 id="story-heading" className="mx-display mx-mask text-[48px] sm:text-[72px]">
+              <span>Our story</span>
             </h1>
 
             <div className="space-y-4 text-base sm:text-lg text-[#1C1814]/90 leading-relaxed font-normal">

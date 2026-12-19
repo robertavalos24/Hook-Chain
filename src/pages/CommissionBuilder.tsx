@@ -2644,18 +2644,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             
             {/* "The Bespoke Commission" Manifesto Section */}
             <div className="space-y-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold tracking-[0.2em] uppercase bg-[#F0FDF4] text-[#7A5D33] border border-[#7A5D33]/30 rounded-full whitespace-nowrap">
-                <span className="w-2 h-2 rounded-full bg-[#7A5D33] animate-pulse shrink-0" />
-                <span>Dallas Studio &bull; 75219</span>
-              </div>
               <h1 
-                className="text-3xl sm:text-4xl font-serif font-medium leading-tight text-[#1C1814] tracking-tight"
+                className="mx-display mx-mask text-[44px] sm:text-[56px]"
                 style={{ color: '#1C1814' }}
               >
-                The Bespoke Commission
+                <span>Custom order</span>
               </h1>
               <p className="text-xs sm:text-sm text-[#1C1814]/85 leading-relaxed font-normal" style={{ color: '#1C1814' }}>
-                An exercise in quiet architectural slow-fashion. Every piece is sculpted by hand from premium T-shirt yarn, requiring 5–7 business days, depending on when our T-shirt yarn is delivered.
+                Choose a silhouette, then the colour, handle and hardware. We crochet it by hand from T-shirt yarn in 5–7 business days, depending on when the yarn arrives.
               </p>
             </div>
 

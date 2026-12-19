@@ -9,14 +9,18 @@ import { isItemPublished } from '../lib/publishedFilter';
 import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
-import { useMaisonReveal } from '../lib/useMaisonReveal';
 
 // The cover photo: Sam Clutch in black, braided handle and gold hardware (chosen as the strongest photo).
 const COVER_BASE = 'https://res.cloudinary.com/k8ue88kp/image/upload';
 const COVER_ID = 'v1789697571/IMG_2396.jpg';
-const COVER_WIDE = `${COVER_BASE}/c_fill,g_auto,w_2200,h_1300,q_auto,f_auto/${COVER_ID}`;
-const COVER_WIDE_SM = `${COVER_BASE}/c_fill,g_auto,w_1400,h_830,q_auto,f_auto/${COVER_ID}`;
-const COVER_TALL = `${COVER_BASE}/c_fill,g_auto,w_1000,h_1500,q_auto,f_auto/${COVER_ID}`;
+// The bag is the original photo (IMG_2396); its background was widened with Cloudinary's
+// generative fill so the whole bag fits a full screen. Saved as fixed assets in the
+// "Website" folder so visitors never wait on the AI step.
+const COVER_WIDE_ID = 'v1797660596/Website/cover_sam_clutch_black_wide.jpg';
+const COVER_TALL_ID = 'v1797660603/Website/cover_sam_clutch_black_tall.jpg';
+const COVER_WIDE = `${COVER_BASE}/c_scale,w_2400/q_auto,f_auto/${COVER_WIDE_ID}`;
+const COVER_WIDE_SET = [1280, 1800, 2400].map((w) => `${COVER_BASE}/c_scale,w_${w}/q_auto,f_auto/${COVER_WIDE_ID} ${w}w`).join(', ');
+const COVER_TALL_SET = [600, 900, 1200].map((w) => `${COVER_BASE}/c_scale,w_${w}/q_auto,f_auto/${COVER_TALL_ID} ${w}w`).join(', ');
 
 // Lookbook: editorial photos from the studio's Cloudinary library
 const LOOKBOOK = [
@@ -35,7 +39,14 @@ interface HomeReadyBag {
   image: string;
   style: string;
   onHold?: boolean;
+  image2?: string;
 }
+
+// "Sam Clutch - Black" -> family "Sam Clutch", colour "Black"
+const bagParts = (name: string) => {
+  const [family, ...rest] = String(name || '').split(/\s[-–—]\s/);
+  return { family: family.trim(), colour: rest.join(' ').trim() };
+};
 
 export interface SilhouetteVariationItem {
   name: string;
@@ -125,6 +136,9 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                   slug: String(b.slug || ''),
                   price: Number(b.price || b.retailPrice) || 0,
                   image: String(b.photoUrl || b.imageUrl || b.photos[0]),
+                  image2: Array.isArray(b.photos)
+                    ? String(b.photos.find((ph: any) => ph && ph !== (b.photoUrl || b.imageUrl || b.photos[0])) || '')
+                    : "",
                   style: String(b.style || ''),
                   onHold: Boolean(b.onHold),
                 }))
@@ -347,7 +361,6 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     }
   };
 
-  useMaisonReveal([readyBags.length, archivalSilhouettes.length]);
 
   // Cover: a full-screen photo that zooms out into a framed picture as the visitor scrolls,
   // while the rest of the page rises into view. Progress 0 → 1 over the first screen of scroll.
@@ -362,9 +375,10 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     let frame = 0;
     const update = () => {
       frame = 0;
-      const travel = el.offsetHeight - window.innerHeight;
-      const p = travel > 0 ? Math.min(1, Math.max(0, -el.getBoundingClientRect().top / travel)) : 0;
+      const p = Math.min(1, Math.max(0, window.scrollY / (window.innerHeight || 1)));
       el.style.setProperty('--p', p.toFixed(4));
+      el.toggleAttribute('data-gone', p >= 0.999);
+      el.toggleAttribute('data-passive', p > 0.35);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
@@ -380,10 +394,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
   }, []);
 
   const scrollPastCover = () => {
-    const el = coverRef.current;
-    if (!el) return;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.scrollTo({ top: el.offsetTop + el.offsetHeight - window.innerHeight, behavior: reduce ? 'auto' : 'smooth' });
+    window.scrollTo({ top: window.innerHeight, behavior: reduce ? 'auto' : 'smooth' });
   };
 
   const heroResponsive = getResponsiveImageProps(heroShowcase.imageUrl, {
@@ -413,73 +425,68 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       <StudioHeader overlay />
 
       <main className="flex-grow">
-        {/* ── 1. THE COVER ─────────────────────────────────────────── */}
+        {/* ── 1. THE COVER ─────────────────────────────────────────
+             Full screen at first. Scrolling zooms it out and fades it away,
+             revealing the rest of the page underneath. */}
         <section ref={coverRef} aria-label="Hook & Chain" className="mx-cover relative">
-          <div className="mx-cover__stage sticky top-0 h-[100svh] overflow-hidden">
-            {/* Words that appear around the framed photo once it has zoomed out */}
-            <div className="mx-cover__after absolute inset-x-0 bottom-[3.5vh] sm:bottom-[4vh] flex items-end justify-between px-6 sm:px-10 max-w-[1440px] mx-auto text-[#1C1814]">
-              <span className="mx-label text-[#7A5D33]">The house of one-of-one</span>
-              <span className="mx-label hidden sm:inline">Sam Clutch · Noir</span>
-            </div>
+          <div className="mx-cover__stage overflow-hidden bg-[#1C1814]">
+            <picture className="mx-cover__img block w-full h-full">
+              <source media="(max-width: 767px)" srcSet={COVER_TALL_SET} sizes="100vw" />
+              <img
+                src={COVER_WIDE}
+                srcSet={COVER_WIDE_SET}
+                sizes="100vw"
+                alt="Sam Clutch in black: hand-crocheted body, braided handle and gold hardware"
+                width={2400}
+                height={1350}
+                loading="eager"
+                {...({ fetchpriority: 'high' } as Record<string, string>)}
+                decoding="async"
+                className="mx-cover__photo w-full h-full object-cover"
+                onError={fallbackImg}
+              />
+            </picture>
+            <div className="mx-cover__scrim absolute inset-0 pointer-events-none" />
 
-            <div className="mx-cover__frame absolute inset-0 overflow-hidden bg-[#1C1814]">
-              <picture className="mx-cover__img block w-full h-full">
-                <source media="(max-width: 767px)" srcSet={COVER_TALL} />
-                <source media="(max-width: 1440px)" srcSet={COVER_WIDE_SM} />
-                <img
-                  src={COVER_WIDE}
-                  alt="Sam Clutch in black: hand-crocheted body, braided handle and gold hardware"
-                  width={2200}
-                  height={1300}
-                  loading="eager"
-                  {...({ fetchpriority: 'high' } as Record<string, string>)}
-                  decoding="async"
-                  className="w-full h-full object-cover"
-                  onError={fallbackImg}
-                />
-              </picture>
-              <div className="absolute inset-0 bg-gradient-to-b from-[#1C1814]/55 via-[#1C1814]/15 to-[#1C1814]/70 pointer-events-none" />
-
-              <div className="mx-cover__copy absolute inset-0 flex flex-col items-center justify-end text-center text-[#F5F0E8] px-6 pb-[14svh] sm:pb-[16svh]">
-                <p className="mx-label text-[#E8DCC4] mb-6">Atelier · Dallas · Made by hand</p>
-                <h1 className="mx-display !text-[#F5F0E8] text-[52px] sm:text-[84px] lg:text-[112px] tracking-[-0.01em]">
-                  Made by hand.<br />
-                  <em className="font-normal">Made once.</em>
+            <div className="mx-cover__copy absolute inset-0 text-[#F5F0E8] px-5 sm:px-12 lg:px-16 pt-[88px] pb-[5svh] md:pb-[9svh] flex flex-col justify-between md:justify-end">
+              <div className="max-w-[560px]">
+                <h1 className="mx-display !text-[#F5F0E8] text-[38px] sm:text-[72px] lg:text-[92px] tracking-[-0.01em]">
+                  <span className="mx-cover__line"><span>Made by hand.</span></span>
+                  <span className="mx-cover__line"><span>Made once.</span></span>
                 </h1>
-                <div className="mt-10 flex flex-col sm:flex-row gap-3 sm:gap-4 w-full max-w-[560px] justify-center">
-                  <Link to="/boutique" className="mx-btn mx-btn--light flex-1">Ready-made</Link>
-                  <Link to="/commission" className="mx-btn mx-btn--light flex-1">Custom order</Link>
-                </div>
               </div>
-
-              <button
-                type="button"
-                onClick={scrollPastCover}
-                className="mx-cover__cue absolute bottom-5 left-1/2 -translate-x-1/2 min-h-[44px] min-w-[44px] flex flex-col items-center gap-2 text-[#F5F0E8]/85 hover:text-[#F5F0E8]"
-                aria-label="Scroll to see the collection"
-              >
-                <span className="mx-label !text-[10px]">Discover</span>
-                <span className="block w-px h-8 bg-current origin-top animate-[mx-cue_2.2s_ease-in-out_infinite]" />
-              </button>
+              <div className="mx-cover__actions mt-8 md:mt-10 flex flex-row gap-3 sm:gap-4 w-full max-w-[520px]">
+                <Link to="/boutique" className="mx-btn mx-btn--light flex-1 !px-3 sm:!px-8 backdrop-blur-[2px]">Ready-made</Link>
+                <Link to="/commission" className="mx-btn mx-btn--light flex-1 !px-3 sm:!px-8 backdrop-blur-[2px]">Custom order</Link>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={scrollPastCover}
+              className="mx-cover__cue absolute bottom-5 left-1/2 -translate-x-1/2 min-h-[44px] min-w-[44px] hidden md:flex flex-col items-center gap-2 text-[#F5F0E8]/85 hover:text-[#F5F0E8]"
+              aria-label="Scroll to see the collection"
+            >
+              <span className="mx-label">Scroll</span>
+              <span className="block w-px h-8 bg-current origin-top animate-[mx-cue_2.2s_ease-in-out_infinite]" />
+            </button>
           </div>
         </section>
 
         {/* ── 2. SERVICES RIBBON ──────────────────────────────────── */}
         <section aria-label="Studio services" className="border-y border-[#1C1814]/10">
           <ul className="max-w-[1440px] mx-auto px-6 sm:px-10 py-5 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6 text-center">
-            <li className="mx-label !text-[10px] text-[#4A4037]">Free shipping or Dallas studio pickup</li>
-            <li className="mx-label !text-[10px] text-[#4A4037]">Ready-made ships in 3–5 business days</li>
-            <li className="mx-label !text-[10px] text-[#4A4037]">Custom orders: 5–7 days · 50% deposit</li>
+            <li className="mx-label text-[#4A4037]">Free shipping, or pick up at the Dallas studio</li>
+            <li className="mx-label text-[#4A4037]">Ready-made pieces ship in 3–5 business days</li>
+            <li className="mx-label text-[#4A4037]">Custom orders take 5–7 days with a 50% deposit</li>
           </ul>
         </section>
 
         {/* ── 3. READY-MADE ───────────────────────────────────────── */}
         <section id="ready" aria-label="Ready-made" className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-24 sm:pt-32 pb-24">
-          <div className="mx-reveal flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
             <div>
-              <p className="mx-label text-[#7A5D33] mb-4">I · Ready-made</p>
-              <h2 className="mx-display text-[44px] sm:text-[64px]">One of one, <em>ready to wear.</em></h2>
+              <h2 className="mx-display mx-mask text-[44px] sm:text-[64px]"><span>Ready-made, one of each</span></h2>
             </div>
             <p className="max-w-sm text-[15px] leading-relaxed text-[#4A4037]">
               Each piece is crocheted once and never repeated. When it finds its owner, it is gone.
@@ -500,10 +507,9 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                   <Link
                     key={bag.id}
                     to={bag.slug ? `/boutique/${bag.slug}` : '/boutique'}
-                    className="mx-reveal group block"
-                    style={{ transitionDelay: `${idx * 90}ms` }}
+                    className="mx-card group block"
                   >
-                    <div className="relative aspect-[4/5] overflow-hidden bg-[#EAE3D6]">
+                    <div data-vt-bag className="relative aspect-[4/5] overflow-hidden bg-[#EAE3D6]">
                       <img
                         src={r.src || optimizeCloudinaryUrl(bag.image, 'f_auto,q_auto,w_800')}
                         srcSet={r.srcSet}
@@ -513,48 +519,57 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                         alt={bag.name}
                         loading="lazy"
                         decoding="async"
-                        className="w-full h-full object-cover transition-transform duration-[1400ms] ease-[cubic-bezier(.2,.7,.2,1)] group-hover:scale-[1.04]"
+                        className="mx-card__img w-full h-full object-cover"
                         onError={fallbackImg}
                       />
-                      <span className="absolute top-3 left-3 mx-label !text-[9px] bg-[#F5F0E8]/90 px-2.5 py-1.5">
-                        {bag.onHold ? 'On hold' : 'One of one'}
-                      </span>
-                      <span className="absolute inset-x-0 bottom-0 py-4 text-center mx-label !text-[10px] text-[#F5F0E8] bg-[#1C1814]/70 translate-y-full group-hover:translate-y-0 transition-transform duration-500">
-                        View the piece
-                      </span>
+                      {bag.image2 && (
+                        <img
+                          src={optimizeCloudinaryUrl(bag.image2, 'f_auto,q_auto,c_fill,w_800,h_1000')}
+                          alt=""
+                          aria-hidden="true"
+                          loading="lazy"
+                          decoding="async"
+                          className="mx-card__alt absolute inset-0 w-full h-full object-cover"
+                        />
+                      )}
+                      {bag.onHold && (
+                        <span className="absolute top-3 left-3 mx-label bg-[#F5F0E8]/90 px-2.5 py-1">On hold</span>
+                      )}
                     </div>
                     <div className="pt-5 text-center">
-                      <h3 className="mx-display text-[22px] sm:text-[24px]">{bag.name}</h3>
-                      {bag.price > 0 && <p className="mt-1.5 text-[13px] tracking-[0.08em] text-[#6B5D4F]">${bag.price.toFixed(0)}</p>}
+                      <h3 className="mx-display text-[22px] sm:text-[24px]">{bagParts(bag.name).family}</h3>
+                      <p className="mt-1 text-[14px] text-[#6B5D4F]">
+                        {[bagParts(bag.name).colour, bag.price > 0 ? `$${bag.price.toFixed(0)}` : ''].filter(Boolean).join(', ')}
+                      </p>
                     </div>
                   </Link>
                 );
               })}
             </div>
           ) : (
-            <p className="mx-reveal text-center text-[15px] text-[#6B5D4F] py-10">
+            <p className="text-center text-[15px] text-[#6B5D4F] py-10">
               {catalogState === 'loading' ? 'Gathering the pieces…' : 'New pieces are on the hook. Visit the shop for the latest.'}
             </p>
           )}
 
-          <div className="mx-reveal mt-16 text-center">
-            <Link to="/boutique" className="mx-btn">Discover all pieces <ArrowRight size={14} strokeWidth={1.25} /></Link>
+          <div className="mt-16 text-center">
+            <Link to="/boutique" className="mx-btn">See all ready-made pieces</Link>
           </div>
         </section>
 
         {/* ── LOOKBOOK ───────────────────────────────────────────── */}
         <section aria-label="Lookbook" className="pb-28 sm:pb-36">
-          <div className="max-w-[1440px] mx-auto px-6 sm:px-10 mb-10 mx-reveal flex items-end justify-between gap-6">
-            <h2 className="mx-display text-[36px] sm:text-[48px]">From the <em>atelier</em></h2>
+          <div className="max-w-[1440px] mx-auto px-6 sm:px-10 mb-10 flex items-end justify-between gap-6">
+            <h2 className="mx-display mx-mask text-[36px] sm:text-[48px]"><span>From the atelier</span></h2>
             <Link to="/archive" className="mx-label mx-link min-h-[44px] inline-flex items-center gap-2 shrink-0">
-              The archive <ArrowRight size={13} strokeWidth={1.25} />
+              See past pieces
             </Link>
           </div>
           <div className="flex gap-4 sm:gap-6 overflow-x-auto snap-x snap-mandatory px-6 sm:px-10 max-w-[1440px] mx-auto [scrollbar-width:none]">
             {LOOKBOOK.map((look, idx) => (
               <figure
                 key={look.id}
-                className="mx-reveal snap-start shrink-0 w-[78vw] sm:w-[46vw] lg:w-auto lg:flex-1"
+                className="mx-fade snap-start shrink-0 w-[78vw] sm:w-[46vw] lg:w-auto lg:flex-1"
                 style={{ transitionDelay: `${idx * 120}ms` }}
               >
                 <div className={`overflow-hidden bg-[#EAE3D6] ${idx === 1 ? 'aspect-[4/5] lg:mt-16' : 'aspect-[4/5]'}`}>
@@ -573,7 +588,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                 </div>
                 <figcaption className="pt-4 flex items-baseline justify-between gap-4">
                   <span className="mx-display text-[20px]">{look.title}</span>
-                  <span className="mx-label !text-[9px] text-[#6B5D4F]">{look.note}</span>
+                  <span className="text-[14px] text-[#6B5D4F]">{look.note}</span>
                 </figcaption>
               </figure>
             ))}
@@ -583,7 +598,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         {/* ── 4. SAVOIR-FAIRE (photo chosen in Studio Settings) ─────── */}
         <section aria-label="Savoir-faire" className="max-w-[1440px] mx-auto px-6 sm:px-10 pb-28 sm:pb-36">
           <div className="grid lg:grid-cols-2 gap-12 lg:gap-20 items-center">
-            <div className="mx-reveal relative aspect-[4/5] overflow-hidden bg-[#EAE3D6] group">
+            <div className="relative aspect-[4/5] overflow-hidden bg-[#EAE3D6] group">
               <picture className="block w-full h-full">
                 {heroResponsive.webpSrcSet && <source type="image/webp" srcSet={heroResponsive.webpSrcSet} sizes={heroResponsive.sizes} />}
                 <img
@@ -599,7 +614,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               </picture>
               <span className="absolute bottom-4 left-4 right-4 flex items-end justify-between text-[#F5F0E8] drop-shadow">
                 <em className="mx-display text-[22px]">{heroShowcase.title}</em>
-                <span className="mx-label !text-[9px]">{heroShowcase.badge}</span>
+                <span className="mx-label">{heroShowcase.badge}</span>
               </span>
               {isAdmin && (
                 <Link
@@ -611,9 +626,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                 </Link>
               )}
             </div>
-            <div className="mx-reveal max-w-xl">
-              <p className="mx-label text-[#7A5D33] mb-5">II · Savoir-faire</p>
-              <h2 className="mx-display text-[40px] sm:text-[56px] mb-8">Stitch by stitch, <em>in Dallas.</em></h2>
+            <div className="max-w-xl">
+              <h2 className="mx-display mx-mask text-[40px] sm:text-[56px] mb-8"><span>Made stitch by stitch in Dallas</span></h2>
               <div className="space-y-5 text-[16px] leading-[1.8] text-[#4A4037]">
                 <p>
                   Every bag is crocheted by hand from premium T-shirt yarn and finished with metal hardware. The weave is
@@ -625,7 +639,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                 <p>That is the namesake tradition: commission something new, and it enters the archive bearing your name.</p>
               </div>
               <Link to="/about#namesake" className="mt-10 inline-flex items-center gap-3 min-h-[44px] mx-label mx-link">
-                Our story <ArrowRight size={13} strokeWidth={1.25} />
+                Read our story
               </Link>
             </div>
           </div>
@@ -634,17 +648,16 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         {/* ── 5. CUSTOM ORDER ─────────────────────────────────────── */}
         <section id="custom" aria-label="Custom order" className="bg-[#1C1814] text-[#F5F0E8]">
           <div className="max-w-[1440px] mx-auto px-6 sm:px-10 py-24 sm:py-32 grid lg:grid-cols-[1fr_1.2fr] gap-16">
-            <div className="mx-reveal">
-              <p className="mx-label text-[#C9B38C] mb-5">III · Custom order</p>
-              <h2 className="mx-display !text-[#F5F0E8] text-[44px] sm:text-[64px] mb-8">Made to <em>your</em> measure.</h2>
+            <div >
+              <h2 className="mx-display mx-mask !text-[#F5F0E8] text-[44px] sm:text-[64px] mb-8"><span>Made to your measure</span></h2>
               <p className="max-w-md text-[16px] leading-[1.8] text-[#F5F0E8]/75">
                 Choose a silhouette, the colour of the yarn, the handle and the hardware. We crochet it for you in
                 5–7 business days, depending on when the yarn arrives. A 50% deposit starts the work.
               </p>
-              <Link to="/commission" className="mt-10 mx-btn mx-btn--light">Begin a custom order <ArrowRight size={14} strokeWidth={1.25} /></Link>
+              <Link to="/commission" className="mt-10 mx-btn mx-btn--light">Start a custom order</Link>
             </div>
 
-            <div className="mx-reveal">
+            <div >
               {archivalSilhouettes.length === 0 ? (
                 <div className="text-[#1C1814]">
                   <CatalogStatusPanel
@@ -672,7 +685,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                         </span>
                         <span className="flex-1">
                           <span className="block mx-display !text-[#F5F0E8] text-[28px] leading-none">{s.modelName}</span>
-                          <span className="block mt-2 mx-label !text-[9px] text-[#F5F0E8]/55">{s.badge}</span>
+                          <span className="block mt-2 text-[13px] text-[#F5F0E8]/55">{s.badge}</span>
                         </span>
                         <span className="text-[14px] text-[#C9B38C] whitespace-nowrap">
                           {s.startingPrice > 0 ? `from $${s.startingPrice.toFixed(0)}` : 'Price soon'}

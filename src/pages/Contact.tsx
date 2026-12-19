@@ -196,16 +196,10 @@ export const Contact: React.FC = () => {
 
       <main className="flex-grow max-w-[1000px] mx-auto px-4 sm:px-8 py-12 sm:py-20 space-y-12 w-full">
         <div className="text-center space-y-4 max-w-2xl mx-auto">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#1C1814]/15 shadow-2xs">
-            <span className="w-2 h-2 rounded-full bg-[#7A5D33]" />
-            <span className="text-xs font-mono tracking-[0.2em] uppercase text-[#1C1814] font-semibold">
-              Dallas Studio &bull; 75219
-            </span>
-          </div>
-          <h1 className="text-4xl sm:text-5xl font-serif font-light text-[#1C1814] tracking-tight">
-            Connect With the Studio
+          <h1 className="mx-display mx-mask text-[48px] sm:text-[72px]">
+            <span>Contact the studio</span>
           </h1>
-          <p className="text-sm sm:text-base text-[#1C1814]/85 font-normal leading-relaxed">
+          <p className="text-[16px] text-[#4A4037] leading-[1.8]">
             Have questions about a custom commission, shade matching, or studio pickup? We would love to hear from you.
           </p>
         </div>
