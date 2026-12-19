@@ -33,6 +33,7 @@ import { htmlStatusForPath, isAdminWorkspacePath, isCustomerPrivatePath } from "
 import { readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
+import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import {
   CHECKOUT_HOLD_MESSAGE,
   checkoutHoldExpiryIso,
@@ -9978,7 +9979,8 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
 
     const isShipping = deliveryMethod !== 'pickup';
     const verifiedShippingFee = 0;
-    const verifiedTotalAmount = verifiedBagPrice + verifiedShippingFee;
+    const giftFee = isGift ? GIFT_FEE : 0;
+    const verifiedTotalAmount = verifiedBagPrice + verifiedShippingFee + giftFee;
     const amountInCents = Math.round(verifiedTotalAmount * 100);
     const idempotencyKey = `rm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
@@ -10078,7 +10080,8 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         shippingAddress: isShipping ? (shippingAddress ? shippingAddress.trim() : "") : "Dallas Studio Pickup (75219)",
         isGift,
         giftNote,
-        ...(isGift ? { notes: `Gift${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
+        giftFee,
+        ...(isGift ? { notes: `Gift (+$${GIFT_FEE} card & bag)${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         status: "Paid In Full",
         createdAt: timestamp,
         updatedAt: timestamp
@@ -10136,7 +10139,8 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         shippingAddress: isShipping ? (shippingAddress ? String(shippingAddress).trim() : "") : "Dallas Studio Pickup (75219)",
         isGift,
         giftNote,
-        ...(isGift ? { notes: `Gift${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
+        giftFee,
+        ...(isGift ? { notes: `Gift (+$${GIFT_FEE} card & bag)${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         status: "Paid In Full",
         createdAt: timestamp
       });
@@ -10268,11 +10272,16 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
         idempotency_key: sessionId,
         order: {
           location_id: config.locationId,
-          line_items: [{
-            name: bagName,
-            quantity: "1",
-            base_price_money: { amount: Math.round(price * 100), currency: "USD" }
-          }],
+          line_items: [
+            {
+              name: bagName,
+              quantity: "1",
+              base_price_money: { amount: Math.round(price * 100), currency: "USD" }
+            },
+            ...(sessionIsGift
+              ? [{ name: GIFT_FEE_LABEL, quantity: "1", base_price_money: { amount: GIFT_FEE * 100, currency: "USD" } }]
+              : [])
+          ],
           metadata: orderMetadata
         },
         ...(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail) ? { pre_populated_data: { buyer_email: buyerEmail } } : {}),
@@ -10411,7 +10420,8 @@ app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
         pickupWindow: pickupWindow,
         isGift,
         giftNote,
-        ...(isGift ? { notes: `Gift${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
+        giftFee: isGift ? GIFT_FEE : 0,
+        ...(isGift ? { notes: `Gift: add $${GIFT_FEE} for the card & bag at pickup${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         createdAt: timestamp,
         updatedAt: timestamp
       });
