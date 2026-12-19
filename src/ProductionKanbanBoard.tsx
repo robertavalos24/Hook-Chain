@@ -66,9 +66,9 @@ const KANBAN_COLUMNS: KanbanColumnConfig[] = [
     title: 'In Production',
     subtitle: 'Active craftsmanship on hook in Dallas studio',
     badgeColor: 'bg-teal-100 text-teal-900 border-teal-300',
-    accentBorder: 'border-[#008080]',
+    accentBorder: 'border-[#7A5D33]',
     bgTint: 'bg-teal-50/30',
-    icon: <Sparkles size={16} className="text-[#008080]" />,
+    icon: <Sparkles size={16} className="text-[#7A5D33]" />,
     allowedStatuses: ['crocheting', 'in progress', 'crafting', 'on hook'],
     nextStatus: 'Pickup', // Or dynamically decided based on shipping vs pickup
     nextStatusLabel: 'Mark Ready',
@@ -282,7 +282,7 @@ export function ProductionKanbanBoard({
             <h3 className="font-serif font-bold text-lg text-[#1C1917]">
               Artisan Production Kanban Board
             </h3>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-teal-50 text-[#008080] border border-teal-200 font-semibold">
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-teal-50 text-[#7A5D33] border border-teal-200 font-semibold">
               Live Firestore Sync
             </span>
           </div>
@@ -298,7 +298,7 @@ export function ProductionKanbanBoard({
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
               placeholder="Search patron, model, ID..."
-              className="w-full pl-3 pr-8 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080] transition-colors"
+              className="w-full pl-3 pr-8 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33] transition-colors"
             />
             {filterQuery && (
               <button
@@ -329,7 +329,7 @@ export function ProductionKanbanBoard({
               onDrop={(e) => handleDrop(e, col.id)}
               className={`rounded-2xl border transition-all duration-200 flex flex-col min-h-[560px] ${
                 isOver
-                  ? 'border-[#008080] bg-teal-50/40 ring-2 ring-[#008080]/20'
+                  ? 'border-[#7A5D33] bg-teal-50/40 ring-2 ring-[#7A5D33]/20'
                   : 'border-stone-200 bg-[#FAF8F5]'
               }`}
             >
@@ -409,7 +409,7 @@ export function ProductionKanbanBoard({
                             <span className="text-xs font-mono font-bold text-[#1C1917] block">
                               ${price.toFixed(2)}
                             </span>
-                            <span className="text-[9px] uppercase tracking-widest text-[#008080] font-mono whitespace-nowrap">
+                            <span className="text-[9px] uppercase tracking-widest text-[#7A5D33] font-mono whitespace-nowrap">
                               {order.tenderType === 'STUDIO_RESERVATION'
                                 ? 'Reserved'
                                 : order.tenderType === 'SQUARE_CARD'
@@ -441,7 +441,7 @@ export function ProductionKanbanBoard({
                               {order.customerEmail && (
                                 <a
                                   href={`mailto:${order.customerEmail}?subject=Hook %26 Chain Order Update #${order.id.slice(-8)}`}
-                                  className="text-[#008080] hover:underline p-0.5 shrink-0"
+                                  className="text-[#7A5D33] hover:underline p-0.5 shrink-0"
                                   title="Send Email"
                                   onClick={(e) => e.stopPropagation()}
                                 >
@@ -460,7 +460,7 @@ export function ProductionKanbanBoard({
                               )}
                               <span>{isShipping ? 'Courier Delivery' : 'Studio Pickup (Dallas)'}</span>
                             </span>
-                            <span className="text-[#008080] font-medium break-words">
+                            <span className="text-[#7A5D33] font-medium break-words">
                               {colorway}
                               {order.hardwareColor && order.hardwareColor !== 'None' ? ` • ${order.hardwareColor}` : ''}
                             </span>
@@ -517,7 +517,7 @@ export function ProductionKanbanBoard({
                                 handleAdvanceStatus(order, nextTarget);
                               }}
                               disabled={isUpdating}
-                              className="px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-[#008080] text-[#FAF8F5] text-[10px] font-mono uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto shadow-xs active:scale-[0.98]"
+                              className="px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-[#FAF8F5] text-[10px] font-mono uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto shadow-xs active:scale-[0.98]"
                             >
                               {isUpdating ? (
                                 <>

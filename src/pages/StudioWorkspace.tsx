@@ -6,6 +6,8 @@ import {
   Layers,
   Sparkles,
   Package,
+  Camera,
+  Users,
   CreditCard,
   Settings,
   LogOut,
@@ -115,13 +117,18 @@ import {
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
 import { ShippingLabelModal } from '../components/ShippingLabelModal';
+import OrderQuickActions from '../components/OrderQuickActions';
+import StudioSearch from '../components/StudioSearch';
+import QuickAddBagSheet from '../components/QuickAddBagSheet';
+import SalesReport from '../components/SalesReport';
+import CustomerList from '../components/CustomerList';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 
 interface StudioWorkspaceProps {
-  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'pos' | 'bookkeeping' | 'settings';
+  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings';
 }
 
 export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {}) {
@@ -192,12 +199,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, []);
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'pos' | 'bookkeeping' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const tabParam = urlParams.get('tab') as any;
-      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
+      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'customers', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
         return tabParam;
       }
     }
@@ -366,6 +373,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Edit Ready-Made Bag Modal State
   const [isEditReadyMadeModalOpen, setIsEditReadyMadeModalOpen] = useState(false);
   const [editingReadyMadeBag, setEditingReadyMadeBag] = useState<any | null>(null);
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
 
   const [newMaterial, setNewMaterial] = useState({
     name: '',
@@ -378,7 +386,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     brand: '',
     link: '',
     color: '',
-    hex: '#008080',
+    hex: '#7A5D33',
     lowStockThreshold: 3
   });
 
@@ -689,6 +697,40 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       await syncServerEntity('orders', orderId, { ...target, status: newStatus });
     }
     showToast(`Order status updated to "${newStatus}"`);
+  };
+
+  // Save a new ready-made bag (full builder and quick add share this)
+  const saveNewReadyMadeBag = async (bag: any) => {
+    const id = `ready_made_${Date.now()}`;
+    const newBagItem = {
+      ...bag,
+      id,
+      category: 'Ready-Made Items',
+      retailType: 'ready-made',
+      productType: 'Ready-Made Item',
+      isReadyMade: true,
+      type: 'ready-made',
+      unit: 'bags',
+      stock: Number(bag.stockQty || bag.stock) || 1,
+      Current_Stock: Number(bag.stockQty || bag.stock) || 1,
+      retailPrice: Number(bag.salePrice || bag.retailPrice) || 0,
+      price: Number(bag.salePrice || bag.retailPrice) || 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    const updated = [newBagItem, ...materials];
+    setMaterials(updated);
+    setIsReadyMadeModalOpen(false);
+    setIsQuickAddOpen(false);
+    try {
+      await setFirestoreMaterial(id, newBagItem);
+      await syncServerEntity('materials', id, newBagItem);
+      showToast(`Ready-made piece "${newBagItem.name}" saved to Firestore.`);
+    } catch (err: any) {
+      console.error('Error saving ready-made bag to Firestore:', err);
+      await syncServerEntity('materials', id, newBagItem);
+      showToast(`Piece "${newBagItem.name}" saved locally with backup.`);
+    }
   };
 
   // Move Completed Order to Bookkeeping
@@ -1193,7 +1235,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       unitCost: Number(newMaterial.unitCost) || 0,
       retailSurcharge: Number(newMaterial.retailSurcharge) || 0,
       premiumSurcharge: Number(newMaterial.retailSurcharge) || 0,
-      hex: newMaterial.hex || '#008080',
+      hex: newMaterial.hex || '#7A5D33',
       color: newMaterial.color || newMaterial.name,
       lowStockThreshold: Number(newMaterial.lowStockThreshold) || 3,
       createdAt: new Date().toISOString(),
@@ -1213,7 +1255,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       brand: '',
       link: '',
       color: '',
-      hex: '#008080',
+      hex: '#7A5D33',
       lowStockThreshold: 3
     });
 
@@ -2291,7 +2333,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return (
       <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center p-6 text-[#1C1917]">
         <div className="w-full max-w-md bg-white border border-[#1C1917]/10 p-8 sm:p-10 rounded-2xl shadow-xl flex flex-col items-center text-center">
-          <div className="w-14 h-14 rounded-full bg-[#FAF8F5] border border-[#1C1917]/10 flex items-center justify-center mb-6 text-[#008080]">
+          <div className="w-14 h-14 rounded-full bg-[#FAF8F5] border border-[#1C1917]/10 flex items-center justify-center mb-6 text-[#7A5D33]">
             <Lock size={24} />
           </div>
 
@@ -2317,7 +2359,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 }}
                 placeholder="Enter 4-digit PIN"
                 autoFocus
-                className="w-full px-4 py-3 text-center tracking-[0.4em] font-mono text-xl border border-[#1C1917]/20 rounded-xl focus:outline-none focus:border-[#008080] transition-all bg-[#FAF8F5]"
+                className="w-full px-4 py-3 text-center tracking-[0.4em] font-mono text-xl border border-[#1C1917]/20 rounded-xl focus:outline-none focus:border-[#7A5D33] transition-all bg-[#FAF8F5]"
               />
               {pinError && (
                 <p className="text-xs text-rose-600 mt-2 flex items-center justify-center gap-1">
@@ -2330,7 +2372,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <button
               type="submit"
               disabled={isAuthenticating}
-              className="w-full py-3.5 bg-[#1C1917] text-white text-xs font-mono uppercase tracking-[0.2em] rounded-xl hover:bg-[#008080] transition-colors duration-300 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-3.5 bg-[#1C1917] text-white text-xs font-mono uppercase tracking-[0.2em] rounded-xl hover:bg-[#7A5D33] transition-colors duration-300 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
             >
               {isAuthenticating ? (
                 <>
@@ -2357,11 +2399,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // VIEW: AUTHENTICATED ATELIER WORKSPACE
   // ==========================================
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#008080] selection:text-white overflow-x-hidden">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#7A5D33] selection:text-white overflow-x-hidden">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-5 right-5 z-[99999] bg-[#1C1917] text-white text-xs px-4 py-3 rounded-xl shadow-2xl border border-white/10 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
-          <CheckCircle2 size={16} className="text-[#008080]" />
+          <CheckCircle2 size={16} className="text-[#7A5D33]" />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -2370,14 +2412,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       <aside className="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-[#1C1917]/10 flex flex-col shrink-0 md:sticky md:top-0 md:h-screen md:overflow-hidden z-30">
         {/* Brand Banner + Mobile Compact Menu Toggle */}
         <div className="px-4 py-3.5 md:p-6 border-b border-[#1C1917]/10 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <img src="/brand/wordmark.png" alt="Hook & Chain" width={840} height={341} className="h-10 w-auto max-w-[148px] object-contain" />
-            <div>
-              <h1 className="font-serif font-bold text-base leading-none tracking-tight">Hook &amp; Chain</h1>
-              <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#008080] mt-1 font-semibold">
-                Studio Desk
-              </p>
-            </div>
+          <div className="leading-none">
+            <p className="font-serif !font-medium text-[21px] tracking-[0.2em] text-[#1C1814] whitespace-nowrap">HOOK &amp; CHAIN</p>
+            <p className="mt-1.5 text-[10px] uppercase tracking-[0.32em] text-[#7A5D33] font-medium">Studio</p>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -2385,7 +2422,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               title="Refresh Studio Database"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
             >
-              <RefreshCw size={15} className={isLoading ? 'animate-spin text-[#008080]' : ''} />
+              <RefreshCw size={15} className={isLoading ? 'animate-spin text-[#7A5D33]' : ''} />
             </button>
             <button
               type="button"
@@ -2393,7 +2430,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               onClick={() => setIsMobileNavOpen((prev) => !prev)}
               aria-expanded={isMobileNavOpen}
               aria-label="Toggle admin navigation menu"
-              className="md:hidden min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 bg-[#FAF8F5] text-[#1C1917] text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer"
+              className={`${activeTab === 'pos' ? 'flex' : 'hidden'} md:hidden min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 bg-[#FAF8F5] text-[#1C1917] text-xs font-semibold items-center gap-1.5 cursor-pointer`}
             >
               {isMobileNavOpen ? <X size={16} /> : <Menu size={16} />}
               <span>Menu</span>
@@ -2552,7 +2589,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               }}
               className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
                 activeTab === 'pos'
-                  ? 'bg-[#008080] text-white shadow-xs font-semibold'
+                  ? 'bg-[#7A5D33] text-white shadow-xs font-semibold'
                   : 'text-stone-600 hover:bg-emerald-50 hover:text-emerald-900'
               }`}
             >
@@ -2597,6 +2634,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="flex items-center gap-3">
                 <Star size={16} />
                 <span>Reviews</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('customers');
+                setIsMobileNavOpen(false);
+              }}
+              data-testid="sidebar-customers-tab"
+              className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer ${
+                activeTab === 'customers'
+                  ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                  : 'text-stone-600 hover:bg-stone-100'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Users size={16} />
+                <span>Customers</span>
               </div>
             </button>
           </div>
@@ -2683,38 +2738,54 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       </aside>
 
       {/* Main Content Workspace */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-x-hidden overflow-y-auto">
+      <main className={`flex-1 flex flex-col min-w-0 overflow-x-hidden overflow-y-auto ${activeTab === 'pos' ? '' : 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0'}`}>
         {/* Top Header Bar */}
-        <header className="bg-white border-b border-[#1C1917]/10 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-20">
+        <header className="bg-white border-b border-[#1C1917]/10 px-4 sm:px-6 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-20">
           <div className="min-w-0">
-            <span className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#1C1917]/40 block truncate">
-              Slow Fashion Studio &bull; Dallas 75219
+            <span className="hidden sm:block text-[10px] uppercase tracking-[0.25em] text-[#1C1917]/45 truncate">
+              Hook &amp; Chain studio, Dallas
             </span>
-            <h2 className="text-lg sm:text-xl font-serif font-bold text-[#1C1917] capitalize truncate">
-              {activeTab === 'dashboard' && 'Studio Overview'}
-              {activeTab === 'money' && 'Money Dashboard & Payments Ledger'}
-              {activeTab === 'orders' && 'Orders Management & Stages'}
+            <h2 className="text-[26px] sm:text-[28px] font-serif text-[#1C1917] truncate leading-tight">
+              {activeTab === 'dashboard' && 'Overview'}
+              {activeTab === 'money' && 'Money'}
+              {activeTab === 'orders' && 'Orders'}
               {activeTab === 'quotes' && 'Custom Quotes'}
-              {activeTab === 'kanban' && 'Artisan Production Kanban Board'}
-              {activeTab === 'materials' && 'Raw Materials & Hardware Catalog'}
-              {activeTab === 'recipes' && 'Master Silhouette Recipes & Margins'}
-              {activeTab === 'ready-made' && 'Ready-To-Ship Bags & Inventory'}
-              {activeTab === 'markets' && 'Markets & Pop-up Events'}
-              {activeTab === 'reviews' && 'Product Reviews'}
-              {activeTab === 'pos' && 'Live In-Person POS Register'}
-              {activeTab === 'bookkeeping' && 'Studio Bookkeeping & Fiscal Tax Ledger'}
-              {activeTab === 'settings' && 'Studio Hub & Policies'}
+              {activeTab === 'kanban' && 'Production board'}
+              {activeTab === 'materials' && 'Materials & stock'}
+              {activeTab === 'recipes' && 'Recipes & margins'}
+              {activeTab === 'ready-made' && 'Ready-made bags'}
+              {activeTab === 'markets' && 'Markets & pop-ups'}
+              {activeTab === 'reviews' && 'Reviews'}
+              {activeTab === 'customers' && 'Customers'}
+              {activeTab === 'pos' && 'In-person register'}
+              {activeTab === 'bookkeeping' && 'Bookkeeping'}
+              {activeTab === 'settings' && 'Settings'}
             </h2>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <StudioSearch
+              orders={orders}
+              bags={readyMadeBags}
+              onOpenOrder={(order) => setEditOrderModalTarget(order)}
+              onOpenBag={(bag) => {
+                setActiveTab('ready-made');
+                setEditingReadyMadeBag(bag);
+                setIsEditReadyMadeModalOpen(true);
+              }}
+              onFindCustomer={(name) => {
+                setActiveTab('orders');
+                setOrdersFilter('all');
+                setOrdersSearch(name);
+              }}
+            />
             {isFirebaseSignedIn ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                 Studio Connected
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono text-stone-500 bg-stone-100 border border-stone-200" title="Server sync active. Real-time Firestore stream inactive.">
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono text-stone-500 bg-stone-100 border border-stone-200" title="Changes appear when you refresh. Real-time updates are off.">
                 <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
                 Live updates off
               </span>
@@ -2722,7 +2793,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             <button
               onClick={handleLogout}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200 hover:border-rose-200 transition-colors cursor-pointer"
+              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200 hover:border-rose-200 transition-colors cursor-pointer"
               title="Lock Admin Workspace"
             >
               <LogOut size={12} />
@@ -2734,7 +2805,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         <AdminErrorBoundary key={activeTab} label={activeTab}>
         {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
         {activeTab === 'dashboard' && (
-          <div className="p-6 sm:p-8 space-y-8 max-w-7xl">
+          <div className="p-3 sm:p-8 space-y-5 sm:space-y-8 max-w-7xl">
             {/* ONE row of 4 KPI cards: Active orders, Ready-to-ship, Balance due, Shortage alerts */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
@@ -2841,6 +2912,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             {/* Compact Pipeline Strip & 5-Row Recent Orders */}
             <OrderStatusDashboard
               orders={orders}
+              onSetStatus={updateOrderStatus}
+              onPrintLabel={(ord) => setShippingLabelOrder(ord)}
               onNavigate={(tab) => {
                 if (tab === 'materials') setActiveTab('materials');
                 if (tab === 'orders') setActiveTab('orders');
@@ -2883,6 +2956,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               onOpenSendBalanceLink={(ord) => setBalanceLinkOrder(ord)}
               onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
               onSelectOrder={(ord) => handleOpenEditOrderModal(ord)}
+            />
+            <SalesReport orders={orders} />
+          </div>
+        )}
+
+        {/* Tab: CUSTOMERS */}
+        {activeTab === 'customers' && (
+          <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
+            <CustomerList
+              orders={orders}
+              onShowOrders={(name) => {
+                setOrdersFilter('all');
+                setOrdersSearch(name);
+                setActiveTab('orders');
+              }}
             />
           </div>
         )}
@@ -2937,42 +3025,42 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
         {/* Tab 2: ORDERS MANAGEMENT QUEUE */}
         {activeTab === 'orders' && (
-          <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+          <div className="p-3 sm:p-8 space-y-6 max-w-7xl">
             {/* Orders Pipeline Bar */}
-            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
+            <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                <div>
-                  <h3 className="font-serif font-bold text-xl">Client Orders Pipeline</h3>
-                  <p className="text-xs text-stone-500 mt-1">Manage bespoke client orders, track delivery methods, and advance production status.</p>
+                <div className="hidden sm:block">
+                  <h3 className="font-serif font-bold text-xl">All orders</h3>
+                  <p className="text-xs text-stone-500 mt-1">Custom and ready-made orders, newest first. Use the next-step button on each order to move it along.</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2 overflow-x-auto -mx-1 px-1 pb-1 sm:pb-0 [scrollbar-width:none]">
                   <button
                     onClick={handleOpenManualOrderModal}
-                    className="min-h-[44px] px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                    className="shrink-0 min-h-[44px] px-4 py-2 bg-[#1C1814] hover:bg-[#7A5D33] text-[#F5F0E8] rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Plus size={14} />
-                    <span>+ New Manual Order / Price Builder</span>
+                    <span>New order</span>
                   </button>
                   <button
                     onClick={() => setActiveTab('quotes')}
-                    className="min-h-[44px] px-4 py-2 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] border border-stone-300 rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="shrink-0 min-h-[44px] px-4 py-2 bg-white hover:bg-stone-100 text-[#1C1917] border border-stone-300 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Calculator size={14} className="text-[#0D5C63]" />
-                    <span>Open Quote Tool</span>
+                    <Calculator size={14} className="text-[#7A5D33]" />
+                    <span>Quote a price</span>
                   </button>
                   <button
                     onClick={() => setActiveTab('kanban')}
-                    className="min-h-[44px] px-4 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer shadow-2xs"
+                    className="shrink-0 min-h-[44px] px-4 py-2 bg-white hover:bg-stone-100 text-[#1C1917] border border-stone-300 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Kanban size={14} />
-                    <span>Open Kanban Board &rarr;</span>
+                    <Kanban size={14} className="text-[#7A5D33]" />
+                    <span>Production board</span>
                   </button>
                   <button
                     onClick={fetchStudioState}
-                    className="min-h-[44px] px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-mono font-medium flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+                    className="shrink-0 hidden sm:flex min-h-[44px] px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-medium items-center gap-2 cursor-pointer"
                   >
                     <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
-                    <span>Refresh Queue</span>
+                    <span>Refresh</span>
                   </button>
                 </div>
               </div>
@@ -3083,7 +3171,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={ordersSearch}
                       onChange={(e) => setOrdersSearch(e.target.value)}
                       placeholder="Search customer name, email, order ID, bag name..."
-                      className="w-full min-h-[44px] pl-8 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                      className="w-full min-h-[44px] pl-8 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                     {ordersSearch && (
                       <button
@@ -3101,7 +3189,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       data-testid="orders-status-filter-select"
                       value={ordersStatusFilter}
                       onChange={(e) => setOrdersStatusFilter(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080] cursor-pointer"
+                      className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33] cursor-pointer"
                     >
                       <option value="all">All Statuses</option>
                       <option value="Placed">Placed</option>
@@ -3123,7 +3211,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       data-testid="orders-date-from-input"
                       value={ordersDateFrom}
                       onChange={(e) => setOrdersDateFrom(e.target.value)}
-                      className="w-full min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+                      className="w-full min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
 
@@ -3134,7 +3222,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       data-testid="orders-date-to-input"
                       value={ordersDateTo}
                       onChange={(e) => setOrdersDateTo(e.target.value)}
-                      className="w-full min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#008080]"
+                      className="w-full min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                 </div>
@@ -3190,7 +3278,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </td>
                               <td className="py-3.5 px-4">
                                 <div className="font-semibold text-stone-900">{baseModel}</div>
-                                <div className="text-[11px] text-[#008080] font-medium">
+                                <div className="text-[11px] text-[#7A5D33] font-medium">
                                   {paletteColor}
                                 </div>
                               </td>
@@ -3259,7 +3347,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         }}
                                         className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                                       >
-                                        <DollarSign size={13} className="text-[#008080]" />
+                                        <DollarSign size={13} className="text-[#7A5D33]" />
                                         <span>Record payment</span>
                                       </button>
                                       <button
@@ -3271,7 +3359,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         }}
                                         className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                                       >
-                                        <Link2 size={13} className="text-[#008080]" />
+                                        <Link2 size={13} className="text-[#7A5D33]" />
                                         <span>Send balance link</span>
                                       </button>
                                       <button
@@ -3294,7 +3382,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         }}
                                         className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                                       >
-                                        <Mail size={13} className="text-[#008080]" />
+                                        <Mail size={13} className="text-[#7A5D33]" />
                                         <span>Resend confirmation</span>
                                       </button>
                                       <div className="my-1 border-t border-stone-100" />
@@ -3387,12 +3475,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                             <div className="p-2.5 rounded-xl bg-white border border-stone-200/80 text-xs">
                               <div className="font-semibold text-stone-900">{baseModel}</div>
-                              <div className="text-[11px] text-[#008080] font-medium mt-0.5">
+                              <div className="text-[11px] text-[#7A5D33] font-medium mt-0.5">
                                 {paletteColor}
                                 {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
                                 {o.handleStyle ? ` • ${o.handleStyle}` : ''}
                               </div>
                             </div>
+
+                            {!isOrderDonation && (
+                              <OrderQuickActions
+                                order={o}
+                                onSetStatus={updateOrderStatus}
+                                onPrintLabel={(ord) => setShippingLabelOrder(ord)}
+                              />
+                            )}
 
                             {!isOrderDonation && (
                               <OrderPaymentSummary
@@ -3424,7 +3520,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   aria-label={`Order status for ${o.id}`}
                                   value={o.status || 'Placed'}
                                   onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                  className="w-full min-h-[44px] px-3 py-2 border border-stone-200 rounded-xl text-xs font-medium bg-white text-stone-800 focus:outline-none focus:border-[#008080]"
+                                  className="w-full min-h-[44px] px-3 py-2 border border-stone-200 rounded-xl text-xs font-medium bg-white text-stone-800 focus:outline-none focus:border-[#7A5D33]"
                                 >
                                   <option value="Placed">Placed</option>
                                   <option value="Crocheting">Crocheting</option>
@@ -3449,7 +3545,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 <button
                                   type="button"
                                   onClick={() => setResendConfirmationOrder(o)}
-                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-[#008080] text-xs font-mono font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-[#7A5D33] text-xs font-mono font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                                 >
                                   <Mail size={13} />
                                   <span>Resend Email</span>
@@ -3525,7 +3621,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       </span>
                                     )}
                                   </div>
-                                  <div className="text-[11px] text-[#008080] font-medium font-sans mt-0.5 break-words">
+                                  <div className="text-[11px] text-[#7A5D33] font-medium font-sans mt-0.5 break-words">
                                     {paletteColor}
                                     {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
                                     {o.handleStyle ? ` • ${o.handleStyle}` : ''}
@@ -3621,7 +3717,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <select
                                         value={o.status || 'Placed'}
                                         onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                        className={`min-h-[38px] px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080] cursor-pointer ${
+                                        className={`min-h-[38px] px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33] cursor-pointer ${
                                           o.status === 'Completed' || o.status === 'Paid & Complete' || o.status === 'Picked Up'
                                             ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
                                             : 'bg-stone-100 text-stone-800 border-stone-200'
@@ -3640,16 +3736,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   })()}
                                 </td>
                                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                  <div className="relative inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                                  <div className="relative inline-flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                    {!isOrderDonation(o) && (
+                                      <OrderQuickActions
+                                        order={o}
+                                        onSetStatus={updateOrderStatus}
+                                        onPrintLabel={(ord) => setShippingLabelOrder(ord)}
+                                        className="justify-end"
+                                      />
+                                    )}
                                     <button
                                       type="button"
                                       data-testid={`delete-order-btn-${o.id}`}
                                       onClick={() => setOrderToDelete(o)}
-                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-medium text-rose-700 hover:bg-rose-50 border border-rose-200/80 flex items-center gap-1 transition-colors cursor-pointer"
+                                      className="w-10 h-10 rounded-lg text-rose-700 hover:bg-rose-50 border border-rose-200/80 flex items-center justify-center transition-colors cursor-pointer"
                                       title="Delete order"
+                                      aria-label="Delete order"
                                     >
-                                      <Trash2 size={12} className="text-rose-600" />
-                                      <span>Delete order</span>
+                                      <Trash2 size={14} className="text-rose-600" />
                                     </button>
                                     <button
                                       type="button"
@@ -3682,7 +3786,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                           }}
                                           className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                                         >
-                                          <DollarSign size={13} className="text-[#008080]" />
+                                          <DollarSign size={13} className="text-[#7A5D33]" />
                                           <span>Record payment</span>
                                         </button>
                                         {normalizeOrderPayments(o).balanceDue > 0 && (
@@ -3694,7 +3798,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                             }}
                                             className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                                           >
-                                            <Link2 size={13} className="text-[#008080]" />
+                                            <Link2 size={13} className="text-[#7A5D33]" />
                                             <span>Send balance link</span>
                                           </button>
                                         )}
@@ -3756,7 +3860,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                           }}
                                           className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                                         >
-                                          <Mail size={13} className="text-[#008080]" />
+                                          <Mail size={13} className="text-[#7A5D33]" />
                                           <span>Resend confirmation</span>
                                         </button>
                                         {o.customerEmail && (
@@ -3869,7 +3973,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
                 <button
                   onClick={() => setIsAddMaterialModalOpen(true)}
-                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors"
+                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors"
                 >
                   <Plus size={15} />
                   <span>Add New Material</span>
@@ -3885,7 +3989,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     value={materialSearchQuery}
                     onChange={(e) => setMaterialSearchQuery(e.target.value)}
                     placeholder="Search materials, colors, or brands..."
-                    className="w-full pl-9 pr-4 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                    className="w-full pl-9 pr-4 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
@@ -4001,7 +4105,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             <td className="py-3 px-4 font-mono font-medium text-stone-700">
                               ${unitCost.toFixed(2)}
                             </td>
-                            <td className="py-3 px-4 font-mono font-bold text-[#008080]">
+                            <td className="py-3 px-4 font-mono font-bold text-[#7A5D33]">
                               +${surcharge.toFixed(2)}
                             </td>
                             <td className="py-3 px-4 font-mono text-[11px]">
@@ -4046,7 +4150,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEditMaterial(m)}
-                                  className="p-1.5 text-stone-400 hover:text-[#008080] rounded-lg hover:bg-emerald-50 transition-colors cursor-pointer"
+                                  className="p-1.5 text-stone-400 hover:text-[#7A5D33] rounded-lg hover:bg-emerald-50 transition-colors cursor-pointer"
                                   title="Edit Material Specs"
                                 >
                                   <Edit3 size={14} />
@@ -4132,18 +4236,29 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     Finished artisan bags available for immediate dispatch or in-person market acquisition.
                   </p>
                 </div>
-                <button
-                  onClick={() => setIsReadyMadeModalOpen(true)}
-                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors cursor-pointer shadow-2xs"
-                >
-                  <Plus size={15} />
-                  <span>Build Ready-Made Item</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    data-testid="open-quick-add-bag"
+                    onClick={() => setIsQuickAddOpen(true)}
+                    className="min-h-[44px] px-4 py-2.5 bg-[#1C1814] hover:bg-[#7A5D33] text-[#F5F0E8] rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Camera size={15} />
+                    <span>Add a bag</span>
+                  </button>
+                  <button
+                    onClick={() => setIsReadyMadeModalOpen(true)}
+                    className="min-h-[44px] px-4 py-2.5 bg-white hover:bg-stone-100 text-[#1C1814] border border-stone-300 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Plus size={15} />
+                    <span>Full builder (materials &amp; cost)</span>
+                  </button>
+                </div>
               </div>
 
               {/* Ready-Made Production & Live Inventory Callout */}
               <div className="mb-6 p-4 bg-[#FAF8F5] border border-stone-200/90 rounded-2xl flex items-start gap-3.5 shadow-2xs">
-                <div className="w-9 h-9 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-[#008080] shrink-0 mt-0.5 shadow-2xs">
+                <div className="w-9 h-9 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-[#7A5D33] shrink-0 mt-0.5 shadow-2xs">
                   <Package size={18} />
                 </div>
                 <div className="space-y-1 text-xs">
@@ -4467,7 +4582,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditReadyMadeBag(bag)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-stone-800 bg-white border border-stone-200 hover:bg-[#008080] hover:text-white hover:border-[#008080] transition-colors shadow-2xs cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-stone-800 bg-white border border-stone-200 hover:bg-[#7A5D33] hover:text-white hover:border-[#7A5D33] transition-colors shadow-2xs cursor-pointer"
                                 title="Edit Bag Name, Retail Price & Details"
                               >
                                 <Edit3 size={12} />
@@ -4551,37 +4666,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               isOpen={isReadyMadeModalOpen}
               onClose={() => setIsReadyMadeModalOpen(false)}
               inventory={materials}
-              onAddBag={async (bag) => {
-                const id = `ready_made_${Date.now()}`;
-                const newBagItem = {
-                  ...bag,
-                  id,
-                  category: 'Ready-Made Items',
-                  retailType: 'ready-made',
-                  productType: 'Ready-Made Item',
-                  isReadyMade: true,
-                  type: 'ready-made',
-                  unit: 'bags',
-                  stock: Number(bag.stockQty || bag.stock) || 1,
-                  Current_Stock: Number(bag.stockQty || bag.stock) || 1,
-                  retailPrice: Number(bag.salePrice || bag.retailPrice) || 0,
-                  price: Number(bag.salePrice || bag.retailPrice) || 0,
-                  createdAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString()
-                };
-                const updated = [newBagItem, ...materials];
-                setMaterials(updated);
-                setIsReadyMadeModalOpen(false);
-                try {
-                  await setFirestoreMaterial(id, newBagItem);
-                  await syncServerEntity('materials', id, newBagItem);
-                  showToast(`Ready-made piece "${newBagItem.name}" saved to Firestore.`);
-                } catch (err: any) {
-                  console.error('Error saving ready-made bag to Firestore:', err);
-                  await syncServerEntity('materials', id, newBagItem);
-                  showToast(`Piece "${newBagItem.name}" saved locally with backup.`);
-                }
-              }}
+              onAddBag={saveNewReadyMadeBag}
             />
 
             {/* Ready-Made Donation Modal */}
@@ -4693,6 +4778,61 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         </AdminErrorBoundary>
       </main>
 
+      <QuickAddBagSheet
+        isOpen={isQuickAddOpen}
+        onClose={() => setIsQuickAddOpen(false)}
+        onCreate={saveNewReadyMadeBag}
+      />
+
+      {/* Phone tab bar: the four screens used most, plus the full menu */}
+      {activeTab !== 'pos' && (
+        <nav
+          aria-label="Studio sections"
+          data-testid="admin-phone-tabbar"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FCFAF6]/95 backdrop-blur border-t border-[#1C1814]/10 pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid grid-cols-5">
+            {([
+              { id: 'dashboard', label: 'Today', Icon: LayoutDashboard },
+              { id: 'orders', label: 'Orders', Icon: ShoppingBag },
+              { id: 'ready-made', label: 'Bags', Icon: Package },
+              { id: 'money', label: 'Money', Icon: DollarSign },
+            ] as const).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(id);
+                  setIsMobileNavOpen(false);
+                  window.scrollTo({ top: 0 });
+                }}
+                aria-current={activeTab === id ? 'page' : undefined}
+                className={`min-h-[60px] flex flex-col items-center justify-center gap-1 text-[11px] cursor-pointer ${
+                  activeTab === id ? 'text-[#1C1814] font-semibold' : 'text-[#6B5D4F]'
+                }`}
+              >
+                <Icon size={20} strokeWidth={activeTab === id ? 2.2 : 1.6} />
+                <span>{label}</span>
+                <span className={`h-0.5 w-5 rounded-full ${activeTab === id ? 'bg-[#7A5D33]' : 'bg-transparent'}`} />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileNavOpen((open) => !open);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              aria-expanded={isMobileNavOpen}
+              className={`min-h-[60px] flex flex-col items-center justify-center gap-1 text-[11px] cursor-pointer ${isMobileNavOpen ? 'text-[#1C1814] font-semibold' : 'text-[#6B5D4F]'}`}
+            >
+              <Menu size={20} strokeWidth={1.6} />
+              <span>More</span>
+              <span className={`h-0.5 w-5 rounded-full ${isMobileNavOpen ? 'bg-[#7A5D33]' : 'bg-transparent'}`} />
+            </button>
+          </div>
+        </nav>
+      )}
+
       {/* MODAL: ADD MATERIAL */}
       {isAddMaterialModalOpen && (
         <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -4716,7 +4856,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   value={newMaterial.name}
                   onChange={e => setNewMaterial({ ...newMaterial, name: e.target.value })}
                   placeholder="e.g. Denim Blue T-Shirt Yarn"
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -4726,7 +4866,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <select
                     value={newMaterial.category}
                     onChange={e => setNewMaterial({ ...newMaterial, category: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   >
                     <option value="Yarn">Yarn</option>
                     <option value="Hardware">Hardware</option>
@@ -4745,7 +4885,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     value={newMaterial.unit}
                     onChange={e => setNewMaterial({ ...newMaterial, unit: e.target.value })}
                     placeholder="skein, pcs, yards"
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   >
                   </input>
                 </div>
@@ -4760,7 +4900,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={newMaterial.brand}
                       onChange={e => setNewMaterial({ ...newMaterial, brand: e.target.value })}
                       placeholder="e.g. Mooaske, YARFOFUN"
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                   <div>
@@ -4768,16 +4908,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
-                        value={newMaterial.hex || '#008080'}
+                        value={newMaterial.hex || '#7A5D33'}
                         onChange={e => setNewMaterial({ ...newMaterial, hex: e.target.value })}
                         className="w-9 h-9 p-0.5 rounded-lg border border-stone-300 cursor-pointer shrink-0"
                       />
                       <input
                         type="text"
-                        value={newMaterial.hex || '#008080'}
+                        value={newMaterial.hex || '#7A5D33'}
                         onChange={e => setNewMaterial({ ...newMaterial, hex: e.target.value })}
-                        placeholder="#008080"
-                        className="w-full px-2.5 py-2 bg-white border border-stone-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#008080]"
+                        placeholder="#7A5D33"
+                        className="w-full px-2.5 py-2 bg-white border border-stone-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>
                   </div>
@@ -4792,7 +4932,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     min={0}
                     value={newMaterial.stock}
                     onChange={e => setNewMaterial({ ...newMaterial, stock: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
@@ -4804,7 +4944,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     min={0}
                     value={newMaterial.unitCost}
                     onChange={e => setNewMaterial({ ...newMaterial, unitCost: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
@@ -4816,7 +4956,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     min={0}
                     value={newMaterial.retailSurcharge}
                     onChange={e => setNewMaterial({ ...newMaterial, retailSurcharge: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -4828,7 +4968,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <span className="font-mono text-[10px] uppercase tracking-wider text-stone-600 font-bold">
                       Bag Economics &amp; Margin Simulator
                     </span>
-                    <span className="text-[10px] font-mono text-[#008080] font-bold">
+                    <span className="text-[10px] font-mono text-[#7A5D33] font-bold">
                       ${Number(newMaterial.unitCost || 0).toFixed(2)}/skein &bull; +${Number(newMaterial.retailSurcharge || 0).toFixed(2)} tier
                     </span>
                   </div>
@@ -4918,7 +5058,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   value={newMaterial.link}
                   onChange={e => setNewMaterial({ ...newMaterial, link: e.target.value })}
                   placeholder="https://amazon.com/dp/... or supplier shop link"
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -4932,7 +5072,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-medium transition-colors cursor-pointer"
+                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-medium transition-colors cursor-pointer"
                 >
                   Save Material
                 </button>
@@ -4982,7 +5122,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="checkbox"
                       checked={restoreInventoryOnDelete}
                       onChange={(e) => setRestoreInventoryOnDelete(e.target.checked)}
-                      className="mt-0.5 rounded text-[#008080] focus:ring-[#008080]"
+                      className="mt-0.5 rounded text-[#7A5D33] focus:ring-[#7A5D33]"
                     />
                     <div>
                       <span className="font-semibold text-stone-800 block">
@@ -5139,7 +5279,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 type="button"
                 onClick={handleConfirmUndoDonation}
                 disabled={isUndoingDonation}
-                className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2 text-xs"
+                className="px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2 text-xs"
               >
                 {isUndoingDonation ? (
                   <>
@@ -5227,7 +5367,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn max-h-[90vh] overflow-y-auto font-sans">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-stone-900">
-                <Edit3 size={18} className="text-[#008080]" />
+                <Edit3 size={18} className="text-[#7A5D33]" />
                 <h3 className="font-serif font-bold text-lg">
                   Edit Order #{editingOrder.id || editingOrder.orderId}
                 </h3>
@@ -5254,7 +5394,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <select
                     value={editOrderForm.status}
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, status: e.target.value })}
-                    className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
                     <option value="Placed">Placed</option>
                     <option value="Crocheting">Crocheting</option>
@@ -5273,7 +5413,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <select
                     value={editOrderForm.deliveryMethod}
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, deliveryMethod: e.target.value })}
-                    className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
                     <option value="shipping">Standard Shipping</option>
                     <option value="pickup">Studio Pickup (Oak Lawn 75219)</option>
@@ -5307,7 +5447,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               ) : (
                 <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
                   <div className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold flex items-center gap-1.5">
-                    <Truck size={13} className="text-[#008080]" />
+                    <Truck size={13} className="text-[#7A5D33]" />
                     <span>Shipping &amp; Tracking Details</span>
                   </div>
                   <div>
@@ -5317,7 +5457,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={editOrderForm.shippingAddress}
                       onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingAddress: e.target.value })}
                       placeholder="Street address, City, State, ZIP..."
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -5327,7 +5467,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         aria-label="Carrier"
                         value={editOrderForm.carrier}
                         onChange={(e) => setEditOrderForm({ ...editOrderForm, carrier: normalizeShippingCarrier(e.target.value) })}
-                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
                       >
                         {SHIPPING_CARRIERS.map((c) => (
                           <option key={c} value={c}>
@@ -5344,7 +5484,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         value={editOrderForm.trackingNumber}
                         onChange={(e) => setEditOrderForm({ ...editOrderForm, trackingNumber: e.target.value })}
                         placeholder="e.g. 9400100000000000000000"
-                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>
                     <div>
@@ -5355,7 +5495,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         min="0"
                         value={editOrderForm.shippingFee}
                         onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingFee: parseFloat(e.target.value) || 0 })}
-                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>
                   </div>
@@ -5365,7 +5505,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Customer Contact */}
               <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold flex items-center gap-1.5">
-                  <Mail size={13} className="text-[#008080]" />
+                  <Mail size={13} className="text-[#7A5D33]" />
                   <span>Customer &amp; Patron Information</span>
                 </div>
                 <div>
@@ -5374,7 +5514,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     type="text"
                     value={editOrderForm.customerName}
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, customerName: e.target.value })}
-                    className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -5384,7 +5524,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="email"
                       value={editOrderForm.customerEmail}
                       onChange={(e) => setEditOrderForm({ ...editOrderForm, customerEmail: e.target.value })}
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                   <div>
@@ -5393,7 +5533,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="tel"
                       value={editOrderForm.customerPhone}
                       onChange={(e) => setEditOrderForm({ ...editOrderForm, customerPhone: e.target.value })}
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                 </div>
@@ -5410,7 +5550,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     step="any"
                     value={editOrderForm.customPrice}
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, customPrice: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
                 <div>
@@ -5421,7 +5561,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     type="text"
                     value={editOrderForm.yarnColorName}
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, yarnColorName: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -5452,7 +5592,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <span className="font-mono uppercase tracking-wider text-stone-600 font-bold text-[11px]">
                         Payment &amp; Deposit Ledger
                       </span>
-                      <span className="font-mono text-[11px] font-bold text-[#008080]">
+                      <span className="font-mono text-[11px] font-bold text-[#7A5D33]">
                         {liveNorm.paymentStatus === 'paid_in_full'
                           ? 'Paid in full'
                           : liveNorm.paymentStatus === 'deposit_paid'
@@ -5510,7 +5650,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   value={editOrderForm.notes}
                   onChange={(e) => setEditOrderForm({ ...editOrderForm, notes: e.target.value })}
                   placeholder="Special customization instructions, packaging requests..."
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -5539,7 +5679,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <button
                   type="submit"
                   disabled={isSavingOrderEdit}
-                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50"
                 >
                   {isSavingOrderEdit ? 'Saving to Firestore...' : 'Save Changes to Firestore'}
                 </button>
@@ -5555,7 +5695,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 sm:p-7 shadow-2xl border border-stone-200 animate-fadeIn max-h-[92vh] overflow-y-auto font-sans">
             <div className="flex items-center justify-between pb-3.5 border-b border-stone-100">
               <div className="flex items-center gap-2.5 text-stone-900">
-                <div className="p-2 rounded-xl bg-teal-50 text-[#008080] border border-teal-100">
+                <div className="p-2 rounded-xl bg-teal-50 text-[#7A5D33] border border-teal-100">
                   <ShoppingBag size={18} />
                 </div>
                 <div>
@@ -5614,7 +5754,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Section 1: Customer Contact */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
-                  <Mail size={13} className="text-[#008080]" />
+                  <Mail size={13} className="text-[#7A5D33]" />
                   <span>1. Client Contact Details</span>
                 </div>
                 <div>
@@ -5627,7 +5767,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     value={manualOrderForm.customerName}
                     onChange={(e) => setManualOrderForm({ ...manualOrderForm, customerName: e.target.value })}
                     placeholder="e.g. Maya Lin"
-                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -5638,7 +5778,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={manualOrderForm.customerEmail}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, customerEmail: e.target.value })}
                       placeholder="e.g. maya@example.com"
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                   <div>
@@ -5648,7 +5788,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={manualOrderForm.customerPhone}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, customerPhone: e.target.value })}
                       placeholder="e.g. (214) 555-0142"
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                 </div>
@@ -5657,7 +5797,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Section 2: Delivery Method */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
-                  <Truck size={13} className="text-[#008080]" />
+                  <Truck size={13} className="text-[#7A5D33]" />
                   <span>2. Delivery &amp; Fulfillment</span>
                 </div>
                 <div>
@@ -5665,7 +5805,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <select
                     value={manualOrderForm.deliveryMethod}
                     onChange={(e) => setManualOrderForm({ ...manualOrderForm, deliveryMethod: e.target.value })}
-                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
                     <option value="pickup">Studio Pickup (Oak Lawn 75219)</option>
                     <option value="shipping">Standard Shipping (Direct Carrier)</option>
@@ -5679,7 +5819,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={manualOrderForm.shippingAddress}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, shippingAddress: e.target.value })}
                       placeholder="Full street address, Apartment/Suite, City, State, ZIP..."
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                 )}
@@ -5688,7 +5828,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Section 3: Bag Specifications */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
-                  <Layers size={13} className="text-[#008080]" />
+                  <Layers size={13} className="text-[#7A5D33]" />
                   <span>3. Bespoke Bag Specifications</span>
                 </div>
 
@@ -5709,7 +5849,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           variationName: defVar
                         }));
                       }}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
                       {recipes.map((r) => (
                         <option key={r.id || r.name} value={r.name}>
@@ -5737,7 +5877,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           customPrice: price
                         }));
                       }}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
                       {currentRecipeVariants.map((v) => (
                         <option key={v} value={v}>
@@ -5765,7 +5905,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           yarnColorName: matchedYarn ? (matchedYarn.color || matchedYarn.name) : prev.yarnColorName
                         }));
                       }}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
                       {yarnMaterials.length === 0 ? (
                         <option value="">No yarn available in materials catalog</option>
@@ -5815,7 +5955,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           }));
                         }
                       }}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
                       <option value="none">None (All-Fiber Construction)</option>
                       {hardwareMaterials.map((h) => (
@@ -5851,7 +5991,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Section 4: Financials & Workflow Stage */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
-                  <CreditCard size={13} className="text-[#008080]" />
+                  <CreditCard size={13} className="text-[#7A5D33]" />
                   <span>4. Financials &amp; Stage</span>
                 </div>
 
@@ -5864,7 +6004,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       min="0"
                       value={manualOrderForm.customPrice}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, customPrice: parseFloat(e.target.value) || 0 })}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-bold focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
 
@@ -5877,7 +6017,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       placeholder="0.00 (blank = $0)"
                       value={manualOrderForm.depositAmount}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, depositAmount: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
 
@@ -5886,7 +6026,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <select
                       value={manualOrderForm.status}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, status: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#008080]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
                       <option value="Placed">Placed (New Order)</option>
                       <option value="Crocheting">Crocheting (In Crafting)</option>
@@ -5907,7 +6047,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     value={manualOrderForm.notes}
                     onChange={(e) => setManualOrderForm({ ...manualOrderForm, notes: e.target.value })}
                     placeholder="Custom strap measurements, gift tags, client notes..."
-                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -5924,7 +6064,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <button
                   type="submit"
                   disabled={isCreatingManualOrder}
-                  className="min-h-[44px] px-5 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="min-h-[44px] px-5 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isCreatingManualOrder ? (
                     <>

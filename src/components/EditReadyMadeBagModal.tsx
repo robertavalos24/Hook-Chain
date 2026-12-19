@@ -204,7 +204,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 value={formData.photoUrl}
                 onChange={e => setFormData({ ...formData, photoUrl: e.target.value })}
                 placeholder="https://... direct image URL"
-                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#008080]"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
               />
               <span className="text-[10px] text-stone-400 font-mono">
                 Direct image URL (Cloudinary, AWS, or public asset path)
@@ -222,7 +222,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               value={formData.name}
               onChange={e => setFormData({ ...formData, name: e.target.value })}
               placeholder="e.g. Sam Clutch - Denim Blue"
-              className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-serif font-bold text-stone-900 focus:outline-none focus:border-[#008080]"
+              className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-serif font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
             />
           </div>
 
@@ -235,7 +235,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               <select
                 value={formData.baseModel}
                 onChange={e => setFormData({ ...formData, baseModel: e.target.value })}
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-medium"
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-medium"
               >
                 <option value="Sam Clutch">Sam Clutch</option>
                 <option value="Chelsea">Chelsea</option>
@@ -253,7 +253,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 value={formData.handleStyle}
                 onChange={e => setFormData({ ...formData, handleStyle: e.target.value })}
                 placeholder="Standard, With Handle, Long Strap"
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-medium"
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-medium"
               />
             </div>
           </div>
@@ -268,7 +268,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 value={formData.colorway}
                 onChange={e => setFormData({ ...formData, colorway: e.target.value })}
                 placeholder="e.g. Denim Blue, Sky Blue"
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-medium"
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-medium"
               />
             </div>
 
@@ -278,7 +278,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                   type="checkbox"
                   checked={formData.isDraft}
                   onChange={e => setFormData({ ...formData, isDraft: e.target.checked })}
-                  className="w-4 h-4 rounded border-stone-300 text-[#008080] focus:ring-[#008080]"
+                  className="w-4 h-4 rounded border-stone-300 text-[#7A5D33] focus:ring-[#7A5D33]"
                 />
                 <span className="font-mono text-xs text-stone-700 font-medium">
                   Draft (Hide from Public)
@@ -289,7 +289,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                   type="checkbox"
                   checked={formData.isPhasedOut}
                   onChange={e => setFormData({ ...formData, isPhasedOut: e.target.checked })}
-                  className="w-4 h-4 rounded border-stone-300 text-[#008080] focus:ring-[#008080]"
+                  className="w-4 h-4 rounded border-stone-300 text-[#7A5D33] focus:ring-[#7A5D33]"
                 />
                 <span className="font-mono text-xs text-stone-700 font-medium">
                   Phase out / Archive to Vault
@@ -302,7 +302,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
           <div className="grid grid-cols-2 gap-3 p-3.5 bg-stone-50/80 rounded-xl border border-stone-200">
             <div>
               <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold flex items-center gap-1">
-                <DollarSign size={13} className="text-[#008080]" />
+                <DollarSign size={13} className="text-[#7A5D33]" />
                 <span>Retail Price ($)</span>
               </label>
               <input
@@ -313,7 +313,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 value={formData.retailPrice}
                 onChange={e => setFormData({ ...formData, retailPrice: e.target.value === '' ? '' : Number(e.target.value) })}
                 placeholder="Required"
-                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono text-sm font-bold text-stone-900 focus:outline-none focus:border-[#008080]"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono text-sm font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
               />
               <span className="text-[10px] text-stone-500 font-mono mt-0.5 block">
                 Synchronized to Boutique &amp; POS
@@ -322,7 +322,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
 
             <div>
               <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold flex items-center gap-1">
-                <Package size={13} className="text-[#008080]" />
+                <Package size={13} className="text-[#7A5D33]" />
                 <span>In-Stock Count</span>
               </label>
               <input
@@ -331,7 +331,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 required
                 value={formData.stock}
                 onChange={e => setFormData({ ...formData, stock: Number(e.target.value) })}
-                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono text-sm font-bold text-stone-900 focus:outline-none focus:border-[#008080]"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono text-sm font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
               />
               <span className="text-[10px] text-stone-500 font-mono mt-0.5 block">
                 {formData.stock > 0 ? '🟢 Active in Studio' : '⚠️ Out of Stock'}
@@ -358,7 +358,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                     value={formData[key]}
                     onChange={e => setFormData({ ...formData, [key]: e.target.value })}
                     placeholder="e.g. 10"
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </label>
               ))}
@@ -375,7 +375,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               value={formData.notes}
               onChange={e => setFormData({ ...formData, notes: e.target.value })}
               placeholder="e.g. Handcrafted with 1.8 skeins T-shirt yarn and bronze clasp"
-              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#008080]"
+              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
             />
           </div>
 
@@ -391,7 +391,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-mono text-xs uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer"
+              className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-mono text-xs uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isSubmitting ? 'Saving...' : 'Save Bag Specs'}
             </button>

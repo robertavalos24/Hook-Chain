@@ -27,7 +27,7 @@ const SOURCE_LABELS: Record<string, string> = {
   other: "Other websites"
 };
 
-const BAR_COLOR = "#008080";
+const BAR_COLOR = "#7A5D33";
 const RANGE_OPTIONS = [7, 30] as const;
 
 function formatCount(n: number) {
@@ -96,7 +96,7 @@ export default function VisitorStatsCard() {
     <section aria-labelledby="visitor-stats-heading" data-testid="visitor-stats-card" className="bg-white rounded-2xl border border-stone-200/70 overflow-hidden">
       <div className="px-5 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-3">
         <h2 id="visitor-stats-heading" className="font-serif font-bold text-base text-[#1C1917] flex items-center gap-2">
-          <BarChart3 size={18} className="text-[#008080]" />
+          <BarChart3 size={18} className="text-[#7A5D33]" />
           Website visitors
         </h2>
         <div role="group" aria-label="Date range" className="flex rounded-lg border border-stone-200 overflow-hidden text-xs">
@@ -152,7 +152,7 @@ export default function VisitorStatsCard() {
                       onMouseEnter={() => setHovered(i)}
                       onFocus={() => setHovered(i)}
                       onBlur={() => setHovered(null)}
-                      className="relative flex-1 h-full flex items-end justify-center cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#008080]"
+                      className="relative flex-1 h-full flex items-end justify-center cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7A5D33]"
                     >
                       <span
                         className="block w-full rounded-t-[4px]"

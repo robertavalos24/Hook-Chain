@@ -421,7 +421,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
             type="button"
             data-testid="add-review-btn"
             onClick={handleOpenAddModal}
-            className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors cursor-pointer"
+            className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors cursor-pointer"
           >
             <Plus size={15} />
             <span>Add Review</span>
@@ -437,13 +437,13 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by patron name, bag name, or review text..."
-              className="w-full pl-9 pr-3 py-2 bg-[#FAF8F5] border border-stone-200/80 rounded-xl text-xs text-[#1C1917] focus:outline-none focus:border-[#008080]"
+              className="w-full pl-9 pr-3 py-2 bg-[#FAF8F5] border border-stone-200/80 rounded-xl text-xs text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
             />
           </div>
           <select
             value={bagFilter}
             onChange={(e) => setBagFilter(e.target.value)}
-            className="px-3.5 py-2 bg-[#FAF8F5] border border-stone-200/80 rounded-xl text-xs font-medium text-[#1C1917] focus:outline-none focus:border-[#008080]"
+            className="px-3.5 py-2 bg-[#FAF8F5] border border-stone-200/80 rounded-xl text-xs font-medium text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
           >
             <option value="all">All Bags ({reviews.length})</option>
             {uniqueBagFilters.map(([slug, name]) => (
@@ -547,7 +547,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                           href={`/boutique/${slug}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-teal-50 text-stone-700 hover:text-[#008080] border border-stone-200/80 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-teal-50 text-stone-700 hover:text-[#7A5D33] border border-stone-200/80 transition-colors"
                         >
                           <span>{rev.bagName}</span>
                           <ExternalLink size={10} />
@@ -648,7 +648,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   value={selectedBagKey}
                   onChange={(e) => handleSelectBagChange(e.target.value)}
                   data-testid="review-bag-select"
-                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl font-medium text-[#1C1917] focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl font-medium text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
                 >
                   {selectableBags.map((b) => (
                     <option key={b.key} value={b.key}>
@@ -704,7 +704,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                     onChange={(e) => setCustomerFirstName(e.target.value)}
                     placeholder="e.g. Elena"
                     data-testid="review-customer-name-input"
-                    className="w-full px-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-[#1C1917] focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
@@ -751,7 +751,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   onChange={(e) => setText(e.target.value)}
                   placeholder="Short customer review describing the craftsmanship, structure, or color..."
                   data-testid="review-text-input"
-                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-[#1C1917] focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -768,7 +768,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                     onChange={(e) => setPhotoUrl(e.target.value)}
                     placeholder="https://res.cloudinary.com/..."
                     data-testid="review-photo-input"
-                    className="w-full pl-9 pr-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl font-mono text-[#1C1917] focus:outline-none focus:border-[#008080]"
+                    className="w-full pl-9 pr-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl font-mono text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -779,7 +779,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   type="checkbox"
                   checked={approved}
                   onChange={(e) => setApproved(e.target.checked)}
-                  className="w-4 h-4 accent-[#008080] rounded"
+                  className="w-4 h-4 accent-[#7A5D33] rounded"
                 />
                 <span className="text-stone-700 font-medium">
                   Approved &amp; visible on <span className="font-mono">/boutique/{bagSlugInput || 'slug'}</span>
@@ -805,7 +805,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   type="submit"
                   disabled={isSubmitting}
                   data-testid="save-review-btn"
-                  className="px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {isSubmitting
                     ? 'Saving...'

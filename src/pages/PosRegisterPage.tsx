@@ -42,7 +42,7 @@ export default function PosRegisterPage() {
             <span>Storefront Boutique</span>
           </button>
           <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-mono bg-stone-50 border border-stone-200 text-stone-500">
-            <ShieldCheck size={13} className="text-[#008080]" />
+            <ShieldCheck size={13} className="text-[#7A5D33]" />
             <span className="hidden sm:inline">Dallas Atelier 75219</span>
           </div>
         </div>

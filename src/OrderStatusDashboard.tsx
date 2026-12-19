@@ -11,6 +11,7 @@ import {
   OrderTrackingAndPickupControl,
 } from "./components/OrderPaymentActions";
 import { PrintableOrderInvoiceModal } from "./components/PrintableOrderInvoiceModal";
+import OrderQuickActions from "./components/OrderQuickActions";
 
 export interface OrderItem {
   id: string;
@@ -45,6 +46,8 @@ export interface OrderStatusDashboardProps {
   onSelectOrder?: (orderId: string) => void;
   onOrderPaymentUpdated?: (updatedOrder: any) => void;
   onDeleteOrder?: (order: any) => void;
+  onSetStatus?: (orderId: string, status: string) => void | Promise<void>;
+  onPrintLabel?: (order: any) => void;
 }
 
 function resolveOrderItemLabel(order: OrderItem): string {
@@ -86,6 +89,8 @@ export function OrderStatusDashboard({
   onSelectOrder,
   onOrderPaymentUpdated,
   onDeleteOrder,
+  onSetStatus,
+  onPrintLabel,
 }: OrderStatusDashboardProps) {
   const [selectedStage, setSelectedStage] = useState<string | null>(null);
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
@@ -424,7 +429,7 @@ export function OrderStatusDashboard({
                             }}
                             className="w-full px-3.5 py-2.5 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                           >
-                            <DollarSign size={13} className="text-[#008080]" />
+                            <DollarSign size={13} className="text-[#7A5D33]" />
                             <span>Record payment</span>
                           </button>
                           <button
@@ -447,7 +452,7 @@ export function OrderStatusDashboard({
                             }}
                             className="w-full px-3.5 py-2.5 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
                           >
-                            <Mail size={13} className="text-[#008080]" />
+                            <Mail size={13} className="text-[#7A5D33]" />
                             <span>Resend confirmation</span>
                           </button>
                           {onDeleteOrder && (
@@ -470,6 +475,10 @@ export function OrderStatusDashboard({
                       )}
                     </div>
                   </div>
+
+                  {onSetStatus && (
+                    <OrderQuickActions order={order} onSetStatus={onSetStatus} onPrintLabel={onPrintLabel} />
+                  )}
 
                   {/* Inline Carrier & Tracking / Pickup Control */}
                   <div onClick={(e) => e.stopPropagation()}>

@@ -296,7 +296,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
             <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#1C1917] tracking-tight">
               Markets &amp; Pop-up Events
             </h2>
-            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-teal-50 text-[#008080] border border-teal-200 font-semibold">
+            <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-teal-50 text-[#7A5D33] border border-teal-200 font-semibold">
               {markets.length} Recorded
             </span>
           </div>
@@ -309,7 +309,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#008080] transition-colors cursor-pointer shadow-xs min-h-[44px]"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer shadow-xs min-h-[44px]"
           >
             <Plus size={15} />
             <span>Add New Market</span>
@@ -322,12 +322,12 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
         <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs">
           <div className="flex items-center justify-between text-stone-500 text-xs font-mono mb-1.5">
             <span>TOP PERFORMING VENUE</span>
-            <TrendingUp size={15} className="text-[#008080]" />
+            <TrendingUp size={15} className="text-[#7A5D33]" />
           </div>
           <div className="font-serif font-bold text-lg text-stone-900 truncate" title={salesAnalytics.bestVenue.name}>
             {salesAnalytics.bestVenue.name}
           </div>
-          <div className="text-xs font-mono text-[#008080] font-semibold mt-1">
+          <div className="text-xs font-mono text-[#7A5D33] font-semibold mt-1">
             ${salesAnalytics.bestVenue.revenue.toFixed(2)} &bull; {salesAnalytics.bestVenue.bags} bag{salesAnalytics.bestVenue.bags !== 1 ? 's' : ''} sold
           </div>
         </div>
@@ -393,7 +393,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
             onClick={() => setStatusFilter('upcoming')}
             className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer ${
               statusFilter === 'upcoming'
-                ? 'bg-[#008080] text-white font-semibold'
+                ? 'bg-[#7A5D33] text-white font-semibold'
                 : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
             }`}
           >
@@ -429,7 +429,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
             placeholder="Search venue or event name..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-stone-50 border border-stone-200 focus:outline-none focus:border-[#008080] font-sans"
+            className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-stone-50 border border-stone-200 focus:outline-none focus:border-[#7A5D33] font-sans"
           />
           <Filter size={13} className="absolute left-2.5 top-2.5 text-stone-400" />
           {searchQuery && (
@@ -462,7 +462,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#008080] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer"
           >
             <Plus size={14} />
             <span>Add First Market</span>
@@ -494,7 +494,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                         {market.name}
                       </h3>
                       <div className="flex items-center gap-1.5 text-stone-500 text-xs mt-1">
-                        <MapPin size={13} className="text-[#008080] shrink-0" />
+                        <MapPin size={13} className="text-[#7A5D33] shrink-0" />
                         <span className="truncate max-w-[200px]" title={market.venueAddress || market.location || 'Dallas, TX 75219'}>
                           {market.venueAddress || market.location || 'Dallas, TX 75219'}
                         </span>
@@ -507,7 +507,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
                           : isCompleted
                           ? 'bg-stone-100 text-stone-600 border border-stone-200'
-                          : 'bg-teal-50 text-[#008080] border border-teal-200'
+                          : 'bg-teal-50 text-[#7A5D33] border border-teal-200'
                       }`}
                     >
                       {isActive ? '● Live Today' : isCompleted ? 'Completed' : 'Upcoming'}
@@ -556,7 +556,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                     </div>
                     <div className="text-right">
                       <span className="text-[10px] text-stone-400 uppercase tracking-wider block">Gross Sales</span>
-                      <span className="font-bold text-[#008080]">${stats.grossRevenue.toFixed(2)}</span>
+                      <span className="font-bold text-[#7A5D33]">${stats.grossRevenue.toFixed(2)}</span>
                     </div>
                   </div>
                 </div>
@@ -586,7 +586,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenPosWithMarket(market.id, market.name)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-bold bg-[#008080] text-white hover:bg-[#006666] transition-colors cursor-pointer shadow-2xs"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-bold bg-[#7A5D33] text-white hover:bg-[#006666] transition-colors cursor-pointer shadow-2xs"
                       title="Launch POS Register for this Market"
                     >
                       <CreditCard size={13} />
@@ -659,7 +659,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                   placeholder="e.g. Quarterly Market, Gay Bingo, Oak Lawn Pop-Up"
                   value={formState.name}
                   onChange={(e) => setFormState({ ...formState, name: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -672,7 +672,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                   placeholder="e.g. Quarterly Coffee, S4 Rose Room, The Dallas Eagle"
                   value={formState.venueAddress}
                   onChange={(e) => setFormState({ ...formState, venueAddress: e.target.value, location: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -685,7 +685,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                     type="date"
                     value={formState.startDate}
                     onChange={(e) => setFormState({ ...formState, startDate: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-mono"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-mono"
                   />
                 </div>
                 <div>
@@ -696,7 +696,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                     type="date"
                     value={formState.endDate}
                     onChange={(e) => setFormState({ ...formState, endDate: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-mono"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-mono"
                   />
                 </div>
               </div>
@@ -711,7 +711,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                     placeholder="e.g. 10:00 AM"
                     value={formState.startTime}
                     onChange={(e) => setFormState({ ...formState, startTime: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-mono"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-mono"
                   />
                 </div>
                 <div>
@@ -723,7 +723,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                     placeholder="e.g. 4:00 PM"
                     value={formState.endTime}
                     onChange={(e) => setFormState({ ...formState, endTime: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-mono"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-mono"
                   />
                 </div>
               </div>
@@ -736,7 +736,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                   <select
                     value={formState.status}
                     onChange={(e) => setFormState({ ...formState, status: e.target.value as any })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   >
                     <option value="upcoming">Upcoming</option>
                     <option value="confirmed">Confirmed</option>
@@ -755,7 +755,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                     placeholder="0.00"
                     value={formState.boothFee || ''}
                     onChange={(e) => setFormState({ ...formState, boothFee: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-mono"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-mono"
                   />
                 </div>
               </div>
@@ -769,7 +769,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                   placeholder="e.g. 10x10 space, 1 table, brings Square POS card reader, banner"
                   value={formState.notes}
                   onChange={(e) => setFormState({ ...formState, notes: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -784,7 +784,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-5 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-xl font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-xl font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {isSaving ? 'Saving to Firestore...' : editingMarket ? 'Save Changes' : 'Add Market'}
                 </button>

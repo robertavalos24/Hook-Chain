@@ -78,7 +78,7 @@ export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, o
   const canPrint = data.toName && data.toLines.length > 0 && data.fromLines.length > 0;
 
   const inputClass =
-    'w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#008080]/40 focus:border-[#008080]';
+    'w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-[#1C1917] focus:outline-none focus:ring-2 focus:ring-[#7A5D33]/40 focus:border-[#7A5D33]';
   const labelClass = 'block text-[11px] font-mono font-semibold uppercase tracking-wider text-stone-500 mb-1';
 
   return (
@@ -93,7 +93,7 @@ export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, o
       >
         <div className="px-5 py-3 bg-[#FAF8F5] border-b border-stone-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <Tag size={17} className="text-[#008080] shrink-0" />
+            <Tag size={17} className="text-[#7A5D33] shrink-0" />
             <div className="min-w-0">
               <div className="font-serif font-bold text-base text-[#1C1917] leading-tight">Shipping label</div>
               {data.orderId && (
@@ -196,7 +196,7 @@ export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, o
               data-testid="label-print-btn"
               disabled={!canPrint}
               onClick={() => printDocument(renderShippingLabelDocument([data], size))}
-              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1C1917] hover:bg-[#008080] disabled:bg-stone-300 disabled:cursor-not-allowed text-white font-mono text-sm font-semibold transition-colors cursor-pointer"
+              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] disabled:bg-stone-300 disabled:cursor-not-allowed text-white font-mono text-sm font-semibold transition-colors cursor-pointer"
             >
               <Printer size={16} />
               <span>Print label</span>

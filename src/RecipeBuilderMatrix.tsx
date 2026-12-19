@@ -2675,7 +2675,7 @@ export function RecipeBuilderMatrix({
                       }
                     }}
                     disabled={!newGalleryUrl.trim()}
-                    className="px-3 py-1.5 bg-[#008080] hover:bg-[#006666] disabled:opacity-40 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                    className="px-3 py-1.5 bg-[#7A5D33] hover:bg-[#006666] disabled:opacity-40 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
                   >
                     + Add Angle Photo
                   </button>

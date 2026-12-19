@@ -23,7 +23,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
     retailSurcharge: 0,
     brand: '',
     color: '',
-    hex: '#008080',
+    hex: '#7A5D33',
     link: ''
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,7 +40,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
         retailSurcharge: Number(material.retailSurcharge || material.premiumSurcharge || 0),
         brand: material.brand || '',
         color: material.color || '',
-        hex: material.hex || '#008080',
+        hex: material.hex || '#7A5D33',
         link: material.link || ''
       });
       setError(null);
@@ -130,7 +130,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
               value={formData.name}
               onChange={e => setFormData({ ...formData, name: e.target.value })}
               placeholder="e.g. Denim Blue T-Shirt Yarn"
-              className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-medium"
+              className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-medium"
             />
           </div>
 
@@ -142,7 +142,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
               <select
                 value={formData.category}
                 onChange={e => setFormData({ ...formData, category: e.target.value })}
-                className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-medium"
+                className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-medium"
               >
                 <option value="Yarn">Yarn</option>
                 <option value="Hardware">Hardware</option>
@@ -164,7 +164,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                 value={formData.unit}
                 onChange={e => setFormData({ ...formData, unit: e.target.value })}
                 placeholder="skein, pcs, yards"
-                className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080] font-medium"
+                className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-medium"
               />
             </div>
           </div>
@@ -172,7 +172,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
           {/* Yarn / Color Attributes */}
           <div className="p-3.5 bg-stone-50/80 rounded-xl border border-stone-200 space-y-3">
             <div className="flex items-center gap-1.5 text-stone-800 font-semibold font-mono text-[11px] uppercase tracking-wider">
-              <Sparkles size={13} className="text-[#008080]" />
+              <Sparkles size={13} className="text-[#7A5D33]" />
               <span>Colorway &amp; Brand Details</span>
             </div>
 
@@ -186,7 +186,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                   value={formData.brand}
                   onChange={e => setFormData({ ...formData, brand: e.target.value })}
                   placeholder="e.g. Mooaske, YARFOFUN"
-                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -199,7 +199,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                   value={formData.color}
                   onChange={e => setFormData({ ...formData, color: e.target.value })}
                   placeholder="e.g. Denim Blue, Sky Blue"
-                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-[#008080]"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
             </div>
@@ -211,7 +211,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
               <div className="flex items-center gap-2">
                 <input
                   type="color"
-                  value={formData.hex || '#008080'}
+                  value={formData.hex || '#7A5D33'}
                   onChange={e => setFormData({ ...formData, hex: e.target.value })}
                   className="w-9 h-9 p-0.5 rounded-lg border border-stone-300 cursor-pointer shrink-0"
                 />
@@ -219,8 +219,8 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                   type="text"
                   value={formData.hex}
                   onChange={e => setFormData({ ...formData, hex: e.target.value })}
-                  placeholder="#008080"
-                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                  placeholder="#7A5D33"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
             </div>
@@ -237,7 +237,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                 min={0}
                 value={formData.stock}
                 onChange={e => setFormData({ ...formData, stock: Number(e.target.value) })}
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#008080]"
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
               />
             </div>
 
@@ -251,7 +251,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                 min={0}
                 value={formData.unitCost}
                 onChange={e => setFormData({ ...formData, unitCost: Number(e.target.value) })}
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#008080]"
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
               />
             </div>
 
@@ -265,7 +265,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                 min={0}
                 value={formData.retailSurcharge}
                 onChange={e => setFormData({ ...formData, retailSurcharge: Number(e.target.value) })}
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-[#008080] font-bold focus:outline-none focus:border-[#008080]"
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-[#7A5D33] font-bold focus:outline-none focus:border-[#7A5D33]"
               />
             </div>
           </div>
@@ -280,7 +280,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                 value={formData.link}
                 onChange={e => setFormData({ ...formData, link: e.target.value })}
                 placeholder="https://amazon.com/dp/... or supplier shop"
-                className="w-full pl-3 pr-8 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#008080]"
+                className="w-full pl-3 pr-8 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#7A5D33]"
               />
               {formData.link && (
                 <a
@@ -308,7 +308,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#008080] text-white rounded-xl font-mono text-xs uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer"
+              className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-mono text-xs uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isSubmitting ? 'Saving...' : 'Save Material'}
             </button>

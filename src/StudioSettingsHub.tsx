@@ -1571,7 +1571,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 })
                               }
                               data-testid="settings-include-labor-toggle"
-                              className="w-4 h-4 accent-[#008080] rounded cursor-pointer"
+                              className="w-4 h-4 accent-[#7A5D33] rounded cursor-pointer"
                             />
                             <div>
                               <span className="block text-xs font-bold text-stone-900">
@@ -2071,7 +2071,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                         <div className="flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-lg bg-[#008080]/10 text-[#008080] flex items-center justify-center">
+                          <div className="w-7 h-7 rounded-lg bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
                             <Share2 size={15} />
                           </div>
                           <div>
@@ -2079,7 +2079,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <p className="text-[10px] text-stone-500">Configure your official social media channels, links, and public display handle.</p>
                           </div>
                         </div>
-                        <span className="text-[10px] font-mono text-[#008080] bg-[#008080]/10 px-2.5 py-0.5 rounded-full font-bold">
+                        <span className="text-[10px] font-mono text-[#7A5D33] bg-[#7A5D33]/10 px-2.5 py-0.5 rounded-full font-bold">
                           Live In Footer
                         </span>
                       </div>
@@ -2095,7 +2095,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               value={socialInstagram} 
                               onChange={(e) => setSocialInstagram(e.target.value)} 
                               placeholder="e.g. https://www.instagram.com/hook_an_chain or @hook_an_chain" 
-                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
+                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                             />
                           </div>
                           <p className="text-[10px] text-stone-500 mt-1">
@@ -2112,7 +2112,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={socialHandle} 
                             onChange={(e) => setSocialHandle(e.target.value)} 
                             placeholder="e.g. @hook_an_chain" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                           />
                           <p className="text-[10px] text-stone-500 mt-1">
                             Brand identifier shown on receipts and printed tag cards.
@@ -2128,7 +2128,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={socialTiktok} 
                             onChange={(e) => setSocialTiktok(e.target.value)} 
                             placeholder="e.g. https://www.tiktok.com/@hookandchain2" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                           />
                         </div>
 
@@ -2141,7 +2141,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={socialEtsy} 
                             onChange={(e) => setSocialEtsy(e.target.value)} 
                             placeholder="e.g. https://www.etsy.com/shop/HookandChainStudio" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                           />
                         </div>
 
@@ -2154,7 +2154,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={socialPinterest} 
                             onChange={(e) => setSocialPinterest(e.target.value)} 
                             placeholder="e.g. https://pinterest.com/yourhandle" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                           />
                         </div>
                       </div>
@@ -2168,7 +2168,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             href={socialInstagram.startsWith("http") ? socialInstagram : `https://instagram.com/${socialInstagram.replace(/^@/, "")}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-[#008080] hover:underline font-bold shrink-0 ml-2"
+                            className="text-[#7A5D33] hover:underline font-bold shrink-0 ml-2"
                           >
                             Test Link &rarr;
                           </a>
@@ -2228,14 +2228,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="flex items-center justify-between">
                         <div>
                           <h4 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                            <Eye size={16} className="text-[#008080]" />
+                            <Eye size={16} className="text-[#7A5D33]" />
                             Storefront First Photo (Homepage Lookbook Hero)
                           </h4>
                           <p className="text-xs text-stone-500 mt-0.5">
                             The primary heirloom photo customers see first upon visiting the studio.
                           </p>
                         </div>
-                        <span className="text-[11px] font-black uppercase px-2.5 py-1 rounded-full bg-[#008080]/10 text-[#008080] border border-[#008080]/20">
+                        <span className="text-[11px] font-black uppercase px-2.5 py-1 rounded-full bg-[#7A5D33]/10 text-[#7A5D33] border border-[#7A5D33]/20">
                           {heroBadge || 'Heirloom #01'}
                         </span>
                       </div>
@@ -2263,7 +2263,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         <button
                           type="button"
                           onClick={() => setActiveTab("hero")}
-                          className="px-3.5 py-2 rounded-lg bg-stone-900 hover:bg-[#008080] text-white text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer flex items-center gap-1.5 self-stretch sm:self-auto justify-center"
+                          className="px-3.5 py-2 rounded-lg bg-stone-900 hover:bg-[#7A5D33] text-white text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer flex items-center gap-1.5 self-stretch sm:self-auto justify-center"
                         >
                           <Camera size={14} />
                           <span>Choose / Change Photo &rarr;</span>
@@ -2305,7 +2305,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-200">
                       <div>
                         <h3 className="text-lg font-black text-stone-900 flex items-center gap-2">
-                          <Eye size={20} className="text-[#008080]" />
+                          <Eye size={20} className="text-[#7A5D33]" />
                           <span>Storefront First Photo &amp; Homepage Lookbook</span>
                         </h3>
                         <p className="text-xs text-stone-500 mt-0.5">
@@ -2332,10 +2332,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-4 shadow-xs space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-stone-700 uppercase tracking-wider flex items-center gap-1.5">
-                            <Sparkles size={14} className="text-[#008080]" />
+                            <Sparkles size={14} className="text-[#7A5D33]" />
                             Live Patron View
                           </span>
-                          <span className="text-[10px] font-mono text-[#008080] bg-[#008080]/10 px-2 py-0.5 rounded-full font-bold">
+                          <span className="text-[10px] font-mono text-[#7A5D33] bg-[#7A5D33]/10 px-2 py-0.5 rounded-full font-bold">
                             Hero Showcase Card
                           </span>
                         </div>
@@ -2366,7 +2366,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                         <div className="text-[11px] text-stone-500 bg-[#FAF8F5] p-2.5 rounded-lg border border-stone-200 flex items-center justify-between">
                           <span>Previewing: <strong className="text-stone-800">{heroTitle}</strong></span>
-                          <span className="text-[#008080] font-bold">4:3 Ratio</span>
+                          <span className="text-[#7A5D33] font-bold">4:3 Ratio</span>
                         </div>
                       </div>
 
@@ -2390,7 +2390,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 setHeroTestSuccess(false);
                               }}
                               placeholder="e.g. https://res.cloudinary.com/k8ue88kp/image/upload/..."
-                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
                           </div>
                           {heroImageError && (
@@ -2411,7 +2411,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               value={heroTitle}
                               onChange={(e) => setHeroTitle(e.target.value)}
                               placeholder="e.g. Sam Clutch in Natural Linen"
-                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
                             <p className="text-[10px] text-stone-400 mt-1">Appears in serif italic type over the image.</p>
                           </div>
@@ -2425,7 +2425,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               value={heroBadge}
                               onChange={(e) => setHeroBadge(e.target.value)}
                               placeholder="e.g. Heirloom #01 or Patron Favorite"
-                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
                             <p className="text-[10px] text-stone-400 mt-1">Appears in uppercase mono badge on bottom right.</p>
                           </div>
@@ -2440,7 +2440,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={heroFallbackImage}
                             onChange={(e) => setHeroFallbackImage(e.target.value)}
                             placeholder={DEFAULT_SAM_CLUTCH_IMAGE}
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#008080]"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                           />
                         </div>
 
@@ -2449,7 +2449,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             type="button"
                             onClick={handleSaveHeroDirect}
                             disabled={isSavingHero}
-                            className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#1C1917] hover:bg-[#008080] text-white font-bold text-xs uppercase tracking-wider transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                            className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold text-xs uppercase tracking-wider transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                           >
                             {isSavingHero ? (
                               <>
@@ -2493,7 +2493,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               key={preset.id}
                               className={`rounded-xl border transition-all p-3 flex flex-col justify-between gap-2.5 relative group ${
                                 isCurrentlySelected
-                                  ? "border-[#008080] bg-[#008080]/5 ring-2 ring-[#008080]/20 shadow-xs"
+                                  ? "border-[#7A5D33] bg-[#7A5D33]/5 ring-2 ring-[#7A5D33]/20 shadow-xs"
                                   : "border-stone-200 hover:border-stone-400 bg-stone-50/50 hover:bg-white"
                               }`}
                             >
@@ -2505,7 +2505,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   onError={(e) => { (e.currentTarget as HTMLImageElement).src = preset.fallback || DEFAULT_SAM_CLUTCH_IMAGE; }}
                                 />
                                 {isCurrentlySelected && (
-                                  <div className="absolute top-2 right-2 bg-[#008080] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 font-mono uppercase tracking-wider">
+                                  <div className="absolute top-2 right-2 bg-[#7A5D33] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 font-mono uppercase tracking-wider">
                                     <Check size={11} />
                                     <span>Active</span>
                                   </div>
@@ -2530,7 +2530,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   onClick={() => handleSelectHeroPreset(preset)}
                                   className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer text-center ${
                                     isCurrentlySelected
-                                      ? "bg-[#008080] text-white"
+                                      ? "bg-[#7A5D33] text-white"
                                       : "bg-white hover:bg-stone-100 text-stone-800 border border-stone-200"
                                   }`}
                                 >
@@ -2540,7 +2540,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   type="button"
                                   title="Immediately set this bag photo live on storefront"
                                   onClick={() => handleApplyHeroImmediately(preset)}
-                                  className="py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer bg-stone-900 hover:bg-[#008080] text-white whitespace-nowrap"
+                                  className="py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer bg-stone-900 hover:bg-[#7A5D33] text-white whitespace-nowrap"
                                 >
                                   1-Click Publish
                                 </button>
@@ -2560,7 +2560,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-200">
                       <div>
                         <h3 className="text-lg font-black text-stone-900 flex items-center gap-2">
-                          <Heart size={20} className="text-[#008080]" />
+                          <Heart size={20} className="text-[#7A5D33]" />
                           <span>Our Story Maker Photo &amp; Reviews</span>
                         </h3>
                         <p className="text-xs text-stone-500 mt-0.5">
@@ -2571,7 +2571,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         type="button"
                         onClick={handleSaveStory}
                         disabled={isSaving}
-                        className="px-4 py-2 bg-[#008080] hover:bg-[#006666] text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+                        className="px-4 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
                       >
                         <Check size={14} />
                         <span>Save Story &amp; Reviews</span>
@@ -2581,7 +2581,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     {/* Section 1: Maker Photo Placeholder */}
                     <div className="p-5 bg-white rounded-2xl border border-stone-200 shadow-2xs space-y-4">
                       <div className="flex items-center gap-2">
-                        <Camera size={16} className="text-[#008080]" />
+                        <Camera size={16} className="text-[#7A5D33]" />
                         <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
                           Maker Photo Placeholder
                         </h4>
@@ -2616,7 +2616,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               value={makerPhotoUrl}
                               onChange={(e) => setMakerPhotoUrl(e.target.value)}
                               placeholder={`https://res.cloudinary.com/... or ${DEFAULT_SAM_CLUTCH_IMAGE}`}
-                              className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white focus:outline-none focus:border-[#008080]"
+                              className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white focus:outline-none focus:border-[#7A5D33]"
                             />
                           </div>
 
@@ -2652,7 +2652,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="p-5 bg-white rounded-2xl border border-stone-200 shadow-2xs space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <Quote size={16} className="text-[#008080]" />
+                          <Quote size={16} className="text-[#7A5D33]" />
                           <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
                             Patron Reviews &amp; Testimonials Area
                           </h4>
@@ -2724,7 +2724,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                       setTestimonials(updated);
                                     }}
                                     placeholder="e.g. Samantha M., Dallas TX"
-                                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#008080]"
+                                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#7A5D33]"
                                   />
                                 </div>
 
@@ -2741,7 +2741,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                       setTestimonials(updated);
                                     }}
                                     placeholder="https://... (Optional)"
-                                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#008080]"
+                                    className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#7A5D33]"
                                   />
                                 </div>
                               </div>
@@ -2759,7 +2759,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                     setTestimonials(updated);
                                   }}
                                   placeholder="&quot;The craftsmanship is breathtaking. The tension of the T-shirt yarn holds its silhouette perfectly...&quot;"
-                                  className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#008080] resize-y"
+                                  className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#7A5D33] resize-y"
                                 />
                               </div>
                             </div>

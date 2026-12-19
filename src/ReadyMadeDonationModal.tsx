@@ -240,7 +240,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                     value={customEventName}
                     onChange={(e) => setCustomEventName(e.target.value)}
                     placeholder="e.g. North Texas Slow Fashion Benefit Gala"
-                    className="w-full pl-10 pr-4 py-2.5 text-xs bg-white border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#008080] focus:ring-1 focus:ring-[#008080] transition-colors"
+                    className="w-full pl-10 pr-4 py-2.5 text-xs bg-white border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33] transition-colors"
                   />
                 </div>
               </div>
@@ -320,7 +320,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-xl bg-[#1C1917] hover:bg-[#008080] text-white text-xs font-mono uppercase tracking-wider flex items-center gap-2 transition-colors disabled:opacity-50 min-h-[44px] shadow-sm font-semibold"
+              className="px-5 py-2.5 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-mono uppercase tracking-wider flex items-center gap-2 transition-colors disabled:opacity-50 min-h-[44px] shadow-sm font-semibold"
             >
               {isSubmitting ? (
                 <>
