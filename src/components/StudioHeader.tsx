@@ -172,10 +172,19 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
           }}
           className="flex flex-col items-center cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px] justify-center text-center"
         >
-          <span className="font-['Cormorant_Garamond',serif] text-[22px] sm:text-[28px] leading-none tracking-[0.22em] whitespace-nowrap pl-[0.22em]">
-            HOOK &amp; CHAIN
-          </span>
-          <span className="mx-label !text-[9px] sm:!text-[10px] !tracking-[0.42em] mt-1.5 opacity-70 pl-[0.42em]">Dallas, Texas</span>
+          <picture>
+            <source type="image/webp" srcSet="/brand/wordmark.webp" />
+            <img
+              src="/brand/wordmark.png"
+              alt="Hook & Chain"
+              width={1200}
+              height={326}
+              decoding="async"
+              fetchPriority="high"
+              draggable={false}
+              className="h-[34px] sm:h-[44px] lg:h-[50px] w-auto select-none"
+            />
+          </picture>
         </Link>
 
         <div className="hidden lg:flex items-center justify-end gap-9">{RIGHT_NAV.map(navLink)}</div>

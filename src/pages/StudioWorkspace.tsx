@@ -2322,9 +2322,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return (
       <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center p-6 text-[#1C1917]">
         <div className="w-full max-w-md bg-white border border-[#1C1917]/10 p-8 sm:p-10 rounded-2xl shadow-xl flex flex-col items-center text-center">
-          <div className="w-14 h-14 rounded-full bg-[#FAF8F5] border border-[#1C1917]/10 flex items-center justify-center mb-6 text-[#7A5D33]">
-            <Lock size={24} />
-          </div>
+          <picture className="mb-6">
+            <source type="image/webp" srcSet="/brand/monogram.webp" />
+            <img src="/brand/monogram.png" alt="Hook & Chain" width={900} height={466} className="h-20 w-auto" />
+          </picture>
 
           <span className="text-[10px] font-mono tracking-[0.25em] uppercase text-[#1C1917]/50 mb-2">
             Dallas Studio Portal &bull; 75219
@@ -2402,7 +2403,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Brand Banner + Mobile Compact Menu Toggle */}
         <div className="px-4 py-3.5 md:p-6 border-b border-[#1C1917]/10 flex items-center justify-between shrink-0">
           <div className="leading-none">
-            <p className="font-serif !font-medium text-[21px] tracking-[0.2em] text-[#1C1814] whitespace-nowrap">HOOK &amp; CHAIN</p>
+            <picture>
+              <source type="image/webp" srcSet="/brand/wordmark.webp" />
+              <img src="/brand/wordmark.png" alt="Hook & Chain" width={1200} height={326} className="h-9 md:h-10 w-auto" />
+            </picture>
             <p className="mt-1.5 text-[10px] uppercase tracking-[0.32em] text-[#7A5D33] font-medium">Studio</p>
           </div>
           <div className="flex items-center gap-1.5">

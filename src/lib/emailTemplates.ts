@@ -1,0 +1,253 @@
+/**
+ * Customer emails, in the storefront's look: logo, ivory and ink, one clear button.
+ * Pure functions (no sending) so they can be previewed and tested.
+ * Email clients ignore web fonts and most CSS, so everything is inline with safe fallbacks.
+ */
+
+const SITE = 'https://hookandchain.co';
+const LOGO = `${SITE}/brand/wordmark.png`;
+const INSTAGRAM_URL = 'https://www.instagram.com/hook_an_chain';
+const INSTAGRAM_HANDLE = '@hook_an_chain';
+const STUDIO_EMAIL = 'hookanchain@gmail.com';
+
+const C = { ivory: '#F5F0E8', paper: '#FCFAF6', ink: '#1C1814', text: '#4A4037', muted: '#6B5D4F', gold: '#7A5D33', rule: '#E6DDCF' };
+const SERIF = "Georgia, 'Times New Roman', serif";
+const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+
+export interface EmailOrder {
+  id?: string;
+  orderId?: string;
+  orderNumber?: string;
+  bagName?: string;
+  model?: string;
+  baseModel?: string;
+  recipeName?: string;
+  yarnColorName?: string;
+  customerName?: string;
+  amountPaid?: number;
+  total?: number;
+  totalPrice?: number;
+  balanceDue?: number;
+  deliveryMethod?: string;
+  shippingAddress?: string;
+  isGift?: boolean;
+  giftNote?: string;
+  giftFee?: number;
+  carrier?: string;
+  trackingNumber?: string;
+  [key: string]: any;
+}
+
+export interface BuiltEmail {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+export function escapeEmailHtml(v: unknown): string {
+  return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+}
+
+const money = (n: unknown) => `$${(Number(n) || 0).toFixed(2)}`;
+
+/** Short, readable order number: the order's own number, or the last part of its id ("AB12C"). */
+export function displayOrderNumber(order: EmailOrder): string {
+  if (order.orderNumber) return String(order.orderNumber).toUpperCase();
+  const id = String(order.id || order.orderId || '');
+  const tail = id.split(/[_-]/).filter(Boolean).pop() || id;
+  const clean = (/^[a-z0-9]{4,8}$/i.test(tail) ? tail : id.replace(/[^a-z0-9]/gi, '').slice(-6)).toUpperCase();
+  return clean || 'ORDER';
+}
+
+export function orderBag(order: EmailOrder): string {
+  return String(order.bagName || order.model || order.recipeName || order.baseModel || 'your bag').replace(/^The\s+/i, '').trim();
+}
+
+const firstName = (order: EmailOrder) => String(order.customerName || '').trim().split(/\s+/)[0] || 'there';
+const isPickup = (order: EmailOrder) => String(order.deliveryMethod || '').toLowerCase() === 'pickup';
+const orderLink = (order: EmailOrder) => `${SITE}/orders/${encodeURIComponent(String(order.id || order.orderId || ''))}`;
+
+function button(label: string, href: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:28px 0 8px"><tr><td style="background:${C.ink}">
+<a href="${escapeEmailHtml(href)}" style="display:inline-block;padding:14px 26px;font-family:${SANS};font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:${C.ivory};text-decoration:none">${escapeEmailHtml(label)}</a>
+</td></tr></table>`;
+}
+
+function rows(items: Array<[string, string]>): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ${C.rule};margin-top:20px">${items
+    .map(
+      ([k, v]) => `<tr><td style="padding:11px 12px 11px 0;border-bottom:1px solid ${C.rule};font-family:${SANS};font-size:13px;color:${C.muted};vertical-align:top;white-space:nowrap">${escapeEmailHtml(k)}</td>
+<td style="padding:11px 0;border-bottom:1px solid ${C.rule};font-family:${SANS};font-size:14px;color:${C.ink};text-align:right">${v}</td></tr>`
+    )
+    .join('')}</table>`;
+}
+
+const p = (html: string) => `<p style="margin:0 0 14px;font-family:${SANS};font-size:15px;line-height:1.65;color:${C.text}">${html}</p>`;
+
+function layout(opts: { preheader: string; heading: string; body: string; photoUrl?: string }): string {
+  const photo = opts.photoUrl
+    ? `<tr><td style="padding:0 40px"><img src="${escapeEmailHtml(opts.photoUrl)}" alt="" width="520" style="display:block;width:100%;max-width:520px;height:auto;border:0"></td></tr>`
+    : '';
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeEmailHtml(opts.heading)}</title></head>
+<body style="margin:0;padding:0;background:${C.ivory}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeEmailHtml(opts.preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.ivory}"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${C.paper}">
+<tr><td align="center" style="padding:34px 40px 22px"><a href="${SITE}"><img src="${LOGO}" alt="Hook &amp; Chain" width="220" style="display:block;width:220px;max-width:70%;height:auto;border:0"></a></td></tr>
+<tr><td style="padding:0 40px 24px"><h1 style="margin:0;font-family:${SERIF};font-weight:normal;font-size:30px;line-height:1.2;color:${C.ink};text-align:center">${escapeEmailHtml(opts.heading)}</h1></td></tr>
+${photo}
+<tr><td style="padding:26px 40px 36px">${opts.body}</td></tr>
+<tr><td style="padding:22px 40px 30px;background:${C.ink}">
+<p style="margin:0 0 6px;font-family:${SERIF};font-size:16px;color:${C.ivory}">Hook &amp; Chain</p>
+<p style="margin:0;font-family:${SANS};font-size:12px;line-height:1.7;color:#C9B38C">Crocheted by hand in Dallas, Texas<br>
+Questions? Reply to this email or message us on Instagram <a href="${INSTAGRAM_URL}" style="color:${C.ivory}">${INSTAGRAM_HANDLE}</a></p>
+</td></tr>
+</table></td></tr></table></body></html>`;
+}
+
+const pickupHowTo = () =>
+  `To choose a pickup time, message us on Instagram at <a href="${INSTAGRAM_URL}" style="color:${C.gold}">${INSTAGRAM_HANDLE}</a> or just reply to this email. We usually reply within a day.`;
+const pickupHowToText = () => `To choose a pickup time, message us on Instagram at ${INSTAGRAM_HANDLE} or reply to this email.`;
+
+/** Sent once, right after payment. */
+export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: boolean; photoUrl?: string }): BuiltEmail {
+  const num = displayOrderNumber(order);
+  const bag = orderBag(order);
+  const paid = Number(order.amountPaid ?? order.total ?? 0);
+  const total = Number(order.total ?? order.totalPrice ?? paid);
+  const owed = Math.max(0, Number(order.balanceDue ?? total - paid));
+  const giftFee = Number(order.giftFee || 0);
+  const pickup = isPickup(order);
+
+  const heading = opts.isCustom ? 'Your custom order is in' : 'Thank you, it’s yours';
+  const intro = opts.isCustom
+    ? `Hi ${escapeEmailHtml(firstName(order))}, thank you for your order. We’ll crochet your ${escapeEmailHtml(bag)} by hand in 5–7 business days, depending on when the yarn arrives.`
+    : `Hi ${escapeEmailHtml(firstName(order))}, thank you for your order. Your ${escapeEmailHtml(bag)} is set aside for you.`;
+  const delivery = pickup
+    ? `${opts.isCustom ? 'When it’s finished, it will be' : 'It will be'} ready at our Dallas studio${opts.isCustom ? '' : ' in 1–2 business days'}. ${pickupHowTo()}`
+    : `${opts.isCustom ? 'When it’s finished, we’ll ship it free.' : 'We’ll ship it free within 3–5 business days.'} You’ll get an email with tracking when it’s on its way.`;
+
+  const items: Array<[string, string]> = [
+    ['Order', `#${escapeEmailHtml(num)}`],
+    ['Bag', escapeEmailHtml(bag) + (order.yarnColorName && !bag.toLowerCase().includes(String(order.yarnColorName).toLowerCase()) ? `, ${escapeEmailHtml(order.yarnColorName)}` : '')],
+  ];
+  if (giftFee > 0) items.push(['Gift card & bag', money(giftFee)]);
+  items.push([owed > 0.009 ? 'Paid today' : 'Paid', money(paid)]);
+  if (owed > 0.009) items.push(['Left to pay when it’s finished', `<strong>${money(owed)}</strong>`]);
+  items.push(['Delivery', pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? `<br><span style="color:${C.muted};font-size:13px">${escapeEmailHtml(order.shippingAddress)}</span>` : ''}`]);
+
+  const gift = order.isGift
+    ? p(`This is a gift. ${order.giftNote ? `We’ll write <em>“${escapeEmailHtml(order.giftNote)}”</em> on a card, add a gift bag` : 'We’ll add a gift bag'} and leave the price out of the box.`)
+    : '';
+  const policy = opts.isCustom
+    ? `<p style="margin:18px 0 0;font-family:${SANS};font-size:12px;line-height:1.6;color:${C.muted}">Custom bags are made just for you, so custom orders and deposits can’t be refunded. <a href="${SITE}/policies#refund" style="color:${C.muted}">Studio policies</a></p>`
+    : '';
+
+  const body = p(intro) + rows(items) + `<div style="height:18px"></div>` + p(delivery) + gift + button('Check your order', orderLink(order)) + policy;
+  const subject = opts.isCustom ? `Your custom ${bag} order #${num}` : `Order confirmed: ${bag} #${num}`;
+
+  const text = [
+    heading,
+    '',
+    opts.isCustom
+      ? `Hi ${firstName(order)}, thank you for your order. We'll crochet your ${bag} by hand in 5–7 business days, depending on when the yarn arrives.`
+      : `Hi ${firstName(order)}, thank you for your order. Your ${bag} is set aside for you.`,
+    '',
+    `Order: #${num}`,
+    `Bag: ${bag}`,
+    ...(giftFee > 0 ? [`Gift card & bag: ${money(giftFee)}`] : []),
+    `${owed > 0.009 ? 'Paid today' : 'Paid'}: ${money(paid)}`,
+    ...(owed > 0.009 ? [`Left to pay when it's finished: ${money(owed)}`] : []),
+    `Delivery: ${pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? ` to ${order.shippingAddress}` : ''}`}`,
+    '',
+    pickup ? pickupHowToText() : "You'll get an email with tracking when it's on its way.",
+    ...(order.isGift ? ['', `Gift: we'll add a gift bag${order.giftNote ? ` and write "${order.giftNote}" on a card` : ''}, and leave the price out.`] : []),
+    '',
+    `Check your order: ${orderLink(order)}`,
+    ...(opts.isCustom ? ['', "Custom orders and deposits can't be refunded."] : []),
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+
+  return { subject, html: layout({ preheader: opts.isCustom ? 'We’ve started on your bag.' : 'Your bag is set aside for you.', heading, body, photoUrl: opts.photoUrl }), text };
+}
+
+/** Sent once, when a tracking number is saved on a shipping order. */
+export function shippedEmail(order: EmailOrder, trackingUrl: string, photoUrl?: string): BuiltEmail {
+  const bag = orderBag(order);
+  const num = displayOrderNumber(order);
+  const tracking = String(order.trackingNumber || '').trim();
+  const carrier = String(order.carrier || '').trim();
+  const items: Array<[string, string]> = [['Order', `#${escapeEmailHtml(num)}`]];
+  if (carrier || tracking) items.push(['Tracking', `${escapeEmailHtml(carrier)}${carrier && tracking ? ' ' : ''}${escapeEmailHtml(tracking)}`]);
+  if (order.shippingAddress) items.push(['Going to', escapeEmailHtml(order.shippingAddress)]);
+  const body =
+    p(`Hi ${escapeEmailHtml(firstName(order))}, your ${escapeEmailHtml(bag)} is packed and on its way.`) +
+    rows(items) +
+    (trackingUrl ? button('Track your package', trackingUrl) : button('Check your order', orderLink(order)));
+  const text = [
+    'Your bag is on its way',
+    '',
+    `Hi ${firstName(order)}, your ${bag} is packed and on its way.`,
+    `Order: #${num}`,
+    ...(tracking ? [`Tracking: ${carrier} ${tracking}`.trim()] : []),
+    ...(trackingUrl ? [`Track it: ${trackingUrl}`] : [`Check your order: ${orderLink(order)}`]),
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `Your ${bag} is on its way`, html: layout({ preheader: 'Your bag has shipped.', heading: 'Your bag is on its way', body, photoUrl }), text };
+}
+
+/** Sent once, when a pickup order is marked ready for pickup. */
+export function pickupReadyEmail(order: EmailOrder, photoUrl?: string): BuiltEmail {
+  const bag = orderBag(order);
+  const num = displayOrderNumber(order);
+  const owed = Math.max(0, Number(order.balanceDue || 0));
+  const giftFee = Number(order.giftFee || 0);
+  const items: Array<[string, string]> = [['Order', `#${escapeEmailHtml(num)}`], ['Where', 'Our Dallas studio (75219)']];
+  if (owed > 0.009) items.push(['To pay at pickup', `<strong>${money(owed)}</strong>`]);
+  else if (giftFee > 0 && Number(order.amountPaid || 0) === 0) items.push(['Gift card & bag, at pickup', money(giftFee)]);
+  const body =
+    p(`Hi ${escapeEmailHtml(firstName(order))}, your ${escapeEmailHtml(bag)} is finished and ready for you.`) +
+    rows(items) +
+    `<div style="height:18px"></div>` +
+    p(pickupHowTo()) +
+    button('Message us on Instagram', INSTAGRAM_URL);
+  const text = [
+    'Your bag is ready for pickup',
+    '',
+    `Hi ${firstName(order)}, your ${bag} is finished and ready for you at our Dallas studio.`,
+    `Order: #${num}`,
+    ...(owed > 0.009 ? [`To pay at pickup: ${money(owed)}`] : []),
+    '',
+    pickupHowToText(),
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `Your ${bag} is ready for pickup`, html: layout({ preheader: 'Message us to choose a pickup time.', heading: 'Ready for pickup', body, photoUrl }), text };
+}
+
+/** Sent once, about a week after the bag ships or is picked up. */
+export function reviewRequestEmail(order: EmailOrder, photoUrl?: string): BuiltEmail {
+  const bag = orderBag(order);
+  const link = `${SITE}/review/${encodeURIComponent(String(order.id || order.orderId || ''))}`;
+  const body =
+    p(`Hi ${escapeEmailHtml(firstName(order))}, we hope you’re enjoying your ${escapeEmailHtml(bag)}.`) +
+    p('Hook &amp; Chain is a small studio, and a few words from you help other people find us. It takes about a minute, and your review shows on the shop once we’ve read it.') +
+    button('Leave a review', link) +
+    `<p style="margin:14px 0 0;font-family:${SANS};font-size:13px;line-height:1.6;color:${C.muted}">Got a photo of your bag out and about? Reply with it, or tag us on Instagram <a href="${INSTAGRAM_URL}" style="color:${C.gold}">${INSTAGRAM_HANDLE}</a>.</p>`;
+  const text = [
+    `How's your ${bag}?`,
+    '',
+    `Hi ${firstName(order)}, we hope you're enjoying your ${bag}.`,
+    'A few words from you help other people find our small studio. It takes about a minute:',
+    link,
+    '',
+    `Got a photo? Reply with it or tag us on Instagram ${INSTAGRAM_HANDLE}.`,
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `How’s your ${bag}?`, html: layout({ preheader: 'A minute of your time helps a small studio.', heading: `How’s your ${bag}?`, body, photoUrl }), text };
+}
+
+export const EMAIL_STUDIO_ADDRESS = STUDIO_EMAIL;

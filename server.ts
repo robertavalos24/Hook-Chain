@@ -34,6 +34,8 @@ import { readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
+import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail } from "./src/lib/emailTemplates";
+import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import {
   CHECKOUT_HOLD_MESSAGE,
   checkoutHoldExpiryIso,
@@ -651,6 +653,12 @@ app.set('trust proxy', 1);
 
 // Standard browser protections (HTTPS memory, no framing by other sites, no type sniffing)
 app.use(securityHeaders());
+
+// Page visits give the hourly review-email check a chance to run (it does nothing most of the time).
+app.use((req, _res, next) => {
+  if (req.method === "GET" && !req.path.startsWith("/api/") && !/\.[a-z0-9]{2,5}$/i.test(req.path)) maybeRunReviewSweep();
+  next();
+});
 
 // High performance Gzip & Deflate compression (excluding .well-known verification files)
 app.use(compression({
@@ -5822,6 +5830,11 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
           }
         }
 
+        // Remember when an order shipped or was picked up (the review email waits a week from then)
+        const nextStatusLower = String(incomingUpdates.status || "").toLowerCase().trim();
+        if (nextStatusLower === "shipped" && !existingOrder.shippedAt && !incomingUpdates.shippedAt) incomingUpdates.shippedAt = nowIso;
+        if (nextStatusLower === "picked up" && !existingOrder.pickedUpAt && !incomingUpdates.pickedUpAt) incomingUpdates.pickedUpAt = nowIso;
+
         const nextTotal =
           incomingUpdates.total !== undefined || incomingUpdates.customPrice !== undefined
             ? roundCurrency(Number(incomingUpdates.total ?? incomingUpdates.customPrice ?? norm.total))
@@ -5902,6 +5915,8 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
         return { updatedOrder: nextOrder };
       }
     );
+
+    void sendOrderStatusEmailIfNeeded(updatedOrder);
 
     return res.json({
       success: true,
@@ -7202,6 +7217,166 @@ function createGmailTransporter(user: string, rawPass?: string, port = 587) {
 let cachedWorkingSender: { user: string; pass: string; port: number } | null = null;
 const badCredentialSenders = new Set<string>();
 
+// A bag photo sized for email (Cloudinary crops it to 4:3; other hosts are used as-is).
+function emailPhotoUrl(url: string): string {
+  const u = String(url || "").trim();
+  if (!/^https:\/\//i.test(u) || u.includes("icon-512")) return "";
+  const m = u.match(/^(https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.*)$/);
+  if (!m) return u;
+  const rest = m[2].replace(/^((?:[a-z]{1,3}_[^/,]+,?)+)\//i, "");
+  return `${m[1]}f_auto,q_auto,w_1040,h_780,c_fill/${rest}`;
+}
+
+// Send one email with the studio's Gmail login (same senders as the order confirmation).
+async function sendStudioMail(msg: { to: string; subject: string; html: string; text: string; fromName?: string }): Promise<boolean> {
+  const primaryPass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "").trim();
+  const backupPass = (process.env.GMAIL_BACKUP_APP_PASSWORD || "").replace(/\s+/g, "").trim();
+  const primaryUser = (process.env.SMTP_USER || process.env.GMAIL_USER || "hookanchain@gmail.com").toLowerCase().trim();
+  const backupUser = (process.env.GMAIL_BACKUP_USER || "").toLowerCase().trim();
+  const candidates: { user: string; pass: string; port: number }[] = [];
+  if (cachedWorkingSender?.pass) candidates.push(cachedWorkingSender);
+  if (primaryPass && !badCredentialSenders.has(`${primaryUser}:${primaryPass}`)) {
+    candidates.push({ user: primaryUser, pass: primaryPass, port: 587 }, { user: primaryUser, pass: primaryPass, port: 465 });
+  }
+  if (backupPass && backupUser && backupUser !== primaryUser && !badCredentialSenders.has(`${backupUser}:${backupPass}`)) {
+    candidates.push({ user: backupUser, pass: backupPass, port: 587 });
+  }
+  if (candidates.length === 0) {
+    console.warn(`[Studio Mail] No email login configured; not sent: ${msg.subject}`);
+    return false;
+  }
+  for (const sender of candidates) {
+    try {
+      const transporter = createGmailTransporter(sender.user, sender.pass, sender.port);
+      await Promise.race([
+        transporter.sendMail({
+          from: `"${msg.fromName || "Hook & Chain"}" <${sender.user}>`,
+          replyTo: "hookanchain@gmail.com",
+          to: msg.to,
+          subject: msg.subject,
+          text: msg.text,
+          html: msg.html
+        }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("SMTP timeout")), 25000))
+      ]);
+      cachedWorkingSender = sender;
+      return true;
+    } catch (err: any) {
+      const em = String(err?.message || err);
+      if (em.includes("535") || em.includes("BadCredentials") || em.includes("Username and Password not accepted")) {
+        badCredentialSenders.add(`${sender.user}:${sender.pass}`);
+        if (cachedWorkingSender?.user === sender.user) cachedWorkingSender = null;
+      }
+      console.warn("[Studio Mail] send notice:", em);
+    }
+  }
+  return false;
+}
+
+// Each follow-up email goes out once per order. A Firestore record
+// (customerEmails/<orderId>__<kind>) is created first; if it already exists, skip.
+const customerEmailMemory = new Set<string>();
+async function claimCustomerEmail(orderId: string, kind: "shipped" | "pickup" | "review"): Promise<boolean> {
+  const key = `${orderId}__${kind}`;
+  if (customerEmailMemory.has(key)) return false;
+  customerEmailMemory.add(key);
+  const db = getFirestoreInstance();
+  if (!db) return kind !== "review";
+  try {
+    await db.collection("customerEmails").doc(key).create({ orderId, kind, createdAt: new Date().toISOString() });
+    return true;
+  } catch (err: any) {
+    if (err?.code === 6 || /already exists/i.test(String(err?.message || ""))) return false;
+    // Can't confirm it wasn't sent before: only the review email (which runs on a sweep) holds back.
+    return kind !== "review";
+  }
+}
+
+async function releaseCustomerEmail(orderId: string, kind: string) {
+  customerEmailMemory.delete(`${orderId}__${kind}`);
+  const db = getFirestoreInstance();
+  if (db) await db.collection("customerEmails").doc(`${orderId}__${kind}`).delete().catch(() => {});
+}
+
+const orderCustomerEmail = (o: any) => {
+  const e = String(o?.customerEmail || (String(o?.customerContact || "").includes("@") ? o.customerContact : "") || "").trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : "";
+};
+
+// Shipped / ready-for-pickup emails, after an order is saved in the studio.
+async function sendOrderStatusEmailIfNeeded(order: any): Promise<void> {
+  try {
+    if (!order) return;
+    const to = orderCustomerEmail(order);
+    if (!to) return;
+    const id = String(order.id || order.orderId || "");
+    const status = String(order.status || "").toLowerCase().trim();
+    const pickup = String(order.deliveryMethod || "").toLowerCase() === "pickup";
+    let built: { subject: string; html: string; text: string } | null = null;
+    let kind: "shipped" | "pickup" | null = null;
+    if (!pickup && status === "shipped" && String(order.trackingNumber || "").trim()) {
+      kind = "shipped";
+    } else if (pickup && (status === "pickup" || status === "ready for pickup")) {
+      kind = "pickup";
+    }
+    if (!kind || !id || !(await claimCustomerEmail(id, kind))) return;
+    const photo = emailPhotoUrl(await resolveOrderBagPhotoUrl(order));
+    built = kind === "shipped"
+      ? shippedEmail(order, carrierTrackingUrl(order.carrier, order.trackingNumber), photo)
+      : pickupReadyEmail(order, photo);
+    const sent = await sendStudioMail({ to, ...built });
+    if (!sent) await releaseCustomerEmail(id, kind);
+    else console.log(`[Order Email] ${kind} email sent for ${id}`);
+  } catch (err: any) {
+    console.warn("[Order Email] notice:", err?.message || err);
+  }
+}
+
+// Review requests: about a week after a bag ships or is picked up.
+// Runs at most once an hour while the site is getting visits, and only for
+// orders delivered 7 to 21 days ago, so older orders are never emailed.
+let lastReviewSweep = 0;
+async function runReviewRequestSweep(): Promise<void> {
+  if (/^(off|false|no)$/i.test(String(process.env.REVIEW_EMAILS || ""))) return;
+  const db = getFirestoreInstance();
+  if (!db) return;
+  try {
+    const snap = await db.collection("orders").get();
+    const now = Date.now();
+    let sent = 0;
+    for (const doc of snap.docs) {
+      if (sent >= 20) break;
+      const o: any = { id: doc.id, ...doc.data() };
+      if (o.reviewRequestDispatched === true) continue;
+      const status = String(o.status || "").toLowerCase();
+      if (/cancel|refund|donat|reserved/.test(status)) continue;
+      const delivered = new Date(o.pickedUpAt || o.shippedAt || 0).getTime();
+      if (!delivered) continue;
+      const days = (now - delivered) / 86400000;
+      if (days < 7 || days > 21) continue;
+      const to = orderCustomerEmail(o);
+      if (!to || !(await claimCustomerEmail(o.id, "review"))) continue;
+      const built = reviewRequestEmail(o, emailPhotoUrl(await resolveOrderBagPhotoUrl(o)));
+      if (await sendStudioMail({ to, ...built })) {
+        sent += 1;
+        await doc.ref.set({ reviewRequestDispatched: true, reviewRequestDispatchedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+        console.log(`[Review Email] sent for ${o.id}`);
+      } else {
+        await releaseCustomerEmail(o.id, "review");
+        break; // email login problem: try again next sweep
+      }
+    }
+  } catch (err: any) {
+    console.warn("[Review Email] sweep notice:", err?.message || err);
+  }
+}
+function maybeRunReviewSweep() {
+  if (Date.now() - lastReviewSweep < 60 * 60 * 1000) return;
+  lastReviewSweep = Date.now();
+  setTimeout(() => { void runReviewRequestSweep(); }, 0);
+}
+setTimeout(() => maybeRunReviewSweep(), 2 * 60 * 1000).unref?.();
+
 // ============================================================================
 // SINGLE AUTHORITATIVE ORDER CONFIRMATION EMAIL ENGINE
 // - Exactly ONE confirmation email per order, never repeated automatically
@@ -7275,126 +7450,8 @@ function buildBrandedOrderConfirmationEmail(
   order: any,
   bagPhotoUrl: string
 ): { subject: string; html: string; plainText: string } {
-  const orderId = String(order.id || order.orderId || "");
-  const displayNum = String(order.orderNumber || orderId.slice(-8)).toUpperCase();
-  const customerName = String(order.customerName || "Valued Patron").trim() || "Valued Patron";
-  const rawBagName =
-    order.bagName ||
-    order.model ||
-    order.baseModel ||
-    (Array.isArray(order.items) && order.items[0]?.name) ||
-    "Handcrafted Crochet Bag";
-  const bagName = String(rawBagName).replace(/^The\s+/i, "").trim();
-  const amountPaid = Number(
-    order.amountPaid ?? order.depositAmount ?? order.total ?? order.totalAmount ?? order.amount ?? 0
-  );
-  const totalAmount = Number(order.total ?? order.totalPrice ?? order.totalAmount ?? amountPaid);
-  const isCustom = isCustomCommissionOrder(order);
-  const shipTimeText = isCustom ? "1–2 weeks" : "3–5 business days";
-  const fulfillmentLabel = "Free shipping or Dallas studio pickup";
-
-  const subject = `Hook & Chain Order Confirmation — #${displayNum}`;
-
-  const safeCustomerName = escapeHtml(customerName);
-  const safeBagName = escapeHtml(bagName);
-  const safeDisplayNum = escapeHtml(displayNum);
-  const safePhotoUrl = escapeHtml(bagPhotoUrl);
-
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(subject)}</title>
-</head>
-<body style="margin:0;padding:0;background-color:#FAF8F5;color:#1C1917;font-family:Georgia,'Times New Roman',serif;">
-  <div style="max-width:600px;margin:0 auto;padding:32px 20px;">
-    <div style="background-color:#FFFFFF;border:1px solid #E7E5E4;border-radius:12px;overflow:hidden;">
-      <div style="padding:28px 28px 20px 28px;border-bottom:1px solid #F0ECE1;text-align:center;">
-        <p style="margin:0 0 6px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;color:#0F766E;font-weight:700;">
-          Hook &amp; Chain • Dallas, TX 75219
-        </p>
-        <h1 style="margin:0;font-size:26px;font-weight:normal;color:#1C1917;">Order Confirmed</h1>
-        <p style="margin:8px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;color:#57534E;">
-          Order #${safeDisplayNum}
-        </p>
-      </div>
-
-      <div style="padding:24px 28px;">
-        <p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:#1C1917;">
-          Dear ${safeCustomerName},
-        </p>
-        <p style="margin:0 0 22px 0;font-size:15px;line-height:1.6;color:#44403C;">
-          Thank you for your order with Hook &amp; Chain. Your payment has been confirmed and your piece is registered in our Dallas studio.
-        </p>
-
-        <div style="background-color:#FAF8F5;border:1px solid #E7E5E4;border-radius:10px;padding:18px;margin-bottom:22px;">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-            <tr>
-              ${
-                safePhotoUrl
-                  ? `<td width="96" valign="top" style="padding-right:16px;">
-                      <img src="${safePhotoUrl}" alt="${safeBagName}" width="88" height="104" style="display:block;width:88px;height:104px;object-fit:cover;border-radius:8px;border:1px solid #E7E5E4;" />
-                    </td>`
-                  : ""
-              }
-              <td valign="top" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-                <p style="margin:0 0 4px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.12em;color:#78716C;">
-                  Order #${safeDisplayNum}
-                </p>
-                <p style="margin:0 0 8px 0;font-family:Georgia,serif;font-size:18px;color:#1C1917;font-weight:bold;">
-                  ${safeBagName}
-                </p>
-                <p style="margin:0 0 4px 0;font-size:14px;color:#1C1917;">
-                  <strong>Price Paid:</strong> $${amountPaid.toFixed(2)}${
-    totalAmount > amountPaid + 0.01 ? ` (Total: $${totalAmount.toFixed(2)})` : ""
-  }
-                </p>
-                <p style="margin:0 0 4px 0;font-size:13px;color:#0F766E;font-weight:600;">
-                  ${fulfillmentLabel}
-                </p>
-                <p style="margin:0;font-size:13px;color:#57534E;">
-                  <strong>Estimated Ship / Ready Time:</strong> ${shipTimeText} (${isCustom ? "custom made-to-order" : "ready-made piece"})
-                </p>
-              </td>
-            </tr>
-          </table>
-        </div>
-
-        <div style="border-top:1px solid #F0ECE1;padding-top:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;color:#78716C;line-height:1.6;">
-          <p style="margin:0 0 6px 0;">
-            <strong>Fulfillment:</strong> ${fulfillmentLabel}
-          </p>
-          <p style="margin:0 0 6px 0;">
-            <strong>Turnaround:</strong> ${shipTimeText}
-          </p>
-          <p style="margin:0;">
-            Questions about your order? Reply directly to this email and our Dallas studio will assist you.
-          </p>
-        </div>
-      </div>
-    </div>
-  </div>
-</body>
-</html>`;
-
-  const plainText = [
-    `HOOK & CHAIN • DALLAS, TX 75219`,
-    `Order Confirmed — #${displayNum}`,
-    ``,
-    `Dear ${customerName},`,
-    `Thank you for your order with Hook & Chain. Your payment is confirmed.`,
-    ``,
-    `Order Number: #${displayNum}`,
-    `Piece: ${bagName}`,
-    `Price Paid: $${amountPaid.toFixed(2)}`,
-    `Delivery: ${fulfillmentLabel}`,
-    `Ship / Ready Time: ${shipTimeText}`,
-    ``,
-    `If you have any questions, reply directly to this email.`
-  ].join("\n");
-
-  return { subject, html, plainText };
+  const built = orderConfirmationEmail(order, { isCustom: isCustomCommissionOrder(order), photoUrl: emailPhotoUrl(bagPhotoUrl) });
+  return { subject: built.subject, html: built.html, plainText: built.text };
 }
 
 // ── New-order notice to the studio ──────────────────────────────
@@ -9445,6 +9502,9 @@ app.post('/api/square/webhook', async (req, res) => {
             customerPhone: buyerPhone || matchedStudioOrder?.customerPhone || '',
             shippingAddress: shippingAddress || matchedStudioOrder?.shippingAddress || '',
             deliveryMethod: deliveryMethod || matchedStudioOrder?.deliveryMethod || 'shipping',
+            isGift,
+            giftNote,
+            giftFee: isGift ? GIFT_FEE : 0,
             status: updatedStudioOrder?.paymentStatus === 'paid_in_full' ? 'Paid In Full' : 'Paid & Complete',
             createdAt: new Date().toISOString()
           }
@@ -10172,6 +10232,10 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         customerName: customerName ? customerName.trim() : "Boutique Patron",
         customerEmail: customerEmail ? customerEmail.trim() : "",
         deliveryMethod: isShipping ? "shipping" : "pickup",
+        shippingAddress: isShipping ? String(shippingAddress || "").trim() : "",
+        isGift,
+        giftNote,
+        giftFee,
         source: "online_boutique",
         createdAt: timestamp
       }
