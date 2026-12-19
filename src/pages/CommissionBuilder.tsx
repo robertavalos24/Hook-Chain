@@ -1095,13 +1095,16 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     setCutoutLoadError(false);
   }, [selectedColor, selectedModel.id, selectedVariant?.name]);
 
+  // Chelsea's options are sizes (Chelsea, Chelsea Double, Chelsea Mini); other bags' options are styles
+  const variantWord = /chelsea/i.test(String(selectedModel?.name || '')) ? 'Size' : 'Style';
+
   // Unified, synchronized step metadata for progress indicator and adaptive labels
   const stepList = useMemo(() => {
     const list: { stepIndex: number; stepNumber: number; title: string; shortTitle: string }[] = [];
     let num = 1;
-    list.push({ stepIndex: 0, stepNumber: num++, title: 'Silhouette Style', shortTitle: '1. Style' });
+    list.push({ stepIndex: 0, stepNumber: num++, title: 'Bag', shortTitle: '1. Bag' });
     if (hasVariationStep) {
-      list.push({ stepIndex: variationStepIndex, stepNumber: num++, title: 'Scale & Sizing', shortTitle: '2. Variation' });
+      list.push({ stepIndex: variationStepIndex, stepNumber: num++, title: variantWord, shortTitle: `2. ${variantWord}` });
     }
     activeSteps.forEach((st, idx) => {
       const stepIdx = dynamicStepStartIndex + idx;
@@ -1112,10 +1115,21 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         shortTitle: `${num - 1}. ${st.title.replace(/^Atelier\s+/i, '').replace(/\s+Architecture$/i, '').replace(/\s+Style$/i, '').trim()}`
       });
     });
-    list.push({ stepIndex: colorStepIndex, stepNumber: num++, title: 'T-Shirt Yarn Palette', shortTitle: `${num - 1}. Fiber` });
-    list.push({ stepIndex: checkoutStepIndex, stepNumber: num++, title: 'Review & Details', shortTitle: `${num - 1}. Review & Details` });
+    list.push({ stepIndex: colorStepIndex, stepNumber: num++, title: 'Colour', shortTitle: `${num - 1}. Colour` });
+    list.push({ stepIndex: checkoutStepIndex, stepNumber: num++, title: 'Review & pay', shortTitle: `${num - 1}. Review & pay` });
     return list;
-  }, [hasVariationStep, variationStepIndex, activeSteps, dynamicStepStartIndex, colorStepIndex, checkoutStepIndex]);
+  }, [hasVariationStep, variationStepIndex, activeSteps, dynamicStepStartIndex, colorStepIndex, checkoutStepIndex, variantWord]);
+
+  // "Step 2 of 5" above each step, and "Next: Colour" on each Next button
+  const stepEyebrow = (stepIndex: number) => {
+    const k = stepList.findIndex((st) => st.stepIndex === stepIndex);
+    return k >= 0 ? `Step ${k + 1} of ${stepList.length}` : '';
+  };
+  const nextStepLabel = (stepIndex: number) => {
+    const k = stepList.findIndex((st) => st.stepIndex === stepIndex);
+    const next = k >= 0 ? stepList[k + 1] : undefined;
+    return next ? `Next: ${next.title}` : 'Next';
+  };
 
   const hasAutoAdvancedRef = useRef(false);
 
@@ -1616,9 +1630,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-[#1C1814]/60 font-medium pb-1.5 border-b border-[#1C1814]/10">
           <span className="flex items-center gap-1.5 font-medium text-[#1C1814]">
             <Sliders className="w-3.5 h-3.5 text-[#7A5D33]" />
-            <span>Craftsmanship Angles & Perspectives</span>
+            <span>More photos</span>
           </span>
-          <span className="font-mono text-[#7A5D33] font-semibold bg-[#F0FDF4] px-2.5 py-0.5 rounded-full border border-[#7A5D33]/20 truncate max-w-[240px]">
+          <span className="font-mono text-[#7A5D33] font-semibold bg-[#7A5D33]/5 px-2.5 py-0.5 rounded-full border border-[#7A5D33]/20 truncate max-w-[240px]">
             {activeGalleryAngleIndex === -1 ? `Front (${selectedVariant?.name || 'Master'})` : `${activeGalleryAngleIndex + 1} of ${totalAngles}`} • {getAngleDescriptor(activeGalleryAngleIndex)}
           </span>
         </div>
@@ -1715,17 +1729,6 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     if (!selectedModel.variants) return null;
     return (
       <div className="space-y-4 w-full">
-        {/* Variations Header */}
-        <div className="flex items-center justify-between pb-1.5 border-b border-[#1C1814]/15">
-          <span className="text-xs uppercase tracking-[0.2em] font-mono text-[#7A5D33] flex items-center gap-1.5 font-semibold">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>{selectedModel.variants.length} Variations Available</span>
-          </span>
-          <span className="text-xs uppercase tracking-[0.15em] font-mono text-[#1C1814]/80 font-medium">
-            Select Silhouette Proportion
-          </span>
-        </div>
-
         {/* All Variations Grid - Fully Visible Simultaneously */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 w-full">
           {selectedModel.variants.map((variant) => {
@@ -1769,7 +1772,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       />
                       {isSelected && (
                         <span className="absolute top-2.5 right-2.5 bg-[#1C1814] text-white text-xs uppercase tracking-wider px-2.5 py-1 rounded-full font-mono font-medium shadow-xs">
-                          ✓ Active
+                          ✓ Selected
                         </span>
                       )}
                       {variant.badge && (
@@ -1873,16 +1876,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             <div className="flex flex-col items-center gap-0.5">
               {yarn.isPremium ? (
                 <span className="text-[10px] sm:text-xs uppercase tracking-wider font-semibold text-[#92400E] bg-amber-50 px-2 py-0.5 rounded-full border border-amber-300">
-                  +${yarn.surcharge.toFixed(2)} Premium
+                  +${yarn.surcharge.toFixed(0)}
                 </span>
               ) : (
-                <span className="text-[10px] sm:text-xs uppercase tracking-wider font-medium text-[#7A5D33] bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-300">
-                  Standard Included
+                <span className="text-[10px] sm:text-xs tracking-wide font-medium text-[#6B5D4F] px-2 py-0.5">
+                  Included
                 </span>
               )}
-              <span className="text-[10px] text-[#1C1814]/75 font-mono font-medium">
-                {yarn.yarnType || (yarn.brand ? `${yarn.brand} Cord` : 'Studio Fiber')}
-              </span>
+
             </div>
           </div>
         </button>
@@ -2086,7 +2087,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   };
 
   const scrollToActiveStep = () => {
-    const targetEl = document.getElementById('builder-step-container') || document.getElementById('step-0');
+    const targetEl = document.getElementById('builder-step-nav') || document.getElementById('builder-step-container') || document.getElementById('step-0');
     if (targetEl) {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
@@ -2499,7 +2500,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             onClick={() => setIsMobilePreviewOpen(!isMobilePreviewOpen)}
             className="shrink-0 px-3.5 py-2 rounded-full border border-[#1C1814]/30 bg-white text-xs uppercase tracking-wider font-semibold text-[#1C1814] hover:bg-[#1C1814] hover:text-white transition-colors cursor-pointer whitespace-nowrap min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
           >
-            {isMobilePreviewOpen ? 'Hide Photo ▲' : 'View Photo ▼'}
+            {isMobilePreviewOpen ? 'Hide photo ▲' : 'View photo ▼'}
           </button>
         </div>
 
@@ -2558,9 +2559,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 <div className="flex items-center justify-between text-xs uppercase tracking-wider text-[#1C1814]/80 font-medium">
                   <span className="flex items-center gap-1 font-semibold text-[#1C1814]">
                     <Sliders className="w-3.5 h-3.5 text-[#7A5D33]" />
-                    <span>Craftsmanship Angles</span>
+                    <span>More photos</span>
                   </span>
-                  <span className="font-mono text-[#7A5D33] font-semibold bg-[#F0FDF4] px-2.5 py-0.5 rounded-full border border-[#7A5D33]/30 truncate max-w-[200px] text-xs">
+                  <span className="font-mono text-[#7A5D33] font-semibold bg-[#7A5D33]/5 px-2.5 py-0.5 rounded-full border border-[#7A5D33]/30 truncate max-w-[200px] text-xs">
                     {activeGalleryAngleIndex === -1 ? `Front (${selectedVariant?.name || 'Master'})` : `${activeGalleryAngleIndex + 1}/${selectedModel.galleryImages.length}`} • {getAngleDescriptor(activeGalleryAngleIndex)}
                   </span>
                 </div>
@@ -2680,10 +2681,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           {/* ============================================================ */}
           {/* LEFT PANE (PERSISTENT STICKY SPLIT SCREEN PREVIEW & MANIFESTO LEDGER) */}
           {/* ============================================================ */}
-          <aside className="w-full lg:col-span-5 lg:sticky lg:top-28 self-start space-y-8 pr-0 lg:pr-2">
+          <aside className="w-full order-2 lg:order-1 lg:col-span-5 lg:sticky lg:top-28 self-start space-y-8 pr-0 lg:pr-2">
             
-            {/* "The Bespoke Commission" Manifesto Section */}
-            <div className="space-y-3">
+            {/* "The Bespoke Commission" Manifesto Section (phones show it above the steps instead) */}
+            <div className="space-y-3 hidden lg:block">
               <h1 
                 className="mx-display mx-mask text-[44px] sm:text-[56px]"
                 style={{ color: '#1C1814' }}
@@ -2691,7 +2692,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 <span>Custom order</span>
               </h1>
               <p className="text-xs sm:text-sm text-[#1C1814]/85 leading-relaxed font-normal" style={{ color: '#1C1814' }}>
-                Choose a silhouette, then the colour, handle and hardware. We crochet it by hand from T-shirt yarn in 5–7 business days, depending on when the yarn arrives.
+                Choose a bag, then the size, details and colour. We crochet it by hand from T-shirt yarn in 5–7 business days, depending on when the yarn arrives.
+              </p>
+              <p className="text-[13px] text-[#6B5D4F]">
+                Want one sooner? <Link to="/boutique" className="underline underline-offset-2 hover:text-[#7A5D33]">See the ready-made bags</Link>, ready to ship in 3–5 days.
               </p>
             </div>
 
@@ -2772,11 +2776,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               <div className="pt-3 border-t border-[#1C1814]/15 space-y-2.5">
                 <div className="flex justify-between items-center gap-2">
                   <h3 className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1814]/80 whitespace-nowrap">
-                    Live Specification Digest
+                    Your choices
                   </h3>
-                  <span className="text-[10px] font-mono text-[#7A5D33] uppercase tracking-wider bg-[#F0FDF4] px-2.5 py-0.5 rounded-full border border-[#7A5D33]/30 whitespace-nowrap shrink-0 font-medium">
-                    Synchronized
-                  </span>
                 </div>
 
                 <div className="space-y-2 bg-[#F5F0E8] p-3.5 rounded-xl border border-[#1C1814]/15 text-xs">
@@ -2790,7 +2791,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
                   {/* Fiber Colorway */}
                   <div className="flex justify-between items-center text-xs gap-2">
-                    <span className="text-[#1C1814]/80 font-medium shrink-0">Fiber Palette:</span>
+                    <span className="text-[#1C1814]/80 font-medium shrink-0">Colour:</span>
                     <span className="font-semibold text-[#1C1814] flex items-center gap-1.5 shrink-0 whitespace-nowrap">
                       <span
                         style={{ backgroundColor: activeColorSwatch.hex }}
@@ -2833,7 +2834,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   onClick={() => setIsMobileInvoiceOpen(!isMobileInvoiceOpen)}
                   className="w-full flex items-center justify-between text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814] py-1.5"
                 >
-                  <span className="truncate pr-2">{isMobileInvoiceOpen ? 'Hide Price Summary ▴' : 'View Price Summary & Deposit ▾'}</span>
+                  <span className="truncate pr-2">{isMobileInvoiceOpen ? 'Hide price ▴' : 'See price and deposit ▾'}</span>
                   <span className="font-mono text-[#7A5D33] font-bold whitespace-nowrap shrink-0">${depositAmount.toFixed(2)} Due Today</span>
                 </button>
               </div>
@@ -2842,9 +2843,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               <div className={`${isMobileInvoiceOpen ? 'block' : 'hidden'} lg:block pt-3 border-t border-[#1C1814]/15 space-y-3`}>
                 <div className="flex justify-between items-baseline gap-2">
                   <h3 className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1814]/80 whitespace-nowrap">
-                    Price Summary
+                    Price
                   </h3>
-                  <span className="text-[10px] font-mono text-[#7A5D33] uppercase tracking-wider whitespace-nowrap shrink-0 font-medium">Live Breakdown</span>
                 </div>
 
                 <div className="space-y-2 text-xs font-normal">
@@ -2866,7 +2866,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
                   <div className="flex justify-between items-center text-xs border-b border-[#1C1814]/15 pb-2 gap-2">
                     <div className="flex items-center gap-1.5 truncate">
-                      <span className="text-[#1C1814]/80 font-medium shrink-0">Fiber Colorway:</span>
+                      <span className="text-[#1C1814]/80 font-medium shrink-0">Colour:</span>
                       <span className="font-mono text-[#1C1814] font-medium truncate">{selectedColor}</span>
                       {selectedYarn?.isPremium ? (
                         <span className="text-[10px] font-mono uppercase tracking-wider text-[#92400E] bg-amber-50 px-2 py-0.5 rounded border border-amber-300 font-semibold shrink-0">Premium</span>
@@ -2880,11 +2880,11 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   </div>
 
                   <div className="flex justify-between items-baseline pt-1 gap-2">
-                    <span className="font-serif italic text-base text-[#1C1814] shrink-0 font-medium">Total Investment</span>
+                    <span className="font-serif text-base text-[#1C1814] shrink-0 font-medium">Total</span>
                     <span className="font-mono text-lg font-bold text-[#1C1814] shrink-0 whitespace-nowrap">${totalInvestment.toFixed(2)}</span>
                   </div>
 
-                  <div className="pt-1 bg-[#F0FDF4] p-3 rounded-xl border border-[#7A5D33]/30 space-y-1">
+                  <div className="pt-1 bg-[#7A5D33]/5 p-3 rounded-xl border border-[#7A5D33]/30 space-y-1">
                     <div className="flex justify-between items-center text-xs text-[#7A5D33] font-semibold gap-2">
                       <span className="truncate">
                         {payFull
@@ -2913,7 +2913,16 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
           {/* ============================================================ */}
           {/* RIGHT PANE (INTERACTIVE CUSTOMIZATION STEPS) */}
           {/* ============================================================ */}
-          <section id="builder-step-container" className="w-full lg:col-span-7 space-y-6 min-w-0 scroll-mt-28">
+          <section id="builder-step-container" className="w-full order-1 lg:order-2 lg:col-span-7 space-y-6 min-w-0 scroll-mt-28">
+            <div className="lg:hidden space-y-3">
+              <h1 className="mx-display text-[40px] text-[#1C1814]">Custom order</h1>
+              <p className="text-sm text-[#1C1814]/85 leading-relaxed">
+                Choose a bag, then the size, details and colour. We crochet it by hand in 5–7 business days.
+              </p>
+              <p className="text-[13px] text-[#6B5D4F]">
+                Want one sooner? <Link to="/boutique" className="underline underline-offset-2">See the ready-made bags</Link>.
+              </p>
+            </div>
             {paymentSuccessId ? (
               <div className="bg-white border border-[#1C1814]/15 p-8 sm:p-12 text-center rounded-2xl my-auto shadow-sm">
                 <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#7A5D33] block mb-3">
@@ -2941,8 +2950,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 
                 {/* Step Progress Tracker: Wraps on mobile so all steps (including Fiber and Review) can be reached on a phone */}
                 <nav
-                  aria-label="Commission Progress"
-                  className="flex flex-wrap items-center gap-2 sm:gap-2.5 pb-3 border-b border-[#1C1814]/15 text-xs uppercase tracking-[0.12em] text-[#1C1814]/75 font-medium"
+                  id="builder-step-nav"
+                  aria-label="Custom order steps"
+                  className="scroll-mt-[190px] lg:scroll-mt-[120px] flex items-center gap-2 sm:gap-2.5 pb-3 border-b border-[#1C1814]/15 text-xs uppercase tracking-[0.12em] text-[#1C1814]/75 font-medium overflow-x-auto -mx-1 px-1 [scrollbar-width:none]"
                 >
                   {stepList.map((st, idx) => (
                     <React.Fragment key={st.stepIndex}>
@@ -2950,7 +2960,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <button
                         type="button"
                         onClick={() => setCurrentStepIndex(st.stepIndex)}
-                        className={`inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg sm:rounded-none sm:p-0 sm:pb-0.5 text-xs transition-all cursor-pointer min-h-[40px] sm:min-h-0 ${
+                        className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 py-1.5 px-3 rounded-lg sm:rounded-none sm:p-0 sm:pb-0.5 text-xs transition-all cursor-pointer min-h-[40px] sm:min-h-0 ${
                           currentStepIndex === st.stepIndex
                             ? 'bg-[#1C1814] text-white sm:bg-transparent sm:text-[#1C1814] font-bold sm:border-b-2 sm:border-[#1C1814] shadow-2xs sm:shadow-none'
                             : 'bg-stone-100 sm:bg-transparent text-[#1C1814]/80 hover:text-[#1C1814] hover:bg-stone-200 sm:hover:bg-transparent'
@@ -2968,13 +2978,13 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   <div className="flex flex-col space-y-6">
                     <div>
                       <span className="text-xs uppercase tracking-[0.25em] text-[#1C1814]/75 font-semibold block mb-2">
-                        Phase 1 &bull; Architectural Foundation
+                        {stepEyebrow(0)}
                       </span>
                       <h2 className="text-3xl md:text-4xl font-serif font-light text-[#1C1814] leading-tight">
-                        Select Base Silhouette
+                        Choose your bag
                       </h2>
                       <p className="text-xs sm:text-sm text-[#1C1814]/80 font-normal leading-relaxed mt-2">
-                        Choose the primary silhouette architecture to sculpt and customize.
+                        Pick a shape. Next you’ll choose the {variantWord.toLowerCase()}, details and colour, and see the price as you go.
                       </p>
                     </div>
 
@@ -2990,7 +3000,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                               if (hasPrice) handleModelSelect(model);
                             }}
                             disabled={!hasPrice}
-                            className={`text-left p-6 sm:p-8 border rounded-2xl transition-all duration-300 flex flex-col justify-between h-auto min-h-[220px] min-w-[44px] bg-white ${
+                            className={`text-left p-4 sm:p-6 border rounded-2xl transition-all duration-300 flex flex-col justify-between h-auto min-w-[44px] bg-white ${
                               !hasPrice
                                 ? 'opacity-60 cursor-not-allowed border-stone-200'
                                 : isSelected
@@ -2999,29 +3009,37 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                             }`}
                           >
                             <div className="w-full">
-                              <div className="flex justify-between items-baseline mb-2.5">
-                                <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#1C1814]/75 font-mono">
-                                  {model.badge}
-                                </span>
+                              {model.image && (
+                                <div className="aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F5F0E8] mb-4">
+                                  <img
+                                    src={optimizeCloudinaryUrl(model.image, 'f_auto,q_auto,c_fill,w_640,h_480')}
+                                    alt={`${model.name} crochet bag`}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              )}
+                              <div className="flex justify-between items-baseline gap-3 mb-2">
+                                <h3 className="font-serif text-xl sm:text-2xl font-light text-[#1C1814]">
+                                  {model.name}
+                                </h3>
                                 {hasPrice ? (
-                                  <span className="font-mono text-base font-bold text-[#1C1814]">
-                                    ${model.price.toFixed(2)}
+                                  <span className="text-[15px] text-[#1C1814] whitespace-nowrap">
+                                    from ${model.price.toFixed(0)}
                                   </span>
                                 ) : (
-                                  <span className="font-serif italic text-xs text-stone-500">
+                                  <span className="text-xs text-stone-500 whitespace-nowrap">
                                     Price coming soon
                                   </span>
                                 )}
                               </div>
-                              <h3 className="font-serif text-xl sm:text-2xl font-light text-[#1C1814] mb-2">
-                                {model.name}
-                              </h3>
                               <p className="text-xs sm:text-sm text-[#1C1814]/80 font-normal leading-relaxed mb-4">
                                 {model.description}
                               </p>
                             </div>
                             <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1814] pt-3 border-t border-[#1C1814]/15 w-full block">
-                              {!hasPrice ? 'Price coming soon' : isSelected ? '✓ Selected Style' : 'Choose Silhouette'}
+                              {!hasPrice ? 'Price coming soon' : isSelected ? '✓ Selected' : `Choose the ${model.name}`}
                             </span>
                           </button>
                         );
@@ -3035,7 +3053,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         disabled={!selectedModel || typeof selectedModel.price !== 'number' || selectedModel.price <= 0}
                         className="w-full sm:w-auto border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-10 py-4 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1814]/90 disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                       >
-                        Confirm Foundation &rarr;
+                        {nextStepLabel(0)} &rarr;
                       </button>
                     </div>
                   </div>
@@ -3047,13 +3065,13 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <div className="flex flex-col space-y-6">
                       <div>
                         <span className="text-xs uppercase tracking-[0.25em] text-[#1C1814]/75 font-semibold block mb-2">
-                          Phase 2 &bull; Scale & Sizing Style
+                          {stepEyebrow(variationStepIndex)}
                         </span>
                         <h2 className="text-3xl md:text-4xl font-serif font-light text-[#1C1814] leading-tight">
-                          Select {selectedModel.name} Variation
+                          Choose a {variantWord.toLowerCase()}
                         </h2>
                         <p className="text-xs sm:text-sm text-[#1C1814]/80 font-normal leading-relaxed mt-2">
-                          Each variation features distinct proportions, cord volume, and base pricing configured directly in our studio.
+                          {variantWord === 'Size' ? 'Each size has its own price. The photo shows the shape; you’ll pick the colour next.' : 'Each style has its own price. You’ll pick the colour next.'}
                         </p>
                       </div>
 
@@ -3074,7 +3092,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           onClick={handleNext}
                           className="border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-10 py-3.5 text-xs font-semibold uppercase tracking-[0.25em] hover:bg-[#1C1814]/90 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                         >
-                          Next: Specifications &rarr;
+                          {nextStepLabel(variationStepIndex)} &rarr;
                         </button>
                       </div>
                     </div>
@@ -3093,7 +3111,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <div className="flex flex-col space-y-6">
                         <div>
                           <span className="text-xs uppercase tracking-[0.25em] text-[#1C1814]/75 font-semibold block mb-2">
-                            Phase {stepOrder + 1} &bull; Specifications
+                            {stepEyebrow(stepOrder)}
                           </span>
                           <h2 className="text-3xl md:text-4xl font-serif font-light text-[#1C1814] leading-tight">
                             {step.title}
@@ -3116,7 +3134,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                 </h4>
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="text-xs font-mono text-[#7A5D33] bg-[#F0FDF4] px-3 py-1 rounded-full border border-[#7A5D33]/30 font-bold">
+                                <span className="text-xs font-mono text-[#7A5D33] bg-[#7A5D33]/5 px-3 py-1 rounded-full border border-[#7A5D33]/30 font-bold">
                                   {stepSelections[step.id]?.includes('leatherette') || (typeof stepSelections[step.id] === 'string' && (step.options.find(o => o.id === stepSelections[step.id])?.name.toLowerCase().includes('leatherette') || step.options.find(o => o.id === stepSelections[step.id])?.name.toLowerCase().includes('pu')))
                                     ? `PU Leatherette: ${selectedBottomColor}`
                                     : 'Oval Flat: Seamless Cord'}
@@ -3155,7 +3173,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                     setActiveGalleryAngleIndex(baseAngleIdx);
                                   }
                                 }}
-                                className="w-full sm:w-auto px-3.5 py-2 text-xs uppercase tracking-wider font-mono font-semibold text-[#7A5D33] hover:text-[#1C1814] bg-[#F0FDF4] hover:bg-[#F5F0E8] border border-[#7A5D33]/30 rounded-lg transition-colors cursor-pointer shrink-0"
+                                className="w-full sm:w-auto px-3.5 py-2 text-xs uppercase tracking-wider font-mono font-semibold text-[#7A5D33] hover:text-[#1C1814] bg-[#7A5D33]/5 hover:bg-[#F5F0E8] border border-[#7A5D33]/30 rounded-lg transition-colors cursor-pointer shrink-0"
                               >
                                 View in Hero Preview ↗
                               </button>
@@ -3370,7 +3388,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                 </div>
 
                                 <span className="text-xs font-semibold tracking-[0.2em] uppercase text-[#1C1814] pt-3 border-t border-[#1C1814]/15 w-full block mt-3">
-                                  {isSelected ? '✓ Selected' : 'Choose Option'}
+                                  {isSelected ? '✓ Selected' : 'Choose'}
                                 </span>
                               </div>
                             );
@@ -3383,14 +3401,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                             onClick={handleBack}
                             className="text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80 hover:text-[#1C1814] transition-colors duration-300 py-3 cursor-pointer min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                           >
-                            &larr; Return
+                            &larr; Back
                           </button>
                           <button
                             type="button"
                             onClick={handleNext}
                             className="border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-8 sm:px-10 py-4 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#1C1814]/90 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                           >
-                            Advance Specification &rarr;
+                            {nextStepLabel(stepOrder)} &rarr;
                           </button>
                         </div>
                       </div>
@@ -3403,13 +3421,13 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   <div className="flex flex-col space-y-6">
                     <div>
                       <span className="text-xs uppercase tracking-[0.2em] text-[#1C1814]/80 font-semibold block mb-2">
-                        Phase {colorStepIndex + 1} &bull; Fiber Materials
+                        {stepEyebrow(colorStepIndex)}
                       </span>
                       <h2 className="text-3xl md:text-4xl font-serif font-light text-[#1C1814] leading-tight">
-                        T-Shirt Yarn Palette
+                        Choose a colour
                       </h2>
                       <p className="text-xs sm:text-sm text-[#1C1814]/85 font-normal leading-relaxed mt-2">
-                        Handcrafted with hand-tensioned premium T-shirt yarn and specialty dye lots. Standard colors are included with your commission foundation. Artisan Premium fibers feature rare dye lots, novelty textures, or limited seasonal runs with an added price.
+                        Every bag is crocheted from T-shirt yarn. Most colours are included in the price; a few special yarns cost a little more, shown on each colour.
                       </p>
                     </div>
 
@@ -3424,7 +3442,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                             : 'text-[#1C1814]/70 hover:text-[#1C1814]'
                         }`}
                       >
-                        All Fibers ({availableYarns.length})
+                        All colours ({availableYarns.length})
                       </button>
                       <button
                         type="button"
@@ -3432,10 +3450,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         className={`px-3.5 sm:px-4 py-2 rounded-lg text-[10px] uppercase tracking-wider font-medium transition-all min-h-[44px] inline-flex items-center justify-center cursor-pointer ${
                           fiberCategoryFilter === 'standard'
                             ? 'bg-[#7A5D33] text-[#F5F0E8] shadow-xs'
-                            : 'text-[#7A5D33] hover:bg-emerald-50'
+                            : 'text-[#7A5D33] hover:bg-[#EFE5D3]'
                         }`}
                       >
-                        Standard Included ($0) ({availableYarns.filter(y => !y.isPremium).length})
+                        Included ({availableYarns.filter(y => !y.isPremium).length})
                       </button>
                       <button
                         type="button"
@@ -3446,7 +3464,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                             : 'text-[#92400E] hover:bg-amber-50'
                         }`}
                       >
-                        Artisan Premium (+$20) ({availableYarns.filter(y => y.isPremium).length})
+                        Extra cost ({availableYarns.filter(y => y.isPremium).length})
                       </button>
                     </div>
 
@@ -3460,14 +3478,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         onClick={handleBack}
                         className="text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80 hover:text-[#1C1814] transition-colors duration-300 py-3 cursor-pointer min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                       >
-                        &larr; Return
+                        &larr; Back
                       </button>
                       <button
                         type="button"
                         onClick={handleNext}
                         className="border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-8 sm:px-10 py-4 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#1C1814]/90 transition-all duration-300 cursor-pointer shadow-sm min-w-[44px] min-h-[44px] inline-flex items-center justify-center"
                       >
-                        Proceed To Authorization &rarr;
+                        {nextStepLabel(colorStepIndex)} &rarr;
                       </button>
                     </div>
                   </div>
@@ -3478,16 +3496,16 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   <div className="flex flex-col space-y-6">
                     <div>
                       <span className="text-xs uppercase tracking-[0.25em] text-[#1C1814]/80 font-semibold block mb-2">
-                        Phase {checkoutStepIndex + 1} &bull; Review &amp; Details
+                        {stepEyebrow(checkoutStepIndex)}
                       </span>
                       <h2 className="text-3xl md:text-4xl font-serif font-light text-[#1C1814] leading-tight">
-                        Review &amp; Details
+                        Review &amp; pay
                       </h2>
                       <p className="text-xs sm:text-sm text-[#1C1814]/85 font-normal leading-relaxed mt-2">
                         {payFull
                           ? `Paying in full today ($${depositAmount.toFixed(2)}).`
-                          : `Pay ${effectiveDepositPercent}% now to start your bag; the rest is due when it's ready. (Initial deposit: $${depositAmount.toFixed(2)})`}{' '}
-                        &bull; Free shipping or Dallas studio pickup · Ships in 3–5 business days
+                          : `Pay ${effectiveDepositPercent}% now ($${depositAmount.toFixed(2)}) to start your bag; the rest is due when it’s finished.`}{' '}
+                        We crochet it in 5–7 business days, then ship it free or you pick it up in Dallas.
                       </p>
                     </div>
 
@@ -3495,10 +3513,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <div className="bg-white border border-[#1C1814]/15 p-4 sm:p-5 rounded-2xl shadow-2xs space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80">
-                          Payment Option
-                        </span>
-                        <span className="text-[11px] font-mono text-[#7A5D33] font-semibold">
-                          Square Live Checkout
+                          How would you like to pay?
                         </span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3507,16 +3522,16 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           onClick={() => setPayFull(false)}
                           className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                             !payFull
-                              ? 'border-[#7A5D33] bg-[#F0FDF4] ring-1 ring-[#7A5D33]'
+                              ? 'border-[#7A5D33] bg-[#7A5D33]/5 ring-1 ring-[#7A5D33]'
                               : 'border-[#1C1814]/15 bg-[#F5F0E8] hover:border-[#1C1814]/40'
                           }`}
                         >
                           <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1814]">
-                            <span>Pay {effectiveDepositPercent}% Deposit</span>
+                            <span>Pay {effectiveDepositPercent}% now</span>
                             <span className="text-[#7A5D33]">${depositOptionAmount.toFixed(2)}</span>
                           </div>
                           <p className="text-[11px] text-[#1C1814]/75 mt-1">
-                            Balance of ${Math.max(0, totalInvestment - depositOptionAmount).toFixed(2)} due upon completion
+                            The other ${Math.max(0, totalInvestment - depositOptionAmount).toFixed(2)} when it’s finished
                           </p>
                         </button>
 
@@ -3525,16 +3540,16 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           onClick={() => setPayFull(true)}
                           className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
                             payFull
-                              ? 'border-[#7A5D33] bg-[#F0FDF4] ring-1 ring-[#7A5D33]'
+                              ? 'border-[#7A5D33] bg-[#7A5D33]/5 ring-1 ring-[#7A5D33]'
                               : 'border-[#1C1814]/15 bg-[#F5F0E8] hover:border-[#1C1814]/40'
                           }`}
                         >
                           <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1814]">
-                            <span>Pay in Full (100%)</span>
+                            <span>Pay in full</span>
                             <span className="text-[#7A5D33]">${totalInvestment.toFixed(2)}</span>
                           </div>
                           <p className="text-[11px] text-[#1C1814]/75 mt-1">
-                            Settle entire commission today ($0.00 balance due)
+                            Nothing left to pay later
                           </p>
                         </button>
                       </div>
@@ -3543,8 +3558,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     {/* Order Summary on Checkout Step */}
                     <div className="bg-white border border-[#1C1814]/15 p-5 sm:p-6 rounded-2xl shadow-2xs space-y-3 text-xs">
                       <div className="flex items-center justify-between pb-2 border-b border-[#1C1814]/15">
-                        <span className="font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80">Order Summary</span>
-                        <span className="font-mono text-[#7A5D33] font-semibold">Server-Verified Total</span>
+                        <span className="font-semibold uppercase tracking-[0.2em] text-[#1C1814]/80">Your bag</span>
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="font-medium text-[#1C1814]">
@@ -3559,7 +3573,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         </div>
                       ))}
                       <div className="flex justify-between items-center text-[#1C1814]/85">
-                        <span>Fiber Colorway: {selectedColor}</span>
+                        <span>Colour: {selectedColor}</span>
                         <span className="font-mono font-medium">{yarnSurcharge > 0 ? `+$${yarnSurcharge.toFixed(2)}` : 'Included'}</span>
                       </div>
                       <div className="pt-2 border-t border-[#1C1814]/15 flex justify-between items-baseline">
@@ -3720,7 +3734,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       {/* Square Card Container */}
                       <div className="pt-2 flex flex-col space-y-2">
                         <label className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
-                          Encrypted Card Authorization (Square SDK)
+                          Card details <span className="normal-case tracking-normal font-normal text-[#1C1814]/60">(secure payment by Square)</span>
                         </label>
                         <div className="p-4 bg-[#F5F0E8] border border-[#1C1814]/20 rounded-xl">
                           <div id="card-container" className="min-h-[90px]" />
