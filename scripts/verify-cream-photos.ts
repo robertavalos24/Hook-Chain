@@ -38,4 +38,16 @@ for (const key of ['IMG_2512', 'IMG_2274_1', 'IMG_2318', 'IMG_2515']) {
   assert.equal(creamPhotoUpdate({ photoUrl: `https://res.cloudinary.com/k8ue88kp/image/upload/${key}.jpg` }), null);
 }
 
+// Denim Blue: the same Imgur photo stored behind an image proxy, or without https.
+for (const stored of ['https://images.weserv.nl/?url=i.imgur.com/UdNgHgt.jpg', 'http://i.imgur.com/UdNgHgt.jpg', 'i.imgur.com/UdNgHgt.jpg']) {
+  u = creamPhotoUpdate({ photoUrl: stored });
+  assert.ok(u && String(u.photoUrl).endsWith('sam-clutch-denim-blue-cream.jpg'), stored);
+  assert.deepEqual((u as any).photos.slice(1), [stored]);
+}
+
+// Older records keep their photos in galleryImages, which the shop also reads.
+u = creamPhotoUpdate({ galleryImages: ['https://i.imgur.com/UdNgHgt.jpg', 'https://i.imgur.com/other.jpg'] });
+assert.ok(u && String(u.photoUrl).endsWith('sam-clutch-denim-blue-cream.jpg'));
+assert.deepEqual((u as any).photos.slice(1), ['https://i.imgur.com/UdNgHgt.jpg', 'https://i.imgur.com/other.jpg']);
+
 console.log('cream bag photo checks passed');
