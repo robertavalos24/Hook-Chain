@@ -19,7 +19,8 @@
     "test:discounts": "tsx scripts/verify-discounts.ts",
     "test:spam": "tsx scripts/verify-spam.ts",
     "test:leather": "tsx scripts/verify-leather-pieces.ts",
-    "test:cream-photos": "tsx scripts/verify-cream-photos.ts"
+    "test:cream-photos": "tsx scripts/verify-cream-photos.ts",
+    "test:preview-photos": "tsx scripts/verify-preview-photos.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

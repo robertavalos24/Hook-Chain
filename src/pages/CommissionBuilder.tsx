@@ -976,7 +976,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
   const previewChoice = useMemo<PreviewChoice>(() => {
     const model = modelOf(selectedModel?.name || selectedModel?.id || '');
-    const features = new Set<BagFeature>(featuresIn(selectedVariant?.name || ''));
+    // The style's name and its short description ("built in inlayed handle") both say what it looks like.
+    const features = new Set<BagFeature>(featuresIn(`${selectedVariant?.name || ''} ${selectedVariant?.description || ''}`));
     for (const step of activeSteps) {
       const sel = stepSelections[step.id];
       if (!sel) continue;

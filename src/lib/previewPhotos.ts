@@ -23,6 +23,12 @@ export type BagFeature =
 /** Add-ons that change how the bag looks the most; a photo must show these to count as a match. */
 export const ADD_ON_FEATURES: BagFeature[] = ['fringe', 'sequins', 'sparkle'];
 
+/**
+ * Handle styles change the bag's shape, so the photo follows the chosen style before the colour:
+ * a different colour is easy to picture, a different shape is not.
+ */
+export const HANDLE_FEATURES: BagFeature[] = ['pouch', 'top-handle', 'inlayed', 'braided', 'icord'];
+
 export interface PreviewPhoto {
   url: string;
   model: BagModel;
@@ -156,10 +162,14 @@ export function pickPreviewPhoto(library: PreviewPhoto[], choice: PreviewChoice)
     const missing = choice.features.filter((f) => !has.has(f));
     const colourOk = colourMatches(photo.colour, choice.colour);
     let score = 0;
-    for (const f of shown) score += ADD_ON_FEATURES.includes(f) ? 8 : 3;
+    for (const f of shown) score += ADD_ON_FEATURES.includes(f) ? 8 : HANDLE_FEATURES.includes(f) ? 10 : 3;
     for (const f of missing) score -= ADD_ON_FEATURES.includes(f) ? 2 : 0;
     // A photo with fringe or sequins the customer didn't choose would mislead.
     for (const f of photo.features) if (ADD_ON_FEATURES.includes(f) && !wanted.has(f)) score -= 9;
+    // So would a photo showing a different handle style from the one chosen.
+    const showsChosenHandle = shown.some((f) => HANDLE_FEATURES.includes(f));
+    const showsOtherHandle = photo.features.some((f) => HANDLE_FEATURES.includes(f) && !wanted.has(f));
+    if (choice.features.some((f) => HANDLE_FEATURES.includes(f)) && !showsChosenHandle && showsOtherHandle) score -= 4;
     if (colourOk) score += 6;
     if (choice.model === 'chelsea' && choice.variant) score += photo.variant === choice.variant ? 5 : -3;
     if (!best || score > best.score) best = { score, m: { photo, colourMatches: colourOk, shown, missing } };
