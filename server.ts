@@ -9108,10 +9108,11 @@ app.get("/api/leather-signups", requireAdminAuth, async (_req, res) => {
 /**
  * One-time: give the ready-made crochet bags their cream studio photos (stand and background
  * removed). Only bags still showing their original photo change; the original stays as the
- * second photo. See src/lib/creamBagPhotos.ts.
+ * second photo. See src/lib/creamBagPhotos.ts. Marker "b": the first run missed a bag whose photo
+ * link was stored in another form; bags already switched are skipped.
  */
 async function useCreamBagPhotos(): Promise<void> {
-  const MARKER_ID = "ready-made-cream-photos-2026-12";
+  const MARKER_ID = "ready-made-cream-photos-2026-12b";
   const COLLECTIONS = ["materials", "ready_made_items", "readyMadeItems"];
   const nowIso = new Date().toISOString();
   const db = getFirestoreInstance();
