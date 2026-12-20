@@ -78,7 +78,7 @@ export const PAGE_META = {
     heading: "Contact the studio",
     intro: [
       "Have questions about a custom commission, shade matching, or studio pickup? We would love to hear from you.",
-      "Email: hookanchain@gmail.com · Instagram: @hook_an_chain · Dallas, TX 75219."
+      "Send us a message from this page, or find us on Instagram at @hook_an_chain. Dallas, TX 75219."
     ]
   },
   archive: {
@@ -89,6 +89,16 @@ export const PAGE_META = {
     intro: [
       "Past bags handmade in our Dallas studio. Any of them can be made again.",
       "Looking for something similar? Shop ready-to-ship bags or start a custom commission."
+    ]
+  },
+  leather: {
+    title: "Hook & Chain Leather | Handmade Leather Bags • Dallas 75219",
+    description: "Hook & Chain Leather: leather bags cut, stitched and finished by hand in Dallas, Texas. Coming soon. Sign up to hear when the first bags are ready.",
+    canonical: `${SITE_ORIGIN}/leather`,
+    heading: "Hook & Chain Leather",
+    intro: [
+      "Leather bags, cut, stitched and finished by hand in our Dallas studio. Coming soon.",
+      "Sign up to hear when the first ready-made and made-to-order leather bags are ready."
     ]
   },
   markets: {
@@ -120,5 +130,6 @@ export const PAGE_META_BY_PATH: Record<string, PageMeta> = {
   "/story": PAGE_META.about,
   "/contact": PAGE_META.contact,
   "/archive": PAGE_META.archive,
-  "/find-us": PAGE_META.markets
+  "/find-us": PAGE_META.markets,
+  "/leather": PAGE_META.leather
 };
