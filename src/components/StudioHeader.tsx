@@ -90,6 +90,7 @@ export interface StudioHeaderProps {
 const LEFT_NAV = [
   { label: 'Ready-made', path: '/boutique' },
   { label: 'Custom order', path: '/commission' },
+  { label: 'Leather', path: '/leather' },
 ];
 const RIGHT_NAV = [
   { label: 'Our story', path: '/about' },

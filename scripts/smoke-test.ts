@@ -54,7 +54,8 @@ async function run() {
       ["/about", PAGE_META.about],
       ["/contact", PAGE_META.contact],
       ["/archive", PAGE_META.archive],
-      ["/find-us", PAGE_META.markets]
+      ["/find-us", PAGE_META.markets],
+      ["/leather", PAGE_META.leather]
     ];
 
     for (const [path, meta] of pages) {

@@ -47,8 +47,9 @@ import {
   Menu
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { Ticket } from 'lucide-react';
+import { Ticket, Briefcase } from 'lucide-react';
 import DiscountCodesManager from '../components/DiscountCodesManager';
+import LeatherSignups from '../components/LeatherSignups';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import StudioTodayPanel from '../components/StudioTodayPanel';
@@ -135,7 +136,7 @@ import { StudioReviewsManager, StudioReviewItem } from '../components/StudioRevi
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 
 interface StudioWorkspaceProps {
-  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts';
+  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts' | 'leather';
 }
 
 export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {}) {
@@ -206,12 +207,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, []);
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts' | 'leather'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const tabParam = urlParams.get('tab') as any;
-      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'customers', 'pos', 'bookkeeping', 'settings', 'discounts'].includes(tabParam)) {
+      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'customers', 'pos', 'bookkeeping', 'settings', 'discounts', 'leather'].includes(tabParam)) {
         return tabParam;
       }
     }
@@ -2456,6 +2457,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               { id: 'pos', label: 'In-person register', Icon: CreditCard },
               { id: 'markets', label: 'Markets & pop-ups', Icon: Compass },
               { id: 'discounts', label: 'Discount codes', Icon: Ticket, testId: 'sidebar-discounts-tab' },
+              { id: 'leather', label: 'Leather sign-ups', Icon: Briefcase, testId: 'sidebar-leather-tab' },
               { id: 'bookkeeping', label: 'Bookkeeping & tax', Icon: Receipt },
             ];
             const setup: NavItem[] = [
@@ -2542,6 +2544,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {activeTab === 'reviews' && 'Reviews'}
               {activeTab === 'customers' && 'Customers'}
               {activeTab === 'discounts' && 'Discount codes'}
+              {activeTab === 'leather' && 'Hook & Chain Leather'}
               {activeTab === 'pos' && 'In-person register'}
               {activeTab === 'bookkeeping' && 'Bookkeeping & tax'}
               {activeTab === 'settings' && 'Settings'}
@@ -2697,6 +2700,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         )}
 
         {/* Tab: CUSTOMERS */}
+        {activeTab === 'leather' && (
+          <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
+            <LeatherSignups />
+          </div>
+        )}
+
         {activeTab === 'discounts' && (
           <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
             <DiscountCodesManager showToast={showToast} />
