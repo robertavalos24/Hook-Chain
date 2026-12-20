@@ -40,6 +40,8 @@ jobs:
 
       - name: Email template checks
         run: npm run test:emails
+      - name: Discount codes
+        run: npm run test:discounts
 
       - name: Storefront smoke test
         run: npm run test:smoke

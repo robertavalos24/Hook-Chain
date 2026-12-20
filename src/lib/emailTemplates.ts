@@ -128,6 +128,8 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
     ['Bag', escapeEmailHtml(bag) + (order.yarnColorName && !bag.toLowerCase().includes(String(order.yarnColorName).toLowerCase()) ? `, ${escapeEmailHtml(order.yarnColorName)}` : '')],
   ];
   if (giftFee > 0) items.push(['Gift wrap & note', money(giftFee)]);
+  const discountOff = Number(order.discountAmount || 0);
+  if (discountOff > 0) items.push([`Discount${order.discountCode ? ` (${escapeEmailHtml(order.discountCode)})` : ''}`, `−${money(discountOff)}`]);
   items.push([owed > 0.009 ? 'Paid today' : 'Paid', money(paid)]);
   if (owed > 0.009) items.push(['Left to pay when it’s finished', `<strong>${money(owed)}</strong>`]);
   items.push(['Delivery', pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? `<br><span style="color:${C.muted};font-size:13px">${escapeEmailHtml(order.shippingAddress)}</span>` : ''}`]);
@@ -154,6 +156,7 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
     `Order: #${num}`,
     `Bag: ${bag}`,
     ...(giftFee > 0 ? [`Gift wrap & note: ${money(giftFee)}`] : []),
+    ...(Number(order.discountAmount || 0) > 0 ? [`Discount${order.discountCode ? ` (${order.discountCode})` : ''}: -${money(order.discountAmount)}`] : []),
     `${owed > 0.009 ? 'Paid today' : 'Paid'}: ${money(paid)}`,
     ...(owed > 0.009 ? [`Left to pay when it's finished: ${money(owed)}`] : []),
     `Delivery: ${pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? ` to ${order.shippingAddress}` : ''}`}`,
@@ -250,3 +253,89 @@ export function reviewRequestEmail(order: EmailOrder, photoUrl?: string): BuiltE
 }
 
 export const EMAIL_STUDIO_ADDRESS = STUDIO_EMAIL;
+
+// ── Emails the studio sends by hand from the admin ("Email" button) ─────────
+
+/** Thank-you after the bag has been delivered or picked up. */
+export function thankYouEmail(order: EmailOrder, photoUrl?: string, discount?: { code: string; label: string }): BuiltEmail {
+  const bag = orderBag(order);
+  const offer = discount
+    ? p(`As a thank-you, here’s <strong>${escapeEmailHtml(discount.label)}</strong> your next bag with the code <strong style="letter-spacing:.08em">${escapeEmailHtml(discount.code)}</strong> at checkout.`)
+    : '';
+  const body =
+    p(`Hi ${escapeEmailHtml(firstName(order))}, thank you for choosing Hook &amp; Chain. We hope your ${escapeEmailHtml(bag)} is everything you wanted.`) +
+    p('Every bag is crocheted by hand in our Dallas studio, so it means a lot that yours went home with you.') +
+    offer +
+    button('Shop the ready-made bags', `${SITE}/boutique`) +
+    `<p style="margin:14px 0 0;font-family:${SANS};font-size:13px;line-height:1.6;color:${C.muted}">Spot clean with cool water and a mild soap, then reshape and dry flat. Questions? Just reply to this email.</p>`;
+  const text = [
+    'Thank you',
+    '',
+    `Hi ${firstName(order)}, thank you for choosing Hook & Chain. We hope your ${bag} is everything you wanted.`,
+    ...(discount ? ['', `As a thank-you, here's ${discount.label} your next bag with the code ${discount.code} at checkout.`] : []),
+    '',
+    `Shop the ready-made bags: ${SITE}/boutique`,
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `Thank you for your ${bag}`, html: layout({ preheader: 'From our Dallas studio.', heading: 'Thank you', body, photoUrl }), text };
+}
+
+/** How to look after a T-shirt yarn bag. */
+export function careGuideEmail(order: EmailOrder, photoUrl?: string): BuiltEmail {
+  const bag = orderBag(order);
+  const steps: Array<[string, string]> = [
+    ['Cleaning', 'Spot clean with cool water and a mild soap. Dab, don’t scrub.'],
+    ['Drying', 'Reshape it by hand and let it dry flat. Never tumble dry or wring it.'],
+    ['Storing', 'Stuff it lightly with tissue so it keeps its shape, and keep it out of long, direct sun to protect the colour.'],
+    ['Hardware', 'Keep metal rings and chains dry; wipe them with a soft cloth.'],
+  ];
+  const body =
+    p(`Hi ${escapeEmailHtml(firstName(order))}, here’s how to keep your ${escapeEmailHtml(bag)} looking its best.`) +
+    rows(steps.map(([k, v]) => [k, escapeEmailHtml(v)])) +
+    `<div style="height:18px"></div>` +
+    p('If anything comes loose, reply to this email and we’ll help.');
+  const text = [
+    'Caring for your bag',
+    '',
+    `Hi ${firstName(order)}, here's how to keep your ${bag} looking its best.`,
+    ...steps.map(([k, v]) => `${k}: ${v.replace(/’/g, "'")}`),
+    '',
+    "If anything comes loose, reply to this email and we'll help.",
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `Caring for your ${bag}`, html: layout({ preheader: 'Keep it looking its best.', heading: 'Caring for your bag', body, photoUrl }), text };
+}
+
+/** A personal message in the studio's email style. */
+export function personalNoteEmail(order: EmailOrder, message: string, photoUrl?: string): BuiltEmail {
+  const bag = orderBag(order);
+  const paras = String(message || '').trim().split(/\n{2,}/).map((t) => p(escapeEmailHtml(t).replace(/\n/g, '<br>'))).join('');
+  const body = p(`Hi ${escapeEmailHtml(firstName(order))},`) + paras + button('Check your order', orderLink(order));
+  const text = [`Hi ${firstName(order)},`, '', String(message || '').trim(), '', `Check your order: ${orderLink(order)}`, '', 'Hook & Chain, Dallas, Texas'].join('\n');
+  return { subject: `A note about your ${bag}`, html: layout({ preheader: String(message || '').trim().slice(0, 90), heading: 'From the studio', body, photoUrl }), text };
+}
+
+/** Puts a short personal note at the top of any studio email. */
+export function addPersonalNote(email: BuiltEmail, note: string): BuiltEmail {
+  const clean = String(note || '').trim();
+  if (!clean) return email;
+  const block = `<div style="margin:0 0 18px;padding:14px 16px;background:${C.ivory};border-left:3px solid ${C.gold}">${p(escapeEmailHtml(clean).replace(/\n/g, '<br>'))}</div>`;
+  const marker = '<tr><td style="padding:26px 40px 36px">';
+  const html = email.html.includes(marker) ? email.html.replace(marker, marker + block) : email.html;
+  return { ...email, html, text: `${clean}\n\n${email.text}` };
+}
+
+export type StudioEmailKind = 'confirmation' | 'shipped' | 'pickup' | 'thanks' | 'care' | 'review' | 'note';
+
+/** The emails offered in the admin, in the order they usually happen. */
+export const STUDIO_EMAIL_KINDS: Array<{ kind: StudioEmailKind; label: string; hint: string }> = [
+  { kind: 'confirmation', label: 'Order receipt', hint: 'What they bought and paid, sent again.' },
+  { kind: 'shipped', label: 'It’s on its way', hint: 'Shipped, with tracking if it’s saved on the order.' },
+  { kind: 'pickup', label: 'Ready for pickup', hint: 'It’s finished; message us to pick a time.' },
+  { kind: 'thanks', label: 'Thank you', hint: 'After it’s delivered or picked up. Can include a discount code.' },
+  { kind: 'care', label: 'Care guide', hint: 'How to clean, dry and store the bag.' },
+  { kind: 'review', label: 'Ask for a review', hint: 'A link to leave a review on the shop.' },
+  { kind: 'note', label: 'Personal note', hint: 'Write your own message.' },
+];

@@ -208,11 +208,33 @@ html[data-site="maison"] .font-sans { font-family: 'Jost', system-ui, sans-serif
   }
 }
 
-/* Big screens: the storefront is scaled up as a whole (--hc-zoom is set in index.html).
-   Zoom also multiplies screen-height units, so full-screen pieces divide them back. */
-html[data-site="maison"] body { zoom: var(--hc-zoom, 1); }
-html[data-site="maison"] .min-h-screen { min-height: calc(100vh / var(--hc-zoom, 1)); }
-html[data-site="maison"] .h-screen { height: calc(100vh / var(--hc-zoom, 1)); }
+/* Big screens: the storefront and the admin are scaled up as a whole (--hc-zoom is set in index.html;
+   it is 1 on laptops, 1080p screens and phones). Zoom also multiplies screen-height units,
+   so everything sized to the screen height divides them back. */
+html[data-site] body { zoom: var(--hc-zoom, 1); }
+html[data-site] .min-h-screen { min-height: calc(100vh / var(--hc-zoom, 1)); }
+html[data-site] .h-screen { height: calc(100vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[92vh\] { max-height: calc(92vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[90vh\] { max-height: calc(90vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[88vh\] { max-height: calc(88vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[85vh\] { max-height: calc(85vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[82vh\] { max-height: calc(82vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[80vh\] { max-height: calc(80vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[75vh\] { max-height: calc(75vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[72vh\] { max-height: calc(72vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[66vh\] { max-height: calc(66vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[60vh\] { max-height: calc(60vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[42vh\] { max-height: calc(42vh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[94svh\] { max-height: calc(94svh / var(--hc-zoom, 1)); }
+html[data-site] .max-h-\[92dvh\] { max-height: calc(92dvh / var(--hc-zoom, 1)); }
+html[data-site] .min-h-\[50vh\] { min-height: calc(50vh / var(--hc-zoom, 1)); }
+html[data-site] .h-\[92dvh\] { height: calc(92dvh / var(--hc-zoom, 1)); }
+@media (min-width: 40rem) {
+  html[data-site] .sm\:h-\[85dvh\] { height: calc(85dvh / var(--hc-zoom, 1)); }
+}
+@media (min-width: 48rem) {
+  html[data-site] .md\:h-screen { height: calc(100vh / var(--hc-zoom, 1)); }
+}
 .mx-cover__stage {
   position: fixed; inset: 0; z-index: 40;
   transform: scale(calc(1 - 0.2 * var(--p)));

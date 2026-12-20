@@ -216,6 +216,7 @@ export default function App() {
           <Route path="/admin/recipes" element={<StudioWorkspace initialTab="recipes" />} />
           <Route path="/admin/ready-made" element={<StudioWorkspace initialTab="ready-made" />} />
           <Route path="/admin/markets" element={<StudioWorkspace initialTab="markets" />} />
+          <Route path="/admin/discounts" element={<StudioWorkspace initialTab="discounts" />} />
           <Route path="/admin/reviews" element={<StudioWorkspace initialTab="reviews" />} />
           <Route path="/admin/bookkeeping" element={<StudioWorkspace initialTab="bookkeeping" />} />
           <Route path="/admin/settings" element={<StudioWorkspace initialTab="settings" />} />

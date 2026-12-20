@@ -27,6 +27,7 @@ import {
 } from '../lib/shopBag';
 import ProductReviews from '../components/shop/ProductReviews';
 import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
+import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
 import { PickupContactNote } from '../components/PickupContactNote';
 import { trackSiteEvent } from '../lib/siteStats';
 import { GIFT_FEE, GIFT_FEE_LABEL } from '../lib/gift';
@@ -59,6 +60,9 @@ export default function Boutique() {
   const [isRemake, setIsRemake] = useState(false);
   const [neededBy, setNeededBy] = useState('');
   const [acceptedRemakeTerms, setAcceptedRemakeTerms] = useState(false);
+  const [discount, setDiscount] = useState<AppliedDiscount | null>(null);
+  // What the customer pays: bag price less any discount code, plus gift wrap.
+  const dueTotal = selectedBag ? Math.max(0, getBagPrice(selectedBag) - (discount?.amountOff || 0)) + (isGift ? GIFT_FEE : 0) : 0;
   const wantsRemake = searchParams.get('again') === '1';
   const [giftNote, setGiftNote] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -808,7 +812,7 @@ export default function Boutique() {
 
     const price = getBagPrice(selectedBag);
     const shippingFee = 0;
-    const totalAmount = price + shippingFee + (isGift ? GIFT_FEE : 0);
+    const totalAmount = Math.max(0, price - (discount?.amountOff || 0)) + shippingFee + (isGift ? GIFT_FEE : 0);
 
     try {
       if (paymentReq && typeof paymentReq.update === 'function') {
@@ -850,7 +854,8 @@ export default function Boutique() {
           shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
           isGift,
           giftNote: isGift ? giftNote.trim() : '',
-          neededBy: isRemake ? neededBy : ''
+          neededBy: isRemake ? neededBy : '',
+          discountCode: discount?.code || ''
         })
       });
 
@@ -876,6 +881,7 @@ export default function Boutique() {
       return;
     }
     setIsRemake(false);
+    setDiscount(null);
     setSelectedBag(bag);
     setDeliveryMethod('shipping');
     trackSiteEvent('checkout_open', { bagId: bag.id });
@@ -888,6 +894,7 @@ export default function Boutique() {
   // Order a sold-out bag again: same drawer, made to order.
   const handleStartRemake = (bag: ReadyMadeBag) => {
     setIsRemake(true);
+    setDiscount(null);
     setSelectedBag(bag);
     setDeliveryMethod('shipping');
     trackSiteEvent('checkout_open', { bagId: bag.id, again: true });
@@ -976,7 +983,7 @@ export default function Boutique() {
 
     const price = getBagPrice(selectedBag);
     const shippingFee = 0;
-    const totalAmount = price + shippingFee + (isGift ? GIFT_FEE : 0);
+    const totalAmount = Math.max(0, price - (discount?.amountOff || 0)) + shippingFee + (isGift ? GIFT_FEE : 0);
 
     try {
       // 1. If in-app Square card instance is mounted, tokenize first!
@@ -1021,7 +1028,8 @@ export default function Boutique() {
             shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
             isGift,
             giftNote: isGift ? giftNote.trim() : '',
-            neededBy: isRemake ? neededBy : ''
+            neededBy: isRemake ? neededBy : '',
+            discountCode: discount?.code || ''
           })
         });
 
@@ -1061,6 +1069,7 @@ export default function Boutique() {
           shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
           isGift,
           giftNote: isGift ? giftNote.trim() : '',
+          discountCode: discount?.code || '',
           successUrl: `${window.location.origin}/boutique?status=order_confirmed&order_id={CHECKOUT_ORDER_ID}`,
           cancelUrl: `${window.location.origin}/boutique`
         })
@@ -2076,10 +2085,23 @@ export default function Boutique() {
                         <span className="font-mono">${GIFT_FEE.toFixed(2)}</span>
                       </div>
                     )}
+                    {discount && (
+                      <div className="flex justify-between text-[#1C1814]/85 font-medium" data-testid="discount-line">
+                        <span>Discount ({discount.code})</span>
+                        <span className="font-mono">−${Math.min(discount.amountOff, getBagPrice(selectedBag)).toFixed(2)}</span>
+                      </div>
+                    )}
+                    <DiscountCodeField
+                      kind="ready"
+                      subtotal={getBagPrice(selectedBag)}
+                      applied={discount}
+                      onChange={setDiscount}
+                      className="pt-1"
+                    />
                     <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1814]">
                       <span>Total</span>
                       <span className="font-mono text-[#7A5D33] text-base">
-                        ${(getBagPrice(selectedBag) + (isGift ? GIFT_FEE : 0)).toFixed(2)}
+                        ${dueTotal.toFixed(2)}
                       </span>
                     </div>
                     <p className={`pt-1 text-[12px] text-[#6B5D4F] font-normal ${isRemake ? 'hidden' : ''}`}>
@@ -2109,7 +2131,7 @@ export default function Boutique() {
                       </span>
                     </div>
                     <span className="font-mono font-bold text-base text-[#1C1814]">
-                      ${(getBagPrice(selectedBag) + (isGift ? GIFT_FEE : 0)).toFixed(2)}
+                      ${dueTotal.toFixed(2)}
                     </span>
                   </div>
 
@@ -2133,7 +2155,7 @@ export default function Boutique() {
                     ) : (
                       <>
                         <ShieldCheck size={15} className="shrink-0 text-[#C9B38C]" />
-                        <span>{(() => { const due = (getBagPrice(selectedBag) + (isGift ? GIFT_FEE : 0)).toFixed(2); return cardInstance ? `Pay $${due}` : `Continue to payment, $${due}`; })()}</span>
+                        <span>{(() => { const due = dueTotal.toFixed(2); return cardInstance ? `Pay $${due}` : `Continue to payment, $${due}`; })()}</span>
                       </>
                     )}
                   </button>
