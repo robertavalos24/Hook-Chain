@@ -9139,6 +9139,46 @@ async function seedFirstLeatherBags(): Promise<void> {
   } catch (_) {}
 }
 
+/** One-time swap of the Belgrave 25 photo for the centered version, only while it still has the old photo. */
+async function centerBelgrave25Photo(): Promise<void> {
+  const MARKER_ID = "leather-belgrave-25-centered-2026-12";
+  const BAG_ID = "belgrave-25-orange";
+  const OLD_PHOTO = "https://res.cloudinary.com/k8ue88kp/image/upload/v1797772637/Leather/belgrave-25-cream.jpg";
+  const NEW_PHOTO = FIRST_LEATHER_BAGS.find((b) => b.id === BAG_ID)?.photos?.[0];
+  if (!NEW_PHOTO || NEW_PHOTO === OLD_PHOTO) return;
+  const nowIso = new Date().toISOString();
+  const stillOld = (photos: unknown) => Array.isArray(photos) && photos.length === 1 && photos[0] === OLD_PHOTO;
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const marker = db.collection("studio_migrations").doc(MARKER_ID);
+      if ((await marker.get()).exists) return;
+      const ref = db.collection("leatherPieces").doc(BAG_ID);
+      const snap = await ref.get();
+      const changed = snap.exists && stillOld(snap.data()?.photos);
+      if (changed) await ref.set({ photos: [NEW_PHOTO], updatedAt: nowIso }, { merge: true });
+      await marker.set({ doneAt: nowIso, changed });
+      publicLeatherCache = null;
+      if (changed) console.log("[Leather] Belgrave 25 now uses the centered photo.");
+      return;
+    } catch (err: any) {
+      console.warn("[Leather] Belgrave 25 photo was not updated in Firestore:", err?.message || err);
+    }
+  }
+  try {
+    const localDb = await getStoredDatabase();
+    const migrations = Array.isArray(localDb.studioMigrations) ? localDb.studioMigrations : [];
+    if (migrations.includes(MARKER_ID)) return;
+    const pieces = Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : [];
+    const bag = pieces.find((x: any) => x?.id === BAG_ID);
+    if (bag && stillOld(bag.photos)) { bag.photos = [NEW_PHOTO]; bag.updatedAt = nowIso; }
+    localDb.leatherPieces = pieces;
+    localDb.studioMigrations = [...migrations, MARKER_ID];
+    await saveStoredDatabase(localDb);
+    publicLeatherCache = null;
+  } catch (_) {}
+}
+
 async function listLeatherPieces(): Promise<any[]> {
   let list: any[] = [];
   let fromFirestore = false;
@@ -13138,7 +13178,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     console.log(`Server running on http://localhost:${PORT}`);
     void cancelAbandonedCheckoutLinks();
     void moveOrderNumbersOffReviews();
-    void seedFirstLeatherBags();
+    void seedFirstLeatherBags().then(centerBelgrave25Photo);
   });
 }
 

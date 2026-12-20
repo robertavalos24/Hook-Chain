@@ -142,7 +142,7 @@ export const FIRST_LEATHER_BAGS: Array<Omit<LeatherPiece, 'createdAt' | 'updated
     colour: 'Orange',
     details: 'Togo top-grain pebbled leather, lined in Togo leather, with gold-plated hardware.',
     price: 1100,
-    photos: ['https://res.cloudinary.com/k8ue88kp/image/upload/v1797772637/Leather/belgrave-25-cream.jpg'],
+    photos: ['https://res.cloudinary.com/k8ue88kp/image/upload/v1797773409/Leather/belgrave-25-cream-centered.jpg'],
     status: 'available',
     visible: true,
     sortOrder: 1,
