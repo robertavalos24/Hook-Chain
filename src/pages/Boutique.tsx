@@ -26,6 +26,7 @@ import {
   type ProductReviewItem
 } from '../lib/shopBag';
 import ProductReviews from '../components/shop/ProductReviews';
+import PhoneBuyBar from '../components/shop/PhoneBuyBar';
 import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
 import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
 import { PickupContactNote } from '../components/PickupContactNote';
@@ -285,10 +286,23 @@ export default function Boutique() {
     });
     return Array.from(seen.keys());
   }, [visibleBags]);
-  const shownBags = useMemo(
-    () => (familyFilter === 'All' ? visibleBags : visibleBags.filter((b) => bagFamily(b) === familyFilter)),
-    [visibleBags, familyFilter]
-  );
+  const familyCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    visibleBags.forEach((b) => {
+      const f = bagFamily(b);
+      if (f) counts.set(f, (counts.get(f) || 0) + 1);
+    });
+    return counts;
+  }, [visibleBags]);
+  const [priceOrder, setPriceOrder] = useState<'low' | 'high'>('low');
+  const shownBags = useMemo(() => {
+    const list = familyFilter === 'All' ? visibleBags : visibleBags.filter((b) => bagFamily(b) === familyFilter);
+    if (priceOrder === 'low') return list;
+    // Bags on a checkout hold stay at the end either way.
+    return [...list].sort(
+      (a, b) => Number(isBagAvailable(b)) - Number(isBagAvailable(a)) || getBagPrice(b) - getBagPrice(a)
+    );
+  }, [visibleBags, familyFilter, priceOrder]);
 
   // Resolve product page bag when /boutique/:slug is active (checks published active and sold-out ready-made bags)
   const matchedProductBag = useMemo(() => {
@@ -1501,14 +1515,22 @@ export default function Boutique() {
                             Price coming soon
                           </button>
                         ) : (
-                          <button
-                            type="button"
-                            data-testid="product-acquire-btn"
-                            onClick={() => handleInitiateSquareCheckout(bag)}
-                            className="w-full mx-btn mx-btn--ink !min-h-[54px] cursor-pointer"
-                          >
-                            <span>Buy now</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              data-testid="product-acquire-btn"
+                              onClick={() => handleInitiateSquareCheckout(bag)}
+                              className="w-full mx-btn mx-btn--ink !min-h-[54px] cursor-pointer"
+                            >
+                              <span>Buy now</span>
+                            </button>
+                            <PhoneBuyBar
+                              key={bag.id}
+                              name={stripBagNameArticle(String(bag.name || ''))}
+                              price={price}
+                              onBuy={() => handleInitiateSquareCheckout(bag)}
+                            />
+                          </>
                         )}
 
                         <div className="pt-4">
@@ -1538,7 +1560,7 @@ export default function Boutique() {
                 <span>Ready-made pieces</span>
               </h1>
               <p className="mt-6 max-w-xl mx-auto text-[15px] sm:text-[16px] leading-[1.8] text-[#4A4037]">
-                Each bag is crocheted by hand in our Dallas atelier, once. Ready for studio pickup or free shipping in 3–5 business days.
+                Each bag is crocheted by hand in our Dallas studio. Ready for studio pickup or free shipping in 3–5 business days. If one sells out, we can make you another.
               </p>
 
               <div className="mt-12 flex flex-col md:flex-row items-center justify-between gap-6 border-y border-[#1C1814]/10 py-4">
@@ -1556,10 +1578,25 @@ export default function Boutique() {
                       }`}
                     >
                       {f}
+                      <span className={`ml-2 tabular-nums ${familyFilter === f ? 'opacity-70' : 'text-[#6B5D4F]'}`}>
+                        {f === 'All' ? visibleBags.length : familyCounts.get(f) || 0}
+                      </span>
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center gap-6 mx-label !text-[10px] text-[#6B5D4F]">
+                <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 mx-label !text-[10px] text-[#6B5D4F]">
+                  <label className="inline-flex items-center gap-2 min-h-[44px] text-[#1C1814]">
+                    <span className="text-[#6B5D4F]">Price</span>
+                    <select
+                      value={priceOrder}
+                      onChange={(e) => setPriceOrder(e.target.value === 'high' ? 'high' : 'low')}
+                      data-testid="price-order"
+                      className="mx-label !text-[10px] bg-transparent border-b border-[#1C1814]/30 py-1 pr-1 cursor-pointer focus:outline-none focus-visible:border-[#1C1814]"
+                    >
+                      <option value="low">Low to high</option>
+                      <option value="high">High to low</option>
+                    </select>
+                  </label>
                   <span>
                     {availableCount} {availableCount === 1 ? 'piece' : 'pieces'} available
                   </span>
@@ -1599,23 +1636,23 @@ export default function Boutique() {
               <div className="py-20 text-center bg-white border border-[#1C1814]/10 rounded-2xl p-8 max-w-lg mx-auto shadow-2xs">
                 <ShoppingBag className="w-10 h-10 text-[#1C1814]/30 mx-auto mb-4" />
                 <h3 className="font-serif text-xl text-[#1C1814] mb-2 font-normal">
-                  All Ready-Made Pieces Currently Claimed
+                  Every ready-made bag has sold
                 </h3>
                 <p className="text-xs sm:text-sm text-[#1C1814]/85 leading-relaxed mb-6 font-normal">
-                  Every ready-to-ship piece has found a patron. You can view past creations in our archive or commission an heirloom made precisely to your specifications.
+                  New bags are on the hook. You can order one of the sold-out bags again from the archive, or start a custom order in your own colours.
                 </p>
                 <div className="flex flex-col sm:flex-row justify-center gap-3">
                   <Link
                     to="/archive"
                     className="border border-[#1C1814]/30 px-6 py-3 text-xs uppercase tracking-widest hover:border-[#1C1814] transition-all inline-flex items-center justify-center min-h-[44px]"
                   >
-                    View Studio Archive
+                    See the archive
                   </Link>
                   <Link
                     to="/commission?model=Sam%20Clutch"
                     className="bg-[#1C1814] text-white px-6 py-3 text-xs uppercase tracking-widest hover:bg-[#1C1814]/90 transition-all shadow-2xs inline-flex items-center justify-center min-h-[44px]"
                   >
-                    Commission Bespoke Bag &rarr;
+                    Start a custom order
                   </Link>
                 </div>
               </div>
@@ -1623,7 +1660,7 @@ export default function Boutique() {
 
             {/* Product grid (Maison) */}
             {!isLoading && visibleBags.length > 0 && (
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 sm:gap-x-6 gap-y-14">
+              <div className="mx-shop-grid flex flex-wrap justify-center gap-y-14" data-testid="ready-made-grid">
                 {shownBags.map((bag, cardIndex) => {
                   const price = getBagPrice(bag);
                   const isSoldOut = !isBagAvailable(bag);
@@ -1697,7 +1734,7 @@ export default function Boutique() {
                         )}
                       </Link>
 
-                      <div className="pt-5 text-center flex flex-col items-center">
+                      <div className="pt-5 text-center flex flex-1 flex-col items-center">
                         <h2 className="mx-display text-[22px] sm:text-[26px] leading-tight">
                           <Link to={`/boutique/${bagSlug}`} onClick={(e) => e.stopPropagation()}>
                             {family || bag.name}
@@ -1707,7 +1744,11 @@ export default function Boutique() {
                         <p className="mt-2.5 text-[14px] tracking-[0.06em] text-[#1C1814]">
                           {price > 0 ? `$${price.toFixed(0)}` : <em className="text-[#6B5D4F]">Price coming soon</em>}
                         </p>
+                        {!isSoldOut && getBagStock(bag) >= 2 && (
+                          <p className="mt-1 text-[13px] text-[#6B5D4F]">{getBagStock(bag)} ready to ship</p>
+                        )}
 
+                        {price > 0 && !isSoldOut && <span aria-hidden="true" className="block h-4 shrink-0 mt-auto" />}
                         {price > 0 && !isSoldOut && (
                           <button
                             type="button"
@@ -1716,7 +1757,7 @@ export default function Boutique() {
                               e.stopPropagation();
                               handleInitiateSquareCheckout(bag);
                             }}
-                            className="mt-2 text-[14px] mx-link inline-flex items-center min-h-[44px] text-[#7A5D33] hover:text-[#1C1814]"
+                            className="mx-card__buy w-full max-w-[220px] min-h-[44px] inline-flex items-center justify-center border border-[#1C1814]/80 mx-label !text-[10px] text-[#1C1814] transition-colors hover:bg-[#1C1814] hover:text-[#F5F0E8] focus-visible:bg-[#1C1814] focus-visible:text-[#F5F0E8]"
                           >
                             Buy now
                           </button>
