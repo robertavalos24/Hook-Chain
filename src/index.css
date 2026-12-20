@@ -200,7 +200,19 @@ html[data-site="maison"] .font-sans { font-family: 'Jost', system-ui, sans-serif
 
 /* Home cover: fixed full-screen photo that zooms out and fades as you scroll (driven by --p, 0 → 1).
    The section itself is a one-screen spacer, so the page content scrolls up underneath it. */
-.mx-cover { --p: 0; height: 100svh; }
+.mx-cover { --p: 0; height: calc(100svh / var(--hc-zoom, 1)); }
+@media (min-width: 768px) {
+  .mx-cover__frame {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22%);
+    mask-image: linear-gradient(90deg, transparent 0, #000 22%);
+  }
+}
+
+/* Big screens: the storefront is scaled up as a whole (--hc-zoom is set in index.html).
+   Zoom also multiplies screen-height units, so full-screen pieces divide them back. */
+html[data-site="maison"] body { zoom: var(--hc-zoom, 1); }
+html[data-site="maison"] .min-h-screen { min-height: calc(100vh / var(--hc-zoom, 1)); }
+html[data-site="maison"] .h-screen { height: calc(100vh / var(--hc-zoom, 1)); }
 .mx-cover__stage {
   position: fixed; inset: 0; z-index: 40;
   transform: scale(calc(1 - 0.2 * var(--p)));

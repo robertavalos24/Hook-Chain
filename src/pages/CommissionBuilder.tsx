@@ -71,8 +71,8 @@ interface ColorSwatch {
   hex: string;
 }
 
-export const SAM_BEIGE_MASTER = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg';
-export const CHELSEA_BEIGE_MASTER = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg';
+export const SAM_BEIGE_MASTER = 'https://i.imgur.com/4QbITW8h.jpg';
+export const CHELSEA_BEIGE_MASTER = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg';
 
 const EMPTY_PLACEHOLDER_MODEL: BaseSilhouette = {
   id: '',
@@ -188,7 +188,7 @@ export const ATELIER_STYLE_COLOR_PHOTOS: Array<{
   {
     modelMatch: (id, name) => id === 'chelsea' || name.toLowerCase().includes('chelsea'),
     colorMatch: (c) => c === 'blue' || c.includes('denim blue'),
-    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789264993/37F0E3E2-8858-4B8E-81E4-611BFCCE5FCA.jpg'
+    photoUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg'
   }
 ];
 

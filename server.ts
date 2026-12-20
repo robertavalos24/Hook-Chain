@@ -2736,6 +2736,8 @@ app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
 // ==========================================
 // Studio Storefront Hero Photo Configuration (Firestore & Local DB)
 // ==========================================
+const DEFAULT_REAL_HERO_IMAGE = "https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2396.jpg";
+
 app.get("/api/config/hero", async (req, res) => {
   try {
     const db = getFirestoreInstance();
@@ -2744,7 +2746,7 @@ app.get("/api/config/hero", async (req, res) => {
         const snap = await db.collection("settings").doc("hero").get();
         if (snap.exists) {
           const d: any = snap.data() || {};
-          return res.json({ success: true, data: { ...d, title: String(d.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "") } });
+          return res.json({ success: true, data: { ...d, imageUrl: realPhoto(d.imageUrl) || DEFAULT_REAL_HERO_IMAGE, title: String(d.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "") } });
         }
       } catch (fErr: any) {
         console.warn("Firestore hero config read notice:", fErr.message);
@@ -2753,11 +2755,13 @@ app.get("/api/config/hero", async (req, res) => {
 
     const localDb = await getStoredDatabase();
     const hero = localDb.appSettings?.heroShowcase || {
-      imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
-      title: "Sam Clutch in Natural Linen",
+      imageUrl: DEFAULT_REAL_HERO_IMAGE,
+      title: "Sam Clutch in black",
       badge: "Heirloom #01",
       fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE
     };
+    // Only real photos reach the storefront, whatever is saved in settings.
+    hero.imageUrl = realPhoto(hero.imageUrl) || DEFAULT_REAL_HERO_IMAGE;
     hero.title = String(hero.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "");
     res.json({ success: true, data: hero });
   } catch (err: any) {
@@ -3912,7 +3916,8 @@ app.post("/api/instagram/import-post", requireAdminAuth, async (req, res) => {
     }
     const cleanUrl = url.trim().split("?")[0];
     let caption = "Hook & Chain handcrafted bespoke crochet piece.";
-    let imageUrl = "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=800&q=80";
+    // No stock fallback: only the post's own photo may be used.
+    let imageUrl = "";
 
     try {
       const resp = await fetch(cleanUrl, {
@@ -3931,6 +3936,10 @@ app.post("/api/instagram/import-post", requireAdminAuth, async (req, res) => {
         }
       }
     } catch {}
+
+    if (!imageUrl) {
+      return res.status(422).json({ error: "Couldn't read the photo from that post. Save the photo from Instagram and upload it instead." });
+    }
 
     res.json({
       success: true,

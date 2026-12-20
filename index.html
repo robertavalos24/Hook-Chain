@@ -308,6 +308,20 @@
     
     <!-- Google Fonts for Premium Visual Identity (Asynchronously loaded to prevent render-blocking) -->
     <script>document.documentElement.setAttribute("data-site",/^\/admin(\/|$)/.test(location.pathname)?"studio":"maison")</script>
+    <script>
+      /* Big screens: scale the storefront up so it fills the screen like it does on a laptop.
+         Laid out for about 1600 x 1000; normal laptops and 1080p screens stay at 1. */
+      (function () {
+        function scale() {
+          var z = Math.min(window.innerWidth / 1600, window.innerHeight / 1000);
+          z = z < 1.12 ? 1 : Math.min(2.4, Math.round(z * 100) / 100);
+          document.documentElement.style.setProperty("--hc-zoom", String(z));
+        }
+        scale();
+        var t;
+        window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(scale, 120); });
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Jost:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'">
