@@ -1,0 +1,131 @@
+/**
+ * Hook & Chain Leather pieces: the leather bags shown (with prices) on /leather.
+ * Kept apart from the crochet catalog on purpose, so leather never appears in the
+ * crochet boutique, the Square catalog sync or the Google Shopping feed.
+ * Shared by the server (validation) and the admin editor.
+ */
+
+export type LeatherStatus = 'available' | 'made-to-order' | 'sold-out';
+
+export interface LeatherPiece {
+  id: string;
+  name: string;
+  size: string;
+  colour: string;
+  details: string;
+  price: number; // whole US dollars
+  photos: string[];
+  status: LeatherStatus;
+  visible: boolean;
+  sortOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export const LEATHER_STATUS_LABEL: Record<LeatherStatus, string> = {
+  available: 'Available',
+  'made-to-order': 'Made to order',
+  'sold-out': 'Sold out'
+};
+
+export const LEATHER_MAX_PHOTOS = 8;
+export const LEATHER_MAX_PRICE = 20000;
+
+const STATUSES = new Set<LeatherStatus>(['available', 'made-to-order', 'sold-out']);
+
+const text = (v: unknown, max: number) =>
+  String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+
+/** Only https photo links; Cloudinary or any https image host the studio pastes. */
+export function cleanPhotoUrl(v: unknown): string {
+  const s = String(v ?? '').trim();
+  if (!s || s.length > 600) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:') return '';
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
+/** "$1,250" / "1250.00" / 1250 -> 1250. Returns NaN when it isn't a usable price. */
+export function parseLeatherPrice(v: unknown): number {
+  if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v) : NaN;
+  const s = String(v ?? '').replace(/[$,\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return NaN;
+  return Math.round(Number(s));
+}
+
+export type CleanResult = { ok: true; piece: Omit<LeatherPiece, 'id' | 'createdAt' | 'updatedAt'> } | { ok: false; error: string };
+
+export function cleanLeatherPieceInput(raw: any): CleanResult {
+  const name = text(raw?.name, 80);
+  if (!name) return { ok: false, error: 'Give the bag a name.' };
+  const price = parseLeatherPrice(raw?.price);
+  if (!Number.isFinite(price) || price < 1) return { ok: false, error: 'Add a price in dollars, for example 450.' };
+  if (price > LEATHER_MAX_PRICE) return { ok: false, error: `The price looks too high (over $${LEATHER_MAX_PRICE.toLocaleString('en-US')}).` };
+  const status: LeatherStatus = STATUSES.has(raw?.status) ? raw.status : 'available';
+  const photosIn: unknown[] = Array.isArray(raw?.photos)
+    ? raw.photos
+    : String(raw?.photos ?? '').split(/[\n,]+/);
+  const photos: string[] = [];
+  for (const p of photosIn) {
+    const url = cleanPhotoUrl(p);
+    if (url && !photos.includes(url)) photos.push(url);
+    if (photos.length >= LEATHER_MAX_PHOTOS) break;
+  }
+  const sortOrder = Number.isFinite(Number(raw?.sortOrder)) ? Math.max(0, Math.min(9999, Math.round(Number(raw.sortOrder)))) : 0;
+  return {
+    ok: true,
+    piece: {
+      name,
+      size: text(raw?.size, 40),
+      colour: text(raw?.colour, 40),
+      details: text(raw?.details, 600),
+      price,
+      photos,
+      status,
+      visible: raw?.visible !== false,
+      sortOrder
+    }
+  };
+}
+
+export function sortLeatherPieces<T extends Pick<LeatherPiece, 'sortOrder' | 'status' | 'createdAt'>>(list: T[]): T[] {
+  const rank = (s: LeatherStatus) => (s === 'sold-out' ? 1 : 0);
+  return [...list].sort(
+    (a, b) =>
+      rank(a.status) - rank(b.status) ||
+      (a.sortOrder || 0) - (b.sortOrder || 0) ||
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+  );
+}
+
+export function formatLeatherPrice(price: number): string {
+  return `$${Math.round(price).toLocaleString('en-US')}`;
+}
+
+/**
+ * The studio's "editorial white" look for a Cloudinary photo: background removed,
+ * soft shadow underneath, bag centred on a white 4:5 canvas. Only rewrites the
+ * studio's own Cloudinary upload links; anything else comes back unchanged.
+ */
+export const WHITE_BACKGROUND_TRANSFORM =
+  'e_background_removal/e_dropshadow:azimuth_180;elevation_82;spread_60/e_trim/c_fit,w_1240,h_1400/c_lpad,w_1600,h_2000,b_white/f_jpg,q_auto:best';
+
+export function whiteBackgroundUrl(url: string, cloudName = 'k8ue88kp'): string {
+  const marker = `res.cloudinary.com/${cloudName}/image/upload/`;
+  const i = url.indexOf(marker);
+  if (i < 0 || url.includes('e_background_removal')) return url;
+  const at = i + marker.length;
+  return `${url.slice(0, at)}${WHITE_BACKGROUND_TRANSFORM}/${url.slice(at)}`;
+}
+
+export function hasWhiteBackground(url: string): boolean {
+  return url.includes('e_background_removal');
+}

@@ -35,6 +35,7 @@ import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from ".
 import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
 import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
+import { cleanLeatherPieceInput, sortLeatherPieces } from "./src/lib/leatherPieces";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
@@ -621,26 +622,6 @@ async function cancelAbandonedCheckoutLinks(): Promise<{ links: number; closed: 
       if (!cursor) break;
     }
     summary.links = links.length;
-    const knownOrderId = "PmWoLgCxuhfWOKNd7aJteuZjNxFZY";
-    const knownShort = "g83nESXz";
-    const knownLink = links.find((link) => {
-      const raw = JSON.stringify(link);
-      return raw.includes(knownOrderId) || raw.includes(knownShort);
-    });
-    summary.note = knownLink ? "verification link listed" : "verification link not listed";
-    if (knownLink?.id) {
-      await cancelSquareCheckoutSession(String(knownLink.id), String(knownLink.order_id || knownOrderId));
-      const check = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links/${encodeURIComponent(knownLink.id)}`, { headers });
-      if (check.status === 404) summary.closed += 1;
-    }
-    const knownOrderResp = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(knownOrderId)}`, { headers });
-    if (knownOrderResp.ok) {
-      const knownOrder = (await knownOrderResp.json())?.order;
-      const metaKeys = Object.keys(knownOrder?.metadata || {}).slice(0, 8).join(",");
-      summary.note += ` order ${knownOrder?.state || "none"} [${metaKeys}]`;
-    } else {
-      summary.note += ` order ${knownOrderResp.status}`;
-    }
     for (const link of links) {
       if (!link?.id || !link?.order_id) continue;
       const orderResp = await fetch(`${config.baseUrl}/v2/orders/${encodeURIComponent(link.order_id)}`, { headers });
@@ -649,14 +630,11 @@ async function cancelAbandonedCheckoutLinks(): Promise<{ links: number; closed: 
       if (!order || order.state !== "OPEN") continue;
       const bagId = String(order.metadata?.bagId || "");
       const sessionId = String(order.metadata?.holdSessionId || "");
-      const verificationOrder = link.order_id === "PmWoLgCxuhfWOKNd7aJteuZjNxFZY";
-      if (!verificationOrder && (!bagId || !sessionId)) continue;
-      if (bagId && sessionId) {
-        const bagSnap = await db.collection("materials").doc(bagId).get();
-        const data = bagSnap.exists ? bagSnap.data() : null;
-        const hold = readCheckoutHold(data);
-        if (hold && hold.sessionId === sessionId && isCheckoutHoldActive(data)) continue;
-      }
+      if (!bagId || !sessionId) continue;
+      const bagSnap = await db.collection("materials").doc(bagId).get();
+      const data = bagSnap.exists ? bagSnap.data() : null;
+      const hold = readCheckoutHold(data);
+      if (hold && hold.sessionId === sessionId && isCheckoutHoldActive(data)) continue;
       const before = summary.closed;
       await cancelSquareCheckoutSession(link.id, link.order_id);
       const check = await fetch(`${config.baseUrl}/v2/online-checkout/payment-links/${encodeURIComponent(link.id)}`, { headers });
@@ -880,12 +858,14 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-app.get("/api/health", async (req, res) => {
-  if (req.query.sweep === "1") {
-    const sweep = await cancelAbandonedCheckoutLinks();
-    return res.json({ status: "ok", sweep });
-  }
+app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+// Closes abandoned Square checkout links. Studio login only: each run makes many Square API calls.
+app.post("/api/admin/sweep-checkouts", requireAdminAuth, async (_req, res) => {
+  const sweep = await cancelAbandonedCheckoutLinks();
+  return res.json({ success: true, sweep });
 });
 
 // Apple Pay Domain Association verification endpoint (Square & Apple Pay)
@@ -2104,7 +2084,7 @@ app.get("/api/public/catalog", async (req, res) => {
       });
       approvedReviews = Array.from(mergedReviews.values()).sort(
         (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-      );
+      ).map(publicReviewFields);
     } catch (_) {}
 
     const publicPricing = filterPublishedPricing(adminPricing, silhouettes);
@@ -2171,9 +2151,10 @@ app.get("/api/public/reviews", async (req, res) => {
         return false;
       });
     }
-    return res.json({ success: true, data: list, reviews: list });
+    const visible = list.map(publicReviewFields);
+    return res.json({ success: true, data: visible, reviews: visible });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message || "Failed to load reviews" });
+    return res.status(500).json({ success: false, error: "Failed to load reviews" });
   }
 });
 
@@ -2337,11 +2318,90 @@ function orderReviewPiece(order: any) {
   return { bagName, bagId, bagSlug };
 }
 
+// Approved reviews can be read by anyone, so a review never carries its order number.
+// The link between an order and its review lives in "review_orders", which only the
+// studio can read (Firestore rules: admin-only wildcard). Order numbers open the order
+// status page, so they must not appear next to a public review.
+const REVIEW_ORDER_COLLECTION = "review_orders";
+
+function reviewOrderDocId(orderKey: string): string {
+  return encodeURIComponent(String(orderKey)).slice(0, 700);
+}
+
+async function linkReviewToOrder(reviewId: string, orderKeys: string[]): Promise<void> {
+  const keys = Array.from(new Set(orderKeys.filter(Boolean).map(String)));
+  const nowIso = new Date().toISOString();
+  const db = getFirestoreInstance();
+  if (db) {
+    await Promise.all(keys.map((k) =>
+      db.collection(REVIEW_ORDER_COLLECTION).doc(reviewOrderDocId(k)).set({ reviewId, orderId: k, createdAt: nowIso }, { merge: true })
+    ));
+  }
+  const localDb = await getStoredDatabase();
+  const links = Array.isArray(localDb.reviewOrders) ? localDb.reviewOrders : [];
+  keys.forEach((k) => { if (!links.some((l: any) => l?.orderId === k)) links.push({ reviewId, orderId: k, createdAt: nowIso }); });
+  localDb.reviewOrders = links;
+  await saveStoredDatabase(localDb);
+}
+
+// One-time tidy-up: move order numbers off reviews saved before review_orders existed.
+async function moveOrderNumbersOffReviews(): Promise<void> {
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await db.collection("reviews").get();
+      const legacy: { id: string; orderId: string }[] = [];
+      snap.forEach((d: any) => { const r = d.data(); if (r?.orderId) legacy.push({ id: d.id, orderId: String(r.orderId) }); });
+      for (const r of legacy) {
+        await db.collection(REVIEW_ORDER_COLLECTION).doc(reviewOrderDocId(r.orderId)).set({ reviewId: r.id, orderId: r.orderId, movedAt: new Date().toISOString() }, { merge: true });
+        await db.collection("reviews").doc(r.id).update({ orderId: FieldValue.delete() });
+      }
+      if (legacy.length) console.log(`[Reviews] Moved ${legacy.length} order number(s) off public reviews.`);
+    } catch (err: any) {
+      console.warn("[Reviews] Could not move order numbers off reviews:", err?.message || err);
+    }
+  }
+  try {
+    const localDb = await getStoredDatabase();
+    const reviews = Array.isArray(localDb.reviews) ? localDb.reviews : [];
+    const withOrder = reviews.filter((r: any) => r?.orderId);
+    if (withOrder.length) {
+      const links = Array.isArray(localDb.reviewOrders) ? localDb.reviewOrders : [];
+      withOrder.forEach((r: any) => {
+        if (!links.some((l: any) => l?.orderId === String(r.orderId))) links.push({ reviewId: r.id, orderId: String(r.orderId) });
+        delete r.orderId;
+      });
+      localDb.reviewOrders = links;
+      await saveStoredDatabase(localDb);
+    }
+  } catch (_) {}
+}
+
+// The fields a visitor may see on a review. Anything else stays on the studio desk.
+function publicReviewFields(r: any) {
+  return {
+    id: String(r?.id || ""),
+    bagId: String(r?.bagId || ""),
+    bagName: String(r?.bagName || ""),
+    bagSlug: String(r?.bagSlug || ""),
+    rating: Number(r?.rating) || 5,
+    customerFirstName: String(r?.customerFirstName || r?.customerName || "").split(/\s+/)[0] || "",
+    text: String(r?.text || r?.comment || ""),
+    photoUrl: String(r?.photoUrl || ""),
+    approved: true,
+    createdAt: r?.createdAt?.toDate ? r.createdAt.toDate().toISOString() : (r?.createdAt || "")
+  };
+}
+
 async function findReviewForOrder(orderKeys: string[]): Promise<any | null> {
   const keys = new Set(orderKeys.filter(Boolean).map(String));
   const db = getFirestoreInstance();
   if (db) {
     try {
+      for (const k of keys) {
+        const link = await db.collection(REVIEW_ORDER_COLLECTION).doc(reviewOrderDocId(k)).get();
+        if (link.exists) return { id: link.data()?.reviewId, ...link.data() };
+      }
       const snap = await db.collection("reviews").get();
       let hit: any = null;
       snap.forEach((d: any) => { const r = d.data(); if (r && keys.has(String(r.orderId || ""))) hit = { id: d.id, ...r }; });
@@ -2349,6 +2409,8 @@ async function findReviewForOrder(orderKeys: string[]): Promise<any | null> {
     } catch (_) {}
   }
   const localDb = await getStoredDatabase();
+  const link = (Array.isArray(localDb.reviewOrders) ? localDb.reviewOrders : []).find((l: any) => l && keys.has(String(l.orderId || "")));
+  if (link) return { id: link.reviewId, ...link };
   return (Array.isArray(localDb.reviews) ? localDb.reviews : []).find((r: any) => r && keys.has(String(r.orderId || ""))) || null;
 }
 
@@ -2489,7 +2551,6 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
     const reviewId = `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const reviewDoc = sanitizeForFirestore({
       id: reviewId,
-      orderId: String(order.id || order.orderId || orderId),
       bagId: piece.bagId,
       bagName: piece.bagName,
       bagSlug: piece.bagSlug,
@@ -2508,6 +2569,7 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
     if (!Array.isArray(localDb.reviews)) localDb.reviews = [];
     localDb.reviews = [reviewDoc, ...localDb.reviews];
     await saveStoredDatabase(localDb);
+    await linkReviewToOrder(reviewId, [order.id, order.orderId, orderId]);
     publicCatalogCache = null;
     // Let the studio know a review is waiting (it stays hidden until approved).
     const noticeTo = String(process.env.OWNER_NOTIFY_EMAIL || "hookanchain@gmail.com").trim();
@@ -6160,7 +6222,16 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
 // Public Customer Order Status & Tracking Endpoint
 // Privacy-hardened: ONLY returns status, deliveryMethod, carrier, trackingNumber, and trackingUrl.
 // Never returns customer email, phone, shipping address, or payment details.
-app.get("/api/public/orders/:id", async (req, res) => {
+// Order numbers act like a key to the status page, so slow down anyone trying many of them.
+const orderStatusLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many lookups from this connection. Please try again in a few minutes." }
+});
+
+app.get("/api/public/orders/:id", orderStatusLimiter, async (req, res) => {
   try {
     const targetId = String(req.params.id || "").trim();
     if (!targetId) {
@@ -7276,13 +7347,25 @@ app.post("/api/db/save-all", requireAdminAuth, async (req, res) => {
 });
 
 // Dynamic QR Code Generator for Bag Tags, Care Guides, and Orders
-app.get("/api/qr-code", async (req, res) => {
+const qrCodeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many QR codes requested. Please wait a minute." }
+});
+
+app.get("/api/qr-code", qrCodeLimiter, async (req, res) => {
   try {
-    const url = (req.query.url as string) || (req.query.text as string);
+    const url = String(req.query.url || req.query.text || "");
     if (!url) {
       return res.status(400).json({ error: "Missing url parameter" });
     }
-    const size = parseInt(req.query.size as string, 10) || 280;
+    if (url.length > 1024) {
+      return res.status(400).json({ error: "That link is too long for a QR code." });
+    }
+    // Keep sizes sane: a huge size would make the server draw an enormous image.
+    const size = Math.min(1200, Math.max(64, parseInt(req.query.size as string, 10) || 280));
     const format = (req.query.format as string) || "dataUrl";
 
     if (format === "svg") {
@@ -7350,7 +7433,7 @@ app.post("/api/admin/upload-photo", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ error: "That file isn't a photo we can use. Try a JPEG or PNG." });
     }
     const timestamp = Math.floor(Date.now() / 1000);
-    const folder = "hook-chain/ready-made";
+    const folder = req.body?.folder === "leather" ? "hook-chain/leather" : "hook-chain/ready-made";
     const signature = crypto.createHash("sha1").update(`folder=${folder}&timestamp=${timestamp}${apiSecret}`).digest("hex");
     const form = new URLSearchParams({ file: dataUrl, api_key: apiKey, timestamp: String(timestamp), folder, signature });
     const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
@@ -8885,19 +8968,32 @@ app.get("/api/waitlists", requireAdminAuth, async (req, res) => {
   }
 });
 
-app.post("/api/waitlists", async (req, res) => {
+const waitlistLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many tries. Please wait a few minutes and try again." }
+});
+
+app.post("/api/waitlists", waitlistLimiter, async (req, res) => {
   try {
-    const { variationName, customerEmail, timestamp, stepId, optionId } = req.body;
-    if (!variationName || !customerEmail) {
+    const { variationName, customerEmail, stepId, optionId } = req.body || {};
+    const email = String(customerEmail || "").trim().toLowerCase();
+    const name = String(variationName || "").trim();
+    if (!name || !email) {
       return res.status(400).json({ error: "variationName and customerEmail are required" });
+    }
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || name.length > 120) {
+      return res.status(400).json({ error: "Please check the email address." });
     }
 
     const newEntry = {
-      variationName: String(variationName).trim(),
-      customerEmail: String(customerEmail).trim().toLowerCase(),
-      timestamp: timestamp || new Date().toISOString(),
-      stepId: stepId ? String(stepId) : undefined,
-      optionId: optionId ? String(optionId) : undefined
+      variationName: name,
+      customerEmail: email,
+      timestamp: new Date().toISOString(),
+      stepId: stepId ? String(stepId).slice(0, 80) : undefined,
+      optionId: optionId ? String(optionId).slice(0, 80) : undefined
     };
 
     let generatedId = `wait_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -8919,7 +9015,7 @@ app.post("/api/waitlists", async (req, res) => {
     currentDb.waitlists.push(fullEntry);
     await saveStoredDatabase(currentDb);
 
-    res.json({ success: true, data: fullEntry });
+    res.json({ success: true, data: { id: generatedId } });
   } catch (err: any) {
     console.error("Waitlists POST Error:", err);
     res.status(500).json({ error: err.message || "Failed to add waitlist entry" });
@@ -9000,6 +9096,117 @@ app.get("/api/leather-signups", requireAdminAuth, async (_req, res) => {
     return res.json({ success: true, data: list });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "Couldn’t load sign-ups." });
+  }
+});
+
+// ==========================================
+// Hook & Chain Leather: the leather bags (with prices) shown on /leather.
+// Kept apart from the crochet catalog so they never show up in the boutique,
+// the Square catalog sync or the shopping feed.
+// ==========================================
+async function listLeatherPieces(): Promise<any[]> {
+  let list: any[] = [];
+  let fromFirestore = false;
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await db.collection("leatherPieces").get();
+      snap.forEach((d: any) => list.push(d.data()));
+      fromFirestore = true;
+    } catch (fsErr: any) {
+      console.warn("[Leather Pieces] Firestore notice:", fsErr?.message || fsErr);
+    }
+  }
+  if (!fromFirestore || list.length === 0) {
+    const localDb = await getStoredDatabase();
+    const local = Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : [];
+    if (list.length === 0) list = local;
+  }
+  return sortLeatherPieces(list.filter((p) => p && p.id));
+}
+
+const publicLeatherFields = (p: any) => ({
+  id: p.id, name: p.name, size: p.size || "", colour: p.colour || "", details: p.details || "",
+  price: p.price, photos: Array.isArray(p.photos) ? p.photos : [], status: p.status
+});
+
+// Visitors share one copy for 30 seconds so a busy day doesn't read the database on every visit.
+// Saving or removing a bag clears it straight away.
+let publicLeatherCache: { at: number; data: any[] } | null = null;
+
+app.get("/api/public/leather-pieces", async (_req, res) => {
+  try {
+    if (!publicLeatherCache || Date.now() - publicLeatherCache.at > 30000) {
+      const fresh = (await listLeatherPieces()).filter((p) => p.visible !== false).map(publicLeatherFields);
+      publicLeatherCache = { at: Date.now(), data: fresh };
+    }
+    const list = publicLeatherCache.data;
+    res.set("Cache-Control", "public, max-age=60");
+    return res.json({ success: true, data: list });
+  } catch (err: any) {
+    return res.json({ success: true, data: [] });
+  }
+});
+
+app.get("/api/leather-pieces", requireAdminAuth, async (_req, res) => {
+  try {
+    return res.json({ success: true, data: await listLeatherPieces() });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: "Couldn’t load the leather bags." });
+  }
+});
+
+app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
+  try {
+    const cleaned = cleanLeatherPieceInput(req.body || {});
+    if (cleaned.ok === false) return res.status(400).json({ success: false, error: (cleaned as { error: string }).error });
+    const now = new Date().toISOString();
+    const askedId = String(req.body?.id || "").trim();
+    const id = /^[a-z0-9-]{6,40}$/.test(askedId) ? askedId : `lp-${crypto.randomBytes(6).toString("hex")}`;
+    const localDb = await getStoredDatabase();
+    if (!Array.isArray(localDb.leatherPieces)) localDb.leatherPieces = [];
+    const existing = (await listLeatherPieces()).find((p) => p.id === id);
+    const piece = { ...(cleaned as { piece: any }).piece, id, createdAt: existing?.createdAt || now, updatedAt: now };
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        await db.collection("leatherPieces").doc(id).set(sanitizeForFirestore(piece));
+      } catch (fsErr: any) {
+        console.warn("[Leather Pieces] Firestore save notice:", fsErr?.message || fsErr);
+      }
+    }
+    const i = localDb.leatherPieces.findIndex((p: any) => p?.id === id);
+    if (i >= 0) localDb.leatherPieces[i] = piece;
+    else localDb.leatherPieces.unshift(piece);
+    await saveStoredDatabase(localDb);
+    publicLeatherCache = null;
+    return res.json({ success: true, data: piece });
+  } catch (err: any) {
+    console.error("[Leather Pieces] save error:", err);
+    return res.status(500).json({ success: false, error: "Couldn’t save the bag. Please try again." });
+  }
+});
+
+app.delete("/api/leather-pieces/:id", requireAdminAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        await db.collection("leatherPieces").doc(id).delete();
+      } catch (fsErr: any) {
+        console.warn("[Leather Pieces] Firestore delete notice:", fsErr?.message || fsErr);
+      }
+    }
+    const localDb = await getStoredDatabase();
+    if (Array.isArray(localDb.leatherPieces)) {
+      localDb.leatherPieces = localDb.leatherPieces.filter((p: any) => p?.id !== id);
+      await saveStoredDatabase(localDb);
+    }
+    publicLeatherCache = null;
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: "Couldn’t remove the bag." });
   }
 });
 
@@ -9129,7 +9336,7 @@ interface RecentSquareSale {
 const recentSquareSales: RecentSquareSale[] = [];
 
 // Check Square credentials status
-app.get("/api/square/status", async (req, res) => {
+app.get("/api/square/status", requireAdminAuth, async (req, res) => {
   const config = await getSquareConfig();
   const host = req.get('host') || 'localhost:3000';
   const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
@@ -12321,6 +12528,23 @@ app.post(
     if (routedBagsCache && Date.now() - routedBagsCache.at < 20000) {
       return Promise.resolve(routedBagsCache.bags);
     }
+    // Serve the last list straight away and refresh in the background, so a busy
+    // moment never makes every visitor wait for the database at the same time.
+    if (routedBagsCache && Date.now() - routedBagsCache.at < 10 * 60 * 1000) {
+      if (!routedBagsInflight) {
+        routedBagsInflight = loadBoutiqueBagsForRouting()
+          .then((bags) => {
+            const list = Array.isArray(bags) ? bags : [];
+            routedBagsCache = { at: Date.now(), bags: list };
+            return list;
+          })
+          .catch(() => routedBagsCache?.bags || [])
+          .finally(() => {
+            routedBagsInflight = null;
+          });
+      }
+      return Promise.resolve(routedBagsCache.bags);
+    }
     if (!routedBagsInflight) {
       routedBagsInflight = loadBoutiqueBagsForRouting()
         .then((bags) => {
@@ -12878,6 +13102,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
     void cancelAbandonedCheckoutLinks();
+    void moveOrderNumbersOffReviews();
   });
 }
 

@@ -3642,7 +3642,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                            type="text" 
                            value={ownerEmails} 
                            onChange={(e) => setOwnerEmails(e.target.value)} 
-                           placeholder="e.g. robertavalos24@gmail.com, hello@hookandchain.co" 
+                           placeholder="e.g. you@example.com, hello@hookandchain.co" 
                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" 
                         />
                         <p className="text-[10px] text-stone-500 mt-1.5 font-medium">

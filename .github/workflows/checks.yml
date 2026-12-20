@@ -44,6 +44,8 @@ jobs:
         run: npm run test:discounts
       - name: Contact form spam filter
         run: npm run test:spam
+      - name: Leather pieces
+        run: npm run test:leather
 
       - name: Storefront smoke test
         run: npm run test:smoke
