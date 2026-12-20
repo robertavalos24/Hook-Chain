@@ -210,9 +210,13 @@ html[data-site="maison"] .font-sans { font-family: 'Jost', system-ui, sans-serif
 .mx-cover[data-passive] .mx-cover__stage { pointer-events: none; }
 .mx-cover[data-gone] .mx-cover__stage { visibility: hidden; }
 .mx-cover__img { transform: scale(calc(1.06 - 0.06 * var(--p))); transform-origin: 50% 50%; }
+/* Phones: the headline sits over the top of the photo, so the shade reaches further down behind it. */
 .mx-cover__scrim {
   background:
-    linear-gradient(180deg, rgba(28,24,20,.55) 0%, rgba(28,24,20,0) 22%, rgba(28,24,20,0) 55%, rgba(28,24,20,.7) 100%);
+    linear-gradient(180deg, rgba(28,24,20,.66) 0%, rgba(28,24,20,.5) 18%, rgba(28,24,20,.22) 34%, rgba(28,24,20,0) 46%, rgba(28,24,20,0) 58%, rgba(28,24,20,.72) 100%);
+}
+@media (max-width: 767px) {
+  .mx-cover__copy h1 { text-shadow: 0 1px 22px rgba(28,24,20,.45); }
 }
 @media (min-width: 768px) {
   .mx-cover__scrim {

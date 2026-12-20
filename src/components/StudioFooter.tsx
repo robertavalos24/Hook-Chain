@@ -118,7 +118,7 @@ export const StudioFooter: React.FC = () => {
       <div className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-20 pb-10">
         <div className="grid gap-12 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div>
-            <Link to="/" data-studio-logo="true" className="inline-flex flex-col min-h-[44px]" aria-label="Hook & Chain home">
+            <Link to="/" data-studio-logo="true" className="inline-flex flex-col min-h-[44px]">
               <picture>
                 <source type="image/webp" srcSet="/brand/monogram.webp" />
                 <img src="/brand/monogram.png" alt="" width={900} height={466} loading="lazy" decoding="async" className="h-14 w-auto" />
@@ -139,6 +139,7 @@ export const StudioFooter: React.FC = () => {
             <Link to="/boutique" className={item}>Ready-made</Link>
             <Link to="/commission" className={item}>Custom order</Link>
             <Link to="/archive" className={item}>Archive</Link>
+            <Link to="/find-us" className={item}>Find us at markets</Link>
             <Link to="/about" className={item}>Our story</Link>
           </div>
 

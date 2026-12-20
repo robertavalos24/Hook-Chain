@@ -53,7 +53,8 @@ async function run() {
       ["/policies", PAGE_META.policies],
       ["/about", PAGE_META.about],
       ["/contact", PAGE_META.contact],
-      ["/archive", PAGE_META.archive]
+      ["/archive", PAGE_META.archive],
+      ["/find-us", PAGE_META.markets]
     ];
 
     for (const [path, meta] of pages) {

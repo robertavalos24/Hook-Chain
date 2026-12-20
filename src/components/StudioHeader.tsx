@@ -170,7 +170,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
           onPointerUp={(e) => {
             handleStudioLogoPointerUp(navigate, e.nativeEvent);
           }}
-          aria-label="Hook & Chain home"
+          aria-label="Hook & Chain, Dallas, Texas: home"
           data-logo-shown={scrolled ? 'true' : undefined}
           className="mx-brand cursor-pointer select-none touch-manipulation min-h-[44px] min-w-[44px] text-center"
         >
@@ -185,8 +185,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
             <img
               src="/brand/wordmark.png"
               alt=""
-              width={1200}
-              height={326}
+              width={520}
+              height={141}
               decoding="async"
               draggable={false}
               className="h-[36px] sm:h-[46px] w-auto select-none"

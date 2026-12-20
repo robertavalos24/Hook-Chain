@@ -90,7 +90,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                         <span className="block text-sm font-medium text-stone-900 truncate">{item.customerName}</span>
                         <span className="block text-xs text-stone-500 font-mono">
                           {item.status} · {item.isReadyMade ? "ship by" : "finish by"} {formatShortDate(item.dueDate)}
-                          {item.dueDateIsSet ? "" : " (est.)"}
+                          {item.dueDateIsSet ? "" : item.neededBy && item.neededBy.getTime() === item.dueDate.getTime() ? " (customer's date)" : " (est.)"}
                         </span>
                       </span>
                       <span className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full font-mono font-bold border ${DUE_STYLES[item.dueState]}`}>

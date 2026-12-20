@@ -2,6 +2,8 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ExternalLink } from 'lucide-react';
 import { PickupContactNote } from '../PickupContactNote';
+import { formatNeededBy } from '../../lib/neededBy';
+import { displayOrderNumber } from '../../lib/orderNumber';
 
 export interface OrderReceipt {
   orderId?: string;
@@ -19,11 +21,14 @@ interface Props {
   deliveryMethod: 'shipping' | 'pickup';
   holdDurationDays: number;
   giftFee?: number;
+  /** An "order it again" bag, crocheted to order. */
+  isRemake?: boolean;
+  neededBy?: string;
   onDone: () => void;
 }
 
 /** The checkout drawer's last screen: a paid order, or a pickup hold. */
-export default function OrderCompleteScreen({ receipt, fallbackBagName, deliveryMethod, holdDurationDays, giftFee = 0, onDone }: Props) {
+export default function OrderCompleteScreen({ receipt, fallbackBagName, deliveryMethod, holdDurationDays, giftFee = 0, isRemake = false, neededBy = '', onDone }: Props) {
   return (
     <div className="p-6 sm:p-8 flex-1 flex flex-col items-center justify-center text-center space-y-4">
       <div className="w-14 h-14 rounded-full bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
@@ -62,8 +67,10 @@ export default function OrderCompleteScreen({ receipt, fallbackBagName, delivery
         <div>
           <h3 className="mx-display text-[28px] text-[#1C1814]">Thank you, it’s yours</h3>
           <p className="text-[14px] text-[#4A4037] mt-2 max-w-sm mx-auto leading-relaxed">
-            Payment received. Your order number is <span className="font-medium text-[#1C1814]">{receipt.orderId}</span>.{' '}
-            {deliveryMethod === 'shipping'
+            Payment received. Your order number is <span className="font-medium text-[#1C1814]">#{displayOrderNumber({ id: receipt.orderId })}</span>.{' '}
+            {isRemake
+              ? `We’ll crochet yours in 5–7 business days${neededBy ? ` and do our best to have it to you by ${formatNeededBy(neededBy)}` : ''}, then ${deliveryMethod === 'shipping' ? 'ship it free' : 'let you know it’s ready to collect'}.`
+              : deliveryMethod === 'shipping'
               ? 'We’ll ship it free within 3–5 business days.'
               : 'It will be ready to collect from our Dallas studio in 1–2 business days.'}
           </p>

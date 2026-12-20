@@ -11,6 +11,7 @@ import { isItemPublished } from '../lib/publishedFilter';
 import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
+import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
 import { hasRealPhoto, withRealPhotos } from '../lib/realPhotos';
 
 declare global {
@@ -790,6 +791,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     email: '',
     notes: ''
   });
+  // Optional "need it by" date ("YYYY-MM-DD"), shown to the studio on the order.
+  const [neededBy, setNeededBy] = useState('');
 
   // Variation Waitlist State (keyed by optionId or stepId_optionId)
   const [waitlistEmails, setWaitlistEmails] = useState<Record<string, string>>({});
@@ -2090,9 +2093,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   const renderPhoneChoices = (
     items: Array<{ key: string; title: string; price: string; image?: string; selected: boolean; disabled?: boolean; onSelect: () => void }>
   ) => (
-    <ul role="radiogroup" className="lg:hidden rounded-2xl border border-[#1C1814]/10 bg-[#FCFAF6] divide-y divide-[#1C1814]/10 overflow-hidden">
+    <div role="radiogroup" className="lg:hidden rounded-2xl border border-[#1C1814]/10 bg-[#FCFAF6] divide-y divide-[#1C1814]/10 overflow-hidden">
       {items.map((it) => (
-        <li key={it.key}>
+        <div key={it.key}>
           <button
             type="button"
             role="radio"
@@ -2123,9 +2126,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               {it.selected && <span className="text-[12px] leading-none">✓</span>}
             </span>
           </button>
-        </li>
+        </div>
       ))}
-    </ul>
+    </div>
   );
 
   const handleSelectOption = (stepId: string, optionId: string, isMulti: boolean) => {
@@ -2287,6 +2290,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         notes: detailedNotes,
         origin: 'Commission_Builder',
         payFull,
+        neededBy,
         timestamp: new Date().toISOString()
       };
 
@@ -2387,6 +2391,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         origin: 'Commission_Builder',
         tenderType: walletName.toLowerCase().replace(/\s+/g, '_'),
         payFull,
+        neededBy,
         timestamp: new Date().toISOString()
       };
 
@@ -3747,9 +3752,29 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           value={customerInfo.notes}
                           onChange={(e) => setCustomerInfo({ ...customerInfo, notes: e.target.value })}
                           rows={3}
-                          placeholder="A different handle length, a colour you have in mind, a date you need it by…"
+                          placeholder="A different handle length, a colour you have in mind…"
                           className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814] resize-none"
                         />
+                      </div>
+
+                      <div className="flex flex-col space-y-1.5">
+                        <label htmlFor="custom-needed-by" className="text-xs uppercase tracking-[0.2em] font-semibold text-[#1C1814]/80">
+                          Need it by a certain date? (optional)
+                        </label>
+                        <input
+                          id="custom-needed-by"
+                          data-testid="custom-needed-by"
+                          type="date"
+                          value={neededBy}
+                          min={toDateInputValue(new Date())}
+                          onChange={(e) => setNeededBy(e.target.value)}
+                          className="w-full p-3.5 border border-[#1C1814]/25 rounded-xl bg-transparent text-sm font-normal focus:outline-none focus:border-[#1C1814]"
+                        />
+                        {neededBy && isNeededByTight(neededBy) && (
+                          <p className="text-[13px] leading-relaxed text-[#7A5D33]" data-testid="needed-by-tight">
+                            {formatNeededBy(neededBy)} is sooner than our usual 5–7 business days. We’ll do our best and message you if it’s tight.
+                          </p>
+                        )}
                       </div>
 
                       <label className="flex items-start gap-3 p-4 bg-[#F5F0E8] border border-[#1C1814]/10 cursor-pointer">

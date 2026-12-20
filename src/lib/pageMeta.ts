@@ -91,6 +91,16 @@ export const PAGE_META = {
       "Looking for something similar? Shop ready-to-ship bags or start a custom commission."
     ]
   },
+  markets: {
+    title: "Find Us at Markets | Hook & Chain • Dallas 75219",
+    description: "Upcoming markets and pop-ups where you can see Hook & Chain crochet bags in person in Dallas, Texas.",
+    canonical: `${SITE_ORIGIN}/find-us`,
+    heading: "Find us at markets",
+    intro: [
+      "See the bags in person, try them on, and pay by card or phone tap.",
+      "Upcoming markets and pop-ups in and around Dallas, Texas."
+    ]
+  },
   notFound: {
     title: "Page Not Found | Hook & Chain • Dallas 75219",
     description: "This page could not be found. Browse ready-to-ship crochet bags or start a custom commission with Hook & Chain in Dallas.",
@@ -109,5 +119,6 @@ export const PAGE_META_BY_PATH: Record<string, PageMeta> = {
   "/our-story": PAGE_META.about,
   "/story": PAGE_META.about,
   "/contact": PAGE_META.contact,
-  "/archive": PAGE_META.archive
+  "/archive": PAGE_META.archive,
+  "/find-us": PAGE_META.markets
 };

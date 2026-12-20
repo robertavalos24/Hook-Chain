@@ -30,6 +30,7 @@ import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
 import { PickupContactNote } from '../components/PickupContactNote';
 import { trackSiteEvent } from '../lib/siteStats';
 import { GIFT_FEE, GIFT_FEE_LABEL } from '../lib/gift';
+import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
 
 export { slugifyBagName, getBagSlug } from '../lib/shopBag';
 export type { ProductReviewItem } from '../lib/shopBag';
@@ -54,6 +55,11 @@ export default function Boutique() {
   const [selectedBag, setSelectedBag] = useState<ReadyMadeBag | null>(null);
   const [deliveryMethod, setDeliveryMethod] = useState<'shipping' | 'pickup'>('shipping');
   const [isGift, setIsGift] = useState(false);
+  // "Order it again": the same bag crocheted to order, paid in full, no stock taken.
+  const [isRemake, setIsRemake] = useState(false);
+  const [neededBy, setNeededBy] = useState('');
+  const [acceptedRemakeTerms, setAcceptedRemakeTerms] = useState(false);
+  const wantsRemake = searchParams.get('again') === '1';
   const [giftNote, setGiftNote] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
@@ -828,7 +834,7 @@ export default function Boutique() {
       const sourceId = tokenResult.token;
 
       // Submit authorized token directly to live backend endpoint
-      const response = await fetch('/api/ready-made/checkout', {
+      const response = await fetch(isRemake ? '/api/ready-made/remake-checkout' : '/api/ready-made/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -843,7 +849,8 @@ export default function Boutique() {
           customerPhone: customerPhone.trim() || undefined,
           shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
           isGift,
-          giftNote: isGift ? giftNote.trim() : ''
+          giftNote: isGift ? giftNote.trim() : '',
+          neededBy: isRemake ? neededBy : ''
         })
       });
 
@@ -868,6 +875,7 @@ export default function Boutique() {
       setCheckoutError(isBagOnHold(bag) ? CHECKOUT_HOLD_MESSAGE : 'This piece isn’t available to purchase right now.');
       return;
     }
+    setIsRemake(false);
     setSelectedBag(bag);
     setDeliveryMethod('shipping');
     trackSiteEvent('checkout_open', { bagId: bag.id });
@@ -876,6 +884,30 @@ export default function Boutique() {
     setCheckoutError(null);
     setOrderCompletedReceipt(null);
   };
+
+  // Order a sold-out bag again: same drawer, made to order.
+  const handleStartRemake = (bag: ReadyMadeBag) => {
+    setIsRemake(true);
+    setSelectedBag(bag);
+    setDeliveryMethod('shipping');
+    trackSiteEvent('checkout_open', { bagId: bag.id, again: true });
+    setIsGift(false);
+    setGiftNote('');
+    setNeededBy('');
+    setAcceptedRemakeTerms(false);
+    setCheckoutError(null);
+    setOrderCompletedReceipt(null);
+  };
+
+  // Links from the archive ("?again=1") open the order-again drawer once the bag has loaded.
+  const remakeOpenedRef = useRef(false);
+  useEffect(() => {
+    if (!wantsRemake || remakeOpenedRef.current || !matchedProductBag) return;
+    if (isBagAvailable(matchedProductBag) || isBagOnHold(matchedProductBag) || getBagPrice(matchedProductBag) <= 0) return;
+    remakeOpenedRef.current = true;
+    handleStartRemake(matchedProductBag);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsRemake, matchedProductBag]);
 
   // Same contact checks for the card form and for Apple Pay / Google Pay.
   const validateCheckoutDetails = (): boolean => {
@@ -911,6 +943,12 @@ export default function Boutique() {
       return false;
     }
 
+    if (isRemake && !acceptedRemakeTerms) {
+      document.getElementById('remake-terms')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setCheckoutError('Tick the box to confirm you understand it’s made for you and can’t be refunded.');
+      return false;
+    }
+
     return true;
   };
 
@@ -920,7 +958,7 @@ export default function Boutique() {
   const handleExecuteSquareCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBag) return;
-    if (isBagOnHold(selectedBag) || !isBagAvailable(selectedBag)) {
+    if (!isRemake && (isBagOnHold(selectedBag) || !isBagAvailable(selectedBag))) {
       setCheckoutError(isBagOnHold(selectedBag) ? CHECKOUT_HOLD_MESSAGE : 'This piece isn’t available to purchase right now.');
       return;
     }
@@ -928,6 +966,11 @@ export default function Boutique() {
     setCheckoutError(null);
 
     if (!validateCheckoutDetails()) return;
+
+    if (isRemake && !(cardInstance && typeof cardInstance.tokenize === 'function')) {
+      setCheckoutError('The card form didn’t load. Refresh the page and try again, or message us and we’ll help.');
+      return;
+    }
 
     setIsProcessingCheckout(true);
 
@@ -962,7 +1005,7 @@ export default function Boutique() {
         const sourceId = tokenResult.token;
 
         // Call direct ready-made boutique checkout endpoint
-        const response = await fetch('/api/ready-made/checkout', {
+        const response = await fetch(isRemake ? '/api/ready-made/remake-checkout' : '/api/ready-made/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -977,7 +1020,8 @@ export default function Boutique() {
             customerPhone: customerPhone.trim() || undefined,
             shippingAddress: deliveryMethod === 'shipping' ? shippingAddress.trim() : 'Dallas Studio Pickup (75219)',
             isGift,
-            giftNote: isGift ? giftNote.trim() : ''
+            giftNote: isGift ? giftNote.trim() : '',
+            neededBy: isRemake ? neededBy : ''
           })
         });
 
@@ -1344,6 +1388,13 @@ export default function Boutique() {
                               USD · Tax included where applicable
                             </span>
                           </div>
+                          {isAvail && getBagStock(bag) > 0 && (
+                            <p className="mt-2 text-[14px] text-[#4A4037]" data-testid="product-stock-line">
+                              {getBagStock(bag) >= 2
+                                ? `${getBagStock(bag)} ready to ship`
+                                : 'Last one ready to ship. More can be made to order.'}
+                            </p>
+                          )}
                         </div>
 
                         {/* Description */}
@@ -1389,6 +1440,7 @@ export default function Boutique() {
 
                         {!isAvail ? (
                           <>
+                            {(isBagOnHold(bag) || price <= 0) && (
                             <button
                               type="button"
                               disabled
@@ -1397,10 +1449,32 @@ export default function Boutique() {
                             >
                               {isBagOnHold(bag) ? 'On hold' : 'Sold out'}
                             </button>
+                            )}
                             {isBagOnHold(bag) && (
                               <p className="text-sm text-[#1C1814]/75 leading-relaxed">{CHECKOUT_HOLD_MESSAGE}</p>
                             )}
-                            {!isBagOnHold(bag) && (
+                            {!isBagOnHold(bag) && price > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  data-testid="order-again-btn"
+                                  onClick={() => handleStartRemake(bag)}
+                                  className="w-full mx-btn mx-btn--ink !min-h-[54px] cursor-pointer"
+                                >
+                                  Order it again, ${price.toFixed(2)}
+                                </button>
+                                <p className="text-sm text-[#4A4037] leading-relaxed">
+                                  We’ll crochet one just like it for you in 5–7 business days.{' '}
+                                  <Link
+                                    to={`/commission?model=${encodeURIComponent(details.silhouette)}${details.colour ? `&colour=${encodeURIComponent(details.colour)}` : ''}`}
+                                    className="underline underline-offset-2 text-[#7A5D33]"
+                                  >
+                                    Change the colour or details
+                                  </Link>
+                                </p>
+                              </>
+                            )}
+                            {!isBagOnHold(bag) && price <= 0 && (
                               <Link
                                 to={`/commission?model=${encodeURIComponent(details.silhouette)}${details.colour ? `&colour=${encodeURIComponent(details.colour)}` : ''}`}
                                 className="w-full mx-btn mx-btn--ink !min-h-[54px]"
@@ -1492,7 +1566,7 @@ export default function Boutique() {
             {isLoading && (
               <div className="py-24 text-center" data-page-loading>
                 <div className="inline-block w-8 h-8 border-2 border-[#1C1814]/20 border-t-[#7A5D33] rounded-full animate-spin mb-4" />
-                <p className="text-xs uppercase tracking-[0.25em] text-[#1C1814]/60">
+                <p className="text-xs uppercase tracking-[0.25em] text-[#1C1814]/75">
                   Loading bags...
                 </p>
               </div>
@@ -1541,7 +1615,7 @@ export default function Boutique() {
             {/* Product grid (Maison) */}
             {!isLoading && visibleBags.length > 0 && (
               <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 sm:gap-x-6 gap-y-14">
-                {shownBags.map((bag) => {
+                {shownBags.map((bag, cardIndex) => {
                   const price = getBagPrice(bag);
                   const isSoldOut = !isBagAvailable(bag);
                   const bagSlug = getBagSlug(bag);
@@ -1586,7 +1660,8 @@ export default function Boutique() {
                             height={cardImgProps.height}
                             alt={bag.name}
                             className="mx-card__img w-full h-full object-cover object-center"
-                            loading="lazy"
+                            loading={cardIndex < 2 ? 'eager' : 'lazy'}
+                            {...(cardIndex < 2 ? ({ fetchpriority: 'high' } as Record<string, string>) : {})}
                             decoding="async"
                             onError={(e) => {
                               const img = e.currentTarget;
@@ -1684,7 +1759,7 @@ export default function Boutique() {
             <div className="p-4 sm:p-5 border-b border-[#1C1814]/10 bg-white flex items-center justify-between shrink-0">
               <div>
                 <h3 className="mx-display text-[24px] sm:text-[28px] text-[#1C1814]">
-                  {orderCompletedReceipt ? (orderCompletedReceipt.isReservation ? 'On hold for you' : 'Order confirmed') : 'Checkout'}
+                  {orderCompletedReceipt ? (orderCompletedReceipt.isReservation ? 'On hold for you' : 'Order confirmed') : isRemake ? 'Order it again' : 'Checkout'}
                 </h3>
               </div>
               <button
@@ -1705,6 +1780,8 @@ export default function Boutique() {
                 deliveryMethod={deliveryMethod}
                 holdDurationDays={holdDurationDays}
                 giftFee={isGift ? GIFT_FEE : 0}
+                isRemake={isRemake}
+                neededBy={isRemake ? neededBy : ''}
                 onDone={() => {
                   setSelectedBag(null);
                   setOrderCompletedReceipt(null);
@@ -1739,8 +1816,8 @@ export default function Boutique() {
                         <h4 className="font-serif text-sm font-medium text-[#1C1814] line-clamp-1">
                           {selectedBag.name}
                         </h4>
-                        <p className="text-xs text-[#1C1814]/80 line-clamp-1 mt-0.5 font-medium">
-                          Made by hand in Dallas
+                        <p className="text-xs text-[#1C1814]/80 line-clamp-2 mt-0.5 font-medium">
+                          {isRemake ? 'Crocheted for you, just like the photo, in 5–7 business days' : 'Made by hand in Dallas'}
                         </p>
                       </div>
                       <div className="flex items-center justify-between">
@@ -1771,7 +1848,7 @@ export default function Boutique() {
                           <span className="text-xs font-medium">Free shipping</span>
                           <span className="text-xs font-mono font-bold">$0.00</span>
                         </div>
-                        <p className="text-xs text-[#1C1814]/80">Ships in 3–5 business days</p>
+                        <p className="text-xs text-[#1C1814]/80">{isRemake ? 'Ships when it’s finished' : 'Ships in 3–5 business days'}</p>
                       </button>
 
                       <button
@@ -1787,7 +1864,7 @@ export default function Boutique() {
                           <span className="text-xs font-medium">Pick up in Dallas</span>
                           <span className="text-xs font-mono font-bold">$0.00</span>
                         </div>
-                        <p className="text-xs text-[#1C1814]/80">Ready in 1–2 business days</p>
+                        <p className="text-xs text-[#1C1814]/80">{isRemake ? 'Ready when it’s finished' : 'Ready in 1–2 business days'}</p>
                       </button>
                     </div>
                   </div>
@@ -1893,6 +1970,43 @@ export default function Boutique() {
                     </div>
                   </div>
 
+                  {isRemake && (
+                    <div className="space-y-3">
+                      <div>
+                        <label htmlFor="remake-needed-by" className="block text-[13px] font-medium text-[#1C1814] mb-1">
+                          Need it by a certain date? (optional)
+                        </label>
+                        <input
+                          id="remake-needed-by"
+                          data-testid="remake-needed-by"
+                          type="date"
+                          value={neededBy}
+                          min={toDateInputValue(new Date())}
+                          onChange={(e) => setNeededBy(e.target.value)}
+                          className="w-full px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]"
+                        />
+                        {neededBy && isNeededByTight(neededBy) && (
+                          <p className="mt-1.5 text-[13px] leading-relaxed text-[#7A5D33]" data-testid="needed-by-tight">
+                            {formatNeededBy(neededBy)} is sooner than our usual 5–7 business days. We’ll do our best and message you if it’s tight.
+                          </p>
+                        )}
+                      </div>
+                      <label id="remake-terms" className="flex items-start gap-3 p-3.5 bg-white border border-[#1C1814]/10 rounded-xl cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-testid="remake-terms"
+                          checked={acceptedRemakeTerms}
+                          onChange={(e) => setAcceptedRemakeTerms(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 accent-[#1C1814] shrink-0"
+                        />
+                        <span className="text-[13px] leading-relaxed text-[#1C1814]">
+                          I understand this bag is made just for me, so it can’t be refunded. Each one is crocheted by hand, so it may differ slightly from the photo.{' '}
+                          <Link to="/policies#refund" className="underline underline-offset-2 text-[#7A5D33]">Read the policy</Link>
+                        </span>
+                      </label>
+                    </div>
+                  )}
+
                   {/* 1-Click Digital Wallets (Square Apple Pay & Google Pay) */}
                   {(isApplePayAvailable || googlePayInstance) && (
                     <div className="pt-1">
@@ -1968,7 +2082,7 @@ export default function Boutique() {
                         ${(getBagPrice(selectedBag) + (isGift ? GIFT_FEE : 0)).toFixed(2)}
                       </span>
                     </div>
-                    <p className="pt-1 text-[12px] text-[#6B5D4F] font-normal">
+                    <p className={`pt-1 text-[12px] text-[#6B5D4F] font-normal ${isRemake ? 'hidden' : ''}`}>
                       Each bag is made by hand, so all sales are final.{' '}
                       <Link to="/policies#refund" className="underline underline-offset-2 hover:text-[#7A5D33]">Read the policy</Link>
                     </p>
@@ -2025,8 +2139,8 @@ export default function Boutique() {
                   </button>
 
                   {/* Secondary Action: Reserve for Studio Pickup & Security Disclaimer */}
-                  <div className={`flex items-center pt-1 px-1 text-xs ${deliveryMethod === 'pickup' ? 'justify-between' : 'justify-center'}`}>
-                    {deliveryMethod === 'pickup' && (
+                  <div className={`flex items-center pt-1 px-1 text-xs ${deliveryMethod === 'pickup' && !isRemake ? 'justify-between' : 'justify-center'}`}>
+                    {deliveryMethod === 'pickup' && !isRemake && (
                     <button
                       type="button"
                       onClick={handleReserveBag}

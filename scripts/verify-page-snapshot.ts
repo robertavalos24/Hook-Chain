@@ -31,7 +31,7 @@ assert.strictEqual(first.url, "https://hookandchain.co/boutique/sam-clutch-black
 assert.strictEqual(renderProductListJsonLd([bags[1]]), "", "nothing for sale, no list");
 
 // Each page gets its own heading and intro.
-for (const key of ["about", "commission", "contact", "policies", "boutique", "archive"] as const) {
+for (const key of ["about", "commission", "contact", "policies", "boutique", "archive", "markets"] as const) {
   const meta = PAGE_META[key];
   const html = applyStorefrontHtml(template, { bags, title: meta.title, description: meta.description, canonical: meta.canonical, page: meta });
   assert.ok(html.includes(`<h1>${meta.heading!.replace(/&/g, "&amp;")}</h1>`), `${key} has its own heading`);

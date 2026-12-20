@@ -577,7 +577,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               See past pieces
             </Link>
           </div>
-          <div className="flex gap-4 sm:gap-6 overflow-x-auto snap-x snap-mandatory px-6 sm:px-10 max-w-[1440px] mx-auto [scrollbar-width:none]">
+          <div tabIndex={0} role="region" aria-label="Past pieces, scroll sideways" className="flex gap-4 sm:gap-6 overflow-x-auto snap-x snap-mandatory px-6 sm:px-10 max-w-[1440px] mx-auto [scrollbar-width:none] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7A5D33]">
             {LOOKBOOK.map((look, idx) => (
               <figure
                 key={look.id}
@@ -618,6 +618,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                   srcSet={heroResponsive.srcSet}
                   sizes={heroResponsive.sizes}
                   alt={`Hook & Chain handcrafted ${heroShowcase.title}`}
+                  width={1200}
+                  height={1500}
                   loading="lazy"
                   decoding="async"
                   className="w-full h-full object-cover"

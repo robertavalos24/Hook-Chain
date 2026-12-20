@@ -31,6 +31,8 @@ import {
 } from "./src/lib/publicMedia";
 import { htmlStatusForPath, isAdminWorkspacePath, isCustomerPrivatePath } from "./src/lib/publicRoutes";
 import { readyMadePieceStock } from "./src/lib/readyMadeStock";
+import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from "./src/lib/neededBy";
+import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
@@ -2143,6 +2145,7 @@ function classifyPage(pathname: unknown): string {
   if (p.startsWith("/archive")) return "archive";
   if (p.startsWith("/about")) return "about";
   if (p.startsWith("/contact")) return "contact";
+  if (p.startsWith("/find-us")) return "markets";
   if (p.startsWith("/policies")) return "policies";
   return "other";
 }
@@ -3248,6 +3251,38 @@ app.get("/api/bags", requireAdminAuth, async (req, res) => {
   }
 });
 
+
+// Public list of upcoming markets for the "Find us" page. Name, place, dates and times only.
+let publicMarketsCache: { at: number; data: any[] } | null = null;
+app.get("/api/public/markets", async (_req, res) => {
+  try {
+    if (publicMarketsCache && Date.now() - publicMarketsCache.at < 5 * 60 * 1000) {
+      return res.json({ success: true, data: publicMarketsCache.data });
+    }
+    let items: any[] = [];
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const snapshot = await db.collection("markets").get();
+        snapshot.forEach((docSnap) => {
+          items.push({ id: docSnap.id, ...docSnap.data() });
+        });
+      } catch (fsErr: any) {
+        console.warn("[Public Markets] Firestore notice:", fsErr?.message || fsErr);
+      }
+    }
+    if (items.length === 0) {
+      const localDb = await getStoredDatabase();
+      items = Array.isArray(localDb.markets) ? localDb.markets : [];
+    }
+    const data = toPublicMarkets(items);
+    publicMarketsCache = { at: Date.now(), data };
+    res.setHeader("Cache-Control", "public, max-age=300");
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.json({ success: true, data: [] });
+  }
+});
 
 app.get("/api/markets", requireAdminAuth, async (req, res) => {
   try {
@@ -5949,13 +5984,28 @@ app.get("/api/public/orders/:id", async (req, res) => {
         : "";
     const trackingUrl = trackingNumber ? getCarrierTrackingUrl(carrier, trackingNumber) : "";
 
+    // Only what the customer needs to follow their order: no names, contact details or amounts.
+    const rawPhoto = await resolveOrderBagPhotoUrl(order).catch(() => "");
+    const bagPhoto = rawPhoto && !rawPhoto.endsWith("/icon-512.png") ? realPhoto(rawPhoto) : "";
+    const placedRaw = order.createdAt || order.date || order.orderDate || "";
+    const placedAt = typeof placedRaw?.toDate === "function" ? placedRaw.toDate().toISOString() : String(placedRaw || "");
     return res.json({
       orderId: String(order.orderId || order.id || targetId),
       status: String(order.status || "Placed"),
       deliveryMethod,
       carrier,
       trackingNumber,
-      trackingUrl
+      trackingUrl,
+      bagName: String(order.bagName || order.model || order.recipeName || order.baseModel || "")
+        .replace(/^Custom Commission:\s*/i, "")
+        .replace(/^The\s+/i, "")
+        .trim(),
+      bagPhoto,
+      colour: String(order.yarnColorName || order.selectedColor || order.color || "").trim(),
+      isMadeToOrder: isCustomCommissionOrder(order),
+      placedAt,
+      dueDate: String(order.dueDate || "").trim(),
+      neededBy: parseNeededBy(order.neededBy) ? String(order.neededBy).trim() : ""
     });
   } catch (err: any) {
     console.error("Error fetching public order status:", err);
@@ -7433,8 +7483,9 @@ function escapeNoticeHtml(v: unknown) {
 
 export async function notifyStudioOfNewOrder(order: {
   id: string;
-  kind: "Ready-made" | "Custom order" | "Pickup hold";
+  kind: "Ready-made" | "Custom order" | "Made again" | "Pickup hold";
   bagName?: string;
+  neededBy?: string;
   customerName?: string;
   customerEmail?: string;
   customerPhone?: string;
@@ -7473,7 +7524,8 @@ export async function notifyStudioOfNewOrder(order: {
       ["Delivery", isPickup ? "Pickup in Dallas (they'll message you to choose a time)" : "Shipping"],
       ["Ship to", isPickup ? "" : String(order.shippingAddress || "")],
       ["Paid", paid],
-      ["Gift", order.isGift ? (order.giftNote ? `Yes. Note: "${order.giftNote}"` : "Yes, no note") : ""]
+      ["Gift", order.isGift ? (order.giftNote ? `Yes. Note: "${order.giftNote}"` : "Yes, no note") : ""],
+      ["Needed by", order.neededBy ? `${formatNeededBy(order.neededBy)}${isNeededByTight(order.neededBy) ? " (sooner than your usual 5–7 days)" : ""}` : ""]
     ].filter(([, v]) => v) as Array<[string, string]>;
 
     const subject = order.kind === "Pickup hold"
@@ -9791,6 +9843,7 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
 
       transaction.set(orderRef, {
         ...cleanCommOrder,
+        neededBy: cleanNeededBy(commissionOrder.neededBy),
         model: cleanModelName,
         baseModel: cleanBaseModel,
         id: orderId,
@@ -9833,6 +9886,7 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
       delete cleanLocalComm.remainingBalance;
       localDb.orders.unshift({
         ...cleanLocalComm,
+        neededBy: cleanNeededBy(commissionOrder.neededBy),
         model: cleanModelName,
         baseModel: cleanBaseModel,
         id: orderId,
@@ -9905,6 +9959,7 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
         total: verifiedOrderTotal,
         totalPrice: verifiedOrderTotal,
         balanceDue: verifiedRemainingBalance,
+        neededBy: cleanNeededBy(commissionOrder.neededBy),
         source: "commission",
         createdAt: timestamp
       }
@@ -9915,6 +9970,7 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
     void notifyStudioOfNewOrder({
       id: orderId,
       kind: "Custom order",
+      neededBy: cleanNeededBy(commissionOrder.neededBy),
       bagName: cleanModelName,
       customerName: commissionOrder.customerName,
       customerEmail: commissionOrder.customerEmail,
@@ -10262,6 +10318,178 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
     }
     console.error("Boutique Direct Checkout Error:", err);
     res.status(500).json({ error: err.message || "Failed to process boutique payment." });
+  }
+});
+
+// ==========================================
+// Order a bag again: the same design as a ready-made bag, crocheted to order.
+// Works for sold-out bags too. Paid in full up front at the bag's own price.
+// No stock is taken or held; the order lands in the studio as a custom order.
+// ==========================================
+app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, res) => {
+  try {
+    const { bagId, sourceId, deliveryMethod, customerName, customerEmail, customerPhone, shippingAddress } = req.body || {};
+    const giftNote = cleanGiftNote(req.body?.giftNote);
+    const isGift = Boolean(req.body?.isGift) || Boolean(giftNote);
+    const neededBy = cleanNeededBy(req.body?.neededBy);
+    if (!bagId || !sourceId) {
+      return res.status(400).json({ error: "Missing bag selection or Square payment token." });
+    }
+    const email = String(customerEmail || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: "Add your email so we can send your receipt." });
+    }
+    const isShipping = deliveryMethod !== "pickup";
+    if (isShipping && !String(shippingAddress || "").trim()) {
+      return res.status(400).json({ error: "Add the address we should ship to." });
+    }
+
+    const config = await getSquareConfig();
+    if (!config.isConfigured || !config.accessToken) {
+      return res.status(503).json({ error: "Square payment gateway is not configured in studio settings." });
+    }
+    const db = getFirestoreInstance();
+    if (!db) {
+      return res.status(500).json({ error: "Firestore database instance is unavailable." });
+    }
+
+    let bagData: any = null;
+    try {
+      const snap = await db.collection("materials").doc(String(bagId)).get();
+      if (snap.exists) bagData = { id: snap.id, ...snap.data() };
+    } catch (_) {}
+    if (!bagData) {
+      const localDb = await getStoredDatabase();
+      if (Array.isArray(localDb.materials)) {
+        bagData = localDb.materials.find((m: any) => m && String(m.id) === String(bagId)) || null;
+      }
+    }
+    if (!bagData || !isItemPublished(bagData) || isBagDonated(bagData) || !hasRealPhoto(bagData)) {
+      return res.status(404).json({ error: "This bag can't be ordered again online. Message us and we'll help." });
+    }
+
+    const bagPrice = extractBagPrice(bagData);
+    if (!(bagPrice > 0)) {
+      return res.status(400).json({ error: "This bag doesn't have a price yet. Message us and we'll help." });
+    }
+
+    const bagName = String(bagData.name || "Crochet bag").replace(/^The\s+/i, "").trim();
+    const giftFee = isGift ? GIFT_FEE : 0;
+    const total = bagPrice + giftFee;
+    const sqResponse = await fetch(`${config.baseUrl}/v2/payments`, {
+      method: "POST",
+      headers: {
+        "Square-Version": "2024-05-15",
+        "Authorization": `Bearer ${config.accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        source_id: sourceId,
+        idempotency_key: `remake_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+        amount_money: { amount: Math.round(total * 100), currency: "USD" },
+        location_id: config.locationId,
+        buyer_email_address: email,
+        note: `Hook & Chain made again: ${bagName} (${String(customerName || "").trim() || "Customer"})`
+      })
+    });
+    const sqData = await sqResponse.json();
+    if (!sqResponse.ok || sqData.errors) {
+      return res.status(400).json({ error: sqData.errors?.[0]?.detail || "Your card wasn't charged. Please check the details and try again." });
+    }
+
+    const paymentId = sqData.payment?.id || `sq_pay_${Date.now()}`;
+    const receiptUrl = sqData.payment?.receipt_url || "";
+    const orderId = `comm_remake_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+    const timestamp = new Date().toISOString();
+    const photo = realPhoto(bagData.photoUrl || bagData.imageUrl || (Array.isArray(bagData.photos) && bagData.photos[0]) || "");
+    const colour = String(bagData.colorway || bagData.color || "").trim();
+    const notes = [
+      `Make another just like this one: ${bagName}${colour ? ` in ${colour}` : ""}.`,
+      isGift ? `Gift wrap & note (+$${GIFT_FEE})${giftNote ? ` - note: "${giftNote}"` : ""}` : "",
+      neededBy ? `Needed by ${formatNeededBy(neededBy)}.` : ""
+    ].filter(Boolean).join(" ");
+
+    const order = {
+      id: orderId,
+      orderId,
+      paymentId,
+      receiptUrl,
+      tenderType: "SQUARE_CARD",
+      source: "custom_remake",
+      orderType: "Custom (made again)",
+      isRemake: true,
+      // sourceBagId, not bagId: this order is made to order, not taken from stock.
+      sourceBagId: String(bagData.id || bagId),
+      bagName,
+      model: bagName,
+      yarnColorName: colour,
+      bagPhoto: photo,
+      total,
+      totalPrice: total,
+      basePrice: bagPrice,
+      payments: [{ id: `pay_${paymentId}`, amount: total, date: timestamp, method: "square", squarePaymentId: paymentId, type: "other" }],
+      amountPaid: total,
+      balanceDue: 0,
+      paymentStatus: "paid_in_full",
+      deliveryMethod: isShipping ? "shipping" : "pickup",
+      shippingFee: 0,
+      customerName: String(customerName || "").trim() || "Customer",
+      customerEmail: email,
+      customerPhone: String(customerPhone || "").trim(),
+      shippingAddress: isShipping ? String(shippingAddress || "").trim() : "Dallas Studio Pickup (75219)",
+      isGift,
+      giftNote,
+      giftFee,
+      neededBy,
+      notes,
+      status: "Paid In Full",
+      createdAt: timestamp,
+      updatedAt: timestamp
+    };
+
+    try {
+      await db.collection("orders").doc(orderId).set(sanitizeForFirestore(order));
+    } catch (fsErr: any) {
+      console.warn("[Remake Checkout] Firestore order save notice:", fsErr?.message || fsErr);
+    }
+    try {
+      const localDb = await getStoredDatabase();
+      if (!Array.isArray(localDb.orders)) localDb.orders = [];
+      localDb.orders.unshift(order);
+      await saveStoredDatabase(localDb);
+    } catch (localErr: any) {
+      console.warn("[Remake Checkout] Local DB sync notice:", localErr?.message || localErr);
+    }
+
+    await sendOrderConfirmationEmailOnce({
+      orderId,
+      paymentId,
+      trigger: "auto",
+      fallbackOrderData: { ...order }
+    }).catch((mailErr: any) => {
+      console.warn("[Remake Confirmation Email Notice]:", mailErr?.message || mailErr);
+    });
+
+    void notifyStudioOfNewOrder({
+      id: orderId,
+      kind: "Made again",
+      bagName: `${bagName}${colour ? ` (${colour})` : ""}`,
+      customerName: order.customerName,
+      customerEmail: email,
+      customerPhone: order.customerPhone,
+      deliveryMethod: order.deliveryMethod,
+      shippingAddress: order.shippingAddress,
+      amountPaid: total,
+      total,
+      isGift,
+      giftNote,
+      neededBy
+    });
+
+    return res.json({ success: true, orderId, paymentId, receiptUrl, total, isRemake: true });
+  } catch (err: any) {
+    console.error("Remake Checkout Error:", err);
+    return res.status(500).json({ error: err.message || "Failed to process your order." });
   }
 });
 
@@ -11751,6 +11979,11 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     <priority>0.60</priority>
   </url>
   <url>
+    <loc>https://hookandchain.co/find-us</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.50</priority>
+  </url>
+  <url>
     <loc>https://hookandchain.co/archive</loc>
     <changefreq>weekly</changefreq>
     <priority>0.55</priority>
@@ -11804,6 +12037,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     "/our-story",
     "/story",
     "/contact",
+    "/find-us",
     "/admin",
     "/admin/dashboard",
     "/admin/orders",
