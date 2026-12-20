@@ -101,15 +101,54 @@ const STORES: Array<{ id: StudioStore; label: string; path: string }> = [
 ];
 
 /** Switch between the two Hook & Chain stores: crochet bags and Hook & Chain Leather. */
-export function StoreSwitch({ size = 'small', onPick }: { size?: 'small' | 'large'; onPick?: () => void }) {
+export function StoreSwitch({
+  size = 'small',
+  onPick,
+  light = false,
+  testId = 'store-switch',
+}: {
+  size?: 'small' | 'large' | 'bar';
+  onPick?: () => void;
+  /** Light text over a photo (the see-through header): the chosen store gets a cream fill. */
+  light?: boolean;
+  testId?: string;
+}) {
   const location = useLocation();
   const current = storeForPath(location.pathname);
+  if (size === 'bar') {
+    return (
+      <div role="group" aria-label="Choose a store" data-testid={testId} className="flex w-full items-stretch border border-current/30">
+        {STORES.map((st, i) => {
+          const on = st.id === current;
+          return (
+            <Link
+              key={st.id}
+              to={st.path}
+              aria-current={on ? 'true' : undefined}
+              data-store={st.id}
+              className={`flex-1 min-h-[44px] inline-flex items-center justify-center mx-label !text-[11px] transition-colors ${
+                i > 0 ? 'border-l border-current/30' : ''
+              } ${
+                on
+                  ? light
+                    ? 'bg-[#F5F0E8] text-[#1C1814]'
+                    : 'bg-[#1C1814] text-[#F5F0E8]'
+                  : 'opacity-75 active:opacity-100'
+              }`}
+            >
+              {st.label}
+            </Link>
+          );
+        })}
+      </div>
+    );
+  }
   const large = size === 'large';
   return (
     <div
       role="group"
       aria-label="Choose a store"
-      data-testid="store-switch"
+      data-testid={testId}
       className={`inline-flex items-stretch ${large ? 'w-full border border-[#1C1814]/25' : 'border border-current/30'}`}
     >
       {STORES.map((st, i) => {
@@ -169,6 +208,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
   }, [mobileMenuOpen]);
 
   const isActive = (path: string) => location.pathname.startsWith(path);
+  // Phones and tablets: on the two shop pages, keep the store choice in view under the header.
+  const showStoreBar = location.pathname.startsWith('/boutique') || location.pathname.startsWith('/leather');
   const clear = overlay && !scrolled && !mobileMenuOpen;
   const ink = clear ? 'text-[#F5F0E8]' : 'text-[#1C1814]';
 
@@ -249,6 +290,12 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
           <Link to={storeForPath(location.pathname) === 'leather' ? '/leather' : '/boutique'} className="mx-label min-h-[44px] inline-flex items-center">Shop</Link>
         </div>
       </nav>
+
+      {showStoreBar && !mobileMenuOpen && (
+        <div className="lg:hidden max-w-[1440px] mx-auto px-5 sm:px-10 pb-3">
+          <StoreSwitch size="bar" light={clear} testId="store-bar" />
+        </div>
+      )}
 
       {/* Full-screen menu (phones and tablets) */}
       {mobileMenuOpen && (
