@@ -151,6 +151,12 @@ html[data-site="maison"] .mx-mask.is-in > span { transform: none; }
 /* Sold pieces stay in the archive look: softened photo and type, no loud badge */
 .mx-card--sold .mx-card__img { opacity: .55; filter: grayscale(.45); }
 .mx-card--sold .mx-card__alt { display: none; }
+/* Shop grid: same columns as before, but a part-filled last row sits in the middle */
+.mx-shop-grid { --mx-gap: 1rem; column-gap: var(--mx-gap); }
+.mx-shop-grid > * { flex: 0 0 calc((100% - var(--mx-gap)) / 2); min-width: 0; }
+@media (min-width: 640px) { .mx-shop-grid { --mx-gap: 1.5rem; } }
+@media (min-width: 1024px) { .mx-shop-grid > * { flex-basis: calc((100% - 2 * var(--mx-gap)) / 3); } }
+@media (min-width: 1280px) { .mx-shop-grid > * { flex-basis: calc((100% - 3 * var(--mx-gap)) / 4); } }
 .mx-card--sold h2, .mx-card--sold h3 { opacity: .6; }
 @media (hover: hover) { .mx-card--sold:hover .mx-card__img { opacity: .8; transform: scale(1.02); } }
 .mx-muted { opacity: .7; filter: grayscale(.4); }
