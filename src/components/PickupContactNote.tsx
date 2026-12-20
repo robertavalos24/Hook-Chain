@@ -1,7 +1,9 @@
 import React from 'react';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
 
-export const STUDIO_EMAIL = 'hookanchain@gmail.com';
+// Put together when the page runs, so the address never sits as plain text in the site's
+// files where spam bots scan for it.
+export const STUDIO_EMAIL = ['hookanchain', 'gmail.com'].join('@');
 
 /**
  * Pickup is arranged by the customer: the studio keeps irregular hours,

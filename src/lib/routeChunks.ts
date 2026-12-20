@@ -15,6 +15,7 @@ export const loadContact = () => import('../pages/Contact');
 export const loadCustomerOrder = () => import('../pages/CustomerOrderPage');
 export const loadLeaveReview = () => import('../pages/LeaveReview');
 export const loadMarkets = () => import('../pages/Markets');
+export const loadLeather = () => import('../pages/Leather');
 
 const NEEDS_CATALOG = /^\/(boutique|commission|archive)(\/|$)|^\/(home)?$/;
 
@@ -30,6 +31,7 @@ export function preloadRoute(pathname: string): Promise<unknown> {
   else if (/^\/orders?\//.test(pathname)) jobs.push(loadCustomerOrder());
   else if (/^\/review\//.test(pathname)) jobs.push(loadLeaveReview());
   else if (/^\/find-us(\/|$)/.test(pathname)) jobs.push(loadMarkets());
+  else if (/^\/leather(\/|$)/.test(pathname)) jobs.push(loadLeather());
   if (NEEDS_CATALOG.test(pathname)) jobs.push(fetchPublicCatalog());
   return Promise.all(jobs.map((j) => j.catch(() => undefined)));
 }

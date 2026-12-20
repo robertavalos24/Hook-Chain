@@ -16,7 +16,8 @@
     "test:shipping-label": "tsx scripts/verify-shipping-label.ts",
     "test:page-snapshot": "tsx scripts/verify-page-snapshot.ts",
     "test:emails": "tsx scripts/verify-email-templates.ts",
-    "test:discounts": "tsx scripts/verify-discounts.ts"
+    "test:discounts": "tsx scripts/verify-discounts.ts",
+    "test:spam": "tsx scripts/verify-spam.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

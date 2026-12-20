@@ -12,6 +12,7 @@ import {
   STUDIO_TIKTOK_URL
 } from '../lib/socialLinks';
 import { PAGE_META } from '../lib/pageMeta';
+import { STUDIO_EMAIL } from '../components/PickupContactNote';
 
 const InstagramIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = "" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -52,6 +53,9 @@ export const Contact: React.FC = () => {
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formMessage, setFormMessage] = useState('');
+  // Spam protection: a hidden field bots fill in, and when the form appeared
+  const [formWebsite, setFormWebsite] = useState('');
+  const [formShownAt] = useState(() => Date.now());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -67,7 +71,9 @@ export const Contact: React.FC = () => {
         body: JSON.stringify({
           name: formName.trim(),
           email: formEmail.trim(),
-          message: formMessage.trim()
+          message: formMessage.trim(),
+          website: formWebsite,
+          elapsedMs: Date.now() - formShownAt
         })
       });
       const data = await res.json();
@@ -215,17 +221,17 @@ export const Contact: React.FC = () => {
                 <span>Direct Studio Email</span>
               </div>
               <a
-                href="mailto:hookanchain@gmail.com"
+                href={`mailto:${STUDIO_EMAIL}`}
                 className="text-xl sm:text-2xl font-serif text-[#1C1814] hover:text-[#7A5D33] transition-colors block break-all font-normal"
               >
-                hookanchain@gmail.com
+                {STUDIO_EMAIL}
               </a>
               <p className="text-xs text-[#1C1814]/75 font-normal leading-relaxed">
                 We respond to bespoke inquiries and order questions promptly within 24 business hours.
               </p>
               <div className="pt-2">
                 <a
-                  href="mailto:hookanchain@gmail.com"
+                  href={`mailto:${STUDIO_EMAIL}`}
                   className="inline-flex items-center gap-2 border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#7A5D33] hover:border-[#7A5D33] transition-all min-h-[44px]"
                 >
                   <span>Compose Email</span>
@@ -286,7 +292,14 @@ export const Contact: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleCustomRequestSubmit} className="space-y-4 max-w-2xl">
+              <form onSubmit={handleCustomRequestSubmit} className="space-y-4 max-w-2xl relative">
+                {/* Hidden from people; bots fill it in and their message is dropped */}
+                <div aria-hidden="true" className="absolute -left-[10000px] top-0 w-px h-px overflow-hidden">
+                  <label>
+                    Website
+                    <input type="text" tabIndex={-1} autoComplete="off" value={formWebsite} onChange={(e) => setFormWebsite(e.target.value)} />
+                  </label>
+                </div>
                 {submitError && (
                   <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
                     {submitError}

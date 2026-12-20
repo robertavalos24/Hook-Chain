@@ -14,10 +14,11 @@ const Contact = lazy(loadContact);
 const CustomerOrderPage = lazy(loadCustomerOrder);
 const LeaveReview = lazy(loadLeaveReview);
 const Markets = lazy(loadMarkets);
+const Leather = lazy(loadLeather);
 
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
 import { useMaisonReveal } from './lib/useMaisonReveal';
-import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder, loadLeaveReview, loadMarkets } from './lib/routeChunks';
+import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder, loadLeaveReview, loadMarkets, loadLeather } from './lib/routeChunks';
 import { trackSiteEvent } from './lib/siteStats';
 
 function GlobalNavigationHandler() {
@@ -207,6 +208,7 @@ export default function App() {
           <Route path="/story" element={<About />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/find-us" element={<Markets />} />
+          <Route path="/leather" element={<Leather />} />
           {/* Studio Atelier Workspace & Admin Routes */}
           <Route path="/admin" element={<StudioWorkspace />} />
           <Route path="/admin/dashboard" element={<StudioWorkspace initialTab="dashboard" />} />
@@ -217,6 +219,7 @@ export default function App() {
           <Route path="/admin/ready-made" element={<StudioWorkspace initialTab="ready-made" />} />
           <Route path="/admin/markets" element={<StudioWorkspace initialTab="markets" />} />
           <Route path="/admin/discounts" element={<StudioWorkspace initialTab="discounts" />} />
+          <Route path="/admin/leather" element={<StudioWorkspace initialTab="leather" />} />
           <Route path="/admin/reviews" element={<StudioWorkspace initialTab="reviews" />} />
           <Route path="/admin/bookkeeping" element={<StudioWorkspace initialTab="bookkeeping" />} />
           <Route path="/admin/settings" element={<StudioWorkspace initialTab="settings" />} />

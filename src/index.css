@@ -386,3 +386,15 @@ html[data-site="studio"] .font-serif.text-lg { font-size: 1.4rem; line-height: 1
 @media (prefers-reduced-motion: reduce) {
   .mx-brand > *, .mx-brand__logo, .mx-brand[data-logo-shown] .mx-brand__text { transform: none; transition: opacity .2s linear; }
 }
+
+/* Hook & Chain Leather: a hand-stitched seam inset around a panel (no photos needed) */
+.leather-seam { border-radius: 2px; }
+.leather-seam::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border: 2px dashed #C9A97E;
+  border-radius: 2px;
+  pointer-events: none;
+  opacity: .75;
+}

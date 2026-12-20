@@ -33,6 +33,7 @@ import { htmlStatusForPath, isAdminWorkspacePath, isCustomerPrivatePath } from "
 import { readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from "./src/lib/neededBy";
 import { toPublicMarkets } from "./src/lib/publicMarkets";
+import { spamReasons } from "./src/lib/spamCheck";
 import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
@@ -2228,6 +2229,7 @@ function classifyPage(pathname: unknown): string {
   if (p.startsWith("/about")) return "about";
   if (p.startsWith("/contact")) return "contact";
   if (p.startsWith("/find-us")) return "markets";
+  if (p.startsWith("/leather")) return "leather";
   if (p.startsWith("/policies")) return "policies";
   return "other";
 }
@@ -8307,6 +8309,21 @@ app.post("/api/custom-request", customRequestLimiter, async (req, res) => {
     const cleanEmail = email.trim();
     const cleanMessage = message.trim().slice(0, 2000);
 
+    // Spam: a filled-in hidden field, a form sent in under 3 seconds, or a sales pitch / link drop.
+    // The sender is told it worked (so bots don't adjust), but nothing reaches the studio inbox.
+    const elapsed = Number(req.body?.elapsedMs);
+    const spam = spamReasons({
+      name: cleanName,
+      email: cleanEmail,
+      message: cleanMessage,
+      honeypot: String(req.body?.website || ""),
+      elapsedMs: Number.isFinite(elapsed) ? elapsed : undefined
+    });
+    if (spam.length) {
+      console.warn(`[Contact Form] Dropped as spam (${spam.join(", ")}) from ${cleanEmail}`);
+      return res.json({ success: true, message: "Thank you. Your bespoke inquiry has been received by our Dallas atelier." });
+    }
+
     const safeName = escapeHtml(cleanName);
     const safeEmail = escapeHtml(cleanEmail);
     const safeMessage = escapeHtml(cleanMessage).replace(/\n/g, "<br/>");
@@ -8868,6 +8885,83 @@ app.post("/api/waitlists", async (req, res) => {
   } catch (err: any) {
     console.error("Waitlists POST Error:", err);
     res.status(500).json({ error: err.message || "Failed to add waitlist entry" });
+  }
+});
+
+// ==========================================
+// Hook & Chain Leather: "tell me when it opens" sign-ups
+// ==========================================
+const leatherSignupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many tries. Please wait a few minutes and try again." }
+});
+
+app.post("/api/public/leather-signup", leatherSignupLimiter, async (req, res) => {
+  try {
+    // Hidden field real people never fill in; bots usually do.
+    if (String(req.body?.website || "").trim()) return res.json({ success: true });
+    const email = String(req.body?.email || "").trim().toLowerCase().slice(0, 200);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      return res.status(400).json({ success: false, error: "That email address doesn’t look right. Please check it." });
+    }
+    const name = String(req.body?.name || "").trim().slice(0, 80);
+    const allowed = new Set(["ready-made", "custom"]);
+    const interests = (Array.isArray(req.body?.interests) ? req.body.interests : [])
+      .map((v: unknown) => String(v))
+      .filter((v: string) => allowed.has(v));
+    const now = new Date().toISOString();
+    const id = crypto.createHash("sha256").update(email).digest("hex").slice(0, 24);
+    const entry = { id, email, name, interests, source: "leather_coming_soon", createdAt: now, updatedAt: now };
+
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const ref = db.collection("leatherSignups").doc(id);
+        const existing = await ref.get();
+        await ref.set(
+          sanitizeForFirestore(existing.exists ? { name: name || existing.data()?.name || "", interests, updatedAt: now } : entry),
+          { merge: true }
+        );
+      } catch (fsErr: any) {
+        console.warn("[Leather Sign-up] Firestore notice:", fsErr?.message || fsErr);
+      }
+    }
+    const localDb = await getStoredDatabase();
+    if (!Array.isArray(localDb.leatherSignups)) localDb.leatherSignups = [];
+    const i = localDb.leatherSignups.findIndex((e: any) => e?.id === id);
+    if (i >= 0) localDb.leatherSignups[i] = { ...localDb.leatherSignups[i], name: name || localDb.leatherSignups[i].name, interests, updatedAt: now };
+    else localDb.leatherSignups.unshift(entry);
+    await saveStoredDatabase(localDb);
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Leather Sign-up] error:", err);
+    return res.status(500).json({ success: false, error: "Couldn’t save your sign-up. Please try again." });
+  }
+});
+
+app.get("/api/leather-signups", requireAdminAuth, async (_req, res) => {
+  try {
+    let list: any[] = [];
+    const db = getFirestoreInstance();
+    if (db) {
+      try {
+        const snap = await db.collection("leatherSignups").get();
+        snap.forEach((d: any) => list.push(d.data()));
+      } catch (fsErr: any) {
+        console.warn("[Leather Sign-ups] Firestore notice:", fsErr?.message || fsErr);
+      }
+    }
+    if (list.length === 0) {
+      const localDb = await getStoredDatabase();
+      list = Array.isArray(localDb.leatherSignups) ? localDb.leatherSignups : [];
+    }
+    list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    return res.json({ success: true, data: list });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: "Couldn’t load sign-ups." });
   }
 });
 
@@ -12335,6 +12429,11 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     <priority>0.60</priority>
   </url>
   <url>
+    <loc>https://hookandchain.co/leather</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.60</priority>
+  </url>
+  <url>
     <loc>https://hookandchain.co/find-us</loc>
     <changefreq>weekly</changefreq>
     <priority>0.50</priority>
@@ -12394,6 +12493,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     "/story",
     "/contact",
     "/find-us",
+    "/leather",
     "/admin",
     "/admin/dashboard",
     "/admin/orders",
@@ -12403,6 +12503,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     "/admin/ready-made",
     "/admin/markets",
     "/admin/discounts",
+    "/admin/leather",
     "/admin/reviews",
     "/admin/bookkeeping",
     "/admin/settings",
