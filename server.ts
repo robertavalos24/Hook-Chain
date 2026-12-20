@@ -39,7 +39,7 @@ import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
-import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
+import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, newReviewNoticeEmail, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import {
   CHECKOUT_HOLD_MESSAGE,
@@ -2392,6 +2392,36 @@ function isOwnReviewPhotoUrl(url: string): boolean {
   return url.startsWith(prefix) && url.includes(`/${REVIEW_PHOTO_FOLDER}/`) && url.length < 400 && !/[\s"'<>]/.test(url);
 }
 
+/**
+ * Review photos added in the admin as a link (Instagram, imgur, Google Photos…) are copied into
+ * Cloudinary so the shop serves a small, resized image. Returns the original link if Cloudinary
+ * isn't set up or the copy fails, so saving a review never breaks.
+ */
+async function copyPhotoToCloudinary(url: string): Promise<string> {
+  const clean = String(url || "").trim();
+  if (!/^https?:\/\//i.test(clean) || !reviewPhotoUploadEnabled()) return clean;
+  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "k8ue88kp").trim();
+  if (clean.startsWith(`https://res.cloudinary.com/${cloudName}/`)) return clean;
+  try {
+    const apiKey = String(process.env.CLOUDINARY_API_KEY || "").trim();
+    const apiSecret = String(process.env.CLOUDINARY_API_SECRET || "").trim();
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = crypto.createHash("sha1").update(`folder=${REVIEW_PHOTO_FOLDER}&timestamp=${timestamp}${apiSecret}`).digest("hex");
+    const form = new URLSearchParams({ file: clean, api_key: apiKey, timestamp: String(timestamp), folder: REVIEW_PHOTO_FOLDER, signature });
+    const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString()
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (r.ok && j.secure_url) return String(j.secure_url);
+    console.warn("[Review Photo Copy] Cloudinary notice:", j?.error?.message || r.status);
+  } catch (err: any) {
+    console.warn("[Review Photo Copy] notice:", err?.message || err);
+  }
+  return clean;
+}
+
 app.get("/api/public/review-photo/status", (_req, res) => {
   res.json({ enabled: reviewPhotoUploadEnabled() });
 });
@@ -2479,6 +2509,12 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
     localDb.reviews = [reviewDoc, ...localDb.reviews];
     await saveStoredDatabase(localDb);
     publicCatalogCache = null;
+    // Let the studio know a review is waiting (it stays hidden until approved).
+    const noticeTo = String(process.env.OWNER_NOTIFY_EMAIL || "hookanchain@gmail.com").trim();
+    if (noticeTo.includes("@") && !/^(off|false|no|none)$/i.test(noticeTo)) {
+      const built = newReviewNoticeEmail({ rating, customerFirstName, bagName: piece.bagName, text, photoUrl: photoUrl ? emailPhotoUrl(photoUrl) : "" });
+      void sendStudioMail({ to: noticeTo, ...built }).catch(() => false);
+    }
     return res.json({ success: true });
   } catch (err: any) {
     console.error("[Buyer Review Error]:", err);
@@ -2535,7 +2571,7 @@ app.post("/api/reviews", requireAdminAuth, async (req, res) => {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "");
     const ratingNum = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5)));
-    const photoUrl = String(body.photoUrl || "").trim();
+    const photoUrlInput = String(body.photoUrl || "").trim();
 
     if (!customerFirstName) {
       return res.status(400).json({ error: "Customer first name is required." });
@@ -2546,9 +2582,10 @@ app.post("/api/reviews", requireAdminAuth, async (req, res) => {
     if (!bagId && !rawSlug) {
       return res.status(400).json({ error: "Please assign this review to a bag." });
     }
-    if (photoUrl && (photoUrl.startsWith("data:image/") || photoUrl.includes(";base64,"))) {
+    if (photoUrlInput && (photoUrlInput.startsWith("data:image/") || photoUrlInput.includes(";base64,"))) {
       return res.status(400).json({ error: "Base64 images are prohibited. Use a direct https:// or Cloudinary URL." });
     }
+    const photoUrl = await copyPhotoToCloudinary(photoUrlInput);
 
     const nowIso = new Date().toISOString();
     const reviewId = body.id ? String(body.id).trim() : `rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -2590,10 +2627,11 @@ app.put("/api/reviews/:id", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ error: "Review ID is required." });
     }
     const body = req.body || {};
-    const photoUrl = body.photoUrl !== undefined ? String(body.photoUrl || "").trim() : undefined;
-    if (photoUrl && (photoUrl.startsWith("data:image/") || photoUrl.includes(";base64,"))) {
+    const photoUrlInput = body.photoUrl !== undefined ? String(body.photoUrl || "").trim() : undefined;
+    if (photoUrlInput && (photoUrlInput.startsWith("data:image/") || photoUrlInput.includes(";base64,"))) {
       return res.status(400).json({ error: "Base64 images are prohibited. Use a direct https:// or Cloudinary URL." });
     }
+    const photoUrl = photoUrlInput === undefined ? undefined : await copyPhotoToCloudinary(photoUrlInput);
 
     const db = getFirestoreInstance();
     const localDb = await getStoredDatabase();
