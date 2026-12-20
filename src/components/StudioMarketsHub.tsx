@@ -26,6 +26,7 @@ import {
   deleteFirestoreMarket,
   StudioMarket
 } from '../lib/firebase';
+import MarketQrCard from './MarketQrCard';
 
 interface StudioMarketsHubProps {
   orders?: any[];
@@ -48,6 +49,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
   const [editingMarket, setEditingMarket] = useState<StudioMarket | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [isQrCardOpen, setIsQrCardOpen] = useState<boolean>(false);
 
   // Form State
   const [formState, setFormState] = useState({
@@ -60,7 +62,8 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
     endTime: '',
     status: 'upcoming' as 'upcoming' | 'active' | 'past' | 'confirmed' | 'completed',
     boothFee: 0,
-    notes: ''
+    notes: '',
+    showOnSite: true
   });
 
   // Subscribe in real-time to Firestore markets
@@ -213,7 +216,8 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
       endTime: '4:00 PM',
       status: 'upcoming',
       boothFee: 0,
-      notes: ''
+      notes: '',
+      showOnSite: true
     });
     setIsModalOpen(true);
   };
@@ -230,7 +234,8 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
       endTime: (market as any).endTime || '',
       status: (market.status as any) || 'upcoming',
       boothFee: Number(market.boothFee) || 0,
-      notes: market.notes || ''
+      notes: market.notes || '',
+      showOnSite: (market as any).hideFromSite !== true
     });
     setIsModalOpen(true);
   };
@@ -254,6 +259,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
         boothFee: Number(formState.boothFee) || 0,
         status: formState.status,
         notes: formState.notes.trim(),
+        hideFromSite: !formState.showOnSite,
         ...(formState.startTime ? { startTime: formState.startTime } : {}),
         ...(formState.endTime ? { endTime: formState.endTime } : {})
       };
@@ -305,7 +311,25 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/find-us"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-stone-300 text-stone-800 hover:bg-stone-100 transition-colors min-h-[44px]"
+          >
+            <ExternalLink size={15} />
+            <span>See the public page</span>
+          </a>
+          <button
+            type="button"
+            data-testid="open-qr-card"
+            onClick={() => setIsQrCardOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-stone-300 text-stone-800 hover:bg-stone-100 transition-colors cursor-pointer min-h-[44px]"
+          >
+            <CreditCard size={15} />
+            <span>Print QR card</span>
+          </button>
           <button
             type="button"
             onClick={handleOpenAddModal}
@@ -773,6 +797,20 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                 />
               </div>
 
+              <label className="flex items-start gap-3 p-3 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="market-show-on-site"
+                  checked={formState.showOnSite}
+                  onChange={(e) => setFormState({ ...formState, showOnSite: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 accent-[#7A5D33]"
+                />
+                <span className="text-stone-700">
+                  <span className="font-semibold block">Show on the website</span>
+                  <span className="text-xs text-stone-500">Listed on hookandchain.co/find-us with the name, place, dates and times. Booth fees and notes stay private.</span>
+                </span>
+              </label>
+
               <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -793,6 +831,8 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
           </div>
         </div>
       )}
+
+      <MarketQrCard isOpen={isQrCardOpen} onClose={() => setIsQrCardOpen(false)} />
     </div>
   );
 };

@@ -4,6 +4,8 @@
  * Email clients ignore web fonts and most CSS, so everything is inline with safe fallbacks.
  */
 
+import { formatNeededBy } from './neededBy';
+
 const SITE = 'https://hookandchain.co';
 const LOGO = `${SITE}/brand/wordmark.png`;
 const INSTAGRAM_URL = 'https://www.instagram.com/hook_an_chain';
@@ -50,14 +52,8 @@ export function escapeEmailHtml(v: unknown): string {
 
 const money = (n: unknown) => `$${(Number(n) || 0).toFixed(2)}`;
 
-/** Short, readable order number: the order's own number, or the last part of its id ("AB12C"). */
-export function displayOrderNumber(order: EmailOrder): string {
-  if (order.orderNumber) return String(order.orderNumber).toUpperCase();
-  const id = String(order.id || order.orderId || '');
-  const tail = id.split(/[_-]/).filter(Boolean).pop() || id;
-  const clean = (/^[a-z0-9]{4,8}$/i.test(tail) ? tail : id.replace(/[^a-z0-9]/gi, '').slice(-6)).toUpperCase();
-  return clean || 'ORDER';
-}
+export { displayOrderNumber } from './orderNumber';
+import { displayOrderNumber } from './orderNumber';
 
 export function orderBag(order: EmailOrder): string {
   return String(order.bagName || order.model || order.recipeName || order.baseModel || 'your bag').replace(/^The\s+/i, '').trim();
@@ -135,6 +131,8 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
   items.push([owed > 0.009 ? 'Paid today' : 'Paid', money(paid)]);
   if (owed > 0.009) items.push(['Left to pay when it’s finished', `<strong>${money(owed)}</strong>`]);
   items.push(['Delivery', pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? `<br><span style="color:${C.muted};font-size:13px">${escapeEmailHtml(order.shippingAddress)}</span>` : ''}`]);
+  const neededBy = formatNeededBy(order.neededBy);
+  if (neededBy) items.push(['You need it by', escapeEmailHtml(neededBy)]);
 
   const gift = order.isGift
     ? p(`This is a gift. We’ll wrap it in a gift bag${order.giftNote ? ` with your note handwritten inside: <em>“${escapeEmailHtml(order.giftNote)}”</em>,` : ''} and leave the price out of the box.`)
@@ -159,6 +157,7 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
     `${owed > 0.009 ? 'Paid today' : 'Paid'}: ${money(paid)}`,
     ...(owed > 0.009 ? [`Left to pay when it's finished: ${money(owed)}`] : []),
     `Delivery: ${pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? ` to ${order.shippingAddress}` : ''}`}`,
+    ...(neededBy ? [`You need it by: ${neededBy}`] : []),
     '',
     pickup ? pickupHowToText() : "You'll get an email with tracking when it's on its way.",
     ...(order.isGift ? ['', `Gift: we'll wrap it in a gift bag${order.giftNote ? ` with your note "${order.giftNote}" handwritten inside` : ''}, and leave the price out.`] : []),

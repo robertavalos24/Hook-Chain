@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { formatNeededBy, isNeededByTight } from '../lib/neededBy';
+import { orderPlacedDate } from '../lib/studioTodo';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -484,6 +486,21 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
               Make new link
             </button>
           )}
+        </div>
+      )}
+
+      {/* The customer's "need it by" date, flagged when it's sooner than the usual making time */}
+      {(order as any)?.neededBy && formatNeededBy((order as any).neededBy) && (
+        <div
+          data-testid="order-needed-by"
+          className={`px-2 py-1 rounded-lg border text-[11px] ${
+            isNeededByTight((order as any).neededBy, orderPlacedDate(order) || new Date())
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-stone-50 border-stone-200/80 text-stone-700'
+          }`}
+        >
+          Customer needs it by <strong>{formatNeededBy((order as any).neededBy)}</strong>
+          {isNeededByTight((order as any).neededBy, orderPlacedDate(order) || new Date()) ? ' (sooner than 5–7 days)' : ''}
         </div>
       )}
 

@@ -334,7 +334,7 @@ export const Contact: React.FC = () => {
                     placeholder="Describe your bespoke bag ideas, desired colors, dimensions, or questions..."
                     className="w-full min-h-[44px] px-4 py-3 bg-[#F5F0E8] border border-[#1C1814]/20 rounded-xl text-xs sm:text-sm text-[#1C1814] placeholder:text-[#1C1814]/40 focus:outline-none focus:border-[#7A5D33] focus:bg-white transition-all resize-y"
                   />
-                  <div className="flex justify-between text-[11px] text-[#1C1814]/50 font-mono">
+                  <div className="flex justify-between text-[11px] text-[#1C1814]/75 font-mono">
                     <span>Rate limited to 5 submissions per 10 minutes</span>
                     <span>{formMessage.length}/2000</span>
                   </div>

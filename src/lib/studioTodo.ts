@@ -11,7 +11,11 @@ export const COMMISSION_TURNAROUND_BUSINESS_DAYS = 7;
 export const READY_MADE_SHIP_BUSINESS_DAYS = 5;
 export const DUE_SOON_BUSINESS_DAYS = 2;
 
-const OPEN_STATUSES = new Set(["placed", "pending", "new", "crocheting", "in progress", "delayed", "on hold"]);
+// New online orders arrive as "Paid In Full" or "Deposit Paid" and still need making.
+const OPEN_STATUSES = new Set([
+  "placed", "pending", "new", "crocheting", "in progress", "delayed", "on hold",
+  "paid in full", "paid", "deposit paid", "deposit_paid", "reserved"
+]);
 
 export type DueState = "overdue" | "due-today" | "due-soon" | "on-track";
 
@@ -26,6 +30,8 @@ export interface DueOrder {
   isReadyMade: boolean;
   /** True when the date came from the order's Due Date field, not an estimate. */
   dueDateIsSet: boolean;
+  /** The date the customer said they need it by, if any. */
+  neededBy: Date | null;
 }
 
 export interface OwedOrder {
@@ -78,13 +84,22 @@ export function orderPlacedDate(order: any): Date | null {
   return Number.isFinite(value.getTime()) ? value : null;
 }
 
-/** Reads the order editor's Due Date ("YYYY-MM-DD") as a local calendar date. */
-export function orderSetDueDate(order: any): Date | null {
-  const raw = String(order?.dueDate || "").trim();
+function readCalendarDate(value: unknown): Date | null {
+  const raw = String(value || "").trim();
   const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return null;
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/** Reads the order editor's Due Date ("YYYY-MM-DD") as a local calendar date. */
+export function orderSetDueDate(order: any): Date | null {
+  return readCalendarDate(order?.dueDate);
+}
+
+/** The "need it by" date the customer gave at checkout. */
+export function orderNeededBy(order: any): Date | null {
+  return readCalendarDate(order?.neededBy);
 }
 
 export function isReadyMadeOrder(order: any): boolean {
@@ -112,9 +127,14 @@ export function buildDueOrders(orders: any[], today: Date = new Date()): DueOrde
     const readyMade = isReadyMadeOrder(order);
     const setDue = orderSetDueDate(order);
     const placed = orderPlacedDate(order);
-    if (!setDue && !placed) continue;
+    if (!setDue && !placed && !orderNeededBy(order)) continue;
+    const neededBy = orderNeededBy(order);
+    const estimate = placed
+      ? addBusinessDays(placed, readyMade ? READY_MADE_SHIP_BUSINESS_DAYS : COMMISSION_TURNAROUND_BUSINESS_DAYS)
+      : null;
+    // A customer's earlier "need it by" date moves the estimate up; a date you set yourself always wins.
     const dueDate =
-      setDue || addBusinessDays(placed as Date, readyMade ? READY_MADE_SHIP_BUSINESS_DAYS : COMMISSION_TURNAROUND_BUSINESS_DAYS);
+      setDue || (neededBy && (!estimate || neededBy < estimate) ? neededBy : (estimate as Date));
     const left = businessDaysBetween(today, dueDate);
     const dueState: DueState =
       left < 0 ? "overdue" : left === 0 ? "due-today" : left <= DUE_SOON_BUSINESS_DAYS ? "due-soon" : "on-track";
@@ -127,7 +147,8 @@ export function buildDueOrders(orders: any[], today: Date = new Date()): DueOrde
       businessDaysLeft: left,
       dueState,
       isReadyMade: readyMade,
-      dueDateIsSet: Boolean(setDue)
+      dueDateIsSet: Boolean(setDue),
+      neededBy
     });
   }
   return list.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());

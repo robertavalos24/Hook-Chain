@@ -193,7 +193,7 @@ export default function Archive() {
       <main className="flex-1 max-w-[1400px] 2xl:max-w-[1680px] 3xl:max-w-[1840px] w-full mx-auto px-4 sm:px-8 md:px-12 2xl:px-16 py-8 sm:py-12 lg:py-16">
         
         {/* Breadcrumb Navigation */}
-        <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-xs font-mono tracking-wider uppercase text-[#1C1814]/60">
+        <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-xs font-mono tracking-wider uppercase text-[#5C5048]">
           <Link to="/" className="inline-flex items-center min-h-[44px] hover:text-[#7A5D33] transition-colors">Home</Link>
           <span>/</span>
           <Link to="/boutique" className="inline-flex items-center min-h-[44px] hover:text-[#7A5D33] transition-colors">Boutique</Link>
@@ -240,12 +240,12 @@ export default function Archive() {
                 {archivedBags.length === 1 ? 'heirloom piece' : 'heirloom pieces'} archived in studio vault
               </span>
               <span className="text-[#1C1814]/30">&bull;</span>
-              <span className="text-stone-500">
+              <span className="text-[#5C5048]">
                 Any of these can be made again
               </span>
             </div>
 
-            <div className="flex items-center gap-2 text-stone-500 font-mono text-[11px]">
+            <div className="flex items-center gap-2 text-[#5C5048] font-mono text-[11px]">
               <Sparkles size={13} className="text-amber-800" />
               <span>Any bag here can be made again to order</span>
             </div>
@@ -412,11 +412,11 @@ export default function Archive() {
 
                       {/* Commission Similar Piece Button (Replaces Acquire Button) */}
                       <Link
-                        to={likeThisHref}
+                        to={bag.slug ? `/boutique/${encodeURIComponent(bag.slug)}?again=1` : likeThisHref}
                         className="mx-btn w-full whitespace-nowrap"
-                        title={`Order a custom ${modelParam}${colourParam ? ` in ${colourParam}` : ''}`}
+                        title={`Order another ${bag.name}`}
                       >
-                        <span>Make me one like this</span>
+                        <span>Order it again</span>
                       </Link>
                     </div>
 

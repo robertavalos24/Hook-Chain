@@ -1,20 +1,34 @@
 import React, { useEffect, useState } from 'react';
-import { PickupContactNote } from '../components/PickupContactNote';
 import { useParams, Link } from 'react-router-dom';
+import { ExternalLink } from 'lucide-react';
+import { PickupContactNote } from '../components/PickupContactNote';
 import { StudioHeader } from '../components/StudioHeader';
 import { StudioFooter } from '../components/StudioFooter';
 import { getCarrierTrackingUrl, normalizeShippingCarrier } from '../lib/orderPayments';
-import { Package, Truck, MapPin, CheckCircle2, ExternalLink, Clock, ArrowLeft } from 'lucide-react';
+import { describeOrderProgress, formatOrderDate } from '../lib/orderProgress';
+import { formatNeededBy } from '../lib/neededBy';
+import { displayOrderNumber } from '../lib/orderNumber';
+import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 
 interface PublicOrderStatus {
   orderId: string;
   status: string;
-  deliveryMethod: 'shipping' | 'pickup' | string;
+  deliveryMethod: 'shipping' | 'pickup';
   carrier: string;
   trackingNumber: string;
   trackingUrl: string;
+  bagName: string;
+  bagPhoto: string;
+  colour: string;
+  isMadeToOrder: boolean;
+  placedAt: string;
+  dueDate: string;
+  neededBy: string;
 }
 
+const INSTAGRAM_URL = 'https://www.instagram.com/hook_an_chain';
+
+/** The private page a customer reaches from their confirmation email: where their bag is now. */
 export default function CustomerOrderPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const [orderData, setOrderData] = useState<PublicOrderStatus | null>(null);
@@ -23,7 +37,7 @@ export default function CustomerOrderPage() {
 
   useEffect(() => {
     let active = true;
-    const loadOrderStatus = async () => {
+    const load = async () => {
       if (!orderId) {
         setNotFound(true);
         setLoading(false);
@@ -33,199 +47,194 @@ export default function CustomerOrderPage() {
       setNotFound(false);
       try {
         const res = await fetch(`/api/public/orders/${encodeURIComponent(orderId)}`);
-        if (!res.ok) {
-          if (active) {
-            setNotFound(true);
-            setLoading(false);
-          }
-          return;
-        }
+        if (!res.ok) throw new Error(String(res.status));
         const json = await res.json();
-        if (active) {
-          const cleanTracking = String(json.trackingNumber || '').trim();
-          const cleanCarrier = cleanTracking || json.carrier ? normalizeShippingCarrier(json.carrier) : '';
-          setOrderData({
-            orderId: String(json.orderId || orderId),
-            status: String(json.status || 'Placed'),
-            deliveryMethod: json.deliveryMethod === 'pickup' ? 'pickup' : 'shipping',
-            carrier: cleanCarrier,
-            trackingNumber: cleanTracking,
-            trackingUrl: String(json.trackingUrl || getCarrierTrackingUrl(cleanCarrier, cleanTracking))
-          });
-          setLoading(false);
-        }
+        if (!active) return;
+        const tracking = String(json.trackingNumber || '').trim();
+        const carrier = tracking || json.carrier ? normalizeShippingCarrier(json.carrier) : '';
+        setOrderData({
+          orderId: String(json.orderId || orderId),
+          status: String(json.status || 'Placed'),
+          deliveryMethod: json.deliveryMethod === 'pickup' ? 'pickup' : 'shipping',
+          carrier,
+          trackingNumber: tracking,
+          trackingUrl: String(json.trackingUrl || getCarrierTrackingUrl(carrier, tracking)),
+          bagName: String(json.bagName || ''),
+          bagPhoto: String(json.bagPhoto || ''),
+          colour: String(json.colour || ''),
+          isMadeToOrder: Boolean(json.isMadeToOrder),
+          placedAt: String(json.placedAt || ''),
+          dueDate: String(json.dueDate || ''),
+          neededBy: String(json.neededBy || '')
+        });
       } catch (_) {
-        if (active) {
-          setNotFound(true);
-          setLoading(false);
-        }
+        if (active) setNotFound(true);
+      } finally {
+        if (active) setLoading(false);
       }
     };
-    loadOrderStatus();
+    load();
     return () => {
       active = false;
     };
   }, [orderId]);
 
   const isPickup = orderData?.deliveryMethod === 'pickup';
-  const statusLower = String(orderData?.status || '').toLowerCase();
-  const isShipped = statusLower === 'shipped' || statusLower === 'delivered';
-  const isPickedUp = statusLower === 'picked up';
-  const isCompleted = statusLower === 'completed' || statusLower === 'paid & complete' || isPickedUp;
+  const bag = orderData?.bagName || 'your bag';
+  const progress = orderData
+    ? describeOrderProgress(
+        {
+          status: orderData.status,
+          deliveryMethod: orderData.deliveryMethod,
+          isMadeToOrder: orderData.isMadeToOrder,
+          placedAt: orderData.placedAt,
+          dueDate: orderData.dueDate,
+          neededBy: orderData.neededBy,
+          hasTracking: Boolean(orderData.trackingNumber)
+        },
+        bag
+      )
+    : null;
+  const number = orderData ? displayOrderNumber({ id: orderData.orderId }) : '';
+  const placed = orderData?.placedAt ? new Date(orderData.placedAt) : null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F0E8] text-[#1C1814]">
       <StudioHeader />
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-6 py-10 sm:py-16">
-        <div className="mb-6">
-          <Link
-            to="/boutique"
-            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-stone-600 hover:text-[#1C1814] min-h-[44px] py-2 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Return to Boutique
-          </Link>
-        </div>
-
+      <main className="flex-1 w-full max-w-5xl mx-auto px-6 sm:px-10 pt-28 sm:pt-36 pb-20">
         {loading ? (
-          <div className="bg-white border border-stone-200/80 rounded-2xl p-8 sm:p-10 shadow-sm text-center">
-            <div className="w-8 h-8 border-2 border-[#7A5D33] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-            <p className="text-sm text-stone-600 font-medium">Loading order status...</p>
+          <div className="py-24 text-center" role="status">
+            <div className="w-7 h-7 border-2 border-[#7A5D33] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+            <p className="text-[15px] text-[#4A4037]">Finding your order…</p>
           </div>
-        ) : notFound || !orderData ? (
-          <div className="bg-white border border-stone-200/80 rounded-2xl p-8 sm:p-10 shadow-sm text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center mx-auto">
-              <Package className="w-6 h-6" />
-            </div>
-            <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1814]">Order Not Found</h1>
-            <p className="text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
-              We could not locate an order matching <span className="font-mono text-stone-800">{orderId}</span>. Please check your confirmation link or contact the Dallas studio for assistance.
+        ) : notFound || !orderData || !progress ? (
+          <div className="max-w-lg py-10">
+            <h1 className="mx-display text-[40px] sm:text-[52px] leading-[1.05]">We couldn’t find that order</h1>
+            <p className="mt-5 text-[16px] leading-relaxed text-[#4A4037]">
+              Check the link in your confirmation email, or message us on{' '}
+              <a href={INSTAGRAM_URL} className="underline underline-offset-2 text-[#7A5D33]">Instagram</a> with your name and we’ll look it up.
             </p>
-            <div className="pt-2">
-              <Link
-                to="/boutique"
-                className="inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 bg-[#1C1814] text-white text-xs font-semibold uppercase tracking-[0.18em] rounded-lg hover:bg-stone-800 transition-colors"
-              >
-                Explore Boutique
-              </Link>
-            </div>
+            <Link to="/boutique" className="mt-8 inline-flex mx-btn mx-btn--ink">Back to the shop</Link>
           </div>
         ) : (
-          <div className="bg-white border border-stone-200/90 rounded-2xl p-6 sm:p-10 shadow-sm space-y-8">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 border-b border-stone-200/80">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.2em] text-stone-500 font-semibold mb-1">
-                  Hook &amp; Chain Studio · Order Status
-                </p>
-                <h1 className="font-serif text-2xl sm:text-3xl text-[#1C1814]">
-                  Order <span className="font-mono text-xl sm:text-2xl">#{orderData.orderId}</span>
-                </h1>
-              </div>
-              <div className="inline-flex items-center self-start sm:self-auto gap-2 px-3.5 py-2 rounded-full text-xs font-bold uppercase tracking-wider border bg-[#F5F0E8] border-stone-300 text-[#1C1814]">
-                {isShipped ? (
-                  <Truck className="w-4 h-4 text-[#7A5D33]" />
-                ) : isCompleted ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                ) : (
-                  <Clock className="w-4 h-4 text-amber-700" />
-                )}
-                <span>{orderData.status}</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-[#F5F0E8] border border-stone-200/80">
-                <p className="text-[11px] uppercase tracking-[0.16em] text-stone-500 font-semibold mb-1">
-                  Current Status
-                </p>
-                <p className="text-base font-bold text-[#1C1814]">{orderData.status}</p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-[#F5F0E8] border border-stone-200/80">
-                <p className="text-[11px] uppercase tracking-[0.16em] text-stone-500 font-semibold mb-1">
-                  Delivery Method
-                </p>
-                <p className="text-base font-bold text-[#1C1814] flex items-center gap-2">
-                  {isPickup ? (
-                    <>
-                      <MapPin className="w-4 h-4 text-[#7A5D33] shrink-0" />
-                      <span>Dallas Studio Pickup (75219)</span>
-                    </>
-                  ) : (
-                    <>
-                      <Truck className="w-4 h-4 text-[#7A5D33] shrink-0" />
-                      <span>Complimentary Shipping</span>
-                    </>
-                  )}
-                </p>
-              </div>
-            </div>
-
-            {!isPickup && orderData.trackingNumber ? (
-              <div className="p-5 sm:p-6 rounded-xl bg-[#F0FDF4]/60 border border-emerald-200/90 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] uppercase tracking-[0.18em] text-emerald-800 font-bold">
-                      Shipment Tracking
-                    </p>
-                    <p className="text-sm text-stone-700 mt-1">
-                      Carrier:{' '}
-                      <span className="font-semibold text-[#1C1814]">
-                        {orderData.carrier || 'USPS'}
-                      </span>
-                    </p>
-                  </div>
-                  <div className="font-mono text-sm font-semibold text-[#1C1814] bg-white px-3 py-1.5 rounded-lg border border-stone-200 break-all">
-                    {orderData.trackingNumber}
-                  </div>
-                </div>
-
-                {orderData.trackingUrl && (
-                  <div className="pt-1">
-                    <a
-                      href={orderData.trackingUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 w-full sm:w-auto min-h-[44px] px-5 py-2.5 bg-[#7A5D33] hover:bg-[#1C1814] text-white text-xs font-bold uppercase tracking-[0.16em] rounded-lg transition-colors shadow-sm"
-                    >
-                      <span>Track Package with {orderData.carrier || 'Carrier'}</span>
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
-                  </div>
-                )}
-              </div>
-            ) : isPickup ? (
-              <div className="p-5 rounded-xl bg-[#F5F0E8] border border-stone-200/90 space-y-2">
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-stone-700">
-                  Dallas Studio Pickup · Oak Lawn (75219)
-                </p>
-                <p className="text-sm text-stone-600 leading-relaxed">
-                  {isPickedUp
-                    ? 'This order has been marked as picked up from our Dallas studio.'
-                    : 'Your piece will be ready at our Dallas studio. Check back here for status updates.'}
-                </p>
-                {!isPickedUp && <PickupContactNote className="text-sm text-stone-600 leading-relaxed" />}
+          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-10 md:gap-16 items-start">
+            {orderData.bagPhoto ? (
+              <div className="aspect-[4/5] bg-[#EAE3D6] overflow-hidden max-w-sm md:max-w-none">
+                <img
+                  src={optimizeCloudinaryUrl(orderData.bagPhoto, 'f_auto,q_auto,c_fill,g_auto,ar_4:5,w_800')}
+                  alt={bag}
+                  width={800}
+                  height={1000}
+                  className="w-full h-full object-cover"
+                />
               </div>
             ) : (
-              <div className="p-5 rounded-xl bg-[#F5F0E8] border border-stone-200/90 space-y-2">
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-stone-700">
-                  Tracking Information
-                </p>
-                <p className="text-sm text-stone-600 leading-relaxed">
-                  Your tracking link will appear on this page as soon as your parcel is dispatched from our Dallas studio.
-                </p>
-              </div>
+              <div className="hidden md:block" />
             )}
 
-            {(isShipped || isCompleted) && orderId && (
-              <div className="p-5 border border-[#1C1814]/10 bg-[#FBF8F3] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <p className="mx-display text-[22px] text-[#1C1814]">How is your bag?</p>
-                  <p className="text-[14px] text-[#4A4037] mt-1">A few words help other people choose, and mean a lot to a small studio.</p>
+            <div>
+              <p className="text-[13px] text-[#6B5D4F]">
+                Order #{number}
+                {placed && Number.isFinite(placed.getTime()) ? `, placed ${placed.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}` : ''}
+              </p>
+              <h1 className="mx-display text-[40px] sm:text-[56px] leading-[1.02] mt-2" data-testid="order-headline">
+                {progress.headline}
+              </h1>
+              <p className="mt-4 text-[17px] leading-relaxed text-[#4A4037] max-w-md">{progress.detail}</p>
+
+              {(progress.expectedDate || orderData.neededBy) && (
+                <dl className="mt-6 grid gap-1 text-[15px]">
+                  {progress.expectedDate && (
+                    <div className="flex flex-wrap gap-x-2">
+                      <dt className="text-[#6B5D4F]">
+                        {orderData.isMadeToOrder ? 'Expected to be finished by' : isPickup ? 'Ready by' : 'Ships by'}
+                      </dt>
+                      <dd className="text-[#1C1814]" data-testid="order-expected">{formatOrderDate(progress.expectedDate)}</dd>
+                    </div>
+                  )}
+                  {orderData.neededBy && formatNeededBy(orderData.neededBy) && progress.stage < 2 && (
+                    <div className="flex flex-wrap gap-x-2">
+                      <dt className="text-[#6B5D4F]">You told us you need it by</dt>
+                      <dd className="text-[#1C1814]">{formatNeededBy(orderData.neededBy)}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+
+              <ol className="mt-10 border-l border-[#1C1814]/15 ml-[7px]" aria-label="Order progress" data-testid="order-steps">
+                {progress.steps.map((step) => (
+                  <li key={step.label} className="relative pl-7 pb-6 last:pb-0" aria-current={step.state === 'current' ? 'step' : undefined}>
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -left-[8px] top-[5px] w-[15px] h-[15px] rounded-full border ${
+                        step.state === 'done'
+                          ? 'bg-[#1C1814] border-[#1C1814]'
+                          : step.state === 'current'
+                          ? 'bg-[#F5F0E8] border-[#7A5D33] ring-4 ring-[#7A5D33]/15'
+                          : 'bg-[#F5F0E8] border-[#1C1814]/25'
+                      }`}
+                    />
+                    <span
+                      className={`text-[16px] ${
+                        step.state === 'upcoming' ? 'text-[#6B5D4F]' : 'text-[#1C1814]'
+                      } ${step.state === 'current' ? 'font-medium' : ''}`}
+                    >
+                      {step.label}
+                      {step.state === 'current' && progress.delayed ? ', running late' : ''}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+
+              <div className="mt-10 pt-8 border-t border-[#1C1814]/15 space-y-4">
+                <div className="flex flex-wrap justify-between gap-2 text-[15px]">
+                  <span className="text-[#6B5D4F]">Bag</span>
+                  <span className="text-right">{bag}{orderData.colour && !bag.toLowerCase().includes(orderData.colour.toLowerCase()) ? `, ${orderData.colour}` : ''}</span>
                 </div>
-                <Link to={`/review/${encodeURIComponent(orderId)}`} className="mx-btn mx-btn--ink shrink-0">Leave a review</Link>
+                <div className="flex flex-wrap justify-between gap-2 text-[15px]">
+                  <span className="text-[#6B5D4F]">Delivery</span>
+                  <span className="text-right">{isPickup ? 'Pickup at our Dallas studio (75219)' : 'Free shipping'}</span>
+                </div>
+
+                {!isPickup && orderData.trackingNumber && (
+                  <div className="pt-2 space-y-3" data-testid="order-tracking">
+                    <div className="flex flex-wrap justify-between gap-2 text-[15px]">
+                      <span className="text-[#6B5D4F]">Tracking{orderData.carrier ? ` (${orderData.carrier})` : ''}</span>
+                      <span className="font-mono text-[14px] break-all">{orderData.trackingNumber}</span>
+                    </div>
+                    {orderData.trackingUrl && (
+                      <a
+                        href={orderData.trackingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mx-btn mx-btn--ink inline-flex items-center gap-2"
+                      >
+                        Track your parcel <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {isPickup && progress.stage < 3 && (
+                  <PickupContactNote className="text-[15px] leading-relaxed text-[#4A4037]" />
+                )}
               </div>
-            )}
+
+              {progress.stage >= 2 && orderId && (
+                <div className="mt-10 p-6 bg-[#FBF8F3] border border-[#1C1814]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <p className="mx-display text-[24px]">How is your bag?</p>
+                    <p className="text-[14px] text-[#4A4037] mt-1">A few words help other people choose, and mean a lot to a small studio.</p>
+                  </div>
+                  <Link to={`/review/${encodeURIComponent(orderId)}`} className="mx-btn mx-btn--ink shrink-0">Leave a review</Link>
+                </div>
+              )}
+
+              <p className="mt-10 text-[14px] leading-relaxed text-[#6B5D4F]">
+                Questions about your order? Reply to your confirmation email or message us on{' '}
+                <a href={INSTAGRAM_URL} className="underline underline-offset-2 text-[#7A5D33]">Instagram</a>.
+              </p>
+            </div>
           </div>
         )}
       </main>

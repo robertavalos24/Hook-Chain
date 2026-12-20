@@ -8,7 +8,8 @@ const PUBLIC_PAGE_PATHS = new Set([
   "/about",
   "/our-story",
   "/story",
-  "/contact"
+  "/contact",
+  "/find-us"
 ]);
 
 export function normalizeRequestPath(path: string): string {

@@ -66,6 +66,7 @@ export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
   const [model, setModel] = useState('');
   const [colour, setColour] = useState('');
   const [price, setPrice] = useState('');
+  const [qty, setQty] = useState(1);
   const [width, setWidth] = useState('');
   const [height, setHeight] = useState('');
   const [note, setNote] = useState('');
@@ -76,7 +77,7 @@ export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
 
   useEffect(() => {
     if (!isOpen) return;
-    setPreview(''); setPhotoUrl(''); setModel(''); setColour(''); setPrice(''); setWidth(''); setHeight(''); setNote('');
+    setPreview(''); setPhotoUrl(''); setModel(''); setColour(''); setPrice(''); setQty(1); setWidth(''); setHeight(''); setNote('');
     setPublishNow(true); setError(null); setSaving(false); setUploading(false);
     fetch('/api/admin/upload-photo/status', { headers: getAdminAuthHeaders() })
       .then((r) => (r.ok ? r.json() : { enabled: false }))
@@ -137,7 +138,7 @@ export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
         isDraft: !publishNow,
         isProductionReady: publishNow,
         isHidden: false,
-        stockQty: 1
+        stockQty: Math.max(1, Math.min(99, Math.floor(qty) || 1))
       });
       onClose();
     } catch (err: any) {
@@ -235,6 +236,16 @@ export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
             <div>
               <label className={label} htmlFor="qa-h">Height (in)</label>
               <input id="qa-h" type="number" inputMode="decimal" min="0" step="0.5" value={height} onChange={(e) => setHeight(e.target.value)} placeholder="7" className={field} />
+            </div>
+          </div>
+
+          <div>
+            <span className={label} id="qa-qty-label">How many are ready?</span>
+            <div className="flex items-center gap-3" role="group" aria-labelledby="qa-qty-label">
+              <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} className="w-12 h-12 rounded-md border border-stone-300 bg-white text-xl" aria-label="One fewer" data-testid="quick-add-qty-minus">−</button>
+              <span className="min-w-[2ch] text-center text-[17px] font-medium" data-testid="quick-add-qty" aria-live="polite">{qty}</span>
+              <button type="button" onClick={() => setQty((q) => Math.min(99, q + 1))} className="w-12 h-12 rounded-md border border-stone-300 bg-white text-xl" aria-label="One more" data-testid="quick-add-qty-plus">+</button>
+              <span className="text-[13px] text-stone-600">{qty > 1 ? `The shop sells ${qty}, then shows “Sold out”.` : 'Add more if you made several the same.'}</span>
             </div>
           </div>
 

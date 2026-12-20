@@ -4186,7 +4186,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   return (
                                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-stone-900/90 text-amber-200 border border-white/20 backdrop-blur-xs shadow-2xs">
                                       <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-                                      <span>Phased Out &bull; Vault</span>
+                                      <span>Sold out</span>
                                     </span>
                                   );
                                 }
@@ -4292,28 +4292,33 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               })()}
                             </div>
 
-                            {/* Quick Stock Stepper */}
-                            <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-xl px-2 py-1 shadow-2xs">
-                              <button
-                                type="button"
-                                onClick={() => handleQuickAdjustBagStock(bag, -1)}
-                                disabled={stock <= 0}
-                                className="w-5 h-5 rounded flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                title="Decrease stock"
-                              >
-                                <Minus size={11} />
-                              </button>
-                              <span className="text-xs font-mono font-bold text-stone-800 min-w-4 text-center">
-                                {stock}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickAdjustBagStock(bag, 1)}
-                                className="w-5 h-5 rounded flex items-center justify-center text-stone-600 hover:bg-stone-100 cursor-pointer"
-                                title="Increase stock"
-                              >
-                                <Plus size={11} />
-                              </button>
+                            {/* Quick Stock Stepper: how many are ready to sell. 0 shows "Sold out" in the shop; + puts it back on sale. */}
+                            <div className="flex flex-col items-end gap-0.5">
+                              <span className="text-[10px] text-stone-500">Ready to sell</span>
+                              <div className="flex items-center gap-1 bg-white border border-stone-200 rounded-xl p-0.5 shadow-2xs">
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickAdjustBagStock(bag, -1)}
+                                  disabled={stock <= 0}
+                                  className="w-9 h-9 rounded-lg flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                                  title="One fewer ready to sell"
+                                  aria-label={`One fewer ${bag.name} ready to sell`}
+                                >
+                                  <Minus size={14} />
+                                </button>
+                                <span className="text-sm font-mono font-bold text-stone-800 min-w-6 text-center" data-testid="bag-stock-count">
+                                  {stock}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickAdjustBagStock(bag, 1)}
+                                  className="w-9 h-9 rounded-lg flex items-center justify-center text-stone-600 hover:bg-stone-100 cursor-pointer"
+                                  title={stock <= 0 ? 'Made another? Put it back on sale' : 'One more ready to sell'}
+                                  aria-label={`One more ${bag.name} ready to sell`}
+                                >
+                                  <Plus size={14} />
+                                </button>
+                              </div>
                             </div>
                           </div>
 

@@ -13,10 +13,11 @@ const About = lazy(loadAbout);
 const Contact = lazy(loadContact);
 const CustomerOrderPage = lazy(loadCustomerOrder);
 const LeaveReview = lazy(loadLeaveReview);
+const Markets = lazy(loadMarkets);
 
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
 import { useMaisonReveal } from './lib/useMaisonReveal';
-import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder, loadLeaveReview } from './lib/routeChunks';
+import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder, loadLeaveReview, loadMarkets } from './lib/routeChunks';
 import { trackSiteEvent } from './lib/siteStats';
 
 function GlobalNavigationHandler() {
@@ -205,6 +206,7 @@ export default function App() {
           <Route path="/our-story" element={<About />} />
           <Route path="/story" element={<About />} />
           <Route path="/contact" element={<Contact />} />
+          <Route path="/find-us" element={<Markets />} />
           {/* Studio Atelier Workspace & Admin Routes */}
           <Route path="/admin" element={<StudioWorkspace />} />
           <Route path="/admin/dashboard" element={<StudioWorkspace initialTab="dashboard" />} />
