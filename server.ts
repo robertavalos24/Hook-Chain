@@ -871,6 +871,7 @@ app.use('/api/square/webhook', express.raw({ type: '*/*' }));
 // Dedicated 10mb limit for brand asset uploads
 app.use('/api/upload-brand-asset', express.json({ limit: '10mb' }));
 app.use('/api/admin/upload-photo', express.json({ limit: '8mb' }));
+app.use('/api/public/review-photo', express.json({ limit: '6mb' }));
 app.use('/api/upload-brand-asset', express.urlencoded({ extended: true, limit: '10mb' }));
 
 // 1mb body parser for standard application endpoints
@@ -2367,6 +2368,69 @@ app.get("/api/public/review-eligibility/:orderId", reviewLookupLimiter, async (r
   }
 });
 
+// Buyers can add one photo to their review. Only for a real, paid order that hasn't been
+// reviewed yet; the photo goes to its own Cloudinary folder and shows only once the review is approved.
+const REVIEW_PHOTO_FOLDER = "hook-chain/reviews";
+const reviewPhotoLimiter = rateLimit({
+  windowMs: 30 * 60 * 1000,
+  max: 6,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many photo uploads. Please wait a little and try again." }
+});
+
+function reviewPhotoUploadEnabled() {
+  return Boolean(process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET);
+}
+
+/** True only for photos this site uploaded into the review folder. */
+function isOwnReviewPhotoUrl(url: string): boolean {
+  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "k8ue88kp").trim();
+  const prefix = `https://res.cloudinary.com/${cloudName}/image/upload/`;
+  return url.startsWith(prefix) && url.includes(`/${REVIEW_PHOTO_FOLDER}/`) && url.length < 400 && !/[\s"'<>]/.test(url);
+}
+
+app.get("/api/public/review-photo/status", (_req, res) => {
+  res.json({ enabled: reviewPhotoUploadEnabled() });
+});
+
+app.post("/api/public/review-photo", reviewPhotoLimiter, async (req, res) => {
+  try {
+    if (!reviewPhotoUploadEnabled()) return res.status(503).json({ success: false, error: "Photo upload isn’t available right now." });
+    const orderId = String(req.body?.orderId || "").trim();
+    const order = orderId ? await findStudioOrderById(orderId) : null;
+    if (!order || !isOrderReviewable(order)) return res.status(400).json({ success: false, error: "Photos can be added once your order is paid." });
+    if (await findReviewForOrder([order.id, order.orderId, orderId])) {
+      return res.status(409).json({ success: false, error: "A review has already been left for this order." });
+    }
+    const dataUrl = String(req.body?.dataUrl || "");
+    if (!/^data:image\/(jpeg|png|webp);base64,/i.test(dataUrl)) {
+      return res.status(400).json({ success: false, error: "That file isn’t a photo we can use. Try a JPEG or PNG." });
+    }
+    if (dataUrl.length > 5_500_000) return res.status(413).json({ success: false, error: "That photo is too large. Try a smaller one." });
+    const apiKey = String(process.env.CLOUDINARY_API_KEY || "").trim();
+    const apiSecret = String(process.env.CLOUDINARY_API_SECRET || "").trim();
+    const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "k8ue88kp").trim();
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = crypto.createHash("sha1").update(`folder=${REVIEW_PHOTO_FOLDER}&timestamp=${timestamp}${apiSecret}`).digest("hex");
+    const form = new URLSearchParams({ file: dataUrl, api_key: apiKey, timestamp: String(timestamp), folder: REVIEW_PHOTO_FOLDER, signature });
+    const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString()
+    });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok || !j.secure_url) {
+      console.warn("[Review Photo] Cloudinary notice:", j?.error?.message || r.status);
+      return res.status(502).json({ success: false, error: "The photo didn’t upload. Please try again." });
+    }
+    return res.json({ success: true, url: String(j.secure_url) });
+  } catch (err: any) {
+    console.error("[Review Photo] error:", err?.message || err);
+    return res.status(500).json({ success: false, error: "The photo didn’t upload. Please try again." });
+  }
+});
+
 app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
   try {
     const body = req.body || {};
@@ -2374,6 +2438,9 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
     const customerFirstName = String(body.firstName || "").trim().slice(0, 40);
     const text = String(body.text || "").trim().slice(0, 1500);
     const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 0)));
+    // Only a photo this site uploaded for reviews is kept; anything else is ignored.
+    const submittedPhoto = String(body.photoUrl || "").trim();
+    const photoUrl = submittedPhoto && isOwnReviewPhotoUrl(submittedPhoto) ? submittedPhoto : "";
     if (!orderId) return res.status(400).json({ success: false, error: "Missing order number." });
     if (!Number(body.rating)) return res.status(400).json({ success: false, error: "Choose a star rating." });
     if (!customerFirstName) return res.status(400).json({ success: false, error: "Add your first name." });
@@ -2397,7 +2464,7 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
       rating,
       customerFirstName,
       text,
-      photoUrl: "",
+      photoUrl,
       source: "buyer",
       approved: false,
       createdAt: nowIso,
