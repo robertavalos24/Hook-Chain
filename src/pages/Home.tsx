@@ -501,7 +501,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
               <h2 className="mx-display mx-mask text-[44px] sm:text-[64px]"><span>Ready-made, ready to ship</span></h2>
             </div>
             <p className="max-w-sm text-[15px] leading-relaxed text-[#4A4037]">
-              Each piece is crocheted once and never repeated. When it finds its owner, it is gone.
+              Each bag is crocheted by hand in Dallas, ready to go today. If the one you love sells out, we can make you another.
             </p>
           </div>
 
