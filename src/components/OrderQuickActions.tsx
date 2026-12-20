@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, Copy, Mail, MessageSquare, Printer, Check, Star } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
+import EmailCustomerModal from './EmailCustomerModal';
 
 /**
  * One-tap next step for an order, plus quick ways to reach the customer.
@@ -26,6 +27,8 @@ export function nextStepFor(order: any): NextStep {
       : { kind: 'label', label: 'Print shipping label' };
   }
   if (s === 'pickup' || s === 'ready for pickup') return { kind: 'status', label: 'Mark picked up', status: 'Picked Up' };
+  // Paid & Complete = delivered or picked up
+  if (s === 'shipped') return { kind: 'status', label: 'Mark delivered', status: 'Paid & Complete' };
   return null;
 }
 
@@ -47,6 +50,7 @@ export default function OrderQuickActions({ order, onSetStatus, onPrintLabel, cl
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reviewSentAt, setReviewSentAt] = useState<string>(String(order?.reviewRequestDispatchedAt || ''));
+  const [emailOpen, setEmailOpen] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const step = nextStepFor(order);
@@ -124,15 +128,17 @@ export default function OrderQuickActions({ order, onSetStatus, onPrintLabel, cl
         </button>
       )}
       {email && (
-        <a
-          href={`mailto:${email}?subject=${encodeURIComponent(`Your Hook & Chain order`)}&body=${encodeURIComponent(`Hi ${firstName || 'there'},\n\nA quick note about ${bag}: \n\nThank you,\nHook & Chain`)}`}
+        <button
+          type="button"
+          onClick={() => setEmailOpen(true)}
           className={chip}
           title={`Email ${email}`}
           aria-label={`Email ${order?.customerName || 'customer'}`}
+          data-testid={`order-email-${id}`}
         >
           <Mail size={14} />
           <span className="hidden sm:inline">Email</span>
-        </a>
+        </button>
       )}
       {sms && (
         <a href={sms} className={chip} title={`Text ${phone}`} aria-label={`Text ${order?.customerName || 'customer'}`}>
@@ -160,6 +166,16 @@ export default function OrderQuickActions({ order, onSetStatus, onPrintLabel, cl
         </button>
       )}
       {reviewError && <p role="alert" className="basis-full text-xs text-red-800">{reviewError}</p>}
+      {emailOpen && (
+        <EmailCustomerModal
+          orders={[order]}
+          customerName={order?.customerName}
+          onClose={() => setEmailOpen(false)}
+          onSent={(o) => {
+            if (o?.reviewRequestDispatchedAt) setReviewSentAt(String(o.reviewRequestDispatchedAt));
+          }}
+        />
+      )}
     </div>
   );
 }

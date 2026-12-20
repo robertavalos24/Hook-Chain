@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { isOrderFinished } from '../lib/orderStatus';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -46,6 +47,8 @@ import {
   Menu
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { Ticket } from 'lucide-react';
+import DiscountCodesManager from '../components/DiscountCodesManager';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import StudioTodayPanel from '../components/StudioTodayPanel';
@@ -132,7 +135,7 @@ import { StudioReviewsManager, StudioReviewItem } from '../components/StudioRevi
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 
 interface StudioWorkspaceProps {
-  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings';
+  initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts';
 }
 
 export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {}) {
@@ -203,12 +206,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, []);
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const tabParam = urlParams.get('tab') as any;
-      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'customers', 'pos', 'bookkeeping', 'settings'].includes(tabParam)) {
+      if (['dashboard', 'money', 'orders', 'quotes', 'kanban', 'materials', 'recipes', 'ready-made', 'markets', 'reviews', 'customers', 'pos', 'bookkeeping', 'settings', 'discounts'].includes(tabParam)) {
         return tabParam;
       }
     }
@@ -1906,7 +1909,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return orders.filter(o => {
       if (isOrderDonation(o)) return false;
       const s = (o.status || '').toLowerCase();
-      return s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled' && s !== 'unpaid & complete';
+      return !isOrderFinished(s);
     });
   }, [orders, isOrderDonation]);
 
@@ -2010,7 +2013,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const completedOrders = useMemo(() => {
     return orders.filter(o => {
       const s = (o.status || '').toLowerCase();
-      return s === 'paid & complete' || s === 'completed' || s === 'fulfilled' || s === 'unpaid & complete';
+      return isOrderFinished(s);
     });
   }, [orders]);
 
@@ -2100,12 +2103,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       const s = (o.status || '').toLowerCase();
       if (ordersFilter === 'active') {
         if (isOrderDonation(o)) return false;
-        if (s === 'paid & complete' || s === 'completed' || s === 'fulfilled') return false;
+        if (isOrderFinished(s)) return false;
       } else if (ordersFilter === 'owed') {
         if (isOrderDonation(o)) return false;
         if (normalizeOrderPayments(o).balanceDue <= 0.009) return false;
       } else if (ordersFilter === 'completed') {
-        if (s !== 'paid & complete' && s !== 'completed' && s !== 'fulfilled' && s !== 'unpaid & complete') return false;
+        if (!isOrderFinished(s)) return false;
       } else if (ordersFilter === 'delayed') {
         if (!s.includes('delay') && !s.includes('hold')) return false;
       } else if (ordersFilter === 'donations') {
@@ -2122,7 +2125,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             String(o.source || '') === 'quote_conversion';
           if (!isCust) return false;
         } else if (sf === 'completed') {
-          if (s !== 'completed' && s !== 'paid & complete' && s !== 'fulfilled') return false;
+          if (!isOrderFinished(s)) return false;
         } else if (sf === 'delayed') {
           if (!s.includes('delay') && !s.includes('hold')) return false;
         } else if (sf === 'donated') {
@@ -2452,6 +2455,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               { id: 'quotes', label: 'Quote a price', Icon: Calculator, testId: 'sidebar-quotes-tab' },
               { id: 'pos', label: 'In-person register', Icon: CreditCard },
               { id: 'markets', label: 'Markets & pop-ups', Icon: Compass },
+              { id: 'discounts', label: 'Discount codes', Icon: Ticket, testId: 'sidebar-discounts-tab' },
               { id: 'bookkeeping', label: 'Bookkeeping & tax', Icon: Receipt },
             ];
             const setup: NavItem[] = [
@@ -2537,6 +2541,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {activeTab === 'markets' && 'Markets & pop-ups'}
               {activeTab === 'reviews' && 'Reviews'}
               {activeTab === 'customers' && 'Customers'}
+              {activeTab === 'discounts' && 'Discount codes'}
               {activeTab === 'pos' && 'In-person register'}
               {activeTab === 'bookkeeping' && 'Bookkeeping & tax'}
               {activeTab === 'settings' && 'Settings'}
@@ -2692,6 +2697,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         )}
 
         {/* Tab: CUSTOMERS */}
+        {activeTab === 'discounts' && (
+          <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
+            <DiscountCodesManager showToast={showToast} />
+          </div>
+        )}
+
         {activeTab === 'customers' && (
           <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
             <CustomerList

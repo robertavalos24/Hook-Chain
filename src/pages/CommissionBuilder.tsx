@@ -12,7 +12,9 @@ import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
+import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
 import { hasRealPhoto, withRealPhotos } from '../lib/realPhotos';
+import { buildPhotoLibrary, chelseaVariantOf, featuresIn, modelOf, photosInColour, pickPreviewPhoto, previewCaption, type BagFeature, type PreviewChoice } from '../lib/previewPhotos';
 
 declare global {
   interface Window {
@@ -774,6 +776,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   });
   const [fiberCategoryFilter, setFiberCategoryFilter] = useState<'all' | 'standard' | 'premium'>('all');
   const [activeGalleryAngleIndex, setActiveGalleryAngleIndex] = useState<number>(-1);
+  // A real photo picked from "This colour on our bags" (cleared whenever a choice changes)
+  const [colourPhotoOverride, setColourPhotoOverride] = useState<string | null>(null);
   const [variantImageOverride, setVariantImageOverride] = useState<string | null>(null);
 
   // Structured Bottom state
@@ -793,6 +797,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   });
   // Optional "need it by" date ("YYYY-MM-DD"), shown to the studio on the order.
   const [neededBy, setNeededBy] = useState('');
+  const [discount, setDiscount] = useState<AppliedDiscount | null>(null);
+  const [discountNotice, setDiscountNotice] = useState('');
 
   // Variation Waitlist State (keyed by optionId or stepId_optionId)
   const [waitlistEmails, setWaitlistEmails] = useState<Record<string, string>>({});
@@ -963,6 +969,44 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     });
   }, [selectedColor, selectedYarn?.hex, selectedModel, selectedVariant]);
 
+  // ── Real-photo preview ─────────────────────────────────────────
+  // The preview shows the real bag photo closest to the customer's choices
+  // (bag, size, colour, add-ons such as fringe or sequins, handle). Nothing is recoloured.
+  const photoLibrary = useMemo(() => buildPhotoLibrary(readyMadeCatalogBags), [readyMadeCatalogBags]);
+
+  const previewChoice = useMemo<PreviewChoice>(() => {
+    const model = modelOf(selectedModel?.name || selectedModel?.id || '');
+    const features = new Set<BagFeature>(featuresIn(selectedVariant?.name || ''));
+    for (const step of activeSteps) {
+      const sel = stepSelections[step.id];
+      if (!sel) continue;
+      for (const optId of Array.isArray(sel) ? sel : [sel]) {
+        const opt = step.options.find((o) => o.id === optId);
+        if (opt) featuresIn(opt.name).forEach((f) => features.add(f));
+      }
+    }
+    return {
+      model,
+      variant: model === 'chelsea' ? chelseaVariantOf(selectedVariant?.name || selectedModel?.name || '') : undefined,
+      colour: selectedColor || '',
+      features: [...features]
+    };
+  }, [selectedModel, selectedVariant, activeSteps, stepSelections, selectedColor]);
+
+  const previewMatch = useMemo(() => pickPreviewPhoto(photoLibrary, previewChoice), [photoLibrary, previewChoice]);
+  const previewText = useMemo(
+    () => (previewMatch ? previewCaption(previewMatch, previewChoice, selectedColor || '') : null),
+    [previewMatch, previewChoice, selectedColor]
+  );
+  const sameColourPhotos = useMemo(
+    () => photosInColour(photoLibrary, selectedColor || '', previewMatch?.photo.url),
+    [photoLibrary, selectedColor, previewMatch]
+  );
+
+  useEffect(() => {
+    setColourPhotoOverride(null);
+  }, [previewChoice]);
+
   // Curated craftsmanship photos directly from live recipe data, atelier archives, and active selections
   // If a photo exists for selected style + color, show it; otherwise show neutral photo with hasMatchingColorPhoto = false
   const { activeDisplayImage, hasMatchingColorPhoto } = useMemo(() => {
@@ -972,6 +1016,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         activeDisplayImage: selectedModel.galleryImages[activeGalleryAngleIndex],
         hasMatchingColorPhoto: true
       };
+    }
+
+    // A same-colour photo the customer tapped, then the closest real photo of their choices
+    if (colourPhotoOverride) {
+      return { activeDisplayImage: colourPhotoOverride, hasMatchingColorPhoto: true };
+    }
+    if (previewMatch) {
+      return { activeDisplayImage: previewMatch.photo.url, hasMatchingColorPhoto: previewMatch.colourMatches };
     }
 
     const cleanColor = (selectedColor || '').toLowerCase().trim();
@@ -1081,7 +1133,30 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       activeDisplayImage: neutralPhoto,
       hasMatchingColorPhoto: isBeigeSample
     };
-  }, [activeGalleryAngleIndex, selectedColor, selectedModel, selectedVariant, variantImageOverride, dynamicSteps, stepSelections, readyMadeCatalogBags]);
+  }, [activeGalleryAngleIndex, selectedColor, selectedModel, selectedVariant, variantImageOverride, dynamicSteps, stepSelections, readyMadeCatalogBags, colourPhotoOverride, previewMatch]);
+
+  // What the preview photo shows, and how the customer's bag will differ
+  const renderPreviewCaption = (className = '') => {
+    if (activeGalleryAngleIndex >= 0) return null;
+    if (colourPhotoOverride) {
+      return (
+        <div className={`text-[13px] leading-relaxed text-[#4A4037] ${className}`} data-testid="preview-caption">
+          <p>A real bag in {selectedColor}, to show the yarn colour.</p>
+          <button type="button" onClick={() => setColourPhotoOverride(null)} className="underline underline-offset-2 text-[#7A5D33] min-h-[32px]">
+            Back to the closest match for your bag
+          </button>
+        </div>
+      );
+    }
+    if (!previewText) return null;
+    return (
+      <div className={`text-[13px] leading-relaxed text-[#4A4037] ${className}`} data-testid="preview-caption" aria-live="polite">
+        <p>{previewText.photo}</p>
+        {previewText.yours && <p className="text-[#1C1814] font-medium">{previewText.yours}</p>}
+        {previewText.noPhotoYet && <p className="text-[#6B5D4F]">{previewText.noPhotoYet}</p>}
+      </div>
+    );
+  };
 
   // Dynamic bag-only colorway tinting cutout from Cloudinary
   // When active, Layer 2 renders the background-removed tinted bag directly over the authentic studio photo
@@ -1362,8 +1437,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         const res = await fetch('/api/public/catalog');
         if (res.ok) {
           const json = await res.json();
-          if (Array.isArray(json?.data?.readyMadeBags)) {
-            setReadyMadeCatalogBags(withRealPhotos(json.data.readyMadeBags).filter(hasRealPhoto));
+          // Sold and archived bags too: every real photo helps show what a custom bag can look like.
+          const catalogBags = json?.data?.allReadyMadeBags || json?.data?.readyMadeBags;
+          if (Array.isArray(catalogBags)) {
+            setReadyMadeCatalogBags(withRealPhotos(catalogBags).filter(hasRealPhoto));
           }
           if (typeof json?.data?.depositPercent === 'number' && json.data.depositPercent > 0 && json.data.depositPercent <= 100) {
             setDepositPercent(json.data.depositPercent);
@@ -1489,7 +1566,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     : (parseFloat(String(selectedModel.price)) || 80);
 
   const localYarnSurcharge = selectedYarn ? selectedYarn.surcharge : 0;
-  const localTotalInvestment = localBasePrice + totalSurcharge + localYarnSurcharge;
+  const localFullTotal = localBasePrice + totalSurcharge + localYarnSurcharge;
+  const localTotalInvestment = Math.max(0, localFullTotal - (discount?.amountOff || 0));
 
   const [serverTotals, setServerTotals] = useState<{
     basePrice: number;
@@ -1500,6 +1578,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     depositRequired: number;
     remainingBalance: number;
     depositPercent?: number;
+    discountCode?: string;
+    fullPieceTotal?: number;
+    discountAmount?: number;
+    discountError?: string;
   } | null>(null);
 
   useEffect(() => {
@@ -1515,12 +1597,18 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         selectedColor,
         yarnSurcharge: localYarnSurcharge,
         selectedBreakdown,
-        payFull
+        payFull,
+        discountCode: discount?.code || ''
       })
     })
       .then((res) => res.json())
       .then((json) => {
         if (!isCancelled && json?.success && json?.data) {
+          // A code can stop applying when choices change (e.g. a minimum price); say so and drop it.
+          if (discount && json.data.discountError) {
+            setDiscount(null);
+            setDiscountNotice(`${discount.code} was removed: ${json.data.discountError}`);
+          }
           setServerTotals(json.data);
           if (
             typeof json.data.depositPercent === 'number' &&
@@ -1535,21 +1623,23 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return () => {
       isCancelled = true;
     };
-  }, [selectedModel.name, selectedVariant?.name, selectedYarn?.id, selectedColor, localYarnSurcharge, selectedBreakdown, payFull]);
+  }, [selectedModel.name, selectedVariant?.name, selectedYarn?.id, selectedColor, localYarnSurcharge, selectedBreakdown, payFull, discount]);
 
+  // Server totals only count once they match the code that's applied (or not) right now.
+  const freshTotals = serverTotals && (serverTotals.discountCode || '') === (discount?.code || '') ? serverTotals : null;
   const effectiveDepositPercent =
     serverTotals?.depositPercent && serverTotals.depositPercent > 0
       ? serverTotals.depositPercent
       : depositPercent;
   const effectiveBasePrice = serverTotals ? serverTotals.basePrice : localBasePrice;
   const yarnSurcharge = serverTotals ? serverTotals.yarnSurcharge : localYarnSurcharge;
-  const totalInvestment = serverTotals ? serverTotals.totalPieceInvestment : localTotalInvestment;
+  const totalInvestment = freshTotals ? freshTotals.totalPieceInvestment : localTotalInvestment;
   const depositOptionAmount = Math.round(totalInvestment * (effectiveDepositPercent / 100) * 100) / 100;
   const localDepositAmount = payFull ? totalInvestment : depositOptionAmount;
   const depositAmount = payFull
     ? totalInvestment
-    : serverTotals
-    ? serverTotals.depositRequired
+    : freshTotals
+    ? freshTotals.depositRequired
     : localDepositAmount;
   const remainingBalanceAmount = Math.max(
     0,
@@ -2137,9 +2227,13 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         return { ...prev, [stepId]: optionId };
       }
       const existing = (prev[stepId] as string[]) || [];
-      const updated = existing.includes(optionId)
-        ? existing.filter((id) => id !== optionId)
-        : [...existing, optionId];
+      if (existing.includes(optionId)) {
+        return { ...prev, [stepId]: existing.filter((id) => id !== optionId) };
+      }
+      // "No embellishments" can't be combined with fringe, sequins and the like.
+      const step = dynamicSteps.find((st) => st.id === stepId);
+      const isNone = (id: string) => /no embellish|^none\b|^no\s/i.test(step?.options.find((o) => o.id === id)?.name || '');
+      const updated = isNone(optionId) ? [optionId] : [...existing.filter((id) => !isNone(id)), optionId];
       return { ...prev, [stepId]: updated };
     });
   };
@@ -2291,6 +2385,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         origin: 'Commission_Builder',
         payFull,
         neededBy,
+        discountCode: discount?.code || '',
         timestamp: new Date().toISOString()
       };
 
@@ -2392,6 +2487,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         tenderType: walletName.toLowerCase().replace(/\s+/g, '_'),
         payFull,
         neededBy,
+        discountCode: discount?.code || '',
         timestamp: new Date().toISOString()
       };
 
@@ -2621,16 +2717,13 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               <span className="absolute bottom-2.5 left-2.5 bg-[#1C1814] text-white px-2.5 py-1 text-xs uppercase tracking-widest font-semibold rounded-full whitespace-nowrap shrink-0 shadow-xs">
                 {selectedModel.badge}
               </span>
-              {!hasMatchingColorPhoto && (
-                <span className="absolute top-2.5 left-2.5 bg-white/95 backdrop-blur-md text-[#1C1814]/80 border border-[#1C1814]/15 px-2.5 py-1 text-[10px] uppercase tracking-wider font-mono font-medium rounded-full whitespace-nowrap shrink-0 shadow-xs">
-                  Photo shows another colour
-                </span>
-              )}
               <div className="absolute bottom-2.5 right-2.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full border border-[#1C1814]/15 flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs">
                 <span style={{ backgroundColor: activeColorSwatch.hex }} className="w-3 h-3 rounded-full border border-black/20 shrink-0" />
                 <span className="text-xs font-mono font-medium text-[#1C1814]">{selectedColor}</span>
               </div>
             </div>
+
+            {renderPreviewCaption()}
 
             {/* Mobile Angle Archive Switcher with Slider Bar */}
             {selectedModel.galleryImages && selectedModel.galleryImages.length > 1 && (
@@ -2815,11 +2908,6 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 <span className="absolute bottom-3 left-3 bg-[#1C1814]/90 text-white backdrop-blur-md px-2.5 py-0.5 text-[8px] uppercase tracking-widest font-medium rounded-full whitespace-nowrap shrink-0">
                   {selectedModel.badge}
                 </span>
-                {!hasMatchingColorPhoto && (
-                  <span className="absolute top-3 left-3 bg-white/95 backdrop-blur-md text-[#1C1814]/80 border border-[#1C1814]/10 px-2.5 py-0.5 text-[8px] uppercase tracking-wider font-mono font-medium rounded-full whitespace-nowrap shrink-0 shadow-xs">
-                    Photo shows another colour
-                  </span>
-                )}
                 {/* Active Color Swatch Pill on Bag Photo */}
                 <div className="absolute bottom-3 right-3 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full border border-[#1C1814]/10 flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0">
                   <span
@@ -2831,6 +2919,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   </span>
                 </div>
               </div>
+
+              {renderPreviewCaption()}
 
               {/* Atelier Angle Archive Gallery Switcher */}
               {memoizedAngleThumbnails}
@@ -3576,6 +3666,37 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       {memoizedColorSwatches}
                     </div>
 
+                    {sameColourPhotos.length > 0 && (
+                      <div className="space-y-2" data-testid="same-colour-photos">
+                        <p className="text-[13px] text-[#4A4037]">
+                          {selectedColor} on bags we’ve made. Tap one to see it bigger.
+                        </p>
+                        <div className="flex gap-2 overflow-x-auto pb-1">
+                          {sameColourPhotos.map((ph) => (
+                            <button
+                              key={ph.url}
+                              type="button"
+                              onClick={() => {
+                                setActiveGalleryAngleIndex(-1);
+                                setColourPhotoOverride(ph.url);
+                                if (typeof window !== 'undefined' && window.innerWidth < 1024) setIsMobilePreviewOpen(true);
+                              }}
+                              className={`shrink-0 w-20 h-24 rounded-lg overflow-hidden border ${colourPhotoOverride === ph.url ? 'border-[#7A5D33] ring-2 ring-[#7A5D33]/30' : 'border-[#1C1814]/15'}`}
+                              aria-label={`See a real ${selectedColor} bag`}
+                            >
+                              <img
+                                src={optimizeCloudinaryUrl(ph.url, 'f_auto,q_auto,c_fill,w_160,h_192')}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="pt-6 border-t border-[#1C1814]/10 hidden lg:flex items-center justify-between gap-4">
                       <button
                         type="button"
@@ -3611,6 +3732,24 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           : `Pay ${effectiveDepositPercent}% now ($${depositAmount.toFixed(2)}) to start your bag; the rest is due when it’s finished.`}{' '}
                         We crochet it in 5–7 business days, then ship it free or you pick it up in Dallas.
                       </p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <DiscountCodeField
+                        kind="custom"
+                        subtotal={serverTotals?.fullPieceTotal ?? localFullTotal}
+                        applied={discount}
+                        onChange={(d) => {
+                          setDiscount(d);
+                          setDiscountNotice('');
+                        }}
+                      />
+                      {discount && (
+                        <p className="text-[13px] text-[#4A4037]" data-testid="custom-discount-line">
+                          Discount: −${(serverTotals?.discountAmount ?? discount.amountOff).toFixed(2)}. New total ${totalInvestment.toFixed(2)}.
+                        </p>
+                      )}
+                      {discountNotice && <p className="text-[13px] text-red-800" role="alert">{discountNotice}</p>}
                     </div>
 
                     {/* Deposit vs. Pay in Full Selector */}

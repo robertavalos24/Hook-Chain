@@ -33,11 +33,12 @@ import { htmlStatusForPath, isAdminWorkspacePath, isCustomerPrivatePath } from "
 import { readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from "./src/lib/neededBy";
 import { toPublicMarkets } from "./src/lib/publicMarkets";
+import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
-import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail } from "./src/lib/emailTemplates";
+import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import {
   CHECKOUT_HOLD_MESSAGE,
@@ -336,6 +337,86 @@ function extractBagPrice(b: any): number {
     }
   }
   return 0;
+}
+
+// Discount code helpers (routes are further down, near checkout)
+async function loadDiscountCode(rawCode: unknown): Promise<DiscountCode | null> {
+  const code = normalizeDiscountCode(rawCode);
+  if (!isValidDiscountCode(code)) return null;
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await db.collection("discountCodes").doc(code).get();
+      if (snap.exists) return snap.data() as DiscountCode;
+    } catch (err: any) {
+      console.warn("[Discounts] read notice:", err?.message || err);
+    }
+  }
+  const localDb = await getStoredDatabase();
+  const found = (Array.isArray(localDb.discountCodes) ? localDb.discountCodes : []).find((d: any) => d?.code === code);
+  return found || null;
+}
+
+/** Null when no code was entered; otherwise the checked result (ok or a reason). */
+async function resolveCheckoutDiscount(rawCode: unknown, kind: DiscountKind, subtotal: number) {
+  const code = normalizeDiscountCode(rawCode);
+  if (!code) return null;
+  const found = await loadDiscountCode(code);
+  const result = evaluateDiscount(found, { kind, subtotal, today: discountToday() });
+  return { code, ...result };
+}
+
+async function recordDiscountUse(rawCode: unknown, orderId: string) {
+  const code = normalizeDiscountCode(rawCode);
+  if (!code) return;
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      await db.collection("discountCodes").doc(code).set(
+        { uses: FieldValue.increment(1), lastUsedAt: new Date().toISOString(), lastOrderId: orderId },
+        { merge: true }
+      );
+    } catch (err: any) {
+      console.warn("[Discounts] use count notice:", err?.message || err);
+    }
+  }
+  try {
+    const localDb = await getStoredDatabase();
+    if (Array.isArray(localDb.discountCodes)) {
+      const d = localDb.discountCodes.find((x: any) => x?.code === code);
+      if (d) {
+        d.uses = (Number(d.uses) || 0) + 1;
+        await saveStoredDatabase(localDb);
+      }
+    }
+  } catch (_) {}
+}
+
+async function listDiscountCodes(): Promise<DiscountCode[]> {
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const snap = await db.collection("discountCodes").get();
+      const out: DiscountCode[] = [];
+      snap.forEach((d) => out.push(d.data() as DiscountCode));
+      return out.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    } catch (err: any) {
+      console.warn("[Discounts] list notice:", err?.message || err);
+    }
+  }
+  const localDb = await getStoredDatabase();
+  return Array.isArray(localDb.discountCodes) ? localDb.discountCodes : [];
+}
+
+async function saveDiscountCode(d: DiscountCode) {
+  const db = getFirestoreInstance();
+  if (db) await db.collection("discountCodes").doc(d.code).set(sanitizeForFirestore(d), { merge: true });
+  const localDb = await getStoredDatabase();
+  if (!Array.isArray(localDb.discountCodes)) localDb.discountCodes = [];
+  const i = localDb.discountCodes.findIndex((x: any) => x?.code === d.code);
+  if (i >= 0) localDb.discountCodes[i] = { ...localDb.discountCodes[i], ...d };
+  else localDb.discountCodes.unshift(d);
+  await saveStoredDatabase(localDb);
 }
 
 function isBagDonated(b: any, donatedKeys?: Set<string>): boolean {
@@ -7495,6 +7576,8 @@ export async function notifyStudioOfNewOrder(order: {
   kind: "Ready-made" | "Custom order" | "Made again" | "Pickup hold";
   bagName?: string;
   neededBy?: string;
+  discountCode?: string;
+  discountAmount?: number;
   customerName?: string;
   customerEmail?: string;
   customerPhone?: string;
@@ -7534,6 +7617,7 @@ export async function notifyStudioOfNewOrder(order: {
       ["Ship to", isPickup ? "" : String(order.shippingAddress || "")],
       ["Paid", paid],
       ["Gift", order.isGift ? (order.giftNote ? `Yes. Note: "${order.giftNote}"` : "Yes, no note") : ""],
+      ["Discount", order.discountCode && Number(order.discountAmount) > 0 ? `${order.discountCode} (−$${Number(order.discountAmount).toFixed(2)})` : ""],
       ["Needed by", order.neededBy ? `${formatNeededBy(order.neededBy)}${isNeededByTight(order.neededBy) ? " (sooner than your usual 5–7 days)" : ""}` : ""]
     ].filter(([, v]) => v) as Array<[string, string]>;
 
@@ -7949,6 +8033,82 @@ export async function sendOrderConfirmationEmailOnce(params: {
 
 // Manual Admin Resend Confirmation Endpoint (Protected by requireAdminAuth + 24h Rate Limit + Audit Log)
 // "Ask for a review" button in the studio: emails the customer a review link for this order.
+// The admin "Email" button: preview or send one of the after-purchase emails from the site
+// (no mail app needed). Body: { kind, note?, discountCode?, preview? }.
+app.post("/api/orders/:id/studio-email", requireAdminAuth, async (req, res) => {
+  try {
+    const orderId = String(req.params.id || "").trim();
+    const order = orderId ? await findStudioOrderById(orderId) : null;
+    if (!order) return res.status(404).json({ success: false, error: "Order not found." });
+    const kind = String(req.body?.kind || "") as StudioEmailKind;
+    if (!STUDIO_EMAIL_KINDS.some((k) => k.kind === kind)) return res.status(400).json({ success: false, error: "Pick which email to send." });
+    const to = orderCustomerEmail(order);
+    const note = String(req.body?.note || "").slice(0, 2000);
+    const photo = emailPhotoUrl(await resolveOrderBagPhotoUrl(order));
+    const pickup = String(order.deliveryMethod || "").toLowerCase() === "pickup";
+
+    let built: { subject: string; html: string; text: string };
+    if (kind === "confirmation") {
+      const b = buildBrandedOrderConfirmationEmail(order, photo);
+      built = { subject: b.subject, html: b.html, text: b.plainText };
+    } else if (kind === "shipped") {
+      if (pickup) return res.status(400).json({ success: false, error: "This is a pickup order. Send “Ready for pickup” instead." });
+      built = shippedEmail(order, order.trackingNumber ? carrierTrackingUrl(order.carrier, order.trackingNumber) : "", photo);
+    } else if (kind === "pickup") {
+      if (!pickup) return res.status(400).json({ success: false, error: "This order ships. Send “It’s on its way” instead." });
+      built = pickupReadyEmail(order, photo);
+    } else if (kind === "thanks") {
+      let offer: { code: string; label: string } | undefined;
+      const code = normalizeDiscountCode(req.body?.discountCode);
+      if (code) {
+        const found = await loadDiscountCode(code);
+        if (!found) return res.status(400).json({ success: false, error: "That discount code doesn’t exist. Create it under Discount codes first." });
+        offer = { code: found.code, label: discountLabel(found) };
+      }
+      built = thankYouEmail(order, photo, offer);
+    } else if (kind === "care") {
+      built = careGuideEmail(order, photo);
+    } else if (kind === "review") {
+      built = reviewRequestEmail(order, photo);
+    } else {
+      if (!note.trim()) return res.status(400).json({ success: false, error: "Write your message first." });
+      built = personalNoteEmail(order, note, photo);
+    }
+    if (kind !== "note") built = addPersonalNote(built, note);
+
+    if (req.body?.preview) return res.json({ success: true, to, subject: built.subject, html: built.html });
+    if (!to) return res.status(400).json({ success: false, error: "This order has no email address. Add one to the order first." });
+
+    const sent = await sendStudioMail({ to, ...built });
+    if (!sent) return res.status(502).json({ success: false, error: "The email didn’t send. Check the studio email login in Settings and try again." });
+
+    const sentAt = new Date().toISOString();
+    const label = STUDIO_EMAIL_KINDS.find((k) => k.kind === kind)?.label || kind;
+    let saved: any = order;
+    try {
+      const { order: updated } = await runStudioOrderPaymentTransaction(String(order.id || orderId), (existing) => ({
+        updatedOrder: {
+          ...existing,
+          ...(kind === "review" ? { reviewRequestDispatched: true, reviewRequestDispatchedAt: sentAt } : {}),
+          emailsSent: [...(Array.isArray(existing.emailsSent) ? existing.emailsSent : []), { kind, at: sentAt }].slice(-30),
+          activityLog: [
+            ...(Array.isArray(existing.activityLog) ? existing.activityLog : []),
+            createActivityLogEntry({ action: "details_edited", actor: "Studio Admin", timestamp: sentAt, summary: `Emailed ${to}: ${label}` })
+          ],
+          updatedAt: sentAt
+        }
+      }));
+      saved = updated;
+    } catch (saveErr: any) {
+      console.warn("[Studio Email] sent, but saving the record failed:", saveErr?.message || saveErr);
+    }
+    return res.json({ success: true, sentAt, to, order: saved });
+  } catch (err: any) {
+    console.error("[Studio Email] error:", err);
+    return res.status(500).json({ success: false, error: "Couldn’t send that email." });
+  }
+});
+
 app.post("/api/orders/:id/review-request", requireAdminAuth, async (req, res) => {
   try {
     const orderId = String(req.params.id || "").trim();
@@ -9233,6 +9393,7 @@ app.post('/api/square/webhook', async (req, res) => {
     let shippingFee = 0;
     let isGift = false;
     let giftNote = '';
+    let discountCodeMeta = '';
     let transactionId = `sq_webhook_${Date.now()}`;
     let orderId = '';
     let linkedStudioOrderId = '';
@@ -9325,6 +9486,7 @@ app.post('/api/square/webhook', async (req, res) => {
             if (ord.metadata?.shippingAddress) shippingAddress = ord.metadata.shippingAddress;
             if (ord.metadata?.deliveryMethod) deliveryMethod = ord.metadata.deliveryMethod;
             if (ord.metadata?.shippingFee) shippingFee = Number(ord.metadata.shippingFee) || 0;
+            if (ord.metadata?.discountCode) discountCodeMeta = String(ord.metadata.discountCode);
             if (ord.metadata?.giftNote) {
               isGift = true;
               const note = cleanGiftNote(ord.metadata.giftNote);
@@ -9515,6 +9677,7 @@ app.post('/api/square/webhook', async (req, res) => {
           giftNote
         });
         if (decrementResult.decremented) {
+          if (discountCodeMeta) void recordDiscountUse(discountCodeMeta, webhookOrderId);
           void notifyStudioOfNewOrder({
             id: webhookOrderId,
             kind: "Ready-made",
@@ -9555,7 +9718,8 @@ app.post('/api/square/webhook', async (req, res) => {
             isGift,
             giftNote,
             giftFee: isGift ? GIFT_FEE : 0,
-            status: updatedStudioOrder?.paymentStatus === 'paid_in_full' ? 'Paid In Full' : 'Paid & Complete',
+            // "Paid & Complete" means delivered or picked up, so a new payment is "Paid In Full".
+            status: 'Paid In Full',
             createdAt: new Date().toISOString()
           }
         }).catch(err => console.warn('[Square Webhook Confirmation Email Notice]:', err));
@@ -9731,7 +9895,13 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
 
   const liveShippingFee = 0;
   const shippingCost = 0;
-  const totalPieceInvestment = basePrice + yarnSurcharge + addonsSurcharge;
+  const fullPieceTotal = basePrice + yarnSurcharge + addonsSurcharge;
+  // Discount code: comes off the bag before the deposit is worked out.
+  const discount = await resolveCheckoutDiscount(commissionOrder?.discountCode, "custom", fullPieceTotal);
+  const discountCode = discount?.ok ? discount.code : "";
+  const discountAmount = discount?.ok ? discount.amountOff : 0;
+  const discountError = discount && !discount.ok ? String(discount.reason || "That code can't be used.") : "";
+  const totalPieceInvestment = Math.round((fullPieceTotal - discountAmount) * 100) / 100;
   const finalOrderTotal = totalPieceInvestment + shippingCost;
   const liveDepositPercent = await getLiveDepositPercent();
   const depositRatio = Math.min(100, Math.max(1, Number(liveDepositPercent) || 50)) / 100;
@@ -9741,6 +9911,10 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
   const remainingBalance = Math.max(0, Math.round((finalOrderTotal - depositRequired) * 100) / 100);
 
   return {
+    discountCode,
+    discountAmount,
+    discountError,
+    fullPieceTotal,
     basePrice,
     yarnSurcharge,
     addonsSurcharge,
@@ -9782,6 +9956,9 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
 
     // Server calculates total, deposit, and remaining balance independently from selected variation
     const calculated = await calculateCommissionTotalsOnServer(commissionOrder, db);
+    if (calculated.discountError) {
+      return res.status(400).json({ error: `${calculated.discountError} Remove the code to continue.` });
+    }
     const verifiedOrderTotal = calculated.finalOrderTotal;
     const verifiedDeposit = calculated.depositRequired;
     const verifiedRemainingBalance = calculated.remainingBalance;
@@ -9853,6 +10030,8 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
       transaction.set(orderRef, {
         ...cleanCommOrder,
         neededBy: cleanNeededBy(commissionOrder.neededBy),
+        discountCode: calculated.discountCode || null,
+        discountAmount: calculated.discountAmount || 0,
         model: cleanModelName,
         baseModel: cleanBaseModel,
         id: orderId,
@@ -9896,6 +10075,8 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
       localDb.orders.unshift({
         ...cleanLocalComm,
         neededBy: cleanNeededBy(commissionOrder.neededBy),
+        discountCode: calculated.discountCode || null,
+        discountAmount: calculated.discountAmount || 0,
         model: cleanModelName,
         baseModel: cleanBaseModel,
         id: orderId,
@@ -9969,6 +10150,7 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
         totalPrice: verifiedOrderTotal,
         balanceDue: verifiedRemainingBalance,
         neededBy: cleanNeededBy(commissionOrder.neededBy),
+        ...(calculated.discountCode ? { discountCode: calculated.discountCode, discountAmount: calculated.discountAmount } : {}),
         source: "commission",
         createdAt: timestamp
       }
@@ -9976,10 +10158,13 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
       console.warn("[Commission Confirmation Email Notice]:", mailErr?.message || mailErr);
     });
 
+    if (calculated.discountCode) void recordDiscountUse(calculated.discountCode, orderId);
     void notifyStudioOfNewOrder({
       id: orderId,
       kind: "Custom order",
       neededBy: cleanNeededBy(commissionOrder.neededBy),
+      discountCode: calculated.discountCode,
+      discountAmount: calculated.discountAmount,
       bagName: cleanModelName,
       customerName: commissionOrder.customerName,
       customerEmail: commissionOrder.customerEmail,
@@ -10094,7 +10279,16 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
     const isShipping = deliveryMethod !== 'pickup';
     const verifiedShippingFee = 0;
     const giftFee = isGift ? GIFT_FEE : 0;
-    const verifiedTotalAmount = verifiedBagPrice + verifiedShippingFee + giftFee;
+    // Discount code: checked again here; the bag price comes down, the gift wrap doesn't.
+    const discount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", verifiedBagPrice);
+    if (discount && !discount.ok) {
+      await releaseCheckoutHold(db, heldBagId, holdSessionId);
+      holdSessionId = "";
+      return res.status(400).json({ error: `${discount.reason} Remove the code to continue.` });
+    }
+    const discountCode = discount?.ok ? discount.code : "";
+    const discountAmount = discount?.ok ? discount.amountOff : 0;
+    const verifiedTotalAmount = Math.round((verifiedBagPrice - discountAmount + verifiedShippingFee + giftFee) * 100) / 100;
     const amountInCents = Math.round(verifiedTotalAmount * 100);
     const idempotencyKey = `rm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
@@ -10195,6 +10389,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         isGift,
         giftNote,
         giftFee,
+        ...(discountCode ? { discountCode, discountAmount } : {}),
         ...(isGift ? { notes: `Gift wrap & note (+$${GIFT_FEE})${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         status: "Paid In Full",
         createdAt: timestamp,
@@ -10254,6 +10449,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         isGift,
         giftNote,
         giftFee,
+        ...(discountCode ? { discountCode, discountAmount } : {}),
         ...(isGift ? { notes: `Gift wrap & note (+$${GIFT_FEE})${giftNote ? ` - note: "${giftNote}"` : ""}` } : {}),
         status: "Paid In Full",
         createdAt: timestamp
@@ -10290,16 +10486,20 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         isGift,
         giftNote,
         giftFee,
+        ...(discountCode ? { discountCode, discountAmount } : {}),
         source: "online_boutique",
         createdAt: timestamp
       }
     }).catch((mailErr: any) => {
       console.warn("[Boutique Confirmation Email Notice]:", mailErr?.message || mailErr);
     });
+    if (discountCode) void recordDiscountUse(discountCode, orderId);
 
     void notifyStudioOfNewOrder({
       id: orderId,
       kind: "Ready-made",
+      discountCode,
+      discountAmount,
       bagName: String(bagData.name || bagName || ""),
       customerName,
       customerEmail,
@@ -10327,6 +10527,67 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
     }
     console.error("Boutique Direct Checkout Error:", err);
     res.status(500).json({ error: err.message || "Failed to process boutique payment." });
+  }
+});
+
+// ==========================================
+// Discount codes: created in the admin, checked and applied by the server at checkout.
+// ==========================================
+app.get("/api/discount-codes", requireAdminAuth, async (_req, res) => {
+  try {
+    res.json({ success: true, data: await listDiscountCodes() });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: "Couldn't load discount codes." });
+  }
+});
+
+app.post("/api/discount-codes", requireAdminAuth, async (req, res) => {
+  try {
+    const cleaned = cleanDiscountInput(req.body || {});
+    if ("error" in cleaned) return res.status(400).json({ success: false, error: cleaned.error });
+    const existing = await loadDiscountCode(cleaned.code);
+    const isEdit = Boolean(req.body?.editing);
+    if (existing && !isEdit) return res.status(409).json({ success: false, error: "That code already exists. Pick another." });
+    const now = new Date().toISOString();
+    const saved: DiscountCode = {
+      ...cleaned,
+      uses: existing ? Number(existing.uses) || 0 : 0,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now
+    };
+    await saveDiscountCode(saved);
+    res.json({ success: true, data: saved });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || "Couldn't save the code." });
+  }
+});
+
+app.delete("/api/discount-codes/:code", requireAdminAuth, async (req, res) => {
+  try {
+    const code = normalizeDiscountCode(req.params.code);
+    const db = getFirestoreInstance();
+    if (db) await db.collection("discountCodes").doc(code).delete();
+    const localDb = await getStoredDatabase();
+    if (Array.isArray(localDb.discountCodes)) {
+      localDb.discountCodes = localDb.discountCodes.filter((x: any) => x?.code !== code);
+      await saveStoredDatabase(localDb);
+    }
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: "Couldn't delete the code." });
+  }
+});
+
+// Customers check a code before paying. The checkout itself checks it again.
+app.post("/api/discounts/check", publicCheckoutLimiter, async (req, res) => {
+  try {
+    const kind: DiscountKind = req.body?.kind === "custom" ? "custom" : "ready";
+    const subtotal = Math.max(0, Number(req.body?.subtotal) || 0);
+    const result = await resolveCheckoutDiscount(req.body?.code, kind, subtotal);
+    if (!result) return res.status(400).json({ ok: false, reason: "Enter a code." });
+    return res.json({ ok: result.ok, code: result.code, amountOff: result.amountOff, label: result.label, reason: result.reason || "" });
+  } catch (err: any) {
+    return res.status(500).json({ ok: false, reason: "Couldn't check that code. Try again." });
   }
 });
 
@@ -10384,7 +10645,13 @@ app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, r
 
     const bagName = String(bagData.name || "Crochet bag").replace(/^The\s+/i, "").trim();
     const giftFee = isGift ? GIFT_FEE : 0;
-    const total = bagPrice + giftFee;
+    const discount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", bagPrice);
+    if (discount && !discount.ok) {
+      return res.status(400).json({ error: `${discount.reason} Remove the code to continue.` });
+    }
+    const discountCode = discount?.ok ? discount.code : "";
+    const discountAmount = discount?.ok ? discount.amountOff : 0;
+    const total = Math.round((bagPrice - discountAmount + giftFee) * 100) / 100;
     const sqResponse = await fetch(`${config.baseUrl}/v2/payments`, {
       method: "POST",
       headers: {
@@ -10449,6 +10716,7 @@ app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, r
       isGift,
       giftNote,
       giftFee,
+      ...(discountCode ? { discountCode, discountAmount } : {}),
       neededBy,
       notes,
       status: "Paid In Full",
@@ -10482,6 +10750,8 @@ app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, r
     void notifyStudioOfNewOrder({
       id: orderId,
       kind: "Made again",
+      discountCode,
+      discountAmount,
       bagName: `${bagName}${colour ? ` (${colour})` : ""}`,
       customerName: order.customerName,
       customerEmail: email,
@@ -10495,6 +10765,7 @@ app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, r
       neededBy
     });
 
+    if (discountCode) void recordDiscountUse(discountCode, orderId);
     return res.json({ success: true, orderId, paymentId, receiptUrl, total, isRemake: true });
   } catch (err: any) {
     console.error("Remake Checkout Error:", err);
@@ -10518,6 +10789,10 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
     const price = extractBagPrice(bag);
     if (price <= 0) return res.status(400).json({ error: "This piece doesn’t have a price yet." });
 
+    const sessionDiscount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", price);
+    if (sessionDiscount && !sessionDiscount.ok) {
+      return res.status(400).json({ error: `${sessionDiscount.reason} Remove the code to continue.` });
+    }
     const hold = await claimCheckoutHold(db, bagId, sessionId, { source: "hosted_checkout" });
     claimed = true;
 
@@ -10546,7 +10821,8 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
       customerEmail: buyerEmail,
       customerPhone: meta(req.body?.customerPhone),
       shippingAddress: deliveryChoice === "shipping" ? meta(req.body?.shippingAddress) : "",
-      giftNote: sessionGiftNote || (sessionIsGift ? "(gift, no note)" : "")
+      giftNote: sessionGiftNote || (sessionIsGift ? "(gift, no note)" : ""),
+      discountCode: sessionDiscount?.ok ? sessionDiscount.code : ""
     };
     for (const [key, value] of Object.entries(optionalMeta)) {
       if (value) orderMetadata[key] = value;
@@ -10566,12 +10842,16 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
             {
               name: bagName,
               quantity: "1",
-              base_price_money: { amount: Math.round(price * 100), currency: "USD" }
+              base_price_money: { amount: Math.round(price * 100), currency: "USD" },
+              ...(sessionDiscount?.ok ? { applied_discounts: [{ discount_uid: "code" }] } : {})
             },
             ...(sessionIsGift
               ? [{ name: GIFT_FEE_LABEL, quantity: "1", base_price_money: { amount: GIFT_FEE * 100, currency: "USD" } }]
               : [])
           ],
+          ...(sessionDiscount?.ok
+            ? { discounts: [{ uid: "code", name: `Code ${sessionDiscount.code}`, amount_money: { amount: Math.round(sessionDiscount.amountOff * 100), currency: "USD" }, scope: "LINE_ITEM" }] }
+            : {}),
           metadata: orderMetadata
         },
         ...(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail) ? { pre_populated_data: { buyer_email: buyerEmail } } : {}),
@@ -12055,6 +12335,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     "/admin/recipes",
     "/admin/ready-made",
     "/admin/markets",
+    "/admin/discounts",
     "/admin/reviews",
     "/admin/bookkeeping",
     "/admin/settings",

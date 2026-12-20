@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { isOrderFinished } from './lib/orderStatus';
+import EmailCustomerModal from './components/EmailCustomerModal';
 import {
   Clock,
   CheckCircle2,
@@ -57,7 +59,7 @@ const KANBAN_COLUMNS: KanbanColumnConfig[] = [
     accentBorder: 'border-amber-400',
     bgTint: 'bg-amber-50/40',
     icon: <Clock size={16} className="text-amber-700" />,
-    allowedStatuses: ['placed', 'pending', 'new', 'deposit paid', 'reserved', 'waitlist'],
+    allowedStatuses: ['placed', 'pending', 'new', 'paid in full', 'paid', 'deposit paid', 'deposit_paid', 'reserved', 'waitlist'],
     nextStatus: 'Crocheting',
     nextStatusLabel: 'Start Crocheting'
   },
@@ -97,7 +99,7 @@ const KANBAN_COLUMNS: KanbanColumnConfig[] = [
     accentBorder: 'border-emerald-500',
     bgTint: 'bg-emerald-50/30',
     icon: <CheckCircle2 size={16} className="text-emerald-700" />,
-    allowedStatuses: ['completed', 'paid & complete', 'paid in full', 'fulfilled', 'unpaid & complete'],
+    allowedStatuses: ['completed', 'paid & complete', 'fulfilled', 'unpaid & complete', 'picked up', 'delivered'],
     nextStatus: '',
     nextStatusLabel: '',
     prevStatus: 'Pickup',
@@ -127,6 +129,7 @@ export function ProductionKanbanBoard({
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
   const [shippingLabelOrder, setShippingLabelOrder] = useState<any | null>(null);
   const [editOrderTarget, setEditOrderTarget] = useState<any | null>(null);
+  const [emailOrder, setEmailOrder] = useState<any | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
 
   useEffect(() => {
@@ -145,11 +148,8 @@ export function ProductionKanbanBoard({
     const delivery = (order.deliveryMethod || '').toLowerCase().trim();
 
     // 1. Completed
-    if (
-      status.includes('complete') ||
-      status === 'paid in full' ||
-      status === 'fulfilled'
-    ) {
+    // "Paid & Complete" means delivered or picked up. "Paid In Full" only means paid (still to make).
+    if (isOrderFinished(status) || status.includes('complete')) {
       return 'completed';
     }
 
@@ -440,10 +440,14 @@ export function ProductionKanbanBoard({
                               </span>
                               {order.customerEmail && (
                                 <a
-                                  href={`mailto:${order.customerEmail}?subject=Hook %26 Chain Order Update #${order.id.slice(-8)}`}
+                                  href="#"
                                   className="text-[#7A5D33] hover:underline p-0.5 shrink-0"
-                                  title="Send Email"
-                                  onClick={(e) => e.stopPropagation()}
+                                  title="Email this customer"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setEmailOrder(order);
+                                  }}
                                 >
                                   <Mail size={12} />
                                 </a>
@@ -610,6 +614,7 @@ export function ProductionKanbanBoard({
           }
         }}
       />
+      {emailOrder && <EmailCustomerModal orders={[emailOrder]} customerName={emailOrder.customerName} onClose={() => setEmailOrder(null)} />}
     </div>
   );
 }
