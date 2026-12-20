@@ -35,7 +35,7 @@ import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from ".
 import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
 import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
-import { cleanLeatherPieceInput, sortLeatherPieces } from "./src/lib/leatherPieces";
+import { cleanLeatherPieceInput, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
@@ -9104,6 +9104,41 @@ app.get("/api/leather-signups", requireAdminAuth, async (_req, res) => {
 // Kept apart from the crochet catalog so they never show up in the boutique,
 // the Square catalog sync or the shopping feed.
 // ==========================================
+// Adds the first leather bags once. A marker in an admin-only collection records that it ran,
+// so a bag the studio later edits or deletes is never put back.
+async function seedFirstLeatherBags(): Promise<void> {
+  const MARKER_ID = "leather-first-bags-2026-12";
+  const nowIso = new Date().toISOString();
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const marker = db.collection("studio_migrations").doc(MARKER_ID);
+      if ((await marker.get()).exists) return;
+      for (const bag of FIRST_LEATHER_BAGS) {
+        const ref = db.collection("leatherPieces").doc(bag.id);
+        if (!(await ref.get()).exists) await ref.set({ ...bag, createdAt: nowIso, updatedAt: nowIso });
+      }
+      await marker.set({ doneAt: nowIso, bags: FIRST_LEATHER_BAGS.map((b) => b.id) });
+      console.log("[Leather] Added the first leather bags.");
+      return;
+    } catch (err: any) {
+      console.warn("[Leather] First bags were not added to Firestore:", err?.message || err);
+    }
+  }
+  try {
+    const localDb = await getStoredDatabase();
+    const migrations = Array.isArray(localDb.studioMigrations) ? localDb.studioMigrations : [];
+    if (migrations.includes(MARKER_ID)) return;
+    const pieces = Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : [];
+    FIRST_LEATHER_BAGS.forEach((bag) => {
+      if (!pieces.some((p: any) => p?.id === bag.id)) pieces.push({ ...bag, createdAt: nowIso, updatedAt: nowIso });
+    });
+    localDb.leatherPieces = pieces;
+    localDb.studioMigrations = [...migrations, MARKER_ID];
+    await saveStoredDatabase(localDb);
+  } catch (_) {}
+}
+
 async function listLeatherPieces(): Promise<any[]> {
   let list: any[] = [];
   let fromFirestore = false;
@@ -13103,6 +13138,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     console.log(`Server running on http://localhost:${PORT}`);
     void cancelAbandonedCheckoutLinks();
     void moveOrderNumbersOffReviews();
+    void seedFirstLeatherBags();
   });
 }
 
