@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Star } from 'lucide-react';
 import { getResponsiveImageProps, optimizeCloudinaryUrl } from '../../utils/cloudinary';
 import type { ProductReviewItem } from '../../lib/shopBag';
+import { useBodyScrollLock } from '../../lib/useBodyScrollLock';
 
 const clampRating = (value: unknown) => Math.min(5, Math.max(1, Number(value) || 5));
 
@@ -22,6 +23,7 @@ const Stars: React.FC<{ value: number; size: number }> = ({ value, size }) => (
 export default function ProductReviews({ reviews }: { reviews: ProductReviewItem[] }) {
   // Tapping a review photo opens it full size
   const [openPhoto, setOpenPhoto] = useState<{ url: string; name: string } | null>(null);
+  useBodyScrollLock(Boolean(openPhoto));
   useEffect(() => {
     if (!openPhoto) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenPhoto(null);

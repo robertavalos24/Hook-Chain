@@ -48,6 +48,8 @@ jobs:
         run: npm run test:leather
       - name: Ready-made cream photos
         run: npm run test:cream-photos
+      - name: Custom order preview photos
+        run: npm run test:preview-photos
 
       - name: Storefront smoke test
         run: npm run test:smoke

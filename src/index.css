@@ -183,6 +183,16 @@ html[data-site="maison"]::view-transition-new(mx-bag) { animation-duration: .7s;
   animation: mx-backdrop-in .5s var(--mx-ease) both;
 }
 .mx-drawer__panel { animation: mx-panel-up .6s var(--mx-ease) both; }
+/* Phones: the checkout is a sheet resting on the bottom edge. index.html pads and centres every
+   fixed popup (admin relies on that), so this undoes it for the shop checkout only. */
+@media (max-width: 639.98px) {
+  html .mx-drawer.mx-drawer[role="dialog"] { padding-bottom: 0 !important; }
+  html .mx-drawer.mx-drawer[role="dialog"] > div.mx-drawer__panel {
+    margin-top: auto !important;
+    margin-bottom: 0 !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
 
 /* Phone menu items rise in one after another */
 @keyframes mx-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }

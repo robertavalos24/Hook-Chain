@@ -33,6 +33,7 @@ import { PickupContactNote } from '../components/PickupContactNote';
 import { trackSiteEvent } from '../lib/siteStats';
 import { GIFT_FEE, GIFT_FEE_LABEL } from '../lib/gift';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 export { slugifyBagName, getBagSlug } from '../lib/shopBag';
 export type { ProductReviewItem } from '../lib/shopBag';
@@ -55,6 +56,8 @@ export default function Boutique() {
   
   // Checkout Modal State
   const [selectedBag, setSelectedBag] = useState<ReadyMadeBag | null>(null);
+  // While the checkout is open, swipes scroll the checkout, never the shop behind it.
+  useBodyScrollLock(Boolean(selectedBag));
   const [deliveryMethod, setDeliveryMethod] = useState<'shipping' | 'pickup'>('shipping');
   const [isGift, setIsGift] = useState(false);
   // "Order it again": the same bag crocheted to order, paid in full, no stock taken.
@@ -1797,7 +1800,8 @@ export default function Boutique() {
       {/* Live Square Checkout Drawer / Modal (Zero Simulation) */}
       {selectedBag && (
         <div
-          className="mx-drawer fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
+          className="mx-drawer fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 overscroll-none"
+          data-testid="checkout-dialog"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -1840,7 +1844,7 @@ export default function Boutique() {
             ) : (
               <form noValidate onSubmit={handleExecuteSquareCheckout} className="flex flex-col flex-1 min-h-0 overflow-hidden">
                 {/* Scrollable Form Body */}
-                <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0">
+                <div className="p-4 sm:p-6 space-y-5 overflow-y-auto overscroll-contain flex-1 min-h-0" data-testid="checkout-scroll">
                   {/* Selected Bag Preview */}
                   <div className="flex gap-4 p-3.5 bg-white border border-[#1C1814]/10 rounded-xl">
                     <img
