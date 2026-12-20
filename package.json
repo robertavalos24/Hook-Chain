@@ -18,7 +18,8 @@
     "test:emails": "tsx scripts/verify-email-templates.ts",
     "test:discounts": "tsx scripts/verify-discounts.ts",
     "test:spam": "tsx scripts/verify-spam.ts",
-    "test:leather": "tsx scripts/verify-leather-pieces.ts"
+    "test:leather": "tsx scripts/verify-leather-pieces.ts",
+    "test:cream-photos": "tsx scripts/verify-cream-photos.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",
