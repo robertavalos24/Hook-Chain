@@ -240,7 +240,7 @@ export const InspirationSocialManager: React.FC = () => {
                   alt={post.caption || "Lookbook photo"}
                   className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                   onError={(e: any) => {
-                    e.target.src = "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=400&q=80";
+                    e.target.src = "/icon-512.png";
                   }}
                 />
                 <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity p-2.5 flex flex-col justify-between text-white text-[11px]">

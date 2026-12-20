@@ -5,7 +5,9 @@
  */
 
 const SAM_CLUTCH_POUCH_REAL = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789265013/IMG_2331.jpg';
-const SAM_CLUTCH_HANDLE_REAL = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2396.jpg';
+// The real beige Sam Clutch with handle (the archived "Sam Clutch w/ Handle - Beige"), at 1024px.
+const SAM_CLUTCH_HANDLE_REAL = 'https://i.imgur.com/4QbITW8h.jpg';
+const CHELSEA_REAL = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg';
 
 /** File names (as they appear in the image URL) of AI-made or AI-altered photos. */
 const AI_PHOTOS: Record<string, string> = {
@@ -14,6 +16,8 @@ const AI_PHOTOS: Record<string, string> = {
   // Rendered studio shots of the Sam Clutch, replaced by real photos
   Clutch_nohandle_beige: SAM_CLUTCH_POUCH_REAL,
   Clutch_handle_beige: SAM_CLUTCH_HANDLE_REAL,
+  // Rendered white-backdrop studio shot of the Chelsea
+  Chelsea_Beige: CHELSEA_REAL,
   // Home cover with an AI-extended background
   cover_sam_clutch_black_wide: '',
   cover_sam_clutch_black_tall: '',

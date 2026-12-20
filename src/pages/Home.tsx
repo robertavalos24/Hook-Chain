@@ -11,6 +11,23 @@ import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogF
 import { PAGE_META } from '../lib/pageMeta';
 import InstagramStrip from '../components/InstagramStrip';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
+import { realPhoto } from '../lib/realPhotos';
+
+type HeroShowcase = { imageUrl: string; title: string; badge: string; fallbackImage?: string };
+
+const DEFAULT_HERO: HeroShowcase = {
+  imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2396.jpg',
+  title: 'Sam Clutch in black',
+  badge: 'Heirloom #01',
+  fallbackImage: FALLBACK_BAG_IMAGE
+};
+
+/** The featured photo from Studio Settings, swapped for a real photo if the saved one was made with AI. */
+function realHero(raw: any): HeroShowcase {
+  const imageUrl = realPhoto(raw?.imageUrl);
+  if (!imageUrl) return DEFAULT_HERO;
+  return { ...raw, imageUrl, title: String(raw?.title || 'Sam Clutch in Natural Linen').replace(/^The\s+/i, '') };
+}
 
 // The cover photo: Sam Clutch in black, braided handle and gold hardware (chosen as the strongest photo).
 const COVER_BASE = 'https://res.cloudinary.com/k8ue88kp/image/upload';
@@ -238,19 +255,11 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed && parsed.imageUrl) {
-          return {
-            ...parsed,
-            title: String(parsed.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "")
-          };
+          return realHero(parsed);
         }
       }
     } catch (_) {}
-    return {
-      imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2396.jpg",
-      title: "Sam Clutch in black",
-      badge: "Heirloom #01",
-      fallbackImage: FALLBACK_BAG_IMAGE
-    };
+    return DEFAULT_HERO;
   });
 
   useEffect(() => {
@@ -259,10 +268,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       .then(res => res.json())
       .then(data => {
         if (data.success && data.data && data.data.imageUrl) {
-          const cleanHero = {
-            ...data.data,
-            title: String(data.data.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "")
-          };
+          const cleanHero = realHero(data.data);
           setHeroShowcase(cleanHero);
           try {
             localStorage.setItem("hc_hero_showcase", JSON.stringify(cleanHero));
@@ -274,10 +280,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     // 2. Listen for live updates dispatched from StudioSettingsHub or other windows
     const handleHeroUpdated = (e: any) => {
       if (e.detail && e.detail.imageUrl) {
-        setHeroShowcase({
-          ...e.detail,
-          title: String(e.detail.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "")
-        });
+        setHeroShowcase(realHero(e.detail));
       }
     };
     const handleStorageUpdate = (e: StorageEvent) => {
@@ -285,10 +288,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         try {
           const parsed = JSON.parse(e.newValue);
           if (parsed && parsed.imageUrl) {
-            setHeroShowcase({
-              ...parsed,
-              title: String(parsed.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "")
-            });
+            setHeroShowcase(realHero(parsed));
           }
         } catch (_) {}
       }
