@@ -36,6 +36,7 @@ import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
 import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
 import { cleanLeatherPieceInput, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
+import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagDetails } from "./src/lib/bagDetails";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
@@ -9104,6 +9105,55 @@ app.get("/api/leather-signups", requireAdminAuth, async (_req, res) => {
 // Kept apart from the crochet catalog so they never show up in the boutique,
 // the Square catalog sync or the shopping feed.
 // ==========================================
+/**
+ * One-time: give the ready-made crochet bags their cream studio photos (stand and background
+ * removed). Only bags still showing their original photo change; the original stays as the
+ * second photo. See src/lib/creamBagPhotos.ts.
+ */
+async function useCreamBagPhotos(): Promise<void> {
+  const MARKER_ID = "ready-made-cream-photos-2026-12";
+  const COLLECTIONS = ["materials", "ready_made_items", "readyMadeItems"];
+  const nowIso = new Date().toISOString();
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const marker = db.collection("studio_migrations").doc(MARKER_ID);
+      if ((await marker.get()).exists) return;
+      const changed: string[] = [];
+      for (const col of COLLECTIONS) {
+        const snap = await db.collection(col).get();
+        for (const d of snap.docs) {
+          const update = creamPhotoUpdate(d.data());
+          if (!update) continue;
+          await d.ref.set({ ...update, updatedAt: nowIso }, { merge: true });
+          changed.push(`${col}/${d.id}`);
+        }
+      }
+      await marker.set({ doneAt: nowIso, changed });
+      publicCatalogCache = null;
+      console.log(`[Ready-made] Cream photos now on ${changed.length} bag record(s).`);
+      return;
+    } catch (err: any) {
+      console.warn("[Ready-made] Cream photos were not applied in Firestore:", err?.message || err);
+    }
+  }
+  try {
+    const localDb = await getStoredDatabase();
+    const migrations = Array.isArray(localDb.studioMigrations) ? localDb.studioMigrations : [];
+    if (migrations.includes(MARKER_ID)) return;
+    for (const key of ["materials", "readyMadeBags", "ready_made_items", "readyMadeItems"]) {
+      const list = Array.isArray(localDb[key]) ? localDb[key] : [];
+      list.forEach((doc: any) => {
+        const update = creamPhotoUpdate(doc);
+        if (update) Object.assign(doc, update, { updatedAt: nowIso });
+      });
+    }
+    localDb.studioMigrations = [...migrations, MARKER_ID];
+    await saveStoredDatabase(localDb);
+    publicCatalogCache = null;
+  } catch (_) {}
+}
+
 // Adds the first leather bags once. A marker in an admin-only collection records that it ran,
 // so a bag the studio later edits or deletes is never put back.
 async function seedFirstLeatherBags(): Promise<void> {
@@ -13179,6 +13229,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     void cancelAbandonedCheckoutLinks();
     void moveOrderNumbersOffReviews();
     void seedFirstLeatherBags().then(centerBelgrave25Photo);
+    void useCreamBagPhotos();
   });
 }
 
