@@ -440,25 +440,27 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
         <section ref={coverRef} aria-label="Hook & Chain" className="mx-cover relative">
           <div className="mx-cover__stage overflow-hidden bg-[#1C1814]">
             <img src={COVER_BACKDROP} alt="" aria-hidden className="hidden md:block absolute inset-0 w-full h-full object-cover scale-110 opacity-70" />
-            <picture className="mx-cover__img relative block w-full h-full">
+            {/* Desktop: the photo fills the right side and fades into the blurred copy behind the headline,
+                 so wide screens show more bag and less blur. Phones: full-screen photo. */}
+            <picture className="mx-cover__img mx-cover__frame relative md:absolute md:inset-y-0 md:right-0 block w-full md:w-[58%] h-full">
               <source media="(max-width: 767px)" srcSet={COVER_TALL_SET} sizes="100vw" />
               <img
                 src={COVER_WIDE}
                 srcSet={COVER_WIDE_SET}
-                sizes="(max-width: 767px) 100vw, 60vw"
+                sizes="(max-width: 767px) 100vw, 58vw"
                 alt="Sam Clutch in black: hand-crocheted body, braided handle and gold hardware"
                 width={1200}
                 height={1600}
                 loading="eager"
                 {...({ fetchpriority: 'high' } as Record<string, string>)}
                 decoding="async"
-                className="mx-cover__photo w-full h-full object-cover md:object-contain md:object-[88%_50%]"
+                className="mx-cover__photo w-full h-full object-cover md:object-[50%_58%]"
                 onError={fallbackImg}
               />
             </picture>
             <div className="mx-cover__scrim absolute inset-0 pointer-events-none" />
 
-            <div className="mx-cover__copy absolute inset-0 text-[#F5F0E8] px-5 sm:px-12 lg:px-16 pt-[88px] pb-[5svh] md:pb-[9svh] flex flex-col justify-between md:justify-end">
+            <div className="mx-cover__copy absolute inset-0 text-[#F5F0E8] px-5 sm:px-12 lg:px-16 min-[1440px]:!pl-[calc((100%_-_1440px)/2_+_2.5rem)] pt-[88px] pb-[5svh] md:pb-[9svh] flex flex-col justify-between md:justify-end">
               <div className="max-w-[560px]">
                 <h1 className="mx-display !text-[#F5F0E8] text-[38px] sm:text-[72px] lg:text-[92px] tracking-[-0.01em]">
                   <span className="mx-cover__line"><span>Made by hand.</span></span>
