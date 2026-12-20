@@ -84,6 +84,9 @@ export default function Boutique() {
   const walletPaymentRef = useRef<((wallet: any, walletName: string, paymentReq?: any) => Promise<void>) | null>(null);
   const activePaymentRequestRef = useRef<any>(null);
   const [googlePayInstance, setGooglePayInstance] = useState<any>(null);
+  const [afterpayInstance, setAfterpayInstance] = useState<any>(null);
+  // Latest total for the Afterpay window (discounts and gift wrap can change it after it is set up).
+  const afterpayTotalRef = useRef<string>('0.00');
   const [isSquareInitializing, setIsSquareInitializing] = useState<boolean>(false);
   const [isReserving, setIsReserving] = useState<boolean>(false);
   const [orderCompletedReceipt, setOrderCompletedReceipt] = useState<any>(null);
@@ -636,8 +639,10 @@ export default function Boutique() {
     let localCard: any = null;
     let localApplePay: any = null;
     let localGooglePay: any = null;
+    let localAfterpay: any = null;
     let applePayCleanup: (() => void) | null = null;
     let googlePayCleanup: (() => void) | null = null;
+    let afterpayCleanup: (() => void) | null = null;
 
     if (!selectedBag) {
       if (cardInstance) {
@@ -652,6 +657,10 @@ export default function Boutique() {
         try { googlePayInstance.destroy(); } catch (_) {}
         setGooglePayInstance(null);
       }
+      if (afterpayInstance) {
+        try { afterpayInstance.destroy?.(); } catch (_) {}
+        setAfterpayInstance(null);
+      }
       return;
     }
 
@@ -662,12 +671,14 @@ export default function Boutique() {
         const cardContainer = document.getElementById('card-container');
         const applePayContainer = document.getElementById('apple-pay-button');
         const googlePayContainer = document.getElementById('google-pay-button');
+        const afterpayContainer = document.getElementById('afterpay-button');
 
         if (!cardContainer || !isMounted) return;
 
         cardContainer.innerHTML = '';
         if (applePayContainer) applePayContainer.innerHTML = '';
         if (googlePayContainer) googlePayContainer.innerHTML = '';
+        if (afterpayContainer) afterpayContainer.innerHTML = '';
 
         const { payments } = await initializeSquarePayments();
         const resolvedPayments = payments && typeof payments.then === 'function'
@@ -725,7 +736,7 @@ export default function Boutique() {
           try {
             const googlePay = await resolvedPayments.googlePay(paymentRequest);
             if (isMounted) {
-              await googlePay.attach('#google-pay-button');
+              await googlePay.attach('#google-pay-button', { buttonSizeMode: 'fill', buttonColor: 'black' });
               localGooglePay = googlePay;
               setGooglePayInstance(googlePay);
 
@@ -742,6 +753,57 @@ export default function Boutique() {
             }
           } catch (gpayErr) {
             console.warn('Square Google Pay initialization notice:', gpayErr);
+          }
+        }
+
+        // 3b. Afterpay (pay in 4). It gets its own payment request so the Apple Pay and
+        // Google Pay sheets don't start asking for a shipping address. Square only shows it
+        // when Afterpay is on for the account and the total is within Afterpay's limits;
+        // otherwise afterpayClearpay() throws and the button simply isn't shown.
+        if (typeof resolvedPayments.afterpayClearpay === 'function'
+          && typeof resolvedPayments.paymentRequest === 'function'
+          && afterpayContainer) {
+          try {
+            const isPickup = deliveryMethod === 'pickup';
+            const bagLabel = selectedBag.name || 'Hook & Chain Studio';
+            afterpayTotalRef.current = totalAmountStr;
+            const afterpayRequest = resolvedPayments.paymentRequest({
+              countryCode: 'US',
+              currencyCode: 'USD',
+              total: { amount: totalAmountStr, label: bagLabel },
+              requestShippingContact: true
+            });
+            afterpayRequest.addEventListener?.('afterpay_shippingaddresschanged', () => ({
+              shippingOptions: [{
+                id: isPickup ? 'studio-pickup' : 'free-shipping',
+                amount: '0.00',
+                label: isPickup ? 'Pickup at the Dallas studio' : 'Free shipping',
+                taxLineItems: [{ amount: '0.00', label: 'Tax' }],
+                total: { amount: afterpayTotalRef.current, label: bagLabel }
+              }]
+            }));
+            const afterpay = await resolvedPayments.afterpayClearpay(afterpayRequest);
+            if (!isMounted) {
+              try { afterpay.destroy?.(); } catch (_) {}
+            } else {
+              await afterpay.attach('#afterpay-button');
+              localAfterpay = afterpay;
+              setAfterpayInstance(afterpay);
+
+              const handleAfterpayClick = async (e: Event) => {
+                e.preventDefault();
+                setCheckoutError(null);
+                if (!validateCheckoutRef.current()) return;
+                await walletPaymentRef.current?.(afterpay, 'Afterpay', afterpayRequest);
+              };
+              afterpayContainer.addEventListener('click', handleAfterpayClick);
+              afterpayCleanup = () => {
+                afterpayContainer.removeEventListener('click', handleAfterpayClick);
+              };
+            }
+          } catch (afterpayErr) {
+            // Not turned on in Square, amount outside Afterpay's limits, or unsupported browser.
+            console.warn('Square Afterpay initialization notice:', afterpayErr);
           }
         }
 
@@ -790,6 +852,10 @@ export default function Boutique() {
       isMounted = false;
       clearTimeout(timer);
       if (googlePayCleanup) googlePayCleanup();
+      if (afterpayCleanup) afterpayCleanup();
+      if (localAfterpay) {
+        try { localAfterpay.destroy?.(); } catch (_) {}
+      }
       if (localApplePay) {
         try { localApplePay.destroy(); } catch (_) {}
       }
@@ -805,6 +871,7 @@ export default function Boutique() {
       setApplePayInstance(null);
       setIsApplePayAvailable(false);
       setGooglePayInstance(null);
+      setAfterpayInstance(null);
     };
   }, [selectedBag, deliveryMethod]);
 
@@ -816,7 +883,7 @@ export default function Boutique() {
     await handleWalletPayment(activeApplePayRef.current, 'Apple Pay', activePaymentRequestRef.current);
   };
 
-  // Handle 1-Click Digital Wallet Tokenization (Apple Pay & Google Pay)
+  // Handle 1-Click Digital Wallet Tokenization (Apple Pay, Google Pay & Afterpay)
   const handleWalletPayment = async (
     wallet: any,
     walletName: string,
@@ -832,6 +899,7 @@ export default function Boutique() {
     const totalAmount = Math.max(0, price - (discount?.amountOff || 0)) + shippingFee + (isGift ? GIFT_FEE : 0);
 
     try {
+      if (walletName === 'Afterpay') afterpayTotalRef.current = totalAmount.toFixed(2);
       if (paymentReq && typeof paymentReq.update === 'function') {
         try {
           paymentReq.update({
@@ -849,7 +917,7 @@ export default function Boutique() {
           const fieldIssues = tokenResult.errors.map((err: any) => err.message).filter(Boolean);
           throw new Error(fieldIssues.join(' '));
         }
-        throw new Error(`${walletName} authorization was cancelled or failed.`);
+        throw new Error(`${walletName} closed before the payment went through. Nothing was charged. Try again or pay by card.`);
       }
 
       const sourceId = tokenResult.token;
@@ -886,6 +954,12 @@ export default function Boutique() {
       setIsProcessingCheckout(false);
     } catch (err: any) {
       console.error(`${walletName} Checkout Error:`, err);
+      const errName = String(err?.name || '');
+      if (walletName === 'Afterpay' && /Afterpay/i.test(errName)) {
+        setCheckoutError('Afterpay isn’t available for this total. Please pay by card instead.');
+        setIsProcessingCheckout(false);
+        return;
+      }
       setCheckoutError(err.message || `Unable to complete payment via ${walletName}.`);
       setIsProcessingCheckout(false);
     }
@@ -2061,9 +2135,10 @@ export default function Boutique() {
                     </div>
                   )}
 
-                  {/* 1-Click Digital Wallets (Square Apple Pay & Google Pay) */}
-                  {(isApplePayAvailable || googlePayInstance) && (
-                    <div className="pt-1">
+                  {/* 1-Click Digital Wallets (Square Apple Pay, Google Pay & Afterpay).
+                      The containers are always in the page so Square can attach its buttons;
+                      they take no space until something is attached. */}
+                  <div className={isApplePayAvailable || googlePayInstance || afterpayInstance ? 'pt-1' : ''} data-testid="wallet-buttons">
                       {isApplePayAvailable && (
                         <div id="apple-pay-button" className="w-full mb-3">
                           <button
@@ -2082,12 +2157,19 @@ export default function Boutique() {
                           </button>
                         </div>
                       )}
-                      <div id="google-pay-button" className="w-full mb-3"></div>
-                      <div className="text-[13px] text-center text-[#6B5D4F] my-4">
-                        Or pay by card
-                      </div>
-                    </div>
-                  )}
+                      <div id="google-pay-button" className="w-full [&:not(:empty)]:mb-3"></div>
+                      <div id="afterpay-button" className="w-full [&:not(:empty)]:mb-1" data-testid="afterpay-button"></div>
+                      {afterpayInstance && (
+                        <p className="text-[12px] leading-relaxed text-center text-[#6B5D4F] mb-3">
+                          Split the total into 4 payments with Afterpay. Afterpay decides who qualifies.
+                        </p>
+                      )}
+                      {(isApplePayAvailable || googlePayInstance || afterpayInstance) && (
+                        <div className="text-[13px] text-center text-[#6B5D4F] my-4">
+                          Or pay by card
+                        </div>
+                      )}
+                  </div>
 
                   {/* Square Web Payments Card Authorization */}
                   <div className="space-y-2.5 pt-1">
