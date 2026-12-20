@@ -339,3 +339,31 @@ export const STUDIO_EMAIL_KINDS: Array<{ kind: StudioEmailKind; label: string; h
   { kind: 'review', label: 'Ask for a review', hint: 'A link to leave a review on the shop.' },
   { kind: 'note', label: 'Personal note', hint: 'Write your own message.' },
 ];
+
+/** To the studio: a buyer left a review that's waiting for approval. */
+export function newReviewNoticeEmail(review: { rating: number; customerFirstName: string; bagName?: string; text: string; photoUrl?: string }): BuiltEmail {
+  const stars = '★★★★★'.slice(0, Math.max(1, Math.min(5, Math.round(review.rating || 0))));
+  const bag = String(review.bagName || 'their bag');
+  const body =
+    p(`<span style="color:${C.gold};font-size:18px;letter-spacing:2px">${stars}</span>`) +
+    p(`<strong>${escapeEmailHtml(review.customerFirstName)}</strong> reviewed ${escapeEmailHtml(bag)}:`) +
+    `<div style="margin:0 0 18px;padding:14px 16px;background:${C.ivory};border-left:3px solid ${C.gold}">${p(escapeEmailHtml(review.text).replace(/\n/g, '<br>'))}</div>` +
+    p(review.photoUrl ? 'They added a photo (above).' : 'No photo.') +
+    p('It won’t show on the shop until you approve it.') +
+    button('Approve or hide it', `${SITE}/admin/reviews`);
+  const text = [
+    `New review to approve: ${stars} from ${review.customerFirstName}`,
+    '',
+    `${review.customerFirstName} reviewed ${bag}:`,
+    review.text,
+    '',
+    review.photoUrl ? `Photo: ${review.photoUrl}` : 'No photo.',
+    '',
+    `Approve or hide it: ${SITE}/admin/reviews`,
+  ].join('\n');
+  return {
+    subject: `New review to approve: ${stars} from ${review.customerFirstName}`,
+    html: layout({ preheader: 'Waiting for your approval.', heading: 'New review', body, photoUrl: review.photoUrl }),
+    text,
+  };
+}

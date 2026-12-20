@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { Star } from 'lucide-react';
 import { StudioHeader } from '../components/StudioHeader';
 import { StudioFooter } from '../components/StudioFooter';
+import { shrinkPhoto } from '../lib/shrinkPhoto';
 
 type Eligibility = { eligible: boolean; alreadyReviewed: boolean; bagName: string; firstName: string };
 type Phase = 'loading' | 'form' | 'sent' | 'done-before' | 'not-yet' | 'missing';
@@ -17,6 +18,43 @@ export default function LeaveReview() {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // Optional photo: uploaded as soon as it's chosen, shown only after the studio approves the review
+  const [photoEnabled, setPhotoEnabled] = useState(false);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+
+  useEffect(() => {
+    fetch('/api/public/review-photo/status')
+      .then((r) => (r.ok ? r.json() : { enabled: false }))
+      .then((d) => setPhotoEnabled(Boolean(d?.enabled)))
+      .catch(() => setPhotoEnabled(false));
+  }, []);
+
+  const pickPhoto = async (file?: File) => {
+    if (!file) return;
+    setPhotoError('');
+    setPhotoUrl('');
+    setPhotoBusy(true);
+    try {
+      const dataUrl = await shrinkPhoto(file);
+      setPhotoPreview(dataUrl);
+      const res = await fetch('/api/public/review-photo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, dataUrl })
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.url) throw new Error(body.error || 'The photo didn’t upload. Please try again.');
+      setPhotoUrl(String(body.url));
+    } catch (err: any) {
+      setPhotoError(err.message);
+      setPhotoPreview('');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   useEffect(() => {
     document.title = 'Review your bag | Hook & Chain';
@@ -41,12 +79,13 @@ export default function LeaveReview() {
     if (!rating) return setError('Choose a star rating.');
     if (!firstName.trim()) return setError('Add your first name.');
     if (text.trim().length < 10) return setError('Write at least a sentence about your bag.');
+    if (photoBusy) return setError('Your photo is still uploading. One moment.');
     setSending(true);
     try {
       const res = await fetch('/api/public/reviews', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId, rating, firstName: firstName.trim(), text: text.trim() })
+        body: JSON.stringify({ orderId, rating, firstName: firstName.trim(), text: text.trim(), photoUrl })
       });
       const body = await res.json().catch(() => ({}));
       if (res.status === 409) return setPhase('done-before');
@@ -120,9 +159,51 @@ export default function LeaveReview() {
               />
             </label>
 
+            {photoEnabled && (
+              <div data-testid="review-photo">
+                <span className="text-[13px] font-medium">Add a photo of your bag (optional)</span>
+                {photoPreview ? (
+                  <div className="mt-2 flex items-center gap-4">
+                    <img src={photoPreview} alt="Your photo" className="w-24 h-28 object-cover border border-[#1C1814]/15" />
+                    <div className="text-[13px] text-[#4A4037] space-y-1">
+                      <p>{photoBusy ? 'Uploading…' : photoUrl ? 'Added.' : ''}</p>
+                      {!photoBusy && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPhotoPreview('');
+                            setPhotoUrl('');
+                          }}
+                          className="underline underline-offset-2 min-h-[36px]"
+                        >
+                          Remove photo
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <label className="mt-2 flex items-center justify-center min-h-[64px] px-4 border border-dashed border-[#1C1814]/30 bg-white text-[14px] text-[#4A4037] cursor-pointer hover:border-[#7A5D33]">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      data-testid="review-photo-input"
+                      onChange={(e) => {
+                        void pickPhoto(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                    Choose a photo
+                  </label>
+                )}
+                {photoError && <p className="mt-1 text-[13px] text-red-800" role="alert">{photoError}</p>}
+                <p className="mt-1 text-[12px] text-[#6B5D4F]">It shows with your review once we’ve read it.</p>
+              </div>
+            )}
+
             {error && <p role="alert" className="text-[14px] text-red-800 bg-red-50 border border-red-200 px-3 py-2">{error}</p>}
 
-            <button type="submit" disabled={sending} className="mx-btn mx-btn--ink w-full disabled:opacity-60">
+            <button type="submit" disabled={sending || photoBusy} className="mx-btn mx-btn--ink w-full disabled:opacity-60">
               {sending ? 'Sending…' : 'Send review'}
             </button>
           </form>

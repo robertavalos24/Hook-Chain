@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Star } from 'lucide-react';
-import { getResponsiveImageProps } from '../../utils/cloudinary';
+import { getResponsiveImageProps, optimizeCloudinaryUrl } from '../../utils/cloudinary';
 import type { ProductReviewItem } from '../../lib/shopBag';
 
 const clampRating = (value: unknown) => Math.min(5, Math.max(1, Number(value) || 5));
@@ -20,6 +20,14 @@ const Stars: React.FC<{ value: number; size: number }> = ({ value, size }) => (
 
 /** Approved buyer reviews for one bag. Renders nothing when there are none. */
 export default function ProductReviews({ reviews }: { reviews: ProductReviewItem[] }) {
+  // Tapping a review photo opens it full size
+  const [openPhoto, setOpenPhoto] = useState<{ url: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!openPhoto) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenPhoto(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openPhoto]);
   if (reviews.length === 0) return null;
   const average = reviews.reduce((sum, r) => sum + clampRating(r.rating), 0) / reviews.length;
 
@@ -54,7 +62,13 @@ export default function ProductReviews({ reviews }: { reviews: ProductReviewItem
                 <p className="text-[15px] text-[#4A4037] leading-relaxed">{rev.text}</p>
               </div>
               {rev.photoUrl && img && (
-                <picture className="inline-block pt-2">
+                <button
+                  type="button"
+                  onClick={() => setOpenPhoto({ url: rev.photoUrl, name: rev.customerFirstName })}
+                  className="self-start pt-2 cursor-zoom-in"
+                  aria-label={`See ${rev.customerFirstName}'s photo bigger`}
+                >
+                <picture className="inline-block">
                   {img.webpSrcSet && <source type="image/webp" srcSet={img.webpSrcSet} sizes={img.sizes} />}
                   <img
                     src={img.src}
@@ -68,11 +82,30 @@ export default function ProductReviews({ reviews }: { reviews: ProductReviewItem
                     className="w-24 h-24 object-cover border border-[#1C1814]/15"
                   />
                 </picture>
+                </button>
               )}
             </article>
           );
         })}
       </div>
+      {openPhoto && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Photo from ${openPhoto.name}'s review`}
+          onClick={() => setOpenPhoto(null)}
+        >
+          <img
+            src={optimizeCloudinaryUrl(openPhoto.url, 'f_auto,q_auto,c_limit,w_1600,h_1600')}
+            alt={`Photo from ${openPhoto.name}'s review`}
+            className="max-w-full max-h-[90vh] object-contain"
+          />
+          <button type="button" onClick={() => setOpenPhoto(null)} className="absolute top-4 right-4 min-h-[44px] px-4 bg-white/90 text-[#1C1814] text-[13px]">
+            Close
+          </button>
+        </div>
+      )}
     </div>
   );
 }

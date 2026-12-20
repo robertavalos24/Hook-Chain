@@ -3,6 +3,9 @@
  */
 import assert from "assert";
 import {
+  newReviewNoticeEmail,
+  thankYouEmail,
+  addPersonalNote,
   displayOrderNumber,
   orderConfirmationEmail,
   pickupReadyEmail,
@@ -55,5 +58,11 @@ const pickup = pickupReadyEmail({ id: "c_1_p1", bagName: "Chelsea", balanceDue: 
 assert.ok(pickup.html.includes("To pay at pickup") && pickup.html.includes("$50.00"));
 const review = reviewRequestEmail({ id: "b_1_r1", bagName: "Sam Clutch" });
 assert.ok(review.html.includes("https://hookandchain.co/review/b_1_r1"), "review link");
+
+const notice = newReviewNoticeEmail({ rating: 5, customerFirstName: "Jess <b>", bagName: "Sam Clutch", text: "Love it", photoUrl: "https://res.cloudinary.com/x/y.jpg" });
+assert.ok(notice.subject.includes("★★★★★") && notice.html.includes("/admin/reviews"), "review notice links to the admin");
+assert.ok(!notice.html.includes("Jess <b>"), "names are escaped");
+const thanks = addPersonalNote(thankYouEmail({ id: "b_1", bagName: "Chelsea" }, undefined, { code: "THANKS10", label: "10% off" }), "Thank you!");
+assert.ok(thanks.html.includes("THANKS10") && thanks.html.includes("Thank you!"), "thank-you code and note");
 
 console.log("email template checks passed");
