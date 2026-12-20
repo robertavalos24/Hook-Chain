@@ -52,7 +52,13 @@ export const Contact: React.FC = () => {
   const [shippingPrice, setShippingPrice] = useState<number>(0);
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
-  const [formMessage, setFormMessage] = useState('');
+  // "Ask about this bag" links (leather page) start the message for the buyer.
+  const [formMessage, setFormMessage] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const about = new URLSearchParams(window.location.search).get('about');
+    const clean = String(about || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
+    return clean ? `Hi! I’m interested in ${clean}. ` : '';
+  });
   // Spam protection: a hidden field bots fill in, and when the form appeared
   const [formWebsite, setFormWebsite] = useState('');
   const [formShownAt] = useState(() => Date.now());

@@ -1,0 +1,353 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ImagePlus, Pencil, Trash2, Eye, EyeOff, Sparkles, X } from 'lucide-react';
+import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { shrinkPhoto } from '../lib/shrinkPhoto';
+import {
+  LEATHER_MAX_PHOTOS,
+  LEATHER_STATUS_LABEL,
+  formatLeatherPrice,
+  hasWhiteBackground,
+  whiteBackgroundUrl,
+  type LeatherPiece,
+  type LeatherStatus
+} from '../lib/leatherPieces';
+
+type Draft = {
+  id?: string;
+  name: string;
+  size: string;
+  colour: string;
+  details: string;
+  price: string;
+  photos: string[];
+  status: LeatherStatus;
+  visible: boolean;
+  sortOrder: string;
+};
+
+const EMPTY: Draft = { name: '', size: '', colour: '', details: '', price: '', photos: [], status: 'available', visible: true, sortOrder: '0' };
+
+const field =
+  'w-full min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-[15px] text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#8E4F2B]/40 focus:border-[#8E4F2B]';
+
+/** Cloudinary makes background-removed versions on first request; wait until it's ready. */
+async function waitForImage(url: string, tries = 20): Promise<boolean> {
+  for (let i = 0; i < tries; i++) {
+    const ok = await new Promise<boolean>((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(true);
+      img.onerror = () => resolve(false);
+      img.src = `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
+    });
+    if (ok) return true;
+    await new Promise((r) => setTimeout(r, 6000));
+  }
+  return false;
+}
+
+/** Add, price and edit the leather bags shown on hookandchain.co/leather. */
+export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: string, type?: 'success' | 'error') => void }) {
+  const [list, setList] = useState<LeatherPiece[] | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadEnabled, setUploadEnabled] = useState(false);
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const [pasteUrl, setPasteUrl] = useState('');
+  const [error, setError] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const load = () =>
+    fetch('/api/leather-pieces', { headers: getAdminAuthHeaders() })
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j) => setList(Array.isArray(j?.data) ? j.data : []))
+      .catch(() => setList([]));
+
+  useEffect(() => {
+    load();
+    fetch('/api/admin/upload-photo/status', { headers: getAdminAuthHeaders() })
+      .then((r) => (r.ok ? r.json() : { enabled: false }))
+      .then((d) => setUploadEnabled(Boolean(d?.enabled)))
+      .catch(() => setUploadEnabled(false));
+  }, []);
+
+  const startNew = () => {
+    setError('');
+    setPasteUrl('');
+    setDraft({ ...EMPTY });
+  };
+  const startEdit = (p: LeatherPiece) => {
+    setError('');
+    setPasteUrl('');
+    setDraft({
+      id: p.id,
+      name: p.name,
+      size: p.size || '',
+      colour: p.colour || '',
+      details: p.details || '',
+      price: String(p.price ?? ''),
+      photos: [...(p.photos || [])],
+      status: p.status,
+      visible: p.visible !== false,
+      sortOrder: String(p.sortOrder ?? 0)
+    });
+  };
+
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
+
+  const addPhoto = (url: string) => {
+    const u = url.trim();
+    if (!/^https:\/\//i.test(u)) {
+      setError('Photo links should start with https://');
+      return;
+    }
+    setDraft((d) => (d && !d.photos.includes(u) && d.photos.length < LEATHER_MAX_PHOTOS ? { ...d, photos: [...d.photos, u] } : d));
+    setPasteUrl('');
+    setError('');
+  };
+
+  const onPickFile = async (file?: File) => {
+    if (!file) return;
+    setError('');
+    setUploading(true);
+    try {
+      const dataUrl = await shrinkPhoto(file);
+      const res = await fetch('/api/admin/upload-photo', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ dataUrl, folder: 'leather' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) throw new Error(data.error || 'The photo didn’t upload. Please try again.');
+      addPhoto(String(data.url));
+    } catch (err: any) {
+      setError(err.message || 'The photo didn’t upload. Please try again.');
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const makeWhite = async (url: string) => {
+    const white = whiteBackgroundUrl(url);
+    if (white === url) {
+      setError('The white background only works on photos stored in your Cloudinary.');
+      return;
+    }
+    setError('');
+    setPreparing(url);
+    const ready = await waitForImage(white);
+    setPreparing(null);
+    if (!ready) {
+      setError('Cloudinary is still working on that one. Try the button again in a minute.');
+      return;
+    }
+    setDraft((d) => (d ? { ...d, photos: d.photos.map((p) => (p === url ? white : p)) } : d));
+  };
+
+  const movePhoto = (i: number, dir: -1 | 1) =>
+    setDraft((d) => {
+      if (!d) return d;
+      const j = i + dir;
+      if (j < 0 || j >= d.photos.length) return d;
+      const photos = [...d.photos];
+      [photos[i], photos[j]] = [photos[j], photos[i]];
+      return { ...d, photos };
+    });
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await fetch('/api/leather-pieces', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ ...draft, sortOrder: Number(draft.sortOrder) || 0 })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j?.success) throw new Error(j?.error || 'Couldn’t save the bag. Please try again.');
+      setDraft(null);
+      showToast?.(draft.id ? 'Leather bag updated' : 'Leather bag added');
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (p: LeatherPiece) => {
+    if (!window.confirm(`Remove “${p.name}” from the leather page? This can’t be undone.`)) return;
+    const res = await fetch(`/api/leather-pieces/${encodeURIComponent(p.id)}`, { method: 'DELETE', headers: getAdminAuthHeaders() });
+    if (res.ok) {
+      showToast?.('Leather bag removed');
+      load();
+    } else showToast?.('Couldn’t remove it. Please try again.', 'error');
+  };
+
+  const toggleVisible = async (p: LeatherPiece) => {
+    const res = await fetch('/api/leather-pieces', {
+      method: 'POST',
+      headers: getAdminAuthHeaders(),
+      body: JSON.stringify({ ...p, visible: p.visible === false })
+    });
+    if (res.ok) load();
+    else showToast?.('Couldn’t change that. Please try again.', 'error');
+  };
+
+  return (
+    <section className="bg-white rounded-2xl border border-stone-200/70 overflow-hidden" data-testid="leather-pieces">
+      <div className="px-5 sm:px-6 py-4 border-b border-stone-100 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[17px] font-semibold text-stone-900">Leather bags and prices</h2>
+          <p className="text-[13px] text-stone-500 mt-0.5">What shows on hookandchain.co/leather. Hidden bags stay here and don’t show on the site.</p>
+        </div>
+        {!draft && (
+          <button type="button" onClick={startNew} className="min-h-[44px] px-4 rounded-lg bg-[#241812] text-[#F2EBE0] text-[14px] font-medium hover:bg-[#3a281d]" data-testid="leather-add">
+            Add a leather bag
+          </button>
+        )}
+      </div>
+
+      {draft && (
+        <form onSubmit={save} className="px-5 sm:px-6 py-5 border-b border-stone-100 bg-stone-50/60 space-y-4" data-testid="leather-form">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[15px] font-semibold text-stone-900">{draft.id ? 'Edit leather bag' : 'New leather bag'}</h3>
+            <button type="button" onClick={() => setDraft(null)} className="p-2 rounded-lg text-stone-500 hover:bg-stone-200/60" aria-label="Close without saving">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block">
+              <span className="block text-[13px] text-stone-600 mb-1">Name</span>
+              <input className={field} value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="The Dallas top handle" data-testid="leather-name" />
+            </label>
+            <label className="block">
+              <span className="block text-[13px] text-stone-600 mb-1">Price (US dollars)</span>
+              <input className={field} inputMode="decimal" value={draft.price} onChange={(e) => set('price', e.target.value)} placeholder="450" data-testid="leather-price" />
+            </label>
+            <label className="block">
+              <span className="block text-[13px] text-stone-600 mb-1">Size</span>
+              <input className={field} value={draft.size} onChange={(e) => set('size', e.target.value)} placeholder="25 cm" />
+            </label>
+            <label className="block">
+              <span className="block text-[13px] text-stone-600 mb-1">Colour</span>
+              <input className={field} value={draft.colour} onChange={(e) => set('colour', e.target.value)} placeholder="Caramel" />
+            </label>
+            <label className="block">
+              <span className="block text-[13px] text-stone-600 mb-1">Status</span>
+              <select className={field} value={draft.status} onChange={(e) => set('status', e.target.value as LeatherStatus)}>
+                {(Object.keys(LEATHER_STATUS_LABEL) as LeatherStatus[]).map((s) => (
+                  <option key={s} value={s}>{LEATHER_STATUS_LABEL[s]}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="block text-[13px] text-stone-600 mb-1">Order on the page (lower shows first)</span>
+              <input className={field} inputMode="numeric" value={draft.sortOrder} onChange={(e) => set('sortOrder', e.target.value)} />
+            </label>
+          </div>
+          <label className="block">
+            <span className="block text-[13px] text-stone-600 mb-1">Details (leather, hardware, what’s included)</span>
+            <textarea className={`${field} py-2 min-h-[88px]`} value={draft.details} onChange={(e) => set('details', e.target.value)} placeholder="Grained calf leather, silver turn-lock, key charm and scarf included." />
+          </label>
+
+          <div>
+            <span className="block text-[13px] text-stone-600 mb-2">Photos (the first one is the main photo)</span>
+            {draft.photos.length > 0 && (
+              <ul className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+                {draft.photos.map((url, i) => (
+                  <li key={url} className="rounded-lg border border-stone-200 bg-white overflow-hidden">
+                    <img src={url} alt="" className="w-full aspect-[4/5] object-contain bg-white" />
+                    <div className="p-2 flex flex-wrap gap-1.5">
+                      {!hasWhiteBackground(url) && (
+                        <button type="button" onClick={() => makeWhite(url)} disabled={preparing !== null} className="min-h-[36px] px-2 rounded-md bg-stone-100 text-[12px] text-stone-800 inline-flex items-center gap-1 hover:bg-stone-200 disabled:opacity-50">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          {preparing === url ? 'Working…' : 'White background'}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => movePhoto(i, -1)} disabled={i === 0} className="min-h-[36px] px-2 rounded-md bg-stone-100 text-[12px] disabled:opacity-40" aria-label="Move photo earlier">←</button>
+                      <button type="button" onClick={() => movePhoto(i, 1)} disabled={i === draft.photos.length - 1} className="min-h-[36px] px-2 rounded-md bg-stone-100 text-[12px] disabled:opacity-40" aria-label="Move photo later">→</button>
+                      <button type="button" onClick={() => set('photos', draft.photos.filter((p) => p !== url))} className="min-h-[36px] px-2 rounded-md bg-stone-100 text-[12px] text-red-700" aria-label="Remove photo">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {draft.photos.length < LEATHER_MAX_PHOTOS && (
+              <div className="flex flex-col sm:flex-row gap-2">
+                {uploadEnabled && (
+                  <>
+                    <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => onPickFile(e.target.files?.[0])} />
+                    <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="min-h-[44px] px-4 rounded-lg border border-stone-300 bg-white text-[14px] inline-flex items-center justify-center gap-2 hover:bg-stone-50 disabled:opacity-60">
+                      <ImagePlus className="w-4 h-4" />
+                      {uploading ? 'Uploading…' : 'Upload a photo'}
+                    </button>
+                  </>
+                )}
+                <input className={`${field} flex-1`} value={pasteUrl} onChange={(e) => setPasteUrl(e.target.value)} placeholder="or paste a photo link (https://res.cloudinary.com/…)" data-testid="leather-photo-url" />
+                <button type="button" onClick={() => addPhoto(pasteUrl)} disabled={!pasteUrl.trim()} className="min-h-[44px] px-4 rounded-lg bg-stone-200 text-[14px] text-stone-900 hover:bg-stone-300 disabled:opacity-50" data-testid="leather-photo-add">
+                  Add photo
+                </button>
+              </div>
+            )}
+          </div>
+
+          <label className="inline-flex items-center gap-2.5 min-h-[44px] text-[14px] text-stone-800">
+            <input type="checkbox" checked={draft.visible} onChange={(e) => set('visible', e.target.checked)} className="w-4 h-4 accent-[#8E4F2B]" />
+            Show on the leather page
+          </label>
+
+          {error && <p className="text-[14px] text-red-700" role="alert">{error}</p>}
+          <div className="flex gap-3">
+            <button type="submit" disabled={saving} className="min-h-[44px] px-5 rounded-lg bg-[#241812] text-[#F2EBE0] text-[14px] font-medium hover:bg-[#3a281d] disabled:opacity-60" data-testid="leather-save">
+              {saving ? 'Saving…' : draft.id ? 'Save changes' : 'Add bag'}
+            </button>
+            <button type="button" onClick={() => setDraft(null)} className="min-h-[44px] px-4 rounded-lg text-[14px] text-stone-700 hover:bg-stone-200/60">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {list === null ? (
+        <p className="px-6 py-8 text-[14px] text-stone-500">Loading…</p>
+      ) : list.length === 0 ? (
+        <p className="px-6 py-8 text-[14px] text-stone-500">No leather bags yet. Add one with a price and photos and it shows on the leather page straight away.</p>
+      ) : (
+        <ul className="divide-y divide-stone-100">
+          {list.map((p) => (
+            <li key={p.id} className="px-5 sm:px-6 py-4 flex items-center gap-4" data-testid="leather-row">
+              <div className="w-16 h-20 rounded-md bg-stone-100 overflow-hidden shrink-0">
+                {p.photos?.[0] && <img src={p.photos[0]} alt="" className="w-full h-full object-contain bg-white" />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[15px] font-medium text-stone-900 truncate">{p.name}</p>
+                <p className="text-[13px] text-stone-500 truncate">
+                  {[p.size, p.colour, LEATHER_STATUS_LABEL[p.status]].filter(Boolean).join(', ')}
+                  {p.visible === false && ', hidden'}
+                </p>
+              </div>
+              <p className="text-[15px] font-semibold text-stone-900 tabular-nums">{formatLeatherPrice(p.price)}</p>
+              <div className="flex gap-1">
+                <button type="button" onClick={() => toggleVisible(p)} className="p-2.5 rounded-lg text-stone-600 hover:bg-stone-100" aria-label={p.visible === false ? `Show ${p.name} on the site` : `Hide ${p.name} from the site`}>
+                  {p.visible === false ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+                <button type="button" onClick={() => startEdit(p)} className="p-2.5 rounded-lg text-stone-600 hover:bg-stone-100" aria-label={`Edit ${p.name}`}>
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => remove(p)} className="p-2.5 rounded-lg text-red-700 hover:bg-red-50" aria-label={`Remove ${p.name}`}>
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

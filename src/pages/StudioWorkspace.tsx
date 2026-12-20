@@ -50,6 +50,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Ticket, Briefcase } from 'lucide-react';
 import DiscountCodesManager from '../components/DiscountCodesManager';
 import LeatherSignups from '../components/LeatherSignups';
+import LeatherPiecesManager from '../components/LeatherPiecesManager';
 
 import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import StudioTodayPanel from '../components/StudioTodayPanel';
@@ -2457,7 +2458,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               { id: 'pos', label: 'In-person register', Icon: CreditCard },
               { id: 'markets', label: 'Markets & pop-ups', Icon: Compass },
               { id: 'discounts', label: 'Discount codes', Icon: Ticket, testId: 'sidebar-discounts-tab' },
-              { id: 'leather', label: 'Leather sign-ups', Icon: Briefcase, testId: 'sidebar-leather-tab' },
+              { id: 'leather', label: 'Leather bags', Icon: Briefcase, testId: 'sidebar-leather-tab' },
               { id: 'bookkeeping', label: 'Bookkeeping & tax', Icon: Receipt },
             ];
             const setup: NavItem[] = [
@@ -2702,6 +2703,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab: CUSTOMERS */}
         {activeTab === 'leather' && (
           <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
+            <LeatherPiecesManager showToast={showToast} />
             <LeatherSignups />
           </div>
         )}

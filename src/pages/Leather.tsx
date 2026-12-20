@@ -4,12 +4,84 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { PAGE_META } from '../lib/pageMeta';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
+import { formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
 
 /**
  * Hook & Chain Leather: the sister store for leather bags.
- * Until the first bags are photographed it is a "coming soon" page with a sign-up.
- * No stand-in or generated photos: the stitched seam is the only decoration.
+ * Bags added in the studio's Leather tab show here with their prices; the
+ * sign-up stays for people who want to hear about new pieces.
+ * Only real photos of the bags: no stand-ins or generated images.
  */
+
+type PublicPiece = Pick<LeatherPiece, 'id' | 'name' | 'size' | 'colour' | 'details' | 'price' | 'photos' | 'status'>;
+
+function useLeatherPieces() {
+  const [pieces, setPieces] = useState<PublicPiece[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/public/leather-pieces')
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((j) => live && setPieces(Array.isArray(j?.data) ? j.data : []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return pieces;
+}
+
+function PieceCard({ piece }: { piece: PublicPiece }) {
+  const [shown, setShown] = useState(0);
+  const photos = piece.photos || [];
+  const soldOut = piece.status === 'sold-out';
+  const facts = [piece.size, piece.colour].filter(Boolean).join(', ');
+  const about = [piece.name, facts && `(${facts})`].filter(Boolean).join(' ');
+  return (
+    <article className="flex flex-col" data-testid="leather-piece">
+      <div className="relative bg-white aspect-[4/5] overflow-hidden">
+        {photos[shown] ? (
+          <img
+            src={photos[shown]}
+            alt={`${piece.name}${facts ? `, ${facts}` : ''}, leather bag by Hook & Chain`}
+            className={`w-full h-full object-contain ${soldOut ? 'opacity-70' : ''}`}
+            loading="lazy"
+            decoding="async"
+          />
+        ) : null}
+        {soldOut && <span className="absolute top-4 left-4 bg-[#241812] text-[#F2EBE0] text-[12px] px-3 py-1.5">Sold out</span>}
+      </div>
+      {photos.length > 1 && (
+        <div className="mt-3 flex gap-2" role="group" aria-label={`More photos of ${piece.name}`}>
+          {photos.map((url, i) => (
+            <button
+              key={url}
+              type="button"
+              onClick={() => setShown(i)}
+              aria-label={`Photo ${i + 1} of ${photos.length}`}
+              aria-pressed={i === shown}
+              className={`w-14 h-[70px] bg-white overflow-hidden border ${i === shown ? 'border-[#241812]' : 'border-transparent hover:border-[#241812]/40'}`}
+            >
+              <img src={url} alt="" className="w-full h-full object-contain" loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-5 flex items-baseline justify-between gap-4">
+        <h3 className="mx-display text-[28px] leading-tight">{piece.name}</h3>
+        <p className="text-[20px] tabular-nums text-[#241812] shrink-0">{formatLeatherPrice(piece.price)}</p>
+      </div>
+      {facts && <p className="mt-1 text-[15px] text-[#6B5646]">{facts}{piece.status === 'made-to-order' ? ', made to order' : ''}</p>}
+      {!facts && piece.status === 'made-to-order' && <p className="mt-1 text-[15px] text-[#6B5646]">Made to order</p>}
+      {piece.details && <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">{piece.details}</p>}
+      <Link
+        to={`/contact?about=${encodeURIComponent(soldOut ? `a bag like ${about}` : about)}`}
+        className="mt-5 self-start mx-btn mx-btn--ink"
+      >
+        {soldOut ? 'Ask about one like it' : 'Ask about this bag'}
+      </Link>
+    </article>
+  );
+}
 
 function usePageMeta() {
   useEffect(() => {
@@ -52,7 +124,7 @@ function usePageMeta() {
   }, []);
 }
 
-function SignupForm() {
+function SignupForm({ hasPieces = false }: { hasPieces?: boolean }) {
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [interests, setInterests] = useState<string[]>([]);
@@ -92,7 +164,7 @@ function SignupForm() {
       <div role="status" data-testid="leather-signup-done">
         <p className="mx-display text-[30px] leading-tight text-[#F2EBE0]">You’re on the list.</p>
         <p className="mt-3 text-[15px] leading-relaxed text-[#CDBCA8]">
-          We’ll email you when the first leather bags are ready, before anyone else hears about them.
+          {hasPieces ? 'We’ll email you when new leather bags are ready, before anyone else hears about them.' : 'We’ll email you when the first leather bags are ready, before anyone else hears about them.'}
         </p>
       </div>
     );
@@ -103,8 +175,8 @@ function SignupForm() {
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4" data-testid="leather-signup">
-      <p className="mx-display text-[28px] sm:text-[32px] leading-tight text-[#F2EBE0]">Hear about it first</p>
-      <p className="text-[15px] leading-relaxed text-[#CDBCA8]">One email when the first bags are ready. Nothing else.</p>
+      <p className="mx-display text-[28px] sm:text-[32px] leading-tight text-[#F2EBE0]">{hasPieces ? 'Hear about new pieces' : 'Hear about it first'}</p>
+      <p className="text-[15px] leading-relaxed text-[#CDBCA8]">{hasPieces ? 'An email when new leather bags are ready. Nothing else.' : 'One email when the first bags are ready. Nothing else.'}</p>
       <div>
         <label htmlFor="leather-email" className="block text-[13px] text-[#E6D3B3] mb-1.5">Email</label>
         <input id="leather-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className={input} data-testid="leather-email" />
@@ -133,7 +205,7 @@ function SignupForm() {
       </div>
       {error && <p className="text-[14px] text-[#F1B8A0]" role="alert">{error}</p>}
       <button type="submit" disabled={busy} className="w-full sm:w-auto min-h-[52px] px-8 bg-[#F2EBE0] text-[#241812] text-[12px] uppercase tracking-[0.2em] hover:bg-[#E6D3B3] transition-colors disabled:opacity-60" data-testid="leather-submit">
-        {busy ? 'Saving…' : 'Tell me when it opens'}
+        {busy ? 'Saving…' : hasPieces ? 'Tell me about new bags' : 'Tell me when it opens'}
       </button>
       <p className="text-[12px] text-[#9C8B7C]">We only use your email for this. Unsubscribe any time by replying.</p>
     </form>
@@ -142,6 +214,8 @@ function SignupForm() {
 
 export default function Leather() {
   usePageMeta();
+  const pieces = useLeatherPieces();
+  const hasPieces = pieces.length > 0;
   return (
     <div className="min-h-screen flex flex-col bg-[#241812] text-[#241812]">
       <StudioHeader overlay />
@@ -149,7 +223,7 @@ export default function Leather() {
         <section className="relative bg-[#241812] text-[#F2EBE0] overflow-hidden" aria-labelledby="leather-heading">
           <div className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-36 sm:pt-44 pb-20 sm:pb-28 grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-14 lg:gap-20 items-end">
             <div>
-              <p className="text-[13px] tracking-[0.24em] uppercase text-[#CDBCA8]">Coming soon</p>
+              <p className="text-[13px] tracking-[0.24em] uppercase text-[#CDBCA8]">{hasPieces ? 'The first pieces' : 'Coming soon'}</p>
               <h1 id="leather-heading" className="mx-display !text-[#F2EBE0] text-[56px] sm:text-[88px] lg:text-[112px] leading-[0.95] mt-5">
                 Hook &amp; Chain Leather
               </h1>
@@ -160,32 +234,49 @@ export default function Leather() {
 
             {/* The stitched seam around the sign-up: the page's one decoration */}
             <div className="leather-seam relative bg-[#2E2018] p-7 sm:p-10">
-              <SignupForm />
+              <SignupForm hasPieces={hasPieces} />
             </div>
           </div>
         </section>
 
         <div className="bg-[#F2EBE0]">
+        {hasPieces && (
+          <section className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-20 sm:pt-28" aria-labelledby="leather-bags">
+            <h2 id="leather-bags" className="mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">The bags</h2>
+            <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-[#4A3A2E]">
+              Each one is cut and stitched by hand in Dallas. Ask about a bag and we’ll reply with how to buy it, shipping or pickup.
+            </p>
+            <div className="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-16">
+              {pieces.map((p) => (
+                <PieceCard key={p.id} piece={p} />
+              ))}
+            </div>
+          </section>
+        )}
         <section className="max-w-[1440px] mx-auto px-6 sm:px-10 py-20 sm:py-28" aria-labelledby="leather-coming">
-          <h2 id="leather-coming" className="mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">What’s coming</h2>
+          <h2 id="leather-coming" className="mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">{hasPieces ? 'How it works' : 'What’s coming'}</h2>
           <div className="mt-12 grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-12 max-w-5xl">
             <div className="border-t border-[#241812]/20 pt-6">
               <h3 className="mx-display text-[28px]">Ready-made bags</h3>
               <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">
-                Finished pieces you can buy and have shipped free, or pick up in Dallas, the same way our crochet bags work.
+                {hasPieces
+                  ? 'Pick a bag above and tap Ask about this bag. We’ll reply with how to pay, and you can have it shipped free or pick it up in Dallas.'
+                  : 'Finished pieces you can buy and have shipped free, or pick up in Dallas, the same way our crochet bags work.'}
               </p>
             </div>
             <div className="border-t border-[#241812]/20 pt-6">
               <h3 className="mx-display text-[28px]">Made for you</h3>
               <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">
-                Choose the leather colour, thread and hardware, and we’ll make it to order. Details when the first pieces are ready.
+                {hasPieces
+                  ? 'Choose the leather colour, thread and hardware, and we’ll make it to order. Ask about a bag like one above and tell us what you’d change.'
+                  : 'Choose the leather colour, thread and hardware, and we’ll make it to order. Details when the first pieces are ready.'}
               </p>
             </div>
           </div>
 
           <div className="mt-20 border-t border-[#241812]/20 pt-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6 max-w-5xl">
             <p className="text-[16px] leading-relaxed text-[#4A3A2E] max-w-xl">
-              Until then, our crochet bags are ready to ship, and new leather work goes up on Instagram{' '}
+              {hasPieces ? 'Our crochet bags are ready to ship too, and new leather work goes up on Instagram' : 'Until then, our crochet bags are ready to ship, and new leather work goes up on Instagram'}{' '}
               <a href={STUDIO_INSTAGRAM_URL} className="underline underline-offset-2 text-[#8E4F2B]">{STUDIO_INSTAGRAM_HANDLE}</a> first.
             </p>
             <Link to="/boutique" className="mx-btn mx-btn--ink shrink-0">Shop crochet bags</Link>
