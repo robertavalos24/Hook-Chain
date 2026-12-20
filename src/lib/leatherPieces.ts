@@ -129,3 +129,38 @@ export function whiteBackgroundUrl(url: string, cloudName = 'k8ue88kp'): string 
 export function hasWhiteBackground(url: string): boolean {
   return url.includes('e_background_removal');
 }
+
+/**
+ * The first two leather bags, added once by the server (see seedFirstLeatherBags in server.ts).
+ * After that they live in the database and are edited in Admin → Leather bags like any other bag.
+ */
+export const FIRST_LEATHER_BAGS: Array<Omit<LeatherPiece, 'createdAt' | 'updatedAt'>> = [
+  {
+    id: 'belgrave-25-orange',
+    name: 'Belgrave 25',
+    size: '25 cm',
+    colour: 'Orange',
+    details: 'Togo top-grain pebbled leather, lined in Togo leather, with gold-plated hardware.',
+    price: 1100,
+    photos: ['https://res.cloudinary.com/k8ue88kp/image/upload/v1797772637/Leather/belgrave-25-cream.jpg'],
+    status: 'available',
+    visible: true,
+    sortOrder: 1,
+  },
+  {
+    id: 'belgrave-31-caramel',
+    name: 'Belgrave 31',
+    size: '31 cm',
+    colour: 'Caramel',
+    details: 'Epsom leather with a polyurethane lining and silver-plated hardware.',
+    price: 350,
+    photos: [
+      'https://res.cloudinary.com/k8ue88kp/image/upload/v1797772638/Leather/belgrave-31-cream-front.jpg',
+      'https://res.cloudinary.com/k8ue88kp/image/upload/v1797772639/Leather/belgrave-31-cream-charm.jpg',
+      'https://res.cloudinary.com/k8ue88kp/image/upload/v1797772639/Leather/belgrave-31-inside.jpg',
+    ],
+    status: 'available',
+    visible: true,
+    sortOrder: 2,
+  },
+];

@@ -2,7 +2,7 @@
  * Checks leather piece validation and ordering. Run: npm run test:leather
  */
 import assert from "assert";
-import { cleanLeatherPieceInput, parseLeatherPrice, sortLeatherPieces, formatLeatherPrice, whiteBackgroundUrl, hasWhiteBackground } from "../src/lib/leatherPieces";
+import { cleanLeatherPieceInput, parseLeatherPrice, sortLeatherPieces, formatLeatherPrice, whiteBackgroundUrl, hasWhiteBackground, FIRST_LEATHER_BAGS } from "../src/lib/leatherPieces";
 
 assert.equal(parseLeatherPrice("$1,250"), 1250);
 assert.equal(parseLeatherPrice("450.00"), 450);
@@ -49,3 +49,12 @@ assert.equal(whiteBackgroundUrl(white), white);
 assert.equal(whiteBackgroundUrl("https://example.com/a.jpg"), "https://example.com/a.jpg");
 
 console.log("leather piece checks passed");
+
+// The first bags must pass the same checks as a bag saved from admin.
+for (const bag of FIRST_LEATHER_BAGS) {
+  const cleaned = cleanLeatherPieceInput(bag);
+  if (!cleaned.ok) throw new Error(`First bag ${bag.id} is not valid`);
+  if (!/^[a-z0-9-]{6,40}$/.test(bag.id)) throw new Error(`First bag id ${bag.id} has the wrong shape`);
+  if (!bag.photos.every((u) => u.startsWith("https://res.cloudinary.com/k8ue88kp/"))) throw new Error(`First bag ${bag.id} has a photo outside the studio's Cloudinary`);
+}
+console.log("first leather bags checks passed");
