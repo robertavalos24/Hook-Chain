@@ -1,29 +1,27 @@
-import React, { useState, useEffect } from 'react';
-import { isOrderFinished } from './lib/orderStatus';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Mail, MoreHorizontal, X } from 'lucide-react';
 import EmailCustomerModal from './components/EmailCustomerModal';
-import {
-  Clock,
-  CheckCircle2,
-  AlertCircle,
-  Truck,
-  Package,
-  Sparkles,
-  ChevronRight,
-  ChevronLeft,
-  Mail,
-  User,
-  MapPin,
-  DollarSign,
-  Calendar,
-  Layers,
-  ArrowRight,
-  ExternalLink,
-  ShieldCheck,
-  RefreshCw,
-  MoreVertical
-} from 'lucide-react';
 import { FirestoreOrderRecord, updateOrderFirestoreStatus } from './lib/firebase';
-import { applyOrderPaymentFields, normalizeOrderPayments } from './lib/orderPayments';
+import { applyOrderPaymentFields, isPickupOrder } from './lib/orderPayments';
+import { useBodyScrollLock } from './lib/useBodyScrollLock';
+import {
+  BOARD_COLUMN_TITLES,
+  BoardColumnId,
+  BoardFlag,
+  BoardStep,
+  boardBagName,
+  boardColumnFor,
+  boardFlags,
+  boardNextStep,
+  boardPreviousStep,
+  boardPrice,
+  boardWho,
+  isOnBoard,
+  matchesBoardSearch,
+  shownInDone,
+  sortBoardColumn,
+  statusForColumn,
+} from './lib/productionBoard';
 import {
   OrderPaymentSummary,
   RecordPaymentModal,
@@ -33,97 +31,48 @@ import {
 import { PrintableOrderInvoiceModal } from './components/PrintableOrderInvoiceModal';
 import { ShippingLabelModal } from './components/ShippingLabelModal';
 
-export type KanbanColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
+export type KanbanColumnId = BoardColumnId;
 
-export interface KanbanColumnConfig {
-  id: KanbanColumnId;
-  title: string;
-  subtitle: string;
-  badgeColor: string;
-  accentBorder: string;
-  bgTint: string;
-  icon: React.ReactNode;
-  allowedStatuses: string[];
-  nextStatus: string;
-  nextStatusLabel: string;
-  prevStatus?: string;
-  prevStatusLabel?: string;
-}
-
-const KANBAN_COLUMNS: KanbanColumnConfig[] = [
-  {
-    id: 'pending',
-    title: 'New',
-    subtitle: 'Not started yet',
-    badgeColor: 'bg-amber-100 text-amber-900 border-amber-300',
-    accentBorder: 'border-amber-400',
-    bgTint: 'bg-amber-50/40',
-    icon: <Clock size={16} className="text-amber-700" />,
-    allowedStatuses: ['placed', 'pending', 'new', 'paid in full', 'paid', 'deposit paid', 'deposit_paid', 'reserved', 'waitlist'],
-    nextStatus: 'Crocheting',
-    nextStatusLabel: 'Start Crocheting'
-  },
-  {
-    id: 'in_production',
-    title: 'Crocheting',
-    subtitle: 'On the hook now',
-    badgeColor: 'bg-teal-100 text-teal-900 border-teal-300',
-    accentBorder: 'border-[#7A5D33]',
-    bgTint: 'bg-teal-50/30',
-    icon: <Sparkles size={16} className="text-[#7A5D33]" />,
-    allowedStatuses: ['crocheting', 'in progress', 'crafting', 'on hook'],
-    nextStatus: 'Pickup', // Or dynamically decided based on shipping vs pickup
-    nextStatusLabel: 'Mark Ready',
-    prevStatus: 'Placed',
-    prevStatusLabel: 'Back to Pending'
-  },
-  {
-    id: 'ready_fulfillment',
-    title: 'Ready or shipped',
-    subtitle: 'Waiting for pickup, or on its way',
-    badgeColor: 'bg-sky-100 text-sky-900 border-sky-300',
-    accentBorder: 'border-sky-500',
-    bgTint: 'bg-sky-50/40',
-    icon: <Package size={16} className="text-sky-700" />,
-    allowedStatuses: ['pickup', 'shipped', 'ready for pickup', 'dispatched', 'in transit', 'ready'],
-    nextStatus: 'Paid & Complete',
-    nextStatusLabel: 'Settle & Complete',
-    prevStatus: 'Crocheting',
-    prevStatusLabel: 'Back to Hook'
-  },
-  {
-    id: 'completed',
-    title: 'Done',
-    subtitle: 'Delivered or picked up',
-    badgeColor: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-    accentBorder: 'border-emerald-500',
-    bgTint: 'bg-emerald-50/30',
-    icon: <CheckCircle2 size={16} className="text-emerald-700" />,
-    allowedStatuses: ['completed', 'paid & complete', 'fulfilled', 'unpaid & complete', 'picked up', 'delivered'],
-    nextStatus: '',
-    nextStatusLabel: '',
-    prevStatus: 'Pickup',
-    prevStatusLabel: 'Reopen Order'
-  }
+const COLUMNS: { id: BoardColumnId; subtitle: string }[] = [
+  { id: 'pending', subtitle: 'Not started yet' },
+  { id: 'in_production', subtitle: 'On the hook now' },
+  { id: 'ready_fulfillment', subtitle: 'Waiting for pickup, or on its way' },
+  { id: 'completed', subtitle: 'Delivered or picked up' },
 ];
+
+const FLAG_TONE: Record<BoardFlag['tone'], string> = {
+  owes: 'text-[#B42345]',
+  warn: 'text-[#8A5A00]',
+  note: 'text-[#6E655C]',
+  ok: 'text-[#1F6B4A]',
+};
+
+const PRIMARY_BUTTON =
+  'min-h-[44px] px-4 rounded-xl bg-[#1C1814] text-[#FCFAF6] text-[15px] font-semibold cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-default [@media(hover:hover)]:hover:bg-[#7A5D33]';
 
 export interface ProductionKanbanBoardProps {
   orders: FirestoreOrderRecord[];
   onOrderUpdated?: (orderId: string, newStatus: string) => void;
   onOrderPaymentUpdated?: (updatedOrder: any) => void;
-  onSelectOrder?: (order: FirestoreOrderRecord) => void;
+  /** The Orders page's own names for a bag and its colour, so both screens say the same thing. */
+  resolveModel?: (order: any) => string;
+  resolveColor?: (order: any) => string;
 }
 
 export function ProductionKanbanBoard({
   orders,
   onOrderUpdated,
   onOrderPaymentUpdated,
-  onSelectOrder
+  resolveModel,
+  resolveColor,
 }: ProductionKanbanBoardProps) {
-  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  // Orders whose move is still being saved (more than one can be on its way at once).
+  const [savingIds, setSavingIds] = useState<string[]>([]);
   const [filterQuery, setFilterQuery] = useState('');
   const [draggedOrderId, setDraggedOrderId] = useState<string | null>(null);
-  const [dragOverCol, setDragOverCol] = useState<KanbanColumnId | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<BoardColumnId | null>(null);
+  const [detailsOrderId, setDetailsOrderId] = useState<string | null>(null);
+  const [showAllDone, setShowAllDone] = useState(false);
   const [recordPaymentOrder, setRecordPaymentOrder] = useState<any | null>(null);
   const [balanceLinkOrder, setBalanceLinkOrder] = useState<any | null>(null);
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<any | null>(null);
@@ -131,86 +80,56 @@ export function ProductionKanbanBoard({
   const [editOrderTarget, setEditOrderTarget] = useState<any | null>(null);
   const [emailOrder, setEmailOrder] = useState<any | null>(null);
   const [localOrderOverrides, setLocalOrderOverrides] = useState<Record<string, any>>({});
+  // The "…" button that opened the details, so closing puts the keyboard back where it was.
+  const detailsOpenerRef = useRef<HTMLElement | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setLocalOrderOverrides({});
   }, [orders]);
 
-  const mergedOrders = orders.map((o) =>
-    applyOrderPaymentFields(
-      localOrderOverrides[o.id] ? { ...o, ...localOrderOverrides[o.id] } : o
-    )
+  const boardOrders = useMemo(
+    () =>
+      orders
+        .map((o) => applyOrderPaymentFields(localOrderOverrides[o.id] ? { ...o, ...localOrderOverrides[o.id] } : o))
+        .filter(isOnBoard),
+    [orders, localOrderOverrides]
   );
 
-  // Helper to categorize orders into columns
-  const mapOrderToColumn = (order: FirestoreOrderRecord): KanbanColumnId => {
-    const status = (order.status || '').toLowerCase().trim();
-    const delivery = (order.deliveryMethod || '').toLowerCase().trim();
+  // An empty colour from the Orders page means "the name already says it", so it is passed on as it is.
+  const bagNameOf = (order: any) => boardBagName(order, resolveModel?.(order), resolveColor ? resolveColor(order) : undefined);
 
-    // 1. Completed
-    // "Paid & Complete" means delivered or picked up. "Paid In Full" only means paid (still to make).
-    if (isOrderFinished(status) || status.includes('complete')) {
-      return 'completed';
+  const { columns, shownCount } = useMemo(() => {
+    const today = new Date();
+    const grouped: Record<BoardColumnId, any[]> = { pending: [], in_production: [], ready_fulfillment: [], completed: [] };
+    let count = 0;
+    for (const order of boardOrders) {
+      if (!matchesBoardSearch(order, filterQuery, bagNameOf(order))) continue;
+      grouped[boardColumnFor(order)].push(order);
+      count++;
     }
+    (Object.keys(grouped) as BoardColumnId[]).forEach((id) => {
+      grouped[id] = sortBoardColumn(grouped[id], id, today);
+    });
+    return { columns: grouped, shownCount: count };
+  }, [boardOrders, filterQuery, resolveModel, resolveColor]);
 
-    // 2. Ready for Pickup / Shipped
-    if (
-      status === 'pickup' ||
-      status === 'shipped' ||
-      status.includes('ready') ||
-      status.includes('transit') ||
-      status.includes('dispatch')
-    ) {
-      return 'ready_fulfillment';
-    }
+  const detailsOrder = detailsOrderId ? boardOrders.find((o) => String(o.id) === detailsOrderId) || null : null;
+  const anotherPopupIsOpen = Boolean(
+    recordPaymentOrder || balanceLinkOrder || printInvoiceOrder || shippingLabelOrder || editOrderTarget || emailOrder
+  );
 
-    // 3. In Production
-    if (
-      status === 'crocheting' ||
-      status === 'in progress' ||
-      status.includes('craft') ||
-      status.includes('hook')
-    ) {
-      return 'in_production';
-    }
-
-    // 4. Default to pending
-    return 'pending';
+  const closeDetails = () => {
+    setDetailsOrderId(null);
+    const opener = detailsOpenerRef.current;
+    detailsOpenerRef.current = null;
+    if (opener && document.contains(opener)) opener.focus();
   };
 
-  // Group filtered orders
-  const filteredOrders = mergedOrders.filter((o) => {
-    if (!filterQuery.trim()) return true;
-    const q = filterQuery.toLowerCase();
-    return (
-      (o.id && o.id.toLowerCase().includes(q)) ||
-      (o.customerName && o.customerName.toLowerCase().includes(q)) ||
-      (o.customerEmail && o.customerEmail.toLowerCase().includes(q)) ||
-      (o.recipeName && o.recipeName.toLowerCase().includes(q)) ||
-      (o.model && o.model.toLowerCase().includes(q)) ||
-      (o.bagName && o.bagName.toLowerCase().includes(q)) ||
-      (o.yarnColorName && o.yarnColorName.toLowerCase().includes(q))
-    );
-  });
-
-  const columnsMap: Record<KanbanColumnId, FirestoreOrderRecord[]> = {
-    pending: [],
-    in_production: [],
-    ready_fulfillment: [],
-    completed: []
-  };
-
-  filteredOrders.forEach((ord) => {
-    const colId = mapOrderToColumn(ord);
-    if (columnsMap[colId]) {
-      columnsMap[colId].push(ord);
-    }
-  });
-
-  // Handle direct Firestore state advance
-  const handleAdvanceStatus = async (order: FirestoreOrderRecord, targetStatus: string) => {
-    if (updatingOrderId) return;
-    setUpdatingOrderId(order.id);
+  const moveOrder = async (order: any, targetStatus: string) => {
+    const id = String(order.id);
+    if (savingIds.includes(id)) return;
+    setSavingIds((prev) => [...prev, id]);
     try {
       if (onOrderUpdated) {
         await onOrderUpdated(order.id, targetStatus);
@@ -218,388 +137,405 @@ export function ProductionKanbanBoard({
         await updateOrderFirestoreStatus(order.id, targetStatus);
       }
     } catch (err) {
-      console.error('Failed to advance order status:', err);
+      console.error('Failed to move the order:', err);
     } finally {
-      setUpdatingOrderId(null);
+      setSavingIds((prev) => prev.filter((x) => x !== id));
+      // The card was redrawn in its new column, which drops the keyboard's place: put it back on
+      // the card's "more" button (not its next-step button, so a second press cannot move it again).
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const more = boardRef.current?.querySelector<HTMLElement>(`[data-more="${CSS.escape(id)}"]`);
+        more?.focus({ preventScroll: true });
+      });
     }
   };
 
-  // Drag and Drop handlers
-  const handleDragStart = (e: React.DragEvent, orderId: string) => {
-    e.dataTransfer.setData('text/plain', orderId);
-    setDraggedOrderId(orderId);
-  };
-
-  const handleDragOver = (e: React.DragEvent, colId: KanbanColumnId) => {
-    e.preventDefault();
-    if (dragOverCol !== colId) {
-      setDragOverCol(colId);
+  /** A payment, price, tracking or pickup change made in one of the pop-ups. */
+  const applyUpdatedOrder = (updatedOrder: any) => {
+    if (updatedOrder && updatedOrder.id) {
+      setLocalOrderOverrides((prev) => ({ ...prev, [updatedOrder.id]: updatedOrder }));
     }
+    if (onOrderPaymentUpdated) onOrderPaymentUpdated(updatedOrder);
   };
 
-  const handleDragLeave = (e: React.DragEvent, colId: KanbanColumnId) => {
-    if (dragOverCol === colId) {
-      setDragOverCol(null);
-    }
-  };
-
-  const handleDrop = async (e: React.DragEvent, colId: KanbanColumnId) => {
+  const handleDrop = async (e: React.DragEvent, colId: BoardColumnId) => {
     e.preventDefault();
     setDragOverCol(null);
     const orderId = e.dataTransfer.getData('text/plain') || draggedOrderId;
-    if (!orderId) return;
-
-    const targetOrder = orders.find((o) => o.id === orderId);
-    if (!targetOrder) return;
-
-    // Pick appropriate new status based on target column
-    let newStatus = 'Placed';
-    if (colId === 'pending') {
-      newStatus = 'Placed';
-    } else if (colId === 'in_production') {
-      newStatus = 'Crocheting';
-    } else if (colId === 'ready_fulfillment') {
-      newStatus = (targetOrder.deliveryMethod || '').toLowerCase() === 'shipping' ? 'Shipped' : 'Pickup';
-    } else if (colId === 'completed') {
-      newStatus = 'Paid & Complete';
-    }
-
-    if (targetOrder.status !== newStatus) {
-      await handleAdvanceStatus(targetOrder, newStatus);
-    }
     setDraggedOrderId(null);
+    const target = orderId ? boardOrders.find((o) => String(o.id) === String(orderId)) : null;
+    if (!target) return;
+    const nextStatus = statusForColumn(target, colId);
+    if (nextStatus) await moveOrder(target, nextStatus);
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top Controls Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-stone-200 shadow-2xs">
-        <div>
-          <h3 className="font-serif text-lg text-[#1C1917]">Where every order is</h3>
-          <p className="text-xs text-stone-500 mt-1">
-            Drag a card to the next column, or use its next-step button.
+    <div className="space-y-5" data-testid="production-board" ref={boardRef}>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-stone-200">
+        <div className="min-w-0">
+          <h3 className="font-serif text-lg text-[#1C1814]">Where every order is</h3>
+          <p className="text-[13.5px] text-[#6E655C] mt-1 max-w-[62ch] leading-snug">
+            A card&rsquo;s button moves it to the next step<span className="hidden md:inline">, or drag it to another column</span>. Tap a card for
+            payments, labels and tracking.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <div className="relative w-full sm:w-64">
             <input
-              type="text"
+              type="search"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
               placeholder="Search name, bag or order"
-              className="w-full pl-3 pr-8 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33] transition-colors"
+              aria-label="Search the board by name, bag or order"
+              data-testid="board-search"
+              className="w-full h-[44px] pl-3.5 pr-11 bg-[#FAF8F5] border border-stone-200 rounded-xl text-sm focus:outline-none focus:border-[#7A5D33] transition-colors [&::-webkit-search-cancel-button]:hidden"
             />
             {filterQuery && (
               <button
+                type="button"
                 onClick={() => setFilterQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400 hover:text-stone-700"
+                aria-label="Clear the search"
+                className="absolute right-0 top-0 w-[44px] h-[44px] flex items-center justify-center text-[#6E655C] cursor-pointer"
               >
-                ✕
+                <X size={15} />
               </button>
             )}
           </div>
-          <div className="text-xs text-stone-400 whitespace-nowrap hidden lg:block">
-            {filteredOrders.length} order{filteredOrders.length === 1 ? '' : 's'} tracked
+          <div className="text-[13px] text-[#6E655C] whitespace-nowrap hidden lg:block" data-testid="board-count">
+            {shownCount} order{shownCount === 1 ? '' : 's'}
           </div>
         </div>
       </div>
 
-      {/* Responsive Kanban Columns Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-start">
-        {KANBAN_COLUMNS.map((col) => {
-          const colOrders = columnsMap[col.id];
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 xl:gap-5">
+        {COLUMNS.map((col) => {
+          const all = columns[col.id];
+          const shown = col.id === 'completed' ? shownInDone(all, showAllDone, filterQuery) : all;
+          const hidden = all.length - shown.length;
           const isOver = dragOverCol === col.id;
+          const headingId = `board-col-${col.id}`;
 
           return (
-            <div
+            <section
               key={col.id}
-              onDragOver={(e) => handleDragOver(e, col.id)}
-              onDragLeave={(e) => handleDragLeave(e, col.id)}
+              aria-labelledby={headingId}
+              data-testid={`board-column-${col.id}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (dragOverCol !== col.id) setDragOverCol(col.id);
+              }}
+              onDragLeave={(e) => {
+                // Moving over a card inside the column is not leaving the column.
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                if (dragOverCol === col.id) setDragOverCol(null);
+              }}
               onDrop={(e) => handleDrop(e, col.id)}
-              className={`rounded-2xl border transition-all duration-200 flex flex-col min-h-[560px] ${
-                isOver
-                  ? 'border-[#7A5D33] bg-teal-50/40 ring-2 ring-[#7A5D33]/20'
-                  : 'border-stone-200 bg-[#FAF8F5]'
+              className={`rounded-2xl border flex flex-col overflow-hidden transition-colors ${
+                isOver ? 'border-[#7A5D33] bg-[#EFE5D3] ring-2 ring-[#7A5D33]/20' : 'border-[rgba(28,24,20,0.12)] bg-[#F1EBE1]'
               }`}
             >
-              {/* Column Header */}
-              <div className="p-4 border-b border-stone-200 bg-white rounded-t-2xl">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {col.icon}
-                    <h4 className="font-serif font-bold text-sm text-[#1C1917] tracking-tight">
-                      {col.title}
-                    </h4>
-                  </div>
+              <div className="px-[14px] pt-3 pb-2.5 border-b border-[rgba(28,24,20,0.12)] bg-white" data-testid={`board-head-${col.id}`}>
+                <div className="flex items-center justify-between gap-3">
+                  <h4 id={headingId} className="font-serif text-base leading-none text-[#1C1814] min-w-0">
+                    {BOARD_COLUMN_TITLES[col.id]}
+                  </h4>
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${col.badgeColor}`}
+                    className="shrink-0 min-w-[26px] h-[26px] px-2 rounded-full grid place-items-center text-[13px] font-semibold bg-[rgba(122,93,51,0.14)] text-[#7A5D33] tabular-nums"
+                    aria-label={`${all.length} order${all.length === 1 ? '' : 's'}`}
+                    data-testid={`board-count-${col.id}`}
                   >
-                    {colOrders.length}
+                    {all.length}
                   </span>
                 </div>
-                <p className="text-[11px] text-stone-500 mt-1 leading-snug font-light">
-                  {col.subtitle}
-                </p>
+                <p className="text-[12.5px] text-[#6E655C] mt-1 leading-snug">{col.subtitle}</p>
               </div>
 
-              {/* Order Cards Container */}
-              <div className="p-3.5 space-y-3.5 flex-1 overflow-y-auto max-h-[75vh]">
-                {colOrders.length === 0 ? (
-                  <div className="py-12 px-4 text-center rounded-xl border border-dashed border-stone-300 text-stone-400 text-xs">
-                    <p className="font-serif italic">No orders currently in this stage.</p>
-                    <p className="text-[10px] text-stone-400 mt-1">
-                      Drag orders here or advance from preceding columns.
-                    </p>
-                  </div>
-                ) : (
-                  colOrders.map((order) => {
-                    const isUpdating = updatingOrderId === order.id;
-                    const paymentSummary = normalizeOrderPayments(order);
-                    const price = paymentSummary.total;
+              <div className="p-[10px] flex-1 flex flex-col gap-2 min-h-[88px]">
+                {all.length === 0 && (
+                  <p className="py-6 px-3 text-center text-[13px] text-[#6E655C]">
+                    {filterQuery.trim() ? 'No match here.' : 'Nothing here right now.'}
+                  </p>
+                )}
 
-                    const title =
-                      order.recipeName ||
-                      order.model ||
-                      order.bagName ||
-                      order.bagTitle ||
-                      'Custom bag';
+                {shown.map((order) => {
+                  const id = String(order.id);
+                  const isUpdating = savingIds.includes(id);
+                  const bagName = bagNameOf(order);
+                  const who = boardWho(order);
+                  const flags = boardFlags(order);
+                  const next = boardNextStep(order);
+                  const openDetails = (opener: HTMLElement | null) => {
+                    detailsOpenerRef.current = opener;
+                    setDetailsOrderId(id);
+                  };
 
-                    const colorway =
-                      order.yarnColorName ||
-                      order.selectedColor ||
-                      order.color ||
-                      '';
-
-                    const isShipping =
-                      (order.deliveryMethod || '').toLowerCase() === 'shipping';
-
-                    return (
-                      <div
-                        key={order.id}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, order.id)}
-                        className={`bg-white rounded-xl border p-4 shadow-2xs hover:shadow-sm transition-all duration-200 cursor-grab active:cursor-grabbing group relative ${
-                          isUpdating
-                            ? 'opacity-60 pointer-events-none'
-                            : 'border-stone-200 hover:border-stone-400'
-                        }`}
+                  return (
+                    <article
+                      key={id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('text/plain', id);
+                        setDraggedOrderId(id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedOrderId(null);
+                        setDragOverCol(null);
+                      }}
+                      onClick={(e) => {
+                        // Buttons do their own thing; anywhere else on the card opens the rest.
+                        if ((e.target as HTMLElement).closest('button')) return;
+                        openDetails((e.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-more]'));
+                      }}
+                      data-testid={`board-card-${id}`}
+                      className={`relative bg-[#FFFEFB] rounded-xl border border-[rgba(28,24,20,0.12)] px-[14px] pt-[11px] pb-3 cursor-pointer transition-opacity ${
+                        isUpdating ? 'opacity-60 pointer-events-none' : ''
+                      }`}
+                    >
+                      <h5 className="font-serif text-[1.15rem] xl:text-[1rem] leading-[1.2] text-[#1C1814] break-words pr-8">{bagName}</h5>
+                      {/* A full-size tap target tucked into the card's corner, so the name keeps its width. */}
+                      <button
+                        type="button"
+                        data-more={id}
+                        data-testid={`board-card-more-${id}`}
+                        onClick={(e) => openDetails(e.currentTarget)}
+                        aria-haspopup="dialog"
+                        aria-label={`More for ${bagName}, ${who}`}
+                        className="group absolute top-0 right-0 w-[46px] h-[44px] grid place-items-center rounded-xl cursor-pointer"
                       >
-                        {/* Order Header / Identifier */}
-                        <div className="flex items-start justify-between gap-2 mb-2.5">
-                          <div className="min-w-0 flex-1">
-                            <h5 className="font-serif font-bold text-sm text-[#1C1917] leading-tight mt-0.5 break-words">
-                              {title}
-                            </h5>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <span className="text-xs font-bold text-[#1C1917] block">
-                              ${price.toFixed(2)}
-                            </span>
-                            {paymentSummary.balanceDue > 0.009 ? (
-                              <span className="text-[11px] text-rose-700 whitespace-nowrap">${paymentSummary.balanceDue.toFixed(2)} due</span>
-                            ) : (
-                              <span className="text-[11px] text-emerald-700 whitespace-nowrap">Paid</span>
-                            )}
-                          </div>
-                        </div>
+                        <span className="w-8 h-7 grid place-items-center rounded-lg text-[#6E655C] transition-colors [@media(hover:hover)]:group-hover:bg-[#F1EBE1] [@media(hover:hover)]:group-hover:text-[#1C1814]">
+                          <MoreHorizontal size={20} />
+                        </span>
+                      </button>
 
-                        {/* Patron Information */}
-                        <div className="bg-[#FAF8F5] p-2.5 rounded-lg border border-stone-100 text-xs space-y-1 mb-3">
-                          <div className="flex items-center gap-1.5 font-medium text-stone-800">
-                            <User size={12} className="text-stone-400 shrink-0" />
-                            <span className="truncate max-w-[190px]" title={order.customerName || 'Anonymous Collector'}>
-                              {order.customerName || 'Anonymous Collector'}
-                            </span>
-                            {(order as any).isGift && (
-                              <span className="ml-auto shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                Gift
-                              </span>
-                            )}
-                          </div>
-
-                          {(order.customerEmail || order.customerContact) && (
-                            <div className="flex items-center justify-between text-[11px] text-stone-500 gap-1">
-                              <span className="truncate max-w-[170px]" title={order.customerEmail || order.customerContact}>
-                                {order.customerEmail || order.customerContact}
-                              </span>
-                              {order.customerEmail && (
-                                <a
-                                  href="#"
-                                  className="text-[#7A5D33] hover:underline p-0.5 shrink-0"
-                                  title="Email this customer"
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    setEmailOrder(order);
-                                  }}
-                                >
-                                  <Mail size={12} />
-                                </a>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="flex items-center justify-between pt-1 border-t border-stone-200/60 text-[10px] text-stone-500 flex-wrap gap-1">
-                            <span className="flex items-center gap-1 shrink-0">
-                              {isShipping ? (
-                                <Truck size={11} className="text-sky-600" />
-                              ) : (
-                                <MapPin size={11} className="text-emerald-600" />
-                              )}
-                              <span>{isShipping ? 'Courier Delivery' : 'Studio Pickup (Dallas)'}</span>
-                            </span>
-                            <span className="text-[#7A5D33] font-medium break-words">
-                              {colorway}
-                              {order.hardwareColor && order.hardwareColor !== 'None' ? ` • ${order.hardwareColor}` : ''}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Notes if present */}
-                        {order.notes && (
-                          <p className="text-[11px] text-stone-500 italic mb-3 line-clamp-2 break-words bg-stone-50 p-2 rounded border border-stone-100">
-                            &ldquo;{order.notes}&rdquo;
-                          </p>
-                        )}
-
-                        {/* Unified Order Payment Status, Balance Warning & Actions */}
-                        <div className="mb-3">
-                          <OrderPaymentSummary
-                            order={order}
-                            onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
-                            onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
-                            onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
-                            onOpenShippingLabel={(ord) => setShippingLabelOrder(ord)}
-                            onOpenEditOrder={(ord) => setEditOrderTarget(ord)}
-                          />
-                        </div>
-
-                        {/* Interactive Action Bar */}
-                        <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
-                          {/* Backward Action */}
-                          {col.prevStatus ? (
-                            <button
-                              type="button"
-                              onClick={() => handleAdvanceStatus(order, col.prevStatus!)}
-                              disabled={isUpdating}
-                              title={col.prevStatusLabel}
-                              className="px-2.5 py-1.5 rounded-lg border border-stone-200 text-stone-500 hover:text-stone-900 hover:bg-stone-100 text-[10px] flex items-center gap-1 transition-colors cursor-pointer"
-                            >
-                              <ChevronLeft size={12} />
-                              <span className="hidden sm:inline">Back</span>
-                            </button>
-                          ) : (
-                            <div />
-                          )}
-
-                          {/* Forward Action */}
-                          {col.nextStatus ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                // Dynamic next status: if moving from in_production to ready, respect delivery method
-                                let nextTarget = col.nextStatus;
-                                if (col.id === 'in_production') {
-                                  nextTarget = isShipping ? 'Shipped' : 'Pickup';
-                                }
-                                handleAdvanceStatus(order, nextTarget);
-                              }}
-                              disabled={isUpdating}
-                              className="px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-[#FAF8F5] text-[10px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto shadow-xs active:scale-[0.98]"
-                            >
-                              {isUpdating ? (
-                                <>
-                                  <RefreshCw size={11} className="animate-spin" />
-                                  <span>Syncing...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <span>{col.nextStatusLabel}</span>
-                                  <ChevronRight size={12} />
-                                </>
-                              )}
-                            </button>
-                          ) : (
-                            <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1 ml-auto">
-                              <ShieldCheck size={13} />
-                              <span>Complete</span>
-                            </span>
-                          )}
-                        </div>
+                      <div className="mt-0.5 flex items-baseline justify-between gap-2.5 text-[13.5px] text-[#6E655C]">
+                        <span className="min-w-0 break-words">{who}</span>
+                        <span className="shrink-0 font-medium text-[#1C1814] tabular-nums">{boardPrice(order)}</span>
                       </div>
-                    );
-                  })
+
+                      {flags.map((flag) => (
+                        <p key={flag.text} data-tone={flag.tone} className={`mt-1 text-[13.5px] font-medium leading-snug ${FLAG_TONE[flag.tone]}`}>
+                          {flag.text}
+                        </p>
+                      ))}
+
+                      {next && (
+                        <button
+                          type="button"
+                          data-testid={`board-card-next-${id}`}
+                          onClick={() => moveOrder(order, next.status)}
+                          disabled={isUpdating}
+                          className={`${PRIMARY_BUTTON} mt-2.5 w-full`}
+                        >
+                          {isUpdating ? 'Saving…' : next.label}
+                        </button>
+                      )}
+                    </article>
+                  );
+                })}
+
+                {col.id === 'completed' && (hidden > 0 || (showAllDone && !filterQuery.trim() && all.length > shownInDone(all, false, '').length)) && (
+                  <button
+                    type="button"
+                    data-testid="board-done-toggle"
+                    onClick={() => setShowAllDone((v) => !v)}
+                    className="min-h-[44px] rounded-xl text-[13.5px] font-medium text-[#7A5D33] underline underline-offset-4 cursor-pointer"
+                  >
+                    {hidden > 0 ? `Show all ${all.length}` : 'Show only the latest'}
+                  </button>
                 )}
               </div>
-            </div>
+            </section>
           );
         })}
       </div>
 
-      {/* Record Payment Modal */}
-      <RecordPaymentModal
-        order={recordPaymentOrder}
-        onClose={() => setRecordPaymentOrder(null)}
-        onPaymentRecorded={(updatedOrder) => {
-          if (updatedOrder && updatedOrder.id) {
-            setLocalOrderOverrides((prev) => ({
-              ...prev,
-              [updatedOrder.id]: updatedOrder,
-            }));
-          }
-          if (onOrderPaymentUpdated) {
-            onOrderPaymentUpdated(updatedOrder);
-          }
-        }}
-      />
+      {detailsOrder && (
+        <BoardOrderDetails
+          order={detailsOrder}
+          bagName={bagNameOf(detailsOrder)}
+          isBusy={savingIds.includes(String(detailsOrder.id))}
+          canCloseWithEscape={!anotherPopupIsOpen}
+          onClose={closeDetails}
+          onMove={async (step) => {
+            closeDetails();
+            await moveOrder(detailsOrder, step.status);
+          }}
+          onEmail={() => setEmailOrder(detailsOrder)}
+          onOpenRecordPayment={setRecordPaymentOrder}
+          onOpenBalanceLink={setBalanceLinkOrder}
+          onOpenPrintInvoice={setPrintInvoiceOrder}
+          onOpenShippingLabel={setShippingLabelOrder}
+          onOpenEditOrder={setEditOrderTarget}
+          onOrderUpdated={applyUpdatedOrder}
+        />
+      )}
 
-      {/* Send Balance Link Modal */}
-      <SendBalanceLinkModal
-        order={balanceLinkOrder}
-        onClose={() => setBalanceLinkOrder(null)}
-        onLinkCreated={(updatedOrder) => {
-          if (updatedOrder && updatedOrder.id) {
-            setLocalOrderOverrides((prev) => ({
-              ...prev,
-              [updatedOrder.id]: updatedOrder,
-            }));
-          }
-          if (onOrderPaymentUpdated) {
-            onOrderPaymentUpdated(updatedOrder);
-          }
-        }}
-      />
-
-      {/* Printable Shipping (Address) Label */}
-      <ShippingLabelModal
-        order={shippingLabelOrder}
-        onClose={() => setShippingLabelOrder(null)}
-      />
-
-      {/* Printable Invoice / Receipt Modal */}
-      <PrintableOrderInvoiceModal
-        order={printInvoiceOrder}
-        onClose={() => setPrintInvoiceOrder(null)}
-      />
-
-      {/* Edit Order / Adjust Final Price Modal */}
-      <EditOrderModal
-        order={editOrderTarget}
-        onClose={() => setEditOrderTarget(null)}
-        onOrderUpdated={(updatedOrder) => {
-          if (updatedOrder && updatedOrder.id) {
-            setLocalOrderOverrides((prev) => ({
-              ...prev,
-              [updatedOrder.id]: updatedOrder,
-            }));
-          }
-          if (onOrderPaymentUpdated) {
-            onOrderPaymentUpdated(updatedOrder);
-          }
-        }}
-      />
+      {/* These open over the order's details, so they come after it. */}
+      <RecordPaymentModal order={recordPaymentOrder} onClose={() => setRecordPaymentOrder(null)} onPaymentRecorded={applyUpdatedOrder} />
+      <SendBalanceLinkModal order={balanceLinkOrder} onClose={() => setBalanceLinkOrder(null)} onLinkCreated={applyUpdatedOrder} />
+      <ShippingLabelModal order={shippingLabelOrder} onClose={() => setShippingLabelOrder(null)} />
+      <PrintableOrderInvoiceModal order={printInvoiceOrder} onClose={() => setPrintInvoiceOrder(null)} />
+      <EditOrderModal order={editOrderTarget} onClose={() => setEditOrderTarget(null)} onOrderUpdated={applyUpdatedOrder} />
       {emailOrder && <EmailCustomerModal orders={[emailOrder]} customerName={emailOrder.customerName} onClose={() => setEmailOrder(null)} />}
+    </div>
+  );
+}
+
+interface BoardOrderDetailsProps {
+  order: any;
+  bagName: string;
+  isBusy: boolean;
+  canCloseWithEscape: boolean;
+  onClose: () => void;
+  onMove: (step: BoardStep) => void;
+  onEmail: () => void;
+  onOpenRecordPayment: (order: any) => void;
+  onOpenBalanceLink: (order: any) => void;
+  onOpenPrintInvoice: (order: any) => void;
+  onOpenShippingLabel: (order: any) => void;
+  onOpenEditOrder: (order: any) => void;
+  onOrderUpdated: (order: any) => void;
+}
+
+/** Everything about one order that the slim card leaves out. */
+function BoardOrderDetails({
+  order,
+  bagName,
+  isBusy,
+  canCloseWithEscape,
+  onClose,
+  onMove,
+  onEmail,
+  onOpenRecordPayment,
+  onOpenBalanceLink,
+  onOpenPrintInvoice,
+  onOpenShippingLabel,
+  onOpenEditOrder,
+  onOrderUpdated,
+}: BoardOrderDetailsProps) {
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  useBodyScrollLock(true);
+
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!canCloseWithEscape) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [canCloseWithEscape, onClose]);
+
+  const pickup = isPickupOrder(order);
+  const next = boardNextStep(order);
+  const previous = boardPreviousStep(order);
+  const email = String(order.customerEmail || (String(order.customerContact || '').includes('@') ? order.customerContact : '') || '').trim();
+  const contact = email || String(order.customerContact || order.customerPhone || '').trim();
+  const address = String(order.shippingAddress || '').trim();
+  const hardware = order.hardwareColor && order.hardwareColor !== 'None' ? String(order.hardwareColor) : '';
+  const facts: [string, React.ReactNode][] = [
+    ['Status', String(order.status || 'Placed')],
+    ['Delivery', pickup ? 'Pickup at the studio' : address ? `Shipping to ${address}` : 'Shipping'],
+  ];
+  if (hardware) facts.push(['Hardware', hardware]);
+  if (order.isGift) facts.push(['Gift', order.giftNote ? `Gift wrap, with this note: “${String(order.giftNote)}”` : 'Gift wrap and a note']);
+  if (order.notes) facts.push(['Notes', String(order.notes)]);
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="board-details-title"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="bg-[#FCFAF6] w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden" data-testid="board-details">
+        <div className="px-5 py-4 border-b border-stone-200 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 id="board-details-title" className="font-serif text-xl text-stone-900 break-words">
+              {bagName}
+            </h3>
+            <p className="text-[13.5px] text-[#6E655C] mt-0.5">
+              {boardWho(order)}, {boardPrice(order)}
+            </p>
+          </div>
+          <button
+            type="button"
+            ref={closeRef}
+            onClick={onClose}
+            className="w-11 h-11 rounded-full border border-stone-200 flex items-center justify-center shrink-0 cursor-pointer [@media(hover:hover)]:hover:bg-stone-100"
+            aria-label="Close"
+            data-testid="board-details-close"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+          {contact && (
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <span className="min-w-0 break-all text-sm text-[#1C1814]">{contact}</span>
+              {email && (
+                <button
+                  type="button"
+                  onClick={onEmail}
+                  data-testid="board-details-email"
+                  className="shrink-0 min-h-[44px] px-3.5 inline-flex items-center gap-2 rounded-xl border border-stone-300 text-sm font-medium text-[#1C1814] cursor-pointer [@media(hover:hover)]:hover:bg-stone-100"
+                >
+                  <Mail size={15} />
+                  <span>Email</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <dl className="text-sm grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+            {facts.map(([label, value]) => (
+              <React.Fragment key={label}>
+                <dt className="text-[#6E655C]">{label}</dt>
+                <dd className="text-[#1C1814] break-words whitespace-pre-line">{value}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+
+          <OrderPaymentSummary
+            order={order}
+            onOpenRecordPayment={onOpenRecordPayment}
+            onOpenBalanceLink={onOpenBalanceLink}
+            onOpenPrintInvoice={onOpenPrintInvoice}
+            onOpenShippingLabel={onOpenShippingLabel}
+            onOpenEditOrder={onOpenEditOrder}
+            onOrderUpdated={onOrderUpdated}
+          />
+        </div>
+
+        {(next || previous) && (
+          <div className="px-5 py-3 border-t border-stone-200 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2">
+            {previous ? (
+              <button
+                type="button"
+                onClick={() => onMove(previous)}
+                disabled={isBusy}
+                data-testid="board-details-previous"
+                className="min-h-[44px] px-3 rounded-xl text-sm text-[#6E655C] underline underline-offset-4 cursor-pointer disabled:opacity-60"
+              >
+                {previous.label}
+              </button>
+            ) : (
+              <span />
+            )}
+            {next && (
+              <button type="button" onClick={() => onMove(next)} disabled={isBusy} data-testid="board-details-next" className={PRIMARY_BUTTON}>
+                {next.label}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

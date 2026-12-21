@@ -274,6 +274,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   });
   const [appSettings, setAppSettings] = useState<any>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastIsError, setToastIsError] = useState(false);
 
   // Markets & Pop-up Registry State (Hydrated from cache/REST, subscribed when Firebase auth active)
   const [markets, setMarkets] = useState<StudioMarket[]>(() => {
@@ -409,9 +410,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     lowStockThreshold: 3
   });
 
-  const showToast = useCallback((msg: string) => {
+  // A message that something went wrong stays up longer and looks different from "done".
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((msg: string, tone: 'success' | 'error' = 'success') => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    setToastIsError(tone === 'error');
+    toastTimer.current = setTimeout(() => setToastMessage(null), tone === 'error' ? 7000 : 3500);
   }, []);
 
   // Fetch Full Atelier State from Server with Graceful Retry & Cache Hydration
@@ -676,7 +681,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   };
 
   // Orders Management Helpers
-  const updateOrderStatus = async (orderId: string, newStatus: string) => {
+  const updateOrderStatus = async (orderId: string, newStatus: string): Promise<void> => {
+    const statusBefore = orders.find(o => o.id === orderId || o.orderId === orderId)?.status;
     // 1. Optimistic local state update
     setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId ? { ...o, status: newStatus } : o)));
 
@@ -710,7 +716,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
 
     // 3. Fallback direct Firestore + sync
-    await updateOrderFirestoreStatus(orderId, newStatus);
+    const saved = await updateOrderFirestoreStatus(orderId, newStatus);
+    if (!saved) {
+      // Nothing reached the studio's records: put the order back where it was and say so plainly.
+      if (statusBefore !== undefined) {
+        setOrders(prev =>
+          prev.map(o => ((o.id === orderId || o.orderId === orderId) && o.status === newStatus ? { ...o, status: statusBefore } : o))
+        );
+      }
+      showToast("That change wasn't saved. Check your connection and try again.", 'error');
+      return;
+    }
     const target = orders.find(o => o.id === orderId || o.orderId === orderId);
     if (target) {
       await syncServerEntity('orders', orderId, { ...target, status: newStatus });
@@ -2411,8 +2427,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#7A5D33] selection:text-white overflow-x-hidden">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-[99999] bg-[#1C1917] text-white text-xs px-4 py-3 rounded-xl shadow-2xl border border-white/10 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
-          <CheckCircle2 size={16} className="text-[#7A5D33]" />
+        <div
+          role={toastIsError ? 'alert' : 'status'}
+          data-testid={toastIsError ? 'admin-toast-error' : 'admin-toast'}
+          className={`fixed top-5 right-5 z-[99999] max-w-[calc(100vw-2.5rem)] text-white px-4 py-3 rounded-xl shadow-2xl border border-white/10 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200 ${
+            toastIsError ? 'bg-[#8F1D38] text-sm' : 'bg-[#1C1917] text-xs'
+          }`}
+        >
+          {toastIsError ? <AlertCircle size={18} className="shrink-0" /> : <CheckCircle2 size={16} className="text-[#7A5D33]" />}
           <span>{toastMessage}</span>
         </div>
       )}
@@ -3761,9 +3783,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
             <ProductionKanbanBoard
               orders={orders}
-              onOrderUpdated={(orderId, newStatus) => {
-                updateOrderStatus(orderId, newStatus);
-              }}
+              resolveModel={resolveOrderModel}
+              resolveColor={resolveOrderColor}
+              onOrderUpdated={(orderId, newStatus) => updateOrderStatus(orderId, newStatus)}
               onOrderPaymentUpdated={(updated) => {
                 if (updated && updated.id) {
                   const normalizedUpdated = applyOrderPaymentFields(updated);
