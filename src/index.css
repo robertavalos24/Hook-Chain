@@ -414,3 +414,61 @@ html[data-site="studio"] .font-serif.text-lg { font-size: 1.4rem; line-height: 1
   pointer-events: none;
   opacity: .75;
 }
+
+/* Hook & Chain Leather: real-feeling surfaces. The grain tiles are grey (mid-grey = no change)
+   and are blended over each colour with soft-light, so one tile serves every leather tone. */
+.leather-hide {
+  background-color: #241812;
+  background-image:
+    radial-gradient(120% 75% at 12% 0%, rgba(214, 170, 118, 0.17), transparent 58%),
+    radial-gradient(150% 120% at 50% 35%, transparent 48%, rgba(8, 4, 2, 0.55)),
+    url("/textures/leather-grain.webp");
+  background-size: auto, auto, 256px 256px;
+  background-blend-mode: normal, normal, soft-light;
+}
+.leather-hide--saddle {
+  background-color: #2B1D15;
+  background-image:
+    radial-gradient(90% 70% at 85% 0%, rgba(214, 170, 118, 0.10), transparent 60%),
+    url("/textures/leather-grain.webp");
+  background-size: auto, 256px 256px;
+  background-blend-mode: normal, soft-light;
+}
+/* The sign-up sits on a lighter leather patch, stitched on. */
+.leather-patch {
+  background-color: #3A271C;
+  background-image: linear-gradient(160deg, rgba(255, 228, 190, 0.07), transparent 45%), url("/textures/leather-grain.webp");
+  background-size: auto, 200px 200px;
+  background-blend-mode: normal, soft-light;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 1px 0 0 rgba(255, 225, 185, 0.06) inset, 0 30px 60px -28px rgba(0, 0, 0, 0.8);
+}
+.leather-patch.leather-seam::before { border-color: #C9A97E; border-style: dashed; opacity: 0.7; }
+/* Paper-grain ground for the light sections. */
+.leather-vellum {
+  background-color: #ECE3D5;
+  background-image: url("/textures/vellum-grain.webp");
+  background-size: 256px 256px;
+  background-blend-mode: soft-light;
+}
+/* The bag photos are shot on #F2ECE0: each sits in a plate of the same cream with a brass hairline. */
+.leather-plate {
+  background: #F2ECE0;
+  outline: 1px solid rgba(142, 102, 58, 0.28);
+  outline-offset: -12px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 38px 60px -34px rgba(58, 34, 18, 0.55), 0 2px 6px rgba(58, 34, 18, 0.08);
+}
+/* A painted edge with a row of brass saddle stitches, where a dark leather section ends. */
+.leather-stitch {
+  height: 10px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10'%3E%3Cpath d='M3.5 7.6 10.5 3.4' stroke='%23000' stroke-opacity='.55' stroke-width='2.2' stroke-linecap='round'/%3E%3Cpath d='M3.5 6.8 10.5 2.6' stroke='%23C9A97E' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M4.6 6.1 9.4 3.3' stroke='%23F0DDBB' stroke-opacity='.55' stroke-width='.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-position: center;
+  opacity: 0.9;
+}
+.leather-edge {
+  height: 5px;
+  background: linear-gradient(#120A06, #1B110C 60%, #2E1F16);
+  box-shadow: 0 -1px 0 rgba(255, 220, 180, 0.08) inset;
+}
+/* Blind-debossed headings on leather. */
+.leather-deboss { text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 230, 196, 0.10); }
