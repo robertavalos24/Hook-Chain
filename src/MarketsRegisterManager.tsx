@@ -227,13 +227,13 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
       ) : (
         <div className="bg-[#FAF8F5] border border-[#1C1917]/10 rounded-2xl p-3.5 flex flex-col space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-mono text-[#1C1917]/80 font-bold">
+            <span className="text-xs text-[#1C1917]/80 font-bold">
               Saved as waiting for payment. Send this link:
             </span>
             <button
               type="button"
               onClick={() => setPaymentLink(null)}
-              className="text-[10px] font-mono text-[#1C1917]/40 hover:text-rose-600 underline cursor-pointer"
+              className="text-[10px] text-[#1C1917]/40 hover:text-rose-600 underline cursor-pointer"
             >
               Reset
             </button>
@@ -243,12 +243,12 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
               type="text" 
               readOnly 
               value={paymentLink} 
-              className="flex-grow bg-white border border-[#1C1917]/15 rounded-xl px-3 py-2 text-xs font-mono text-[#1C1917] focus:outline-none select-all min-h-[40px]"
+              className="flex-grow bg-white border border-[#1C1917]/15 rounded-xl px-3 py-2 text-xs text-[#1C1917] focus:outline-none select-all min-h-[40px]"
             />
             <button 
               type="button"
               onClick={copyToClipboard}
-              className="px-3 py-2 rounded-xl bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors min-h-[40px] flex items-center justify-center gap-1 text-xs font-mono font-bold cursor-pointer shrink-0"
+              className="px-3 py-2 rounded-xl bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors min-h-[40px] flex items-center justify-center gap-1 text-xs font-bold cursor-pointer shrink-0"
               title="Copy checkout link to clipboard"
             >
               {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
@@ -1029,7 +1029,7 @@ export const MarketsRegisterManager: React.FC<{
           <button
             type="button"
             onClick={() => setCart([])}
-            className="text-xs font-mono font-medium text-rose-700 hover:text-rose-900 transition-colors py-1 px-2.5 rounded-lg hover:bg-rose-50 cursor-pointer min-h-[36px]"
+            className="text-xs font-medium text-rose-700 hover:text-rose-900 transition-colors py-1 px-2.5 rounded-lg hover:bg-rose-50 cursor-pointer min-h-[36px]"
           >
             Clear cart
           </button>
@@ -1068,7 +1068,7 @@ export const MarketsRegisterManager: React.FC<{
                     >
                       <Minus size={15} />
                     </button>
-                    <span className="font-mono font-bold text-sm w-7 text-center text-[#1C1917]">{c.quantity}</span>
+                    <span className="font-bold text-sm w-7 text-center text-[#1C1917]">{c.quantity}</span>
                     <button 
                       onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} 
                       className="w-10 h-10 min-w-[40px] min-h-[40px] flex items-center justify-center bg-white rounded-lg shadow-xs font-black text-stone-700 hover:text-stone-900 transition-colors active:scale-95 cursor-pointer"
@@ -1096,7 +1096,7 @@ export const MarketsRegisterManager: React.FC<{
             <button 
               type="button" 
               onClick={() => setCustomDiscount(0)}
-              className="text-[11px] font-mono text-rose-700 hover:underline cursor-pointer"
+              className="text-[11px] text-rose-700 hover:underline cursor-pointer"
             >
               Remove
             </button>
@@ -1309,9 +1309,9 @@ export const MarketsRegisterManager: React.FC<{
       {showQuickAdd && (
         <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-[#1C1917]/10 animate-fadeIn">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-xs font-mono uppercase tracking-wider text-[#1C1917] font-bold flex items-center gap-2">
+            <h3 className="text-xs text-[#1C1917] font-bold flex items-center gap-2">
               <Sparkles size={14} className="text-[#7A5D33]" />
-              Quick Custom Studio Item (Uninventoried Commission / Strap)
+              Add a custom item (not in your bag list)
             </h3>
             <button 
               type="button" 
@@ -1350,7 +1350,7 @@ export const MarketsRegisterManager: React.FC<{
               className="flex-1 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl px-4 py-3 text-sm font-bold text-[#1C1917] outline-none focus:border-[#7A5D33] placeholder:font-normal min-h-[48px]" 
             />
             <div className="relative sm:w-36">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#1C1917]/40 text-sm font-bold font-mono">$</span>
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#1C1917]/40 text-sm font-bold">$</span>
               <input 
                 type="number" 
                 name="itemPrice" 
@@ -1358,15 +1358,15 @@ export const MarketsRegisterManager: React.FC<{
                 step="any" 
                 placeholder="0.00" 
                 required 
-                className="w-full bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl pl-8 pr-3 py-3 text-sm font-mono font-bold text-[#1C1917] outline-none focus:border-[#7A5D33] placeholder:font-normal min-h-[48px]" 
+                className="w-full bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl pl-8 pr-3 py-3 text-sm font-bold text-[#1C1917] outline-none focus:border-[#7A5D33] placeholder:font-normal min-h-[48px]" 
               />
             </div>
             <button 
               type="submit" 
-              className="bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold px-6 py-3 rounded-xl transition-colors min-h-[48px] flex items-center justify-center gap-1.5 shrink-0 cursor-pointer text-xs uppercase tracking-wider"
+              className="bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold px-6 py-3 rounded-xl transition-colors min-h-[48px] flex items-center justify-center gap-1.5 shrink-0 cursor-pointer text-xs"
             >
               <Plus size={16} />
-              Add to Register
+              Add to cart
             </button>
           </form>
         </div>
@@ -1404,7 +1404,7 @@ export const MarketsRegisterManager: React.FC<{
                 )}
               </div>
               <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-[#1C1917]/70 min-h-[44px] select-none">
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-[#1C1917]/70 min-h-[44px] select-none">
                   <input 
                     type="checkbox" 
                     checked={showOutOfStock}
@@ -1433,7 +1433,7 @@ export const MarketsRegisterManager: React.FC<{
                   <button 
                     type="button" 
                     onClick={() => setSearchQuery("")}
-                    className="text-xs text-[#7A5D33] font-bold font-mono underline cursor-pointer"
+                    className="text-xs text-[#7A5D33] font-bold underline cursor-pointer"
                   >
                     Clear search
                   </button>
@@ -1514,7 +1514,7 @@ export const MarketsRegisterManager: React.FC<{
                         </div>
                       </div>
 
-                      {/* Large Tactile Add to Register Button (min 48px height) */}
+                      {/* Large Tactile Add to cart Button (min 48px height) */}
                       <button
                         type="button"
                         onClick={() => addToCart(item)}
@@ -1615,7 +1615,7 @@ export const MarketsRegisterManager: React.FC<{
 
           {/* Pending Offline Sync Card */}
           {offlineQueue.length > 0 && (
-            <div className="bg-white rounded-2xl p-4 shadow-xs border border-[#1C1917]/10 border-l-4 border-l-amber-500 font-mono text-xs">
+            <div className="bg-white rounded-2xl p-4 shadow-xs border border-[#1C1917]/10 border-l-4 border-l-amber-500 text-xs">
               <div className="flex items-center gap-2 mb-2">
                 <History size={16} className="text-amber-600" />
                 <h3 className="font-medium text-[#1C1917]">Waiting to sync</h3>
@@ -1651,7 +1651,7 @@ export const MarketsRegisterManager: React.FC<{
                 <ShoppingCart size={18} />
               </div>
               {totalItems > 0 && (
-                <span className="absolute -top-1 -right-1 bg-[#7A5D33] text-white text-[10px] font-mono font-bold w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
+                <span className="absolute -top-1 -right-1 bg-[#7A5D33] text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
                   {totalItems}
                 </span>
               )}
@@ -1660,7 +1660,7 @@ export const MarketsRegisterManager: React.FC<{
               <div className="text-xs text-[#1C1917]/60 whitespace-nowrap">
                 {totalItems > 0 ? `${totalItems} item${totalItems === 1 ? '' : 's'}` : "Cart is empty"}
               </div>
-              <div className="text-lg font-mono font-black text-[#1C1917] leading-tight">
+              <div className="text-lg font-black text-[#1C1917] leading-tight">
                 ${cartTotal.toFixed(2)}
               </div>
             </div>
@@ -1796,7 +1796,7 @@ export const MarketsRegisterManager: React.FC<{
             </div>
 
             <div className="p-4 overflow-y-auto space-y-2">
-              <p className="text-xs text-[#1C1917]/60 font-mono mb-3">
+              <p className="text-xs text-[#1C1917]/60 mb-3">
                 Switching active market tags sales and inventory decrements to the chosen venue without having to scroll.
               </p>
 
@@ -1820,7 +1820,7 @@ export const MarketsRegisterManager: React.FC<{
                     <Store size={16} className={marketId === m.id ? "text-[#7A5D33]" : "text-stone-400"} />
                     <div>
                       <div className="text-sm font-sans font-bold">{m.name}</div>
-                      {m.dates && <div className="text-[11px] font-mono text-stone-500">{m.dates}</div>}
+                      {m.dates && <div className="text-[11px] text-stone-500">{m.dates}</div>}
                     </div>
                   </div>
                   {marketId === m.id && <CheckCircle2 size={18} className="text-[#7A5D33]" />}
@@ -1828,7 +1828,7 @@ export const MarketsRegisterManager: React.FC<{
               ))}
 
               <div className="pt-3 border-t border-[#1C1917]/10 mt-3 space-y-2">
-                <label className="block text-xs font-mono font-bold text-[#1C1917]/70">
+                <label className="block text-xs font-bold text-[#1C1917]/70">
                   Or enter Custom Pop-Up Event Name:
                 </label>
                 <div className="flex gap-2">
@@ -1929,7 +1929,7 @@ export const MarketsRegisterManager: React.FC<{
                     <div key={c.item.id} className="flex justify-between items-center bg-white p-2.5 rounded-xl border border-[#1C1917]/5">
                       <div className="flex-1 pr-2 truncate">
                         <div className="font-bold text-[#1C1917] truncate text-xs sm:text-sm">{c.item.name}</div>
-                        <div className="text-[11px] font-mono text-[#1C1917]/60">${price.toFixed(2)} each</div>
+                        <div className="text-[11px] text-[#1C1917]/60">${price.toFixed(2)} each</div>
                       </div>
                       <div className="flex items-center gap-1.5 bg-[#FAF8F5] p-1 rounded-lg shrink-0">
                         <button 
@@ -1939,7 +1939,7 @@ export const MarketsRegisterManager: React.FC<{
                         >
                           −
                         </button>
-                        <span className="font-mono font-bold w-5 text-center text-xs">{c.quantity}</span>
+                        <span className="font-bold w-5 text-center text-xs">{c.quantity}</span>
                         <button 
                           type="button" 
                           onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} 
@@ -1954,7 +1954,7 @@ export const MarketsRegisterManager: React.FC<{
               </div>
 
               {/* Subtotal and Discount Controls */}
-              <div className="space-y-2 pt-1 font-mono text-xs">
+              <div className="space-y-2 pt-1 text-xs">
                 <div className="flex justify-between text-[#1C1917]/70 font-bold">
                   <span>Subtotal</span>
                   <span>${cartSubtotal.toFixed(2)}</span>
@@ -2086,7 +2086,7 @@ export const MarketsRegisterManager: React.FC<{
                     <ArtisanBagIcon size={15} className="text-[#7A5D33]" />
                     <span>Tap to pay in the Square app</span>
                   </div>
-                  <p className="text-[11px] font-mono text-[#1C1917]/70 leading-relaxed">
+                  <p className="text-[11px] text-[#1C1917]/70 leading-relaxed">
                     The button below opens the Square app on this phone or iPad. The customer taps their card or phone; when it’s approved, you come back here and the bags are marked sold.
                   </p>
                 </div>
@@ -2099,7 +2099,7 @@ export const MarketsRegisterManager: React.FC<{
                     <ExternalLink size={15} className="text-[#7A5D33]" />
                     <span>Square pay link</span>
                   </div>
-                  <p className="text-[11px] font-mono text-[#1C1917]/70 leading-relaxed">
+                  <p className="text-[11px] text-[#1C1917]/70 leading-relaxed">
                     Opens a Square payment page that takes Apple Pay, Google Pay and cards. When it’s paid, the bags are marked sold.
                   </p>
                 </div>
@@ -2110,14 +2110,14 @@ export const MarketsRegisterManager: React.FC<{
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between">
                     <label className="block text-sm text-[#1C1917]/80">Card details</label>
-                    <span className="text-[10px] font-mono text-[#7A5D33] bg-[#7A5D33]/10 px-2 py-0.5 rounded font-bold">
+                    <span className="text-[10px] text-[#7A5D33] bg-[#7A5D33]/10 px-2 py-0.5 rounded font-bold">
                       256-Bit SSL
                     </span>
                   </div>
                   <div className="p-3 bg-white border border-[#1C1917]/15 rounded-2xl shadow-xs min-h-[95px] focus-within:border-[#7A5D33] focus-within:ring-1 focus-within:ring-[#7A5D33]">
                     <div id="pos-card-container" className="min-h-[85px]"></div>
                     {isPosSquareInitializing && (
-                      <div className="text-center py-3 text-xs text-[#1C1917]/50 animate-pulse font-mono">
+                      <div className="text-center py-3 text-xs text-[#1C1917]/50 animate-pulse">
                         Loading the card form…
                       </div>
                     )}
@@ -2126,7 +2126,7 @@ export const MarketsRegisterManager: React.FC<{
               )}
 
               {/* Total Due Callout */}
-              <div className="p-4 bg-[#FAF8F5] rounded-2xl flex items-center justify-between font-mono border border-[#1C1917]/10">
+              <div className="p-4 bg-[#FAF8F5] rounded-2xl flex items-center justify-between border border-[#1C1917]/10">
                 <span className="font-serif text-lg text-[#1C1917]">Total</span>
                 <span className="text-2xl font-semibold text-[#1C1917] tabular-nums">
                   ${cartTotal.toFixed(2)}
@@ -2157,7 +2157,7 @@ export const MarketsRegisterManager: React.FC<{
                       setDiagnosticsReport(rep);
                       setShowDiagnosticsModal(true);
                     }}
-                    className="text-[10px] font-mono text-[#7A5D33] hover:text-[#1C1917] flex items-center gap-1 cursor-pointer bg-[#7A5D33]/10 hover:bg-[#7A5D33]/20 px-2.5 py-1 rounded-lg transition-colors font-bold"
+                    className="text-[10px] text-[#7A5D33] hover:text-[#1C1917] flex items-center gap-1 cursor-pointer bg-[#7A5D33]/10 hover:bg-[#7A5D33]/20 px-2.5 py-1 rounded-lg transition-colors font-bold"
                   >
                     <Activity size={12} />
                     <span>POS Diagnostics</span>
@@ -2171,7 +2171,7 @@ export const MarketsRegisterManager: React.FC<{
                       <AlertTriangle size={14} className="text-amber-700 shrink-0" />
                       <span>Inside Preview Iframe (iOS App Switching Blocked)</span>
                     </div>
-                    <p className="text-[10px] font-mono leading-relaxed text-amber-900/80">
+                    <p className="text-[10px] leading-relaxed text-amber-900/80">
                       Apple WebKit strictly disables external app schemes (<code className="bg-amber-100 px-1 py-0.5 rounded">square-commerce-v1://</code>) within iframes. Tap below to launch Hook &amp; Chain directly in Mobile Safari:
                     </p>
                     <a
@@ -2191,11 +2191,11 @@ export const MarketsRegisterManager: React.FC<{
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span className="text-[11px] font-mono font-bold text-stone-800">
+                      <span className="text-[11px] font-bold text-stone-800">
                         Square Callback URL:
                       </span>
                       {customCallbackOverride && (
-                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
                           Custom Override
                         </span>
                       )}
@@ -2207,7 +2207,7 @@ export const MarketsRegisterManager: React.FC<{
                           navigator.clipboard?.writeText(posCallbackUrl);
                           showToast("📋 Copied Square Callback URL to clipboard!");
                         }}
-                        className="px-2 py-1 text-[10px] font-mono font-bold bg-white hover:bg-stone-100 border border-stone-200 rounded-lg text-stone-700 flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                        className="px-2 py-1 text-[10px] font-bold bg-white hover:bg-stone-100 border border-stone-200 rounded-lg text-stone-700 flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
                         title="Copy exact callback URL"
                       >
                         <Copy size={11} />
@@ -2216,7 +2216,7 @@ export const MarketsRegisterManager: React.FC<{
                       <button
                         type="button"
                         onClick={() => setShowCallbackSettings(prev => !prev)}
-                        className={`px-2 py-1 text-[10px] font-mono font-bold border rounded-lg flex items-center gap-1 cursor-pointer transition-colors ${
+                        className={`px-2 py-1 text-[10px] font-bold border rounded-lg flex items-center gap-1 cursor-pointer transition-colors ${
                           showCallbackSettings
                             ? 'bg-[#7A5D33] text-white border-[#7A5D33]'
                             : 'bg-white hover:bg-stone-100 text-stone-700 border-stone-200'
@@ -2228,13 +2228,13 @@ export const MarketsRegisterManager: React.FC<{
                     </div>
                   </div>
 
-                  <div className="p-1.5 bg-white rounded-lg border border-stone-200 text-[10px] font-mono text-stone-700 break-all select-all">
+                  <div className="p-1.5 bg-white rounded-lg border border-stone-200 text-[10px] text-stone-700 break-all select-all">
                     {posCallbackUrl}
                   </div>
 
                   {showCallbackSettings && (
                     <div className="pt-2 border-t border-stone-200/80 space-y-2 animate-fadeIn">
-                      <span className="text-[10px] font-mono text-stone-600 block">
+                      <span className="text-[10px] text-stone-600 block">
                         Select callback format to match what you saved in Square Dashboard:
                       </span>
                       
@@ -2242,21 +2242,21 @@ export const MarketsRegisterManager: React.FC<{
                         <button
                           type="button"
                           onClick={() => handleUpdateCallbackOverride(typeof window !== 'undefined' ? window.location.origin : '')}
-                          className="px-2 py-1 rounded text-[10px] font-mono bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
+                          className="px-2 py-1 rounded text-[10px] bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
                         >
                           Origin (No Slash)
                         </button>
                         <button
                           type="button"
                           onClick={() => handleUpdateCallbackOverride((typeof window !== 'undefined' ? window.location.origin : '') + '/')}
-                          className="px-2 py-1 rounded text-[10px] font-mono bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
+                          className="px-2 py-1 rounded text-[10px] bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
                         >
                           Origin With Slash (/)
                         </button>
                         <button
                           type="button"
                           onClick={() => handleUpdateCallbackOverride('https://hookandchain.co')}
-                          className="px-2 py-1 rounded text-[10px] font-mono bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
+                          className="px-2 py-1 rounded text-[10px] bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
                         >
                           hookandchain.co
                         </button>
@@ -2264,7 +2264,7 @@ export const MarketsRegisterManager: React.FC<{
                           <button
                             type="button"
                             onClick={() => handleUpdateCallbackOverride('')}
-                            className="px-2 py-1 rounded text-[10px] font-mono bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 cursor-pointer"
+                            className="px-2 py-1 rounded text-[10px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 cursor-pointer"
                           >
                             Reset to Default
                           </button>
@@ -2276,7 +2276,7 @@ export const MarketsRegisterManager: React.FC<{
                           type="text"
                           defaultValue={customCallbackOverride}
                           placeholder="Or paste exact Square Callback URL..."
-                          className="flex-1 px-2.5 py-1 text-[10px] font-mono bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33]"
+                          className="flex-1 px-2.5 py-1 text-[10px] bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33]"
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               handleUpdateCallbackOverride(e.currentTarget.value);
@@ -2293,13 +2293,13 @@ export const MarketsRegisterManager: React.FC<{
                               showToast("Updated Square Callback URL");
                             }
                           }}
-                          className="px-2.5 py-1 text-[10px] font-mono font-bold bg-[#7A5D33] hover:bg-[#1C1917] text-white rounded-lg cursor-pointer"
+                          className="px-2.5 py-1 text-[10px] font-bold bg-[#7A5D33] hover:bg-[#1C1917] text-white rounded-lg cursor-pointer"
                         >
                           Save
                         </button>
                       </div>
 
-                      <p className="text-[9.5px] font-mono text-stone-500 leading-tight">
+                      <p className="text-[9.5px] text-stone-500 leading-tight">
                         💡 Square requires this URL to <strong>strictly match</strong> an entry in <em>Square Developer Dashboard → Point of Sale API → Web Callback URLs</em>.
                       </p>
                     </div>
@@ -2307,7 +2307,7 @@ export const MarketsRegisterManager: React.FC<{
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="text-[10px] font-mono text-stone-500 uppercase tracking-wider">
+                  <div className="text-[10px] text-stone-500">
                     Manual 1-Tap Device Fallbacks:
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2327,7 +2327,7 @@ export const MarketsRegisterManager: React.FC<{
                           }));
                         } catch (_) {}
                       }}
-                      className="p-2.5 rounded-xl border border-stone-200 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] flex items-center justify-between text-xs font-mono font-medium transition-colors cursor-pointer"
+                      className="p-2.5 rounded-xl border border-stone-200 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] flex items-center justify-between text-xs font-medium transition-colors cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
                         <Smartphone size={15} className="text-[#7A5D33]" />
@@ -2352,7 +2352,7 @@ export const MarketsRegisterManager: React.FC<{
                           }));
                         } catch (_) {}
                       }}
-                      className="p-2.5 rounded-xl border border-stone-200 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] flex items-center justify-between text-xs font-mono font-medium transition-colors cursor-pointer"
+                      className="p-2.5 rounded-xl border border-stone-200 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] flex items-center justify-between text-xs font-medium transition-colors cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
                         <Tablet size={15} className="text-[#7A5D33]" />
@@ -2367,7 +2367,7 @@ export const MarketsRegisterManager: React.FC<{
 
               {/* Ready Link Direct Action (Fallback for popup blockers) */}
               {generatedCheckoutUrl && (
-                <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-2xl flex items-center justify-between gap-3 text-xs font-mono">
+                <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-2xl flex items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2 text-emerald-900">
                     <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
                     <span>Square payment link ready</span>
@@ -2398,11 +2398,11 @@ export const MarketsRegisterManager: React.FC<{
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <h4 className="font-serif font-bold text-sm text-stone-900">Payment Generation Issue</h4>
-                        <span className="text-[10px] font-mono uppercase bg-rose-200/80 text-rose-800 px-2 py-0.5 rounded font-bold">
+                        <span className="text-[10px] bg-rose-200/80 text-rose-800 px-2 py-0.5 rounded font-bold">
                           Retry Ready
                         </span>
                       </div>
-                      <p className="text-xs text-stone-700 mt-1 font-mono leading-relaxed break-words">
+                      <p className="text-xs text-stone-700 mt-1 leading-relaxed break-words">
                         {paymentError}
                       </p>
                       <p className="text-[11px] text-stone-500 mt-1 font-sans">
@@ -2416,10 +2416,10 @@ export const MarketsRegisterManager: React.FC<{
                       type="button"
                       onClick={() => handleRetryPayment()}
                       disabled={isProcessing}
-                      className="flex-1 sm:flex-initial px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] active:scale-95 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all min-h-[44px] cursor-pointer shadow-sm disabled:opacity-50 font-sans uppercase tracking-wider"
+                      className="flex-1 sm:flex-initial px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] active:scale-95 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all min-h-[44px] cursor-pointer shadow-sm disabled:opacity-50 font-sans"
                     >
                       <RefreshCw size={14} className={isProcessing ? "animate-spin" : ""} />
-                      <span>{isProcessing ? "Retrying..." : "Retry Payment"}</span>
+                      <span>{isProcessing ? "Retrying..." : "Try payment again"}</span>
                     </button>
 
                     {tenderMethod !== "app_switch" && checkIsMobile() && (
@@ -2472,7 +2472,7 @@ export const MarketsRegisterManager: React.FC<{
                     <button
                       type="button"
                       onClick={() => setPaymentError(null)}
-                      className="px-3 py-2.5 text-stone-500 hover:text-stone-800 text-xs font-mono font-medium ml-auto cursor-pointer"
+                      className="px-3 py-2.5 text-stone-500 hover:text-stone-800 text-xs font-medium ml-auto cursor-pointer"
                     >
                       Dismiss
                     </button>
@@ -2538,7 +2538,7 @@ export const MarketsRegisterManager: React.FC<{
                           }));
                         } catch (_) {}
                       }}
-                      className="inline-flex w-full py-3 items-center justify-center gap-2 text-xs font-mono font-bold text-[#7A5D33] hover:text-[#1C1917] bg-[#7A5D33]/10 hover:bg-[#7A5D33]/15 rounded-xl transition-all border border-[#7A5D33]/20 cursor-pointer text-center"
+                      className="inline-flex w-full py-3 items-center justify-center gap-2 text-xs font-bold text-[#7A5D33] hover:text-[#1C1917] bg-[#7A5D33]/10 hover:bg-[#7A5D33]/15 rounded-xl transition-all border border-[#7A5D33]/20 cursor-pointer text-center"
                     >
                       <Smartphone size={14} />
                       <span>Square app didn’t open? Tap here</span>
@@ -2601,7 +2601,7 @@ export const MarketsRegisterManager: React.FC<{
               </button>
             </div>
             
-            <div className="space-y-3 font-mono text-xs">
+            <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-sm text-[#1C1917]/80 mb-1">Name</label>
                 <input
@@ -2678,19 +2678,19 @@ export const MarketsRegisterManager: React.FC<{
             </div>
 
             {/* Status Summary */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
               <div className="p-3 bg-[#FAF8F5] rounded-xl border border-stone-200/60">
-                <span className="text-[10px] text-stone-500 block uppercase">Detected OS</span>
+                <span className="text-[10px] text-stone-500 block">Detected OS</span>
                 <span className="font-bold text-[#1C1917] mt-0.5 block truncate">{diagnosticsReport.detectedEnvironment}</span>
               </div>
               <div className="p-3 bg-[#FAF8F5] rounded-xl border border-stone-200/60">
-                <span className="text-[10px] text-stone-500 block uppercase">Frame Context</span>
+                <span className="text-[10px] text-stone-500 block">Frame Context</span>
                 <span className={`font-bold mt-0.5 block truncate ${diagnosticsReport.isIframe ? 'text-amber-700' : 'text-emerald-700'}`}>
                   {diagnosticsReport.isIframe ? 'Inside Iframe' : 'Top Window'}
                 </span>
               </div>
               <div className="p-3 bg-[#FAF8F5] rounded-xl border border-stone-200/60 col-span-2 sm:col-span-1">
-                <span className="text-[10px] text-stone-500 block uppercase">Screen / Touch</span>
+                <span className="text-[10px] text-stone-500 block">Screen / Touch</span>
                 <span className="font-bold text-[#1C1917] mt-0.5 block truncate">
                   {diagnosticsReport.screenWidth}x{diagnosticsReport.screenHeight} ({diagnosticsReport.maxTouchPoints} pts)
                 </span>
@@ -2699,7 +2699,7 @@ export const MarketsRegisterManager: React.FC<{
 
             {/* Recommendations & Warnings */}
             {diagnosticsReport.recommendations.length > 0 && (
-              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl space-y-2 text-xs font-mono text-amber-950">
+              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl space-y-2 text-xs text-amber-950">
                 <div className="flex items-center gap-1.5 font-bold">
                   <AlertTriangle size={15} className="text-amber-700 shrink-0" />
                   <span>Studio Compatibility Notes</span>
@@ -2714,12 +2714,12 @@ export const MarketsRegisterManager: React.FC<{
 
             {/* Live Interactive Trigger Tests */}
             <div className="space-y-2">
-              <span className="text-xs font-mono font-bold text-stone-700 block uppercase tracking-wider">
+              <span className="text-xs font-bold text-stone-700 block">
                 Live URL Scheme Execution Tests:
               </span>
               
               <div className="space-y-2">
-                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
+                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                   <div>
                     <span className="font-bold text-[#1C1917] block">iOS Custom Scheme:</span>
                     <span className="text-[10px] text-stone-500">square-commerce-v1://payment/create</span>
@@ -2749,7 +2749,7 @@ export const MarketsRegisterManager: React.FC<{
                   </div>
                 </div>
 
-                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
+                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                   <div>
                     <span className="font-bold text-[#1C1917] block">Android Chrome Intent:</span>
                     <span className="text-[10px] text-stone-500">intent:#Intent;action=com.squareup.pos.action.CHARGE;...</span>
@@ -2782,7 +2782,7 @@ export const MarketsRegisterManager: React.FC<{
             </div>
 
             {/* Direct Safari Breakout Action */}
-            <div className="p-3.5 bg-stone-100 rounded-2xl border border-stone-200/80 flex items-center justify-between gap-3 text-xs font-mono">
+            <div className="p-3.5 bg-stone-100 rounded-2xl border border-stone-200/80 flex items-center justify-between gap-3 text-xs">
               <div className="min-w-0">
                 <span className="font-bold text-[#1C1917] block">Native Mobile Safari Launcher</span>
                 <span className="text-[10px] text-stone-500 block truncate">Opens top-level tab to guarantee Apple protocol execution</span>
@@ -2801,7 +2801,7 @@ export const MarketsRegisterManager: React.FC<{
             {/* Web Callback URL Verification & Quick Copy */}
             <div className="p-3.5 bg-white rounded-2xl border border-stone-200 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-xs text-[#1C1917] font-mono flex items-center gap-1.5">
+                <span className="font-bold text-xs text-[#1C1917] flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                   Active Square Web Callback URL:
                 </span>
@@ -2811,18 +2811,18 @@ export const MarketsRegisterManager: React.FC<{
                     navigator.clipboard?.writeText(posCallbackUrl);
                     showToast("📋 Copied Square Callback URL to clipboard!");
                   }}
-                  className="px-2.5 py-1 text-[10px] font-mono font-bold bg-stone-100 hover:bg-stone-200 rounded-lg text-stone-800 flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 text-[10px] font-bold bg-stone-100 hover:bg-stone-200 rounded-lg text-stone-800 flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <Copy size={11} />
                   <span>Copy URL</span>
                 </button>
               </div>
 
-              <div className="p-2 bg-stone-50 rounded-xl border border-stone-200 text-[10px] font-mono text-stone-700 break-all select-all font-semibold">
+              <div className="p-2 bg-stone-50 rounded-xl border border-stone-200 text-[10px] text-stone-700 break-all select-all font-semibold">
                 {posCallbackUrl}
               </div>
 
-              <div className="text-[10px] font-mono text-stone-500 space-y-1">
+              <div className="text-[10px] text-stone-500 space-y-1">
                 <p>
                   <strong>Must match Square Developer Portal:</strong> Applications &rarr; Point of Sale API &rarr; Web Callback URLs.
                 </p>
@@ -2830,21 +2830,21 @@ export const MarketsRegisterManager: React.FC<{
                   <button
                     type="button"
                     onClick={() => handleUpdateCallbackOverride(typeof window !== 'undefined' ? window.location.origin : '')}
-                    className="px-2 py-0.5 rounded text-[9.5px] font-mono bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
+                    className="px-2 py-0.5 rounded text-[9.5px] bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
                   >
                     Set Origin (No Slash)
                   </button>
                   <button
                     type="button"
                     onClick={() => handleUpdateCallbackOverride((typeof window !== 'undefined' ? window.location.origin : '') + '/')}
-                    className="px-2 py-0.5 rounded text-[9.5px] font-mono bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
+                    className="px-2 py-0.5 rounded text-[9.5px] bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
                   >
                     Set Origin (With Slash /)
                   </button>
                   <button
                     type="button"
                     onClick={() => handleUpdateCallbackOverride('https://hookandchain.co')}
-                    className="px-2 py-0.5 rounded text-[9.5px] font-mono bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
+                    className="px-2 py-0.5 rounded text-[9.5px] bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
                   >
                     Set hookandchain.co
                   </button>
@@ -2853,7 +2853,7 @@ export const MarketsRegisterManager: React.FC<{
             </div>
 
             {/* Raw Diagnostic Metadata Collapsible */}
-            <details className="text-[10px] font-mono text-stone-600 bg-stone-50 p-2.5 rounded-xl border border-stone-200">
+            <details className="text-[10px] text-stone-600 bg-stone-50 p-2.5 rounded-xl border border-stone-200">
               <summary className="cursor-pointer font-bold select-none text-stone-700">Raw Diagnostic Metadata &amp; Client ID</summary>
               <pre className="mt-2 p-2 bg-white rounded border border-stone-200 overflow-x-auto text-[9px] text-stone-800 whitespace-pre-wrap">
                 {JSON.stringify({
@@ -2870,7 +2870,7 @@ export const MarketsRegisterManager: React.FC<{
             <button
               type="button"
               onClick={() => setShowDiagnosticsModal(false)}
-              className="w-full py-3 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs uppercase tracking-wider cursor-pointer transition-colors"
+              className="w-full py-3 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs cursor-pointer transition-colors"
             >
               Close
             </button>

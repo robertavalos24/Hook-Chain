@@ -53,7 +53,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
     { name: "Chelsea Regular", label: "Chelsea", price: "$80", desc: "Flagship everyday tote" },
     { name: "Chelsea Mini", label: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder carry" },
     { name: "Chelsea Double", label: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market carry" },
-    { name: "Custom Bag", label: "Custom Silhouette", price: "$85+", desc: "Bespoke one-off pattern" }
+    { name: "Custom Bag", label: "Custom shape", price: "$85+", desc: "Your own pattern" }
   ], []);
 
   const sortedModels = useMemo(() => {
@@ -297,9 +297,9 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 shrink-0">
           <div>
             <h2 className="text-xl font-black text-stone-800 tracking-tight flex items-center gap-2">
-              <Plus size={24} className="text-rose-600" /> Add Ready-Made Bag to Shop
+              <Plus size={24} className="text-[#7A5D33]" /> Add a bag to the shop
             </h2>
-            <p className="text-sm text-stone-500">A la carte bag builder</p>
+            <p className="text-sm text-stone-500">Pick the shape, yarn, handle and extras.</p>
           </div>
           <button onClick={onClose} className="p-2 hover:bg-stone-100 rounded-full text-stone-400 transition-colors">
             <X size={20} />
@@ -316,12 +316,12 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
           
           <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-stone-200">
-            <SectionHeader step={1} title="Base Bag Model" />
+            <SectionHeader step={1} title="Bag shape" />
             {activeStep === 1 && (
               <div className="p-5 space-y-3">
                 <div className="flex items-center justify-between text-xs text-stone-500 pb-1">
-                  <span>Choose silhouette ({defaultBase ? `Default: ${defaultBase}` : "Ordered by preference"}):</span>
-                  <span className="text-[11px] font-semibold text-amber-700">★ Shown First by Default</span>
+                  <span>Pick a shape{defaultBase ? ` (${defaultBase} is shown first)` : ""}:</span>
+                  <span className="text-[11px] font-semibold text-amber-700">★ Shown first</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   {sortedModels.map(model => {
@@ -337,7 +337,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                         }`}
                       >
                         {isDefault && (
-                          <span className="absolute -top-2.5 right-2 bg-amber-500 text-stone-950 text-[9px] font-black uppercase px-2 py-0.5 rounded-full shadow-xs flex items-center gap-0.5 tracking-wider">
+                          <span className="absolute -top-2.5 right-2 bg-amber-500 text-stone-950 text-[9px] font-black px-2 py-0.5 rounded-full shadow-xs flex items-center gap-0.5">
                             ★ Default
                           </span>
                         )}
@@ -349,10 +349,10 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                             <button
                               type="button"
                               onClick={(e) => handleSetDefaultBag(e, model.name)}
-                              title="Make this the default base bag shown first"
+                              title="Show this shape first next time"
                               className="text-[10px] text-stone-400 hover:text-amber-600 hover:bg-amber-100/60 px-1.5 py-0.5 rounded transition-colors"
                             >
-                              Make 1st
+                              Show first
                             </button>
                           )}
                         </div>
@@ -365,7 +365,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
           </div>
 
           <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-stone-200">
-            <SectionHeader step={2} title="Primary Yarn / Material" />
+            <SectionHeader step={2} title="Yarn" />
             {activeStep === 2 && (
               <div className="p-5">
                 <select 
@@ -383,11 +383,11 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
           </div>
 
           <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-stone-200">
-            <SectionHeader step={3} title="Handle Style & Color" />
+            <SectionHeader step={3} title="Handle" />
             {activeStep === 3 && (
               <div className="p-5 space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-stone-500 uppercase mb-2">Select Handle Style</label>
+                  <label className="block text-xs font-bold text-stone-500 mb-2">Handle</label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <button 
                       onClick={() => { setHandleType("inlaid"); setHandleYarnId(""); }}
@@ -418,7 +418,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
                 {(handleType === "top" || handleType === "shoulder") && (
                   <div className="pt-2">
-                    <label className="block text-xs font-bold text-stone-500 uppercase mb-2">Handle Color (Yarn)</label>
+                    <label className="block text-xs font-bold text-stone-500 mb-2">Handle colour</label>
                     <select 
                       value={handleYarnId} 
                       onChange={(e) => setHandleYarnId(e.target.value)}
@@ -440,12 +440,12 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
           </div>
 
           <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-stone-200">
-            <SectionHeader step={4} title="Hardware & Add-ons" />
+            <SectionHeader step={4} title="Hardware and extras" />
             {activeStep === 4 && (
               <div className="p-5 space-y-4">
                 {addonCategories.map(([catName, items]) => (
                   <div key={catName}>
-                    <label className="block text-xs font-bold text-stone-500 uppercase mb-2">{catName}</label>
+                    <label className="block text-xs font-bold text-stone-500 mb-2">{catName.charAt(0).toUpperCase() + catName.slice(1)}</label>
                     <div className="grid grid-cols-2 gap-2">
                       {items.map(a => (
                         <label key={a.id} className="flex items-center gap-2 p-3 rounded-xl border border-stone-200 hover:border-amber-400 bg-stone-50 cursor-pointer transition-colors">
@@ -479,13 +479,13 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
             {activeStep === 5 && (
               <div className="p-5 space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Listing Title</label>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">Name in the shop</label>
                   <input id="listingTitleInput" type="text" value={listingTitle} onChange={(e) => setListingTitle(e.target.value)} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
                 </div>
                 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Retail Price ($) *</label>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">Price ($) *</label>
                     <input
                       type="number"
                       step="any"
@@ -498,40 +498,40 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Stock Qty</label>
+                    <label className="block text-xs font-bold text-stone-600 mb-1">Number ready</label>
                     <input type="number" step="any" value={stockQty} onChange={(e) => setStockQty(e.target.value)} className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200" />
                   </div>
                 </div>
 
                 <div className="bg-amber-50/50 border border-amber-100 rounded-xl p-4 flex justify-between text-center items-center">
                   <div>
-                    <p className="text-[10px] uppercase font-bold text-stone-400">Retail</p>
+                    <p className="text-[10px] font-bold text-stone-400">Retail</p>
                     <p className="font-black text-stone-900">${currentSalePrice.toFixed(2)}</p>
                   </div>
                   <div className="text-stone-300">-</div>
                   <div>
-                    <p className="text-[10px] uppercase font-bold text-stone-400">COGS</p>
+                    <p className="text-[10px] font-bold text-stone-400">COGS</p>
                     <p className="font-black text-stone-900">${cogs.toFixed(2)}</p>
                   </div>
                   <div className="text-stone-300">=</div>
                   <div>
-                    <p className="text-[10px] uppercase font-bold text-stone-400">Net</p>
+                    <p className="text-[10px] font-bold text-stone-400">Net</p>
                     <p className="font-black text-emerald-600">+${profit.toFixed(2)}</p>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-stone-600 uppercase mb-1 flex items-center gap-2">
+                  <label className="block text-xs font-bold text-stone-600 mb-1 flex items-center gap-2">
                     <ImageIcon size={14} className="text-stone-400" />
-                    Main Photo URL (Cloudinary)
+                    Main photo link
                   </label>
                   <input type="text" value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} placeholder={`https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/... or image path`} className="w-full bg-stone-50 text-sm rounded-xl p-3 border border-stone-200" />
                 </div>
                 
                 <div>
-                  <label className="block text-xs font-bold text-stone-600 uppercase mb-2 flex items-center gap-2">
+                  <label className="block text-xs font-bold text-stone-600 mb-2 flex items-center gap-2">
                     <Layers size={14} className="text-stone-400" />
-                    Additional Gallery Photos (Angles)
+                    More photos (other angles)
                   </label>
                   <div className="space-y-2">
                     {galleryUrls.map((url, i) => (
@@ -553,7 +553,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-stone-600 uppercase mb-1">Notes / Description (Optional)</label>
+                  <label className="block text-xs font-bold text-stone-600 mb-1">Description (optional)</label>
                   <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any special details..." className="w-full bg-stone-50 text-sm rounded-xl p-3 border border-stone-200 h-20 resize-none" />
                 </div>
               </div>
@@ -561,9 +561,9 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
           </div>
           
-          {/* Right: Live Recipe Preview Card */}
+          {/* Right: Recipe preview Card */}
           <div className="w-full md:w-80 bg-white p-4 sm:p-6 overflow-visible md:overflow-y-auto shrink-0 order-1 md:order-2">
-            <h3 className="text-xs font-black text-stone-400 uppercase tracking-wider mb-4">Live Recipe Preview</h3>
+            <h3 className="text-xs font-black text-stone-400 mb-4">Recipe preview</h3>
             
             <div className="border border-stone-200 rounded-xl overflow-hidden bg-stone-50 shadow-sm">
               <div className="aspect-square bg-stone-200 relative">
@@ -639,7 +639,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                   </div>
                   )}
                   <div className="flex justify-between items-center pt-2 border-t border-stone-100">
-                    <span className="text-[10px] uppercase font-bold text-stone-400">Est. Profit Margin</span>
+                    <span className="text-[10px] font-bold text-stone-400">Estimated profit margin</span>
                     <span className={"text-xs font-black " + (margin > 50 ? "text-emerald-600" : margin > 30 ? "text-amber-600" : "text-rose-600")}>
                       {margin.toFixed(1)}%
                     </span>
@@ -662,7 +662,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
         <div className="px-6 py-4 border-t border-stone-200 bg-white flex items-center justify-end shrink-0 gap-3">
           <button onClick={onClose} className="px-4 py-2 text-sm font-bold text-stone-600 hover:text-stone-900">Cancel</button>
           <button onClick={handleSave} className="flex items-center gap-2 px-6 py-2.5 bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold rounded-lg shadow-sm">
-            <Plus size={16} /> Add to Inventory
+            <Plus size={16} /> Add to shop
           </button>
         </div>
       </div>

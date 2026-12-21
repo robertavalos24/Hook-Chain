@@ -29,7 +29,7 @@ const CHARITY_PRESETS = [
   { id: 'pride_park', name: 'Pride in the Park Dallas', desc: 'Annual slow-fashion charity auction' },
   { id: 'arts_district', name: 'Dallas Arts District Gala', desc: 'Community art benefit & scholarship fund' },
   { id: 'oak_lawn', name: 'Oak Lawn Community Benefit', desc: 'Local neighborhood outreach initiative' },
-  { id: 'custom', name: 'Other / Custom Charity', desc: 'Specify bespoke charity or civic organization' }
+  { id: 'custom', name: 'Someone else', desc: 'Type the name of the group or event' }
 ];
 
 export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
@@ -139,10 +139,10 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
             </div>
             <div>
               <h3 id="donate-modal-title" className="font-serif font-bold text-lg text-stone-900 leading-tight">
-                Charity Archive &amp; Donation
+                Donate a bag
               </h3>
-              <p className="text-xs text-stone-500 font-mono">
-                Atomic Firestore Dispatched Transaction
+              <p className="text-xs text-stone-500">
+                It comes out of stock and goes in your books as a donation.
               </p>
             </div>
           </div>
@@ -176,21 +176,21 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
             </div>
             <div className="flex-1 min-w-0">
               <h4 className="font-serif font-bold text-stone-900 truncate text-base">{bag.name}</h4>
-              <p className="text-xs text-stone-500 font-mono">
+              <p className="text-xs text-stone-500">
                 {bag.baseModel || 'Sam Clutch'} &bull; {bag.handleStyle || 'Standard Handle'}
               </p>
               <div className="flex items-center gap-2 mt-1">
                 {isOutOfStock ? (
-                  <span className="text-xs font-mono font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                  <span className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
                     0 in stock (Historical Log)
                   </span>
                 ) : (
-                  <span className="text-xs font-mono font-medium text-stone-600 bg-stone-100 px-2 py-0.5 rounded">
-                    In Stock: {onHandStock}
+                  <span className="text-xs font-medium text-stone-600 bg-stone-100 px-2 py-0.5 rounded">
+                    Ready to sell: {onHandStock}
                   </span>
                 )}
-                <span className="text-xs font-mono text-stone-500">
-                  Fair Market Value: <strong className="text-stone-900">${retailUnitPrice.toFixed(2)}</strong>
+                <span className="text-xs text-stone-500">
+                  Value: <strong className="text-stone-900">${retailUnitPrice.toFixed(2)}</strong>
                 </span>
               </div>
             </div>
@@ -198,8 +198,8 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
 
           {/* Select Charity / Event */}
           <div className="space-y-3">
-            <label className="block text-xs font-mono font-bold uppercase tracking-wider text-stone-600">
-              Recipient Charity or Community Event
+            <label className="block text-xs font-bold text-stone-600">
+              Who it's going to
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {CHARITY_PRESETS.map((preset) => {
@@ -219,7 +219,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                       <span>{preset.name}</span>
                       {isSelected && <Check size={14} className="text-amber-700 shrink-0 ml-1" />}
                     </div>
-                    <span className="text-[11px] text-stone-400 font-mono mt-1">
+                    <span className="text-[11px] text-stone-400 mt-1">
                       {preset.desc}
                     </span>
                   </button>
@@ -229,7 +229,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
 
             {selectedPreset === 'custom' && (
               <div className="mt-3">
-                <label className="block text-xs font-mono text-stone-500 mb-1">
+                <label className="block text-xs text-stone-500 mb-1">
                   Specify Organization / Gala Name:
                 </label>
                 <div className="relative">
@@ -250,10 +250,10 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
           {/* Quantity Selector */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-mono font-bold uppercase tracking-wider text-stone-600">
-                Quantity to Donate
+              <label className="text-xs font-bold text-stone-600">
+                How many
               </label>
-              <span className="text-xs text-stone-500 font-mono">
+              <span className="text-xs text-stone-500">
                 {isOutOfStock ? 'Historical Donation' : `Available: ${onHandStock} piece${onHandStock !== 1 ? 's' : ''}`}
               </span>
             </div>
@@ -264,18 +264,18 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                   type="button"
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
                   disabled={quantity <= 1}
-                  className="w-10 h-10 flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed font-mono text-base transition-colors"
+                  className="w-10 h-10 flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed text-base transition-colors"
                 >
                   &minus;
                 </button>
-                <span className="w-12 text-center font-mono font-bold text-sm text-stone-900">
+                <span className="w-12 text-center font-bold text-sm text-stone-900">
                   {quantity}
                 </span>
                 <button
                   type="button"
                   onClick={() => setQuantity(Math.min(maxAvailable, quantity + 1))}
                   disabled={!isOutOfStock && quantity >= maxAvailable}
-                  className="w-10 h-10 flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed font-mono text-base transition-colors"
+                  className="w-10 h-10 flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed text-base transition-colors"
                 >
                   +
                 </button>
@@ -298,12 +298,12 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
 
           {/* Atomic Transaction & Ledger Notice */}
           <div className="p-4 rounded-2xl bg-[#F0FDF4] border border-emerald-200 text-xs text-emerald-900 space-y-1.5 font-sans">
-            <div className="flex items-center justify-between font-mono">
-              <span className="text-emerald-700 uppercase tracking-wider font-bold">Ledger Valuation</span>
+            <div className="flex items-center justify-between">
+              <span className="text-emerald-700 font-bold">Value for your books</span>
               <span className="font-bold text-sm text-emerald-950">${totalDonationValue.toFixed(2)}</span>
             </div>
             <p className="text-[11px] text-emerald-800 leading-relaxed">
-              Dispatching this donation decrements active studio stock atomically, logs a zero-revenue order entry under status <strong>&ldquo;Donated&rdquo;</strong>, and registers a studio tax deduction item in bookkeeping.
+              This takes the bag out of stock, adds a $0 order marked <strong>&ldquo;Donated&rdquo;</strong>, and adds its value to your books as a donation.
             </p>
           </div>
 
@@ -313,14 +313,14 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-mono transition-colors disabled:opacity-50 min-h-[44px]"
+              className="px-4 py-2.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs transition-colors disabled:opacity-50 min-h-[44px]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-mono uppercase tracking-wider flex items-center gap-2 transition-colors disabled:opacity-50 min-h-[44px] shadow-sm font-semibold"
+              className="px-5 py-2.5 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs flex items-center gap-2 transition-colors disabled:opacity-50 min-h-[44px] shadow-sm font-semibold"
             >
               {isSubmitting ? (
                 <>
@@ -330,7 +330,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
               ) : (
                 <>
                   <Heart size={14} className="text-amber-300" />
-                  <span>Record &amp; Donate Piece</span>
+                  <span>Donate this bag</span>
                 </>
               )}
             </button>

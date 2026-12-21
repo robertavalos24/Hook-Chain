@@ -71,7 +71,7 @@ export default function ReviewReminderList({ reminders, onOpenOrder, onHandled }
 
   return (
     <div data-testid="review-reminders">
-      <div className="px-5 pt-4 pb-2 text-xs font-mono uppercase tracking-wider text-stone-500 flex items-center gap-2">
+      <div className="px-5 pt-4 pb-2 text-xs text-stone-500 flex items-center gap-2">
         <Star size={14} /> Ask for a review ({reminders.length})
       </div>
       <ul>
@@ -82,14 +82,14 @@ export default function ReviewReminderList({ reminders, onOpenOrder, onHandled }
             <li key={item.id} className="px-5 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" data-testid={`review-reminder-${item.id}`}>
               <button type="button" onClick={() => onOpenOrder(item.order)} className="min-w-0 text-left hover:underline min-h-[44px] sm:min-h-0">
                 <span className="block text-sm font-medium text-stone-900 truncate">{item.customerName}</span>
-                <span className="block text-xs text-stone-500 font-mono">
+                <span className="block text-xs text-stone-500">
                   {item.bagName} · {item.finishedHow} {shortDate(item.finishedAt)} · {item.daysSince} days ago
                 </span>
                 {errors[item.id] ? <span className="block text-xs text-rose-700 mt-1" role="alert">{errors[item.id]}</span> : null}
               </button>
               <span className="flex items-center gap-2 shrink-0">
                 {sent ? (
-                  <span className="text-xs font-mono text-emerald-700 flex items-center gap-1 min-h-[44px]">
+                  <span className="text-xs text-emerald-700 flex items-center gap-1 min-h-[44px]">
                     <Check size={14} /> Sent
                   </span>
                 ) : (
@@ -98,7 +98,7 @@ export default function ReviewReminderList({ reminders, onOpenOrder, onHandled }
                       type="button"
                       onClick={() => skip(item)}
                       disabled={Boolean(busy)}
-                      className="min-h-[44px] px-3 text-xs font-mono uppercase text-stone-500 hover:text-stone-800 disabled:opacity-50"
+                      className="min-h-[44px] px-3 text-xs text-stone-500 hover:text-stone-800 disabled:opacity-50"
                       data-testid={`review-reminder-skip-${item.id}`}
                     >
                       {rowBusy === "skip" ? "Hiding…" : "Skip"}
@@ -107,7 +107,7 @@ export default function ReviewReminderList({ reminders, onOpenOrder, onHandled }
                       type="button"
                       onClick={() => send(item)}
                       disabled={Boolean(busy)}
-                      className="min-h-[44px] px-4 rounded-lg bg-[#1C1917] text-white text-xs font-mono uppercase tracking-wide hover:bg-[#7A5D33] disabled:opacity-50"
+                      className="min-h-[44px] px-4 rounded-lg bg-[#1C1917] text-white text-xs hover:bg-[#7A5D33] disabled:opacity-50"
                       data-testid={`review-reminder-send-${item.id}`}
                     >
                       {rowBusy === "send" ? "Sending…" : "Send review request"}
@@ -120,7 +120,7 @@ export default function ReviewReminderList({ reminders, onOpenOrder, onHandled }
         })}
       </ul>
       {reminders.length > SHOWN_AT_FIRST && (
-        <button type="button" onClick={() => setShowAll((v) => !v)} className="px-5 pb-3 min-h-[44px] text-xs font-mono uppercase text-[#7A5D33] hover:underline">
+        <button type="button" onClick={() => setShowAll((v) => !v)} className="px-5 pb-3 min-h-[44px] text-xs text-[#7A5D33] hover:underline">
           {showAll ? "Show fewer" : `Show all ${reminders.length}`}
         </button>
       )}

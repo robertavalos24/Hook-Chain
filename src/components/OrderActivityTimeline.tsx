@@ -113,13 +113,13 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Clock size={13} className="text-[#7A5D33]" />
-          <span className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold">
-            Order Activity Log ({sortedEntries.length})
+          <span className="text-[11px] text-stone-700 font-bold">
+            Activity ({sortedEntries.length})
           </span>
         </div>
         <span
           data-testid="activity-log-readonly-badge"
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px] font-mono"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px]"
           title="Server-authored audit trail. Admin-only and cannot be edited."
         >
           <Lock size={9} />
@@ -128,7 +128,7 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
       </div>
 
       {sortedEntries.length === 0 ? (
-        <div className="py-3 text-center text-[11px] text-stone-500 font-mono bg-white rounded-lg border border-stone-200/70">
+        <div className="py-3 text-center text-[11px] text-stone-500 bg-white rounded-lg border border-stone-200/70">
           No activity entries recorded yet. Status moves, payment updates, balance links, and detail edits appear here automatically.
         </div>
       ) : (
@@ -155,21 +155,21 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-mono font-bold ${badge.badgeClass}`}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-bold ${badge.badgeClass}`}
                     >
                       {badge.icon}
                       <span>{badge.label}</span>
                     </span>
                     <span
                       data-testid="activity-log-actor"
-                      className="font-mono font-semibold text-stone-800 text-[10.5px]"
+                      className="font-semibold text-stone-800 text-[10.5px]"
                     >
                       by {entry.actor || 'Studio Admin'}
                     </span>
                   </div>
                   <span
                     data-testid="activity-log-timestamp"
-                    className="font-mono text-[10px] text-stone-400"
+                    className="text-[10px] text-stone-400"
                   >
                     {formatActivityTimestamp(entry.timestamp)}
                   </span>
@@ -187,7 +187,7 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
                       <div
                         key={cIdx}
                         data-testid="activity-log-change-row"
-                        className="flex flex-wrap items-center gap-1.5 px-2 py-1 rounded bg-stone-50 border border-stone-200/70 font-mono text-[10px]"
+                        className="flex flex-wrap items-center gap-1.5 px-2 py-1 rounded bg-stone-50 border border-stone-200/70 text-[10px]"
                       >
                         <span className="font-bold text-stone-600">
                           {ch.field}:
@@ -213,7 +213,7 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
                     entry.newValue !== undefined) && (
                     <div
                       data-testid="activity-log-change-row"
-                      className="mt-1.5 flex flex-wrap items-center gap-1.5 px-2 py-1 rounded bg-stone-50 border border-stone-200/70 font-mono text-[10px]"
+                      className="mt-1.5 flex flex-wrap items-center gap-1.5 px-2 py-1 rounded bg-stone-50 border border-stone-200/70 text-[10px]"
                     >
                       <span
                         data-testid="activity-log-old-value"
@@ -304,18 +304,18 @@ export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Mail size={13} className="text-[#7A5D33]" />
-          <span className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold">
+          <span className="text-[11px] text-stone-700 font-bold">
             Messages ({sortedEntries.length})
           </span>
         </div>
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px] font-mono">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px]">
           <Lock size={9} />
           <span>Customer Message Log</span>
         </span>
       </div>
 
       {sortedEntries.length === 0 ? (
-        <div className="py-3 text-center text-[11px] text-stone-500 font-mono bg-white rounded-lg border border-stone-200/70">
+        <div className="py-3 text-center text-[11px] text-stone-500 bg-white rounded-lg border border-stone-200/70">
           No customer messages logged yet. Receipts, review requests, shipping updates, balance links, and quotes appear here automatically.
         </div>
       ) : (
@@ -336,12 +336,12 @@ export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
 
                 <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-teal-50 text-teal-900 border-teal-200 text-[9.5px] font-mono font-bold">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border bg-teal-50 text-teal-900 border-teal-200 text-[9.5px] font-bold">
                       <span>{getMessageTypeLabel(msg.type)}</span>
                     </span>
                     <span
                       data-testid="message-log-status"
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-mono font-bold ${statusBadge.badgeClass}`}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9.5px] font-bold ${statusBadge.badgeClass}`}
                     >
                       {statusBadge.icon}
                       <span>{statusBadge.label}</span>
@@ -349,7 +349,7 @@ export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
                   </div>
                   <span
                     data-testid="message-log-date"
-                    className="font-mono text-[10px] text-stone-400"
+                    className="text-[10px] text-stone-400"
                   >
                     {formatActivityTimestamp(msg.date)}
                   </span>
@@ -364,7 +364,7 @@ export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
 
                 <div
                   data-testid="message-log-recipient"
-                  className="mt-1 font-mono text-[10px] text-stone-500"
+                  className="mt-1 text-[10px] text-stone-500"
                 >
                   Recipient: <span className="text-stone-800">{msg.recipient || 'Patron'}</span>
                 </div>

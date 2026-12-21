@@ -202,8 +202,8 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
     <div className="bg-stone-50/90 border border-stone-200/90 rounded-xl p-3.5 sm:p-4 space-y-3.5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-[11px] font-bold text-stone-600 uppercase tracking-wider mb-1">
-            1. Filter By Base
+          <label className="block text-[11px] font-bold text-stone-600 mb-1">
+            1. Bag shape
           </label>
           <select
             value={selectedBase}
@@ -219,8 +219,8 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
           </select>
         </div>
         <div>
-          <label className="block text-[11px] font-bold text-stone-600 uppercase tracking-wider mb-1">
-            2. Search Models
+          <label className="block text-[11px] font-bold text-stone-600 mb-1">
+            2. Search
           </label>
           <input
             type="text"
@@ -236,8 +236,8 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
 
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <label className="block text-[11px] font-bold text-stone-600 uppercase tracking-wider">
-            3. Select Item Model
+          <label className="block text-[11px] font-bold text-stone-600">
+            3. Pick the bag
           </label>
           <span className="text-[11px] text-stone-500 font-medium">
             {filteredRecipes.length} available
@@ -274,7 +274,7 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
                     )}
                   </div>
                   <div className="flex items-center justify-between w-full text-[11px] text-stone-500 font-medium">
-                    <span className="font-mono text-stone-700 font-semibold">
+                    <span className="text-stone-700 font-semibold">
                       ${price.toFixed(2)}
                     </span>
                     {r.materials && r.materials.length > 0 && (

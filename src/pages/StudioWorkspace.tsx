@@ -4675,7 +4675,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {newMaterial.category === 'Yarn' && (
                 <div className="grid grid-cols-2 gap-3 p-3 bg-stone-50/80 rounded-xl border border-stone-200">
                   <div>
-                    <label className="block text-stone-700 mb-1 font-semibold">Yarn Brand / Mill</label>
+                    <label className="block text-stone-700 mb-1 font-semibold">Yarn brand</label>
                     <input
                       type="text"
                       value={newMaterial.brand}
@@ -4685,7 +4685,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     />
                   </div>
                   <div>
-                    <label className="block text-stone-700 mb-1 font-semibold">Color Swatch &amp; Hex</label>
+                    <label className="block text-stone-700 mb-1 font-semibold">Swatch colour</label>
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
@@ -5150,7 +5150,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="flex items-center gap-2 text-stone-900">
                 <Edit3 size={18} className="text-[#7A5D33]" />
                 <h3 className="font-serif font-bold text-lg">
-                  Edit Order #{editingOrder.id || editingOrder.orderId}
+                  Edit order #{orderNumberMap.get(String(editingOrder.id || editingOrder.orderId)) ?? (editingOrder.id || editingOrder.orderId)}
                 </h3>
               </div>
               <button
@@ -5170,7 +5170,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-stone-800 font-bold mb-1">
-                    Order Status
+                    Status
                   </label>
                   <select
                     value={editOrderForm.status}
@@ -5189,7 +5189,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                 <div>
                   <label className="block text-xs text-stone-800 font-bold mb-1">
-                    Delivery Method
+                    Delivery
                   </label>
                   <select
                     value={editOrderForm.deliveryMethod}
@@ -5287,10 +5287,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] text-stone-600 font-bold flex items-center gap-1.5">
                   <Mail size={13} className="text-[#7A5D33]" />
-                  <span>Customer &amp; Patron Information</span>
+                  <span>Customer</span>
                 </div>
                 <div>
-                  <label className="block text-xs text-stone-800 font-semibold mb-1">Patron Name</label>
+                  <label className="block text-xs text-stone-800 font-semibold mb-1">Name</label>
                   <input
                     type="text"
                     value={editOrderForm.customerName}
@@ -5324,7 +5324,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-stone-800 font-bold mb-1">
-                    Total Amount ($)
+                    Total ($)
                   </label>
                   <input
                     type="number"
@@ -5336,7 +5336,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
                 <div>
                   <label className="block text-xs text-stone-800 font-bold mb-1">
-                    Colorway / Yarn
+                    Colour
                   </label>
                   <input
                     type="text"
@@ -5371,7 +5371,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   >
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-stone-600 font-bold text-[11px]">
-                        Payment &amp; Deposit Ledger
+                        Payments
                       </span>
                       <span className="text-[11px] font-bold text-[#7A5D33]">
                         {liveNorm.paymentStatus === 'paid_in_full'
@@ -5462,7 +5462,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   disabled={isSavingOrderEdit}
                   className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-medium transition-colors shadow-xs cursor-pointer disabled:opacity-50"
                 >
-                  {isSavingOrderEdit ? 'Saving to Firestore...' : 'Save Changes to Firestore'}
+                  {isSavingOrderEdit ? 'Saving…' : 'Save changes'}
                 </button>
               </div>
             </form>
@@ -5673,7 +5673,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-stone-800 font-semibold mb-1">
-                      Fiber Colorway / Yarn <span className="text-stone-400 font-normal">({yarnMaterials.length} in Studio Catalog)</span>
+                      Yarn colour <span className="text-stone-400 font-normal">({yarnMaterials.length} in Studio Catalog)</span>
                     </label>
                     <select
                       value={manualOrderForm.yarnMaterialId || (yarnMaterials.find(y => (y.name || '').toLowerCase() === (manualOrderForm.yarnColorName || '').toLowerCase())?.id ?? '')}
