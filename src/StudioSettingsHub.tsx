@@ -396,7 +396,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       { id: "Chelsea Double", name: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market tote for heavy duty" },
       { id: "Sam Clutch", name: "Sam Clutch", price: "$80", desc: "Handheld evening clutch with top or inlay handle" },
       { id: "Ella B", name: "Ella B", price: "$80", desc: "Artisan Studio bespoke shoulder silhouette" },
-      { id: "Custom Bag", name: "Custom Silhouette", price: "$85+", desc: "Bespoke one-off pattern customized per client request" }
+      { id: "Custom Bag", name: "Custom shape", price: "$85+", desc: "Your own pattern, made to the customer's request" }
     ];
 
     if (!Array.isArray(studioRecipes) || studioRecipes.length === 0) {

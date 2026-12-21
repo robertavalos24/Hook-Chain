@@ -85,7 +85,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     }
 
     if (formData.retailPrice === '' || Number(formData.retailPrice) <= 0) {
-      setError('Retail Price is required and must be greater than zero');
+      setError('Enter a price above $0.');
       return;
     }
 
@@ -151,10 +151,10 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
           <div>
             <h3 id="edit-bag-title" className="font-serif font-bold text-lg text-stone-900">
-              Edit Ready-To-Ship Bag
+              Edit bag
             </h3>
-            <p className="text-[11px] font-mono text-stone-500">
-              ID: #{String(bag.id).slice(-8)} &bull; Ready-Made Catalog
+            <p className="text-[11px] text-stone-500">
+              ID: #{String(bag.id).slice(-8)} &bull; Ready-made bags
             </p>
           </div>
           <button
@@ -168,7 +168,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         </div>
 
         {error && (
-          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-mono">
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
             {error}
           </div>
         )}
@@ -196,25 +196,25 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               )}
             </div>
             <div className="flex-1 space-y-1.5">
-              <label className="block font-mono text-stone-700 uppercase tracking-wider text-[11px] font-semibold">
-                Photo URL
+              <label className="block text-stone-700 text-[11px] font-semibold">
+                Photo link
               </label>
               <input
                 type="url"
                 value={formData.photoUrl}
                 onChange={e => setFormData({ ...formData, photoUrl: e.target.value })}
                 placeholder="https://... direct image URL"
-                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
               />
-              <span className="text-[10px] text-stone-400 font-mono">
-                Direct image URL (Cloudinary, AWS, or public asset path)
+              <span className="text-[10px] text-stone-400">
+                Paste a link to the photo
               </span>
             </div>
           </div>
 
           <div>
-            <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">
-              Bag Name *
+            <label className="block text-stone-700 mb-1 font-semibold">
+              Bag name *
             </label>
             <input
               type="text"
@@ -229,8 +229,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
           {/* Model & Silhouette Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">
-                Base Silhouette
+              <label className="block text-stone-700 mb-1 font-semibold">
+                Bag shape
               </label>
               <select
                 value={formData.baseModel}
@@ -245,8 +245,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
             </div>
 
             <div>
-              <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">
-                Handle Style
+              <label className="block text-stone-700 mb-1 font-semibold">
+                Handle
               </label>
               <input
                 type="text"
@@ -260,8 +260,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">
-                Colorway
+              <label className="block text-stone-700 mb-1 font-semibold">
+                Colour
               </label>
               <input
                 type="text"
@@ -280,8 +280,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                   onChange={e => setFormData({ ...formData, isDraft: e.target.checked })}
                   className="w-4 h-4 rounded border-stone-300 text-[#7A5D33] focus:ring-[#7A5D33]"
                 />
-                <span className="font-mono text-xs text-stone-700 font-medium">
-                  Draft (Hide from Public)
+                <span className="text-xs text-stone-700 font-medium">
+                  Hidden from shop
                 </span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -291,19 +291,19 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                   onChange={e => setFormData({ ...formData, isPhasedOut: e.target.checked })}
                   className="w-4 h-4 rounded border-stone-300 text-[#7A5D33] focus:ring-[#7A5D33]"
                 />
-                <span className="font-mono text-xs text-stone-700 font-medium">
-                  Phase out / Archive to Vault
+                <span className="text-xs text-stone-700 font-medium">
+                  Sold out
                 </span>
               </label>
             </div>
           </div>
 
-          {/* Pricing & In-Stock Count */}
+          {/* Pricing & Number ready to sell */}
           <div className="grid grid-cols-2 gap-3 p-3.5 bg-stone-50/80 rounded-xl border border-stone-200">
             <div>
-              <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold flex items-center gap-1">
+              <label className="block text-stone-700 mb-1 font-semibold flex items-center gap-1">
                 <DollarSign size={13} className="text-[#7A5D33]" />
-                <span>Retail Price ($)</span>
+                <span>Price ($)</span>
               </label>
               <input
                 type="number"
@@ -313,17 +313,17 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 value={formData.retailPrice}
                 onChange={e => setFormData({ ...formData, retailPrice: e.target.value === '' ? '' : Number(e.target.value) })}
                 placeholder="Required"
-                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono text-sm font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-sm font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
               />
-              <span className="text-[10px] text-stone-500 font-mono mt-0.5 block">
-                Synchronized to Boutique &amp; POS
+              <span className="text-[10px] text-stone-500 mt-0.5 block">
+                Used in the shop and the register
               </span>
             </div>
 
             <div>
-              <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold flex items-center gap-1">
+              <label className="block text-stone-700 mb-1 font-semibold flex items-center gap-1">
                 <Package size={13} className="text-[#7A5D33]" />
-                <span>In-Stock Count</span>
+                <span>Number ready to sell</span>
               </label>
               <input
                 type="number"
@@ -331,16 +331,16 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 required
                 value={formData.stock}
                 onChange={e => setFormData({ ...formData, stock: Number(e.target.value) })}
-                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl font-mono text-sm font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-sm font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
               />
-              <span className="text-[10px] text-stone-500 font-mono mt-0.5 block">
-                {formData.stock > 0 ? '🟢 Active in Studio' : '⚠️ Out of Stock'}
+              <span className="text-[10px] text-stone-500 mt-0.5 block">
+                {formData.stock > 0 ? 'For sale' : 'Shows as sold out at 0'}
               </span>
             </div>
           </div>
 
           <div>
-            <p className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">
+            <p className="block text-stone-700 mb-1 font-semibold">
               Measurements (inches)
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -367,8 +367,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
           </div>
 
           <div>
-            <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">
-              Notes &amp; Artisan Specs
+            <label className="block text-stone-700 mb-1 font-semibold">
+              Notes
             </label>
             <textarea
               rows={2}
@@ -384,16 +384,16 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="min-h-[44px] px-4 py-2 border border-stone-200 hover:bg-stone-100 text-stone-700 rounded-xl font-mono text-xs transition-colors cursor-pointer"
+              className="min-h-[44px] px-4 py-2 border border-stone-200 hover:bg-stone-100 text-stone-700 rounded-xl text-xs transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-mono text-xs uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer"
+              className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs transition-colors disabled:opacity-50 cursor-pointer"
             >
-              {isSubmitting ? 'Saving...' : 'Save Bag Specs'}
+              {isSubmitting ? 'Saving...' : 'Save bag'}
             </button>
           </div>
         </form>
