@@ -2,6 +2,7 @@ import { STUDIO_EMAIL } from './PickupContactNote';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail } from 'lucide-react';
+import { AddToHomeScreenButton } from './AddToHomeScreen';
 import {
   normalizeInstagramHandle,
   normalizeInstagramUrl,
@@ -133,6 +134,9 @@ export const StudioFooter: React.FC = () => {
             <a href={`mailto:${STUDIO_EMAIL}`} className="mt-6 inline-flex items-center gap-2 min-h-[44px] text-[14px] text-[#C9B38C] hover:text-[#F5F0E8] transition-colors">
               <Mail size={15} strokeWidth={1.25} /> {STUDIO_EMAIL}
             </a>
+            <div className="mt-6">
+              <AddToHomeScreenButton />
+            </div>
           </div>
 
           <div className={col}>
