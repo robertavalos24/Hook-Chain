@@ -518,7 +518,7 @@ export async function updateOrderFirestoreStatus(orderId: string, newStatus: str
       })
     });
     if (!res.ok) {
-      await fetch('/api/db/sync', {
+      const backup = await fetch('/api/db/sync', {
         method: 'POST',
         headers: getClientAdminHeaders(),
         body: JSON.stringify({
@@ -527,6 +527,8 @@ export async function updateOrderFirestoreStatus(orderId: string, newStatus: str
           data: { status: newStatus, updatedAt: new Date().toISOString() }
         })
       });
+      // Neither way of saving worked: say so, instead of reporting a save that did not happen.
+      if (!backup.ok) return false;
     }
 
     triggerAdminDataRefresh();
