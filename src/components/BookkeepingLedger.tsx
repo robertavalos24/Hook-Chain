@@ -36,6 +36,7 @@ import {
   isReadyMadeBag
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
+import MoreMenu from './MoreMenu';
 
 export interface UnifiedLedgerItem {
   id: string;
@@ -885,16 +886,6 @@ export function BookkeepingLedger({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
-            {/* Clear All Operating Expenses Button */}
-            <button
-              onClick={() => setIsClearExpensesModalOpen(true)}
-              className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-800 rounded-xl text-xs font-mono font-semibold flex items-center gap-1.5 border border-rose-200 transition-colors shadow-2xs cursor-pointer"
-              title="Purge all operating expenses to reset overhead and start fresh"
-            >
-              <Trash2 size={13} className="text-rose-600" />
-              <span>Clear All Expenses</span>
-            </button>
-
             {/* Contextual Log Button */}
             <button
               onClick={() => {
@@ -959,6 +950,21 @@ export function BookkeepingLedger({
                 <RefreshCw size={14} />
               </button>
             )}
+
+            <MoreMenu
+              label="More bookkeeping actions"
+              testId="bookkeeping-more-menu"
+              direction="down"
+              items={[
+                {
+                  label: 'Clear all expenses',
+                  icon: <Trash2 size={14} className="text-rose-600" />,
+                  danger: true,
+                  testId: 'bookkeeping-clear-expenses',
+                  onSelect: () => setIsClearExpensesModalOpen(true),
+                },
+              ]}
+            />
           </div>
         </div>
 

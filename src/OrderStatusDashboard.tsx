@@ -80,7 +80,8 @@ function resolveOrderItemLabel(order: OrderItem): string {
   const rawColor = String(order.yarnColorName || order.yarnColor || order.color || "")
     .replace(/\s*\([\d.]+\s*(?:skeins?|pieces?)\)/i, "")
     .trim();
-  return rawColor ? `${model} · ${rawColor}` : model;
+  // Ready-made bag names already carry the colour ("Chelsea - Beige"): don't say it twice.
+  return rawColor && !model.toLowerCase().includes(rawColor.toLowerCase()) ? `${model} · ${rawColor}` : model;
 }
 
 export function OrderStatusDashboard({
@@ -384,18 +385,6 @@ export function OrderStatusDashboard({
                       className="relative shrink-0 flex items-center gap-1"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {onDeleteOrder && (
-                        <button
-                          type="button"
-                          data-testid={`recent-order-delete-btn-${order.id}`}
-                          onClick={() => onDeleteOrder(order)}
-                          className="min-h-[44px] px-2.5 py-1.5 rounded-lg text-[11px] font-mono text-rose-700 hover:bg-rose-50 border border-rose-200/80 flex items-center gap-1 transition-colors cursor-pointer"
-                          title="Delete order"
-                        >
-                          <Trash2 size={12} className="text-rose-600" />
-                          <span className="hidden sm:inline">Delete order</span>
-                        </button>
-                      )}
                       <button
                         type="button"
                         data-testid={`recent-order-menu-btn-${order.id}`}
@@ -404,6 +393,7 @@ export function OrderStatusDashboard({
                         }
                         className="w-11 h-11 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
                         title="Order actions"
+                        aria-label="More for this order"
                       >
                         <MoreHorizontal size={16} />
                       </button>
@@ -460,6 +450,7 @@ export function OrderStatusDashboard({
                               <div className="my-1 border-t border-stone-100" />
                               <button
                                 type="button"
+                                data-testid={`recent-order-delete-btn-${order.id}`}
                                 onClick={() => {
                                   setOpenMenuOrderId(null);
                                   onDeleteOrder(order);
