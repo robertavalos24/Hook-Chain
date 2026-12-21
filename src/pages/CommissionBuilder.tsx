@@ -14,6 +14,7 @@ import { PAGE_META } from '../lib/pageMeta';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
 import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
 import { hasRealPhoto, withRealPhotos } from '../lib/realPhotos';
+import { isExtraCostYarn, yarnSurchargeFor } from '../lib/yarnPricing';
 import { buildPhotoLibrary, chelseaVariantOf, featuresIn, modelOf, photosInColour, pickPreviewPhoto, previewCaption, type BagFeature, type PreviewChoice } from '../lib/previewPhotos';
 
 declare global {
@@ -1136,6 +1137,25 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     };
   }, [activeGalleryAngleIndex, selectedColor, selectedModel, selectedVariant, variantImageOverride, dynamicSteps, stepSelections, readyMadeCatalogBags, colourPhotoOverride, previewMatch]);
 
+  // When the photo is a different colour from the one chosen, say so on the photo itself.
+  const photoColourIfDifferent = useMemo(() => {
+    if (activeGalleryAngleIndex >= 0 || colourPhotoOverride || !previewMatch || previewMatch.colourMatches) return null;
+    const c = String(previewMatch.photo.colour || '').replace(/\s*\(p\)/i, '').trim();
+    return c ? c.replace(/\b([a-z])/g, (m) => m.toUpperCase()) : 'another colour';
+  }, [activeGalleryAngleIndex, colourPhotoOverride, previewMatch]);
+
+  const renderColourPill = (positionClass: string) => (
+    <div className={`absolute ${positionClass} bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-2xl border border-[#1C1814]/15 shadow-xs text-xs text-[#1C1814] text-left`} data-testid="preview-colour-pill">
+      {photoColourIfDifferent && (
+        <p className="text-[11px] text-[#4A4037] whitespace-nowrap">Photo shows {photoColourIfDifferent}</p>
+      )}
+      <p className="flex items-center gap-1.5 whitespace-nowrap font-medium">
+        <span style={{ backgroundColor: activeColorSwatch.hex }} className="w-3 h-3 rounded-full border border-black/20 shrink-0" />
+        {photoColourIfDifferent ? `Yours: ${selectedColor}` : selectedColor}
+      </p>
+    </div>
+  );
+
   // What the preview photo shows, and how the customer's bag will differ
   const renderPreviewCaption = (className = '') => {
     if (activeGalleryAngleIndex >= 0) return null;
@@ -1155,6 +1175,24 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         <p>{previewText.photo}</p>
         {previewText.yours && <p className="text-[#1C1814] font-medium">{previewText.yours}</p>}
         {previewText.noPhotoYet && <p className="text-[#6B5D4F]">{previewText.noPhotoYet}</p>}
+        {photoColourIfDifferent && sameColourPhotos.length > 0 && (
+          <div className="mt-2 space-y-1.5" data-testid="preview-same-colour">
+            <p>{selectedColor} on other bags we’ve made:</p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {sameColourPhotos.map((ph) => (
+                <button
+                  key={ph.url}
+                  type="button"
+                  onClick={() => setColourPhotoOverride(ph.url)}
+                  className="shrink-0 w-16 h-20 rounded-lg overflow-hidden border border-[#1C1814]/15"
+                  aria-label={`See a real ${selectedColor} bag`}
+                >
+                  <img src={optimizeCloudinaryUrl(ph.url, 'f_auto,q_auto,c_fill,w_128,h_160')} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -1458,9 +1496,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               const clean = name.toLowerCase();
               const hexInfo = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')] || { hex: '#D8C7B5' };
               const resolvedHex = (y.hex && y.hex !== '#7A5D33') ? y.hex : hexInfo.hex;
-              const isBeige = clean.includes('beige');
-              const surcharge = isBeige ? 0 : Number(y.surcharge || 0);
-              const isPremium = isBeige ? false : Boolean(y.isPremium || surcharge > 0);
+              const surcharge = yarnSurchargeFor({ ...y, name });
+              const isPremium = isExtraCostYarn({ ...y, name });
               return {
                 id: y.id,
                 name,
@@ -1566,6 +1603,14 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     ? selectedVariant.retailPrice
     : (parseFloat(String(selectedModel.price)) || 80);
 
+  // "Chelsea", "Chelsea Double" or "Chelsea (Regular)": never the same name twice.
+  const styleDisplayName = (() => {
+    const model = String(selectedModel?.name || '').trim();
+    const variant = String(selectedVariant?.name || '').trim();
+    if (!variant || variant.toLowerCase() === model.toLowerCase()) return model;
+    if (variant.toLowerCase().includes(model.toLowerCase())) return variant;
+    return `${model} (${variant})`;
+  })();
   const localYarnSurcharge = selectedYarn ? selectedYarn.surcharge : 0;
   const localFullTotal = localBasePrice + totalSurcharge + localYarnSurcharge;
   const localTotalInvestment = Math.max(0, localFullTotal - (discount?.amountOff || 0));
@@ -2718,10 +2763,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
               <span className="absolute bottom-2.5 left-2.5 bg-[#1C1814] text-white px-2.5 py-1 text-xs uppercase tracking-widest font-semibold rounded-full whitespace-nowrap shrink-0 shadow-xs">
                 {selectedModel.badge}
               </span>
-              <div className="absolute bottom-2.5 right-2.5 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full border border-[#1C1814]/15 flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs">
-                <span style={{ backgroundColor: activeColorSwatch.hex }} className="w-3 h-3 rounded-full border border-black/20 shrink-0" />
-                <span className="text-xs font-mono font-medium text-[#1C1814]">{selectedColor}</span>
-              </div>
+              {renderColourPill('bottom-2.5 right-2.5')}
             </div>
 
             {renderPreviewCaption()}
@@ -2909,16 +2951,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 <span className="absolute bottom-3 left-3 bg-[#1C1814]/90 text-white backdrop-blur-md px-2.5 py-0.5 text-[8px] uppercase tracking-widest font-medium rounded-full whitespace-nowrap shrink-0">
                   {selectedModel.badge}
                 </span>
-                {/* Active Color Swatch Pill on Bag Photo */}
-                <div className="absolute bottom-3 right-3 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full border border-[#1C1814]/10 flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0">
-                  <span
-                    style={{ backgroundColor: activeColorSwatch.hex }}
-                    className="w-3 h-3 rounded-full border border-black/20 shrink-0"
-                  />
-                  <span className="text-xs font-mono font-semibold text-[#1C1814] uppercase tracking-wider">
-                    {selectedColor}
-                  </span>
-                </div>
+                {/* Colour on the photo, and the chosen colour when they differ */}
+                {renderColourPill('bottom-3 right-3')}
               </div>
 
               {renderPreviewCaption()}
@@ -2955,7 +2989,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   <div className="flex justify-between items-center text-xs gap-2">
                     <span className="text-[#1C1814]/80 font-medium shrink-0">Style:</span>
                     <span className="font-semibold text-[#1C1814] truncate text-right">
-                      {selectedModel.name} {selectedVariant ? `• ${selectedVariant.name} ($${effectiveBasePrice.toFixed(0)})` : ''}
+                      {styleDisplayName} {selectedVariant ? `($${effectiveBasePrice.toFixed(0)})` : ''}
                     </span>
                   </div>
 
@@ -3020,7 +3054,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 <div className="space-y-2 text-xs font-normal">
                   <div className="flex justify-between items-center text-xs gap-2">
                     <span className="text-[#1C1814] font-medium truncate">
-                      {selectedModel.name} {selectedVariant ? `(${selectedVariant.name})` : ''} Base Style
+                      {styleDisplayName}
                     </span>
                     <span className="font-mono text-[#1C1814] font-semibold shrink-0 whitespace-nowrap">${effectiveBasePrice.toFixed(2)}</span>
                   </div>
@@ -3038,10 +3072,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <div className="flex items-center gap-1.5 truncate">
                       <span className="text-[#1C1814]/80 font-medium shrink-0">Colour:</span>
                       <span className="font-mono text-[#1C1814] font-medium truncate">{selectedColor}</span>
-                      {selectedYarn?.isPremium ? (
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-[#92400E] bg-amber-50 px-2 py-0.5 rounded border border-amber-300 font-semibold shrink-0">Premium</span>
-                      ) : (
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-[#7A5D33] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300 font-medium shrink-0">Included</span>
+                      {/* The label follows the amount actually charged, so they can't disagree. */}
+                      {yarnSurcharge > 0 && (
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-[#92400E] bg-amber-50 px-2 py-0.5 rounded border border-amber-300 font-semibold shrink-0">Special yarn</span>
                       )}
                     </div>
                     <span className="font-mono text-[#1C1814] font-semibold shrink-0 whitespace-nowrap">
