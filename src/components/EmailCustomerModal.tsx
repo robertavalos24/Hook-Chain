@@ -197,7 +197,7 @@ export default function EmailCustomerModal({ orders, customerName, onClose, onSe
 
         <div className="px-5 sm:px-6 py-4 border-t border-stone-200 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
           <p className={`text-[13px] ${result ? (result.ok ? 'text-emerald-800' : 'text-rose-700') : 'text-stone-500'}`} role="status">
-            {result ? result.text : 'Sends from the studio’s email. Replies come to hookanchain@gmail.com.'}
+            {result ? result.text : 'Sends from the studio’s email. Replies come to the studio inbox.'}
           </p>
           <div className="flex gap-2 justify-end">
             <button type="button" onClick={onClose} className="min-h-[44px] px-4 rounded-md border border-stone-300 text-sm">
