@@ -245,7 +245,7 @@ export function OrderStatusDashboard({
             <h3 className="text-base font-serif font-bold text-[#1C1917]">
               Production Pipeline
             </h3>
-            <span className="text-xs font-mono text-stone-400">
+            <span className="text-xs text-stone-400">
               {totalOrdersCount} {totalOrdersCount === 1 ? "order" : "orders"}
             </span>
           </div>
@@ -253,7 +253,7 @@ export function OrderStatusDashboard({
             <button
               type="button"
               onClick={() => onNavigate("kanban")}
-              className="min-h-[44px] px-2 text-xs font-mono font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
+              className="min-h-[44px] px-2 text-xs font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
             >
               Production board &rarr;
             </button>
@@ -303,7 +303,7 @@ export function OrderStatusDashboard({
               <button
                 type="button"
                 onClick={() => setSelectedStage(null)}
-                className="min-h-[44px] px-2 text-xs font-mono text-stone-500 hover:text-[#1C1917] underline cursor-pointer"
+                className="min-h-[44px] px-2 text-xs text-stone-500 hover:text-[#1C1917] underline cursor-pointer"
               >
                 Clear filter
               </button>
@@ -313,7 +313,7 @@ export function OrderStatusDashboard({
             <button
               type="button"
               onClick={() => onNavigate("orders")}
-              className="min-h-[44px] px-2 text-xs font-mono font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
+              className="min-h-[44px] px-2 text-xs font-medium text-stone-600 hover:text-[#1C1917] transition-colors cursor-pointer"
             >
               All orders &rarr;
             </button>
@@ -367,7 +367,7 @@ export function OrderStatusDashboard({
                         {itemLabel}
                       </div>
                       <div className="sm:col-span-3 flex items-center sm:justify-end gap-3">
-                        <span className="text-xs font-mono font-semibold text-[#1C1917]">
+                        <span className="text-xs font-semibold text-[#1C1917]">
                           ${price.toFixed(2)}
                         </span>
                         <span

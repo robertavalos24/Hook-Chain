@@ -1445,8 +1445,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                 <Settings size={20} className="text-amber-800" />
               </div>
               <div>
-                <h2 className="text-lg font-black text-stone-900 tracking-tight">Studio Settings Hub</h2>
-                <p className="text-xs text-stone-500 font-medium">Mission Control, Shipping Rules & Global Defaults</p>
+                <h2 className="text-lg font-black text-stone-900 tracking-tight">Settings</h2>
+                <p className="text-xs text-stone-500 font-medium">Shop details, shipping and the defaults new orders start with.</p>
               </div>
             </div>
             <button
@@ -1499,7 +1499,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           Pricing Settings (Bag Styles, Add-Ons & Studio Fees)
                         </h3>
                         <p className="text-xs text-stone-500">
-                          Saved directly to Firestore (<code className="font-mono">settings/priceBuilder</code>). Powers the Custom-Item Price Builder & Quotes.
+                          Saved directly to Firestore (<code className="">settings/priceBuilder</code>). Powers the Custom-Item Price Builder & Quotes.
                         </p>
                       </div>
                       <button
@@ -1507,7 +1507,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         disabled={isSavingPriceBuilder}
                         onClick={() => handleSavePriceBuilderConfig()}
                         data-testid="save-pricing-settings-btn"
-                        className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-400 text-xs font-bold uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-400 text-xs font-bold flex items-center gap-2 cursor-pointer"
                       >
                         <Check size={14} />
                         <span>{isSavingPriceBuilder ? "Saving..." : "Save Pricing Settings"}</span>
@@ -1518,7 +1518,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                         <div>
-                          <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                          <h4 className="text-sm font-black text-stone-900">
                             Labor &amp; Hourly Rate Settings
                           </h4>
                           <p className="text-xs text-stone-500">
@@ -1528,11 +1528,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                          <label className="block text-xs font-bold text-stone-700 mb-1">
                             Hourly rate ($/hr)
                           </label>
                           <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-mono font-bold">$</span>
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">$</span>
                             <input
                               type="number"
                               step="0.01"
@@ -1554,9 +1554,9 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               }}
                               placeholder="Fill in $/hr (e.g. 20)"
                               data-testid="settings-hourly-rate-input"
-                              className="w-full pl-7 pr-12 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
+                              className="w-full pl-7 pr-12 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                             />
-                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-stone-400">/hr</span>
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400">/hr</span>
                           </div>
                         </div>
                         <div className="pt-1 sm:pt-4">
@@ -1590,7 +1590,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                         <div>
-                          <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                          <h4 className="text-sm font-black text-stone-900">
                             1. Bag Style Base Prices &amp; Estimated Hours
                           </h4>
                           <p className="text-xs text-stone-500">
@@ -1617,7 +1617,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               placeholder="Style Name"
                             />
                             <div className="flex items-center gap-1" title="Base Price ($)">
-                              <span className="text-xs font-mono text-stone-500">$</span>
+                              <span className="text-xs text-stone-500">$</span>
                               <input
                                 type="number"
                                 step="0.01"
@@ -1634,7 +1634,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
                                 }}
                                 placeholder="Blank"
-                                className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
+                                className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                               />
                             </div>
                             <div className="flex items-center gap-1" title="Estimated Hours">
@@ -1660,9 +1660,9 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 }}
                                 placeholder="Hours"
                                 data-testid={`style-hours-${style.id}`}
-                                className="w-20 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono text-stone-900"
+                                className="w-20 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm text-stone-900"
                               />
-                              <span className="text-[11px] font-mono text-stone-500">hrs</span>
+                              <span className="text-[11px] text-stone-500">hrs</span>
                             </div>
                             <button
                               type="button"
@@ -1697,7 +1697,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           onChange={(e) => setNewBuilderStylePrice(e.target.value)}
                           placeholder="Base price ($)"
                           data-testid="new-bag-style-price"
-                          className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                          className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <input
                           type="number"
@@ -1707,7 +1707,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           onChange={(e) => setNewBuilderStyleHours(e.target.value)}
                           placeholder="Est. hours"
                           data-testid="new-bag-style-hours"
-                          className="w-24 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                          className="w-24 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <button
                           type="button"
@@ -1755,7 +1755,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     {/* 2. Editable Add-Ons List & Estimated Hours */}
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="border-b border-stone-100 pb-3">
-                        <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                        <h4 className="text-sm font-black text-stone-900">
                           2. Custom Add-Ons List &amp; Estimated Hours
                         </h4>
                         <p className="text-xs text-stone-500">
@@ -1796,7 +1796,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
                               }}
                               placeholder="Blank"
-                              className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-mono font-bold text-stone-900"
+                              className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                             />
                             <select
                               value={addon.type}
@@ -1836,9 +1836,9 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 }}
                                 placeholder="Hours"
                                 data-testid={`addon-hours-${addon.id}`}
-                                className="w-18 px-2 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono text-stone-900"
+                                className="w-18 px-2 py-1.5 bg-white border border-stone-200 rounded-lg text-xs text-stone-900"
                               />
-                              <span className="text-[11px] font-mono text-stone-500">hrs</span>
+                              <span className="text-[11px] text-stone-500">hrs</span>
                             </div>
                             <button
                               type="button"
@@ -1873,7 +1873,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           onChange={(e) => setNewBuilderAddOnPrice(e.target.value)}
                           placeholder="Price (or blank)"
                           data-testid="new-addon-price"
-                          className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                          className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <select
                           value={newBuilderAddOnType}
@@ -1895,7 +1895,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           onChange={(e) => setNewBuilderAddOnHours(e.target.value)}
                           placeholder="Est. hrs"
                           data-testid="new-addon-hours"
-                          className="w-20 px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono"
+                          className="w-20 px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <button
                           type="button"
@@ -1942,7 +1942,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     {/* 3. Optional Rush Fee & Custom-Design Fee */}
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="border-b border-stone-100 pb-3">
-                        <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                        <h4 className="text-sm font-black text-stone-900">
                           3. Optional Studio Service Fees
                         </h4>
                         <p className="text-xs text-stone-500">
@@ -1951,7 +1951,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                          <label className="block text-xs font-bold text-stone-700 mb-1">
                             Rush Fee ($)
                           </label>
                           <input
@@ -1975,11 +1975,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             }}
                             placeholder="Blank (not set)"
                             data-testid="settings-rush-fee-input"
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                          <label className="block text-xs font-bold text-stone-700 mb-1">
                             Custom-Design Fee ($)
                           </label>
                           <input
@@ -2003,7 +2003,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             }}
                             placeholder="Blank (not set)"
                             data-testid="settings-custom-design-fee-input"
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm"
                           />
                         </div>
                       </div>
@@ -2021,12 +2021,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div>
-                        <label className="block text-xs font-bold text-stone-700 uppercase mb-1">Store Name</label>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">Store Name</label>
                         <input type="text" value={storeName} onChange={(e) => setStoreName(e.target.value)} className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">Default Deposit (%)</label>
+                          <label className="block text-xs font-bold text-stone-700 mb-1">Default Deposit (%)</label>
                           <div className="relative">
                             <input type="number" min="0" max="100" value={depositPercent} onChange={(e) => setDepositPercent(Number(e.target.value))} className="w-full py-2 pl-3 pr-8 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">%</span>
@@ -2034,7 +2034,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           <p className="text-[10px] text-stone-500 mt-1">Upfront deposit required to start handcrafted commissions.</p>
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">Labor Rate ($/hr)</label>
+                          <label className="block text-xs font-bold text-stone-700 mb-1">Labor Rate ($/hr)</label>
                           <div className="relative">
                             <input type="number" min="0" value={laborRate} onChange={(e) => setLaborRate(Number(e.target.value))} className="w-full py-2 pl-8 pr-3 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">$</span>
@@ -2047,12 +2047,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">Max Commission Slots</label>
+                          <label className="block text-xs font-bold text-stone-700 mb-1">Max Commission Slots</label>
                           <input type="number" min="0" value={maxCommissionSlots} onChange={(e) => setMaxCommissionSlots(Number(e.target.value))} className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
                           <p className="text-[10px] text-stone-500 mt-1">Maximum orders you can take at once. Waitlist handles overflow.</p>
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">Public Intake Status</label>
+                          <label className="block text-xs font-bold text-stone-700 mb-1">Public Intake Status</label>
                           <button 
                             type="button" 
                             onClick={() => setAcceptingCommissions(!acceptingCommissions)}
@@ -2079,14 +2079,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <p className="text-[10px] text-stone-500">Configure your official social media channels, links, and public display handle.</p>
                           </div>
                         </div>
-                        <span className="text-[10px] font-mono text-[#7A5D33] bg-[#7A5D33]/10 px-2.5 py-0.5 rounded-full font-bold">
+                        <span className="text-[10px] text-[#7A5D33] bg-[#7A5D33]/10 px-2.5 py-0.5 rounded-full font-bold">
                           Live In Footer
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                         <div>
-                          <label className="block font-bold text-stone-700 uppercase mb-1">
+                          <label className="block font-bold text-stone-700 mb-1">
                             Instagram URL or Handle *
                           </label>
                           <div className="relative">
@@ -2095,7 +2095,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               value={socialInstagram} 
                               onChange={(e) => setSocialInstagram(e.target.value)} 
                               placeholder="e.g. https://www.instagram.com/hook_an_chain or @hook_an_chain" 
-                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
+                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                             />
                           </div>
                           <p className="text-[10px] text-stone-500 mt-1">
@@ -2104,7 +2104,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </div>
 
                         <div>
-                          <label className="block font-bold text-stone-700 uppercase mb-1">
+                          <label className="block font-bold text-stone-700 mb-1">
                             Display Handle
                           </label>
                           <input 
@@ -2112,7 +2112,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={socialHandle} 
                             onChange={(e) => setSocialHandle(e.target.value)} 
                             placeholder="e.g. @hook_an_chain" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                           />
                           <p className="text-[10px] text-stone-500 mt-1">
                             Brand identifier shown on receipts and printed tag cards.
@@ -2120,7 +2120,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </div>
 
                         <div>
-                          <label className="block font-bold text-stone-700 uppercase mb-1">
+                          <label className="block font-bold text-stone-700 mb-1">
                             TikTok URL (Optional)
                           </label>
                           <input 
@@ -2128,12 +2128,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={socialTiktok} 
                             onChange={(e) => setSocialTiktok(e.target.value)} 
                             placeholder="e.g. https://www.tiktok.com/@hookandchain2" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                           />
                         </div>
 
                         <div>
-                          <label className="block font-bold text-stone-700 uppercase mb-1">
+                          <label className="block font-bold text-stone-700 mb-1">
                             Etsy URL (Optional)
                           </label>
                           <input 
@@ -2141,12 +2141,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={socialEtsy} 
                             onChange={(e) => setSocialEtsy(e.target.value)} 
                             placeholder="e.g. https://www.etsy.com/shop/HookandChainStudio" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                           />
                         </div>
 
                         <div>
-                          <label className="block font-bold text-stone-700 uppercase mb-1">
+                          <label className="block font-bold text-stone-700 mb-1">
                             Pinterest URL (Optional)
                           </label>
                           <input 
@@ -2154,7 +2154,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={socialPinterest} 
                             onChange={(e) => setSocialPinterest(e.target.value)} 
                             placeholder="e.g. https://pinterest.com/yourhandle" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
                           />
                         </div>
                       </div>
@@ -2188,7 +2188,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             Choose which base bag model is selected and displayed first by default in the Ready-Made Builder and Commission intake.
                           </p>
                         </div>
-                        <span className="text-[11px] font-black uppercase px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                        <span className="text-[11px] font-black px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
                           {defaultBaseBag}
                         </span>
                       </div>
@@ -2235,7 +2235,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             The primary heirloom photo customers see first upon visiting the studio.
                           </p>
                         </div>
-                        <span className="text-[11px] font-black uppercase px-2.5 py-1 rounded-full bg-[#7A5D33]/10 text-[#7A5D33] border border-[#7A5D33]/20">
+                        <span className="text-[11px] font-black px-2.5 py-1 rounded-full bg-[#7A5D33]/10 text-[#7A5D33] border border-[#7A5D33]/20">
                           {heroBadge || 'Heirloom #01'}
                         </span>
                       </div>
@@ -2254,7 +2254,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <h5 className="text-xs font-bold text-stone-900 truncate">
                               {heroTitle || 'Sam Clutch in Natural Linen'}
                             </h5>
-                            <p className="text-[10px] text-stone-500 truncate mt-0.5 font-mono">
+                            <p className="text-[10px] text-stone-500 truncate mt-0.5">
                               {heroImageUrl}
                             </p>
                           </div>
@@ -2331,11 +2331,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       {/* Left: Exact Visual Patron Preview */}
                       <div className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-4 shadow-xs space-y-3">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-stone-700 uppercase tracking-wider flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-stone-700 flex items-center gap-1.5">
                             <Sparkles size={14} className="text-[#7A5D33]" />
                             Live Patron View
                           </span>
-                          <span className="text-[10px] font-mono text-[#7A5D33] bg-[#7A5D33]/10 px-2 py-0.5 rounded-full font-bold">
+                          <span className="text-[10px] text-[#7A5D33] bg-[#7A5D33]/10 px-2 py-0.5 rounded-full font-bold">
                             Hero Showcase Card
                           </span>
                         </div>
@@ -2358,7 +2358,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <span className="font-serif italic text-sm sm:text-base font-light truncate max-w-[65%]">
                               {heroTitle || 'Bespoke Silhouette'}
                             </span>
-                            <span className="font-mono text-[10px] tracking-wider uppercase bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/30 font-semibold shrink-0">
+                            <span className="text-[10px] bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/30 font-semibold shrink-0">
                               {heroBadge || 'Heirloom'}
                             </span>
                           </div>
@@ -2377,7 +2377,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </h4>
 
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                          <label className="block text-xs font-bold text-stone-700 mb-1">
                             Direct Image URL *
                           </label>
                           <div className="relative">
@@ -2390,7 +2390,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 setHeroTestSuccess(false);
                               }}
                               placeholder="e.g. https://res.cloudinary.com/k8ue88kp/image/upload/..."
-                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
+                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
                           </div>
                           {heroImageError && (
@@ -2403,7 +2403,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
-                            <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                            <label className="block text-xs font-bold text-stone-700 mb-1">
                               Headline / Caption
                             </label>
                             <input
@@ -2417,7 +2417,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           </div>
 
                           <div>
-                            <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                            <label className="block text-xs font-bold text-stone-700 mb-1">
                               Badge / Collection Tag
                             </label>
                             <input
@@ -2425,14 +2425,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               value={heroBadge}
                               onChange={(e) => setHeroBadge(e.target.value)}
                               placeholder="e.g. Heirloom #01 or Patron Favorite"
-                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
+                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
                             <p className="text-[10px] text-stone-400 mt-1">Appears in uppercase mono badge on bottom right.</p>
                           </div>
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                          <label className="block text-xs font-bold text-stone-700 mb-1">
                             Fallback Local Image Path
                           </label>
                           <input
@@ -2440,7 +2440,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             value={heroFallbackImage}
                             onChange={(e) => setHeroFallbackImage(e.target.value)}
                             placeholder={DEFAULT_SAM_CLUTCH_IMAGE}
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                           />
                         </div>
 
@@ -2449,7 +2449,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             type="button"
                             onClick={handleSaveHeroDirect}
                             disabled={isSavingHero}
-                            className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold text-xs uppercase tracking-wider transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                            className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold text-xs transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                           >
                             {isSavingHero ? (
                               <>
@@ -2480,7 +2480,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             Click any bag below to change the storefront first photo at will. Choose &ldquo;1-Click Publish&rdquo; for instant activation!
                           </p>
                         </div>
-                        <span className="text-[11px] font-mono text-stone-500">
+                        <span className="text-[11px] text-stone-500">
                           {studioHeroPresets.length} available photos
                         </span>
                       </div>
@@ -2505,12 +2505,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   onError={(e) => { (e.currentTarget as HTMLImageElement).src = preset.fallback || DEFAULT_SAM_CLUTCH_IMAGE; }}
                                 />
                                 {isCurrentlySelected && (
-                                  <div className="absolute top-2 right-2 bg-[#7A5D33] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1 font-mono uppercase tracking-wider">
+                                  <div className="absolute top-2 right-2 bg-[#7A5D33] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1">
                                     <Check size={11} />
                                     <span>Active</span>
                                   </div>
                                 )}
-                                <div className="absolute bottom-1.5 left-1.5 right-1.5 bg-black/60 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded font-mono uppercase truncate">
+                                <div className="absolute bottom-1.5 left-1.5 right-1.5 bg-black/60 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded truncate">
                                   {preset.badge}
                                 </div>
                               </div>
@@ -2582,7 +2582,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="p-5 bg-white rounded-2xl border border-stone-200 shadow-2xs space-y-4">
                       <div className="flex items-center gap-2">
                         <Camera size={16} className="text-[#7A5D33]" />
-                        <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                        <h4 className="text-sm font-black text-stone-900">
                           Maker Photo Placeholder
                         </h4>
                       </div>
@@ -2653,7 +2653,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Quote size={16} className="text-[#7A5D33]" />
-                          <h4 className="text-sm font-black text-stone-900 uppercase tracking-wider">
+                          <h4 className="text-sm font-black text-stone-900">
                             Patron Reviews &amp; Testimonials Area
                           </h4>
                         </div>
@@ -2695,7 +2695,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               className="p-4 bg-stone-50 border border-stone-200 rounded-xl space-y-3 relative group"
                             >
                               <div className="flex items-center justify-between border-b border-stone-200/80 pb-2">
-                                <span className="text-xs font-mono font-bold text-stone-700">
+                                <span className="text-xs font-bold text-stone-700">
                                   Review #{idx + 1}
                                 </span>
                                 <button
@@ -2857,7 +2857,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-black uppercase tracking-wider text-stone-900">
+                            <span className="text-xs font-black text-stone-900">
                               Artisan Bag Recipe Filter
                             </span>
                             {activeRecipeFilter !== "all" && (
@@ -2922,7 +2922,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-[11px] font-bold text-stone-700 uppercase mb-1">Step Title</label>
+                          <label className="block text-[11px] font-bold text-stone-700 mb-1">Step Title</label>
                           <input 
                             type="text" 
                             value={newStepTitle}
@@ -2932,7 +2932,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-bold text-stone-700 uppercase mb-1">Customer Selection Rule</label>
+                          <label className="block text-[11px] font-bold text-stone-700 mb-1">Customer Selection Rule</label>
                           <select 
                             value={newStepType}
                             onChange={(e) => setNewStepType(e.target.value as "single" | "multi")}
@@ -2945,7 +2945,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-bold text-stone-700 uppercase mb-1">
+                        <label className="block text-[11px] font-bold text-stone-700 mb-1">
                           Target Bag Silhouette(s) <span className="text-[10px] text-stone-500 font-normal normal-case">(Select multiple or Universal to apply across all)</span>
                         </label>
                         <div className="flex flex-wrap gap-1.5 mt-1">
@@ -2981,7 +2981,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-bold text-stone-700 uppercase mb-1">Customer Guidance Note (Optional)</label>
+                        <label className="block text-[11px] font-bold text-stone-700 mb-1">Customer Guidance Note (Optional)</label>
                         <input 
                           type="text" 
                           value={newStepDesc}
@@ -3173,7 +3173,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               <div className="p-4 bg-amber-50/40 border-b border-stone-200 space-y-3">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <div>
-                                    <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">Step Title</label>
+                                    <label className="block text-[10px] font-bold text-stone-600 mb-1">Step Title</label>
                                     <input 
                                       type="text"
                                       value={editStepTitle}
@@ -3183,7 +3183,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                     />
                                   </div>
                                   <div>
-                                    <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">Guidance Note</label>
+                                    <label className="block text-[10px] font-bold text-stone-600 mb-1">Guidance Note</label>
                                     <input 
                                       type="text"
                                       value={editStepDesc}
@@ -3194,7 +3194,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   </div>
                                 </div>
                                 <div>
-                                  <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
+                                  <label className="block text-[10px] font-bold text-stone-600 mb-1">
                                     Target Bag Silhouette(s) <span className="text-stone-400 font-normal normal-case">(Click to select multiple bags, or Universal for all)</span>
                                   </label>
                                   <div className="flex flex-wrap gap-1.5 mt-1">
@@ -3250,7 +3250,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             {/* Step Options Table / List */}
                             <div className="p-4 space-y-3">
                               <div className="flex items-center justify-between">
-                                <span className="text-xs font-bold uppercase tracking-wider text-stone-600">
+                                <span className="text-xs font-bold text-stone-600">
                                   Options & Variations ({stepItem.options?.length || 0})
                                 </span>
                                 <button
@@ -3461,7 +3461,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-5">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                          <label className="block text-xs font-bold text-stone-700 mb-1">
                             Standard Flat Rate Shipping Fee ($)
                           </label>
                           <div className="relative">
@@ -3484,7 +3484,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-stone-100">
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                          <label className="block text-xs font-bold text-stone-700 mb-1">
                             Default Carrier
                           </label>
                           <select 
@@ -3505,7 +3505,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                          <label className="block text-xs font-bold text-stone-700 mb-1">
                             Studio Website / Base URL
                           </label>
                           <input 
@@ -3523,7 +3523,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                       {/* Automated Fulfillment Triggers */}
                       <div className="pt-3 border-t border-stone-100 space-y-3">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-stone-700">
+                        <h4 className="text-xs font-bold text-stone-700">
                           Automated Fulfillment Triggers & Restock Rules
                         </h4>
 
@@ -3635,7 +3635,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     {/* Owner Notifications */}
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div>
-                        <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
+                        <label className="block text-xs font-bold text-stone-700 mb-1">
                           Owner Order Notification Emails (comma separated)
                         </label>
                         <input 
@@ -3730,7 +3730,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="p-3 bg-amber-50/70 border border-amber-200/60 rounded-lg text-xs text-amber-900 flex items-start gap-2">
                         <Info size={16} className="text-amber-600 shrink-0 mt-0.5" />
                         <div>
-                          <strong>Supported Variables:</strong> <code className="bg-white/80 px-1 py-0.5 rounded text-[11px] font-mono">{"{customer_name}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px] font-mono">{"{order_number}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px] font-mono">{"{carrier}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px] font-mono">{"{tracking_number}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px] font-mono">{"{tracking_link}"}</code>
+                          <strong>Supported Variables:</strong> <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{customer_name}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{order_number}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{carrier}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{tracking_number}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{tracking_link}"}</code>
                         </div>
                       </div>
 
@@ -3761,7 +3761,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               {isExpanded && (
                                 <div className="p-4 bg-stone-50/70 border-t border-stone-100 space-y-3 animate-fadeIn">
                                   <div>
-                                    <label className="block text-[11px] font-bold text-stone-600 uppercase mb-1">Subject Line</label>
+                                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Subject Line</label>
                                     <input 
                                       type="text" 
                                       value={tmpl.subject} 
@@ -3777,7 +3777,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   </div>
 
                                   <div>
-                                    <label className="block text-[11px] font-bold text-stone-600 uppercase mb-1">Message Body</label>
+                                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Message Body</label>
                                     <textarea 
                                       rows={6}
                                       value={tmpl.body} 
@@ -3788,7 +3788,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                           [key]: { ...prev[key], body: val }
                                         }));
                                       }}
-                                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-500 leading-relaxed"
+                                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-500 leading-relaxed"
                                     />
                                   </div>
 
@@ -3821,7 +3821,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <h3 className="text-lg font-black text-stone-900">POS & Checkout Settings</h3>
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div>
-                        <label className="block text-xs font-bold text-stone-700 uppercase mb-1">Sales Tax Rate (%)</label>
+                        <label className="block text-xs font-bold text-stone-700 mb-1">Sales Tax Rate (%)</label>
                         <div className="relative">
                           <input 
                             type="number" 
@@ -4006,7 +4006,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 </span>
                               </div>
                               <label className="flex items-center gap-2 cursor-pointer mr-2">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                                <span className="text-[10px] font-bold text-stone-500">
                                   {style.isActive ? 'Active' : 'Hidden'}
                                 </span>
                                 <div className="relative inline-block w-10 h-6">
@@ -4136,7 +4136,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             </div>
                             <div
                               data-testid="last-backup-timestamp"
-                              className="text-xs font-mono text-stone-600 mt-0.5"
+                              className="text-xs text-stone-600 mt-0.5"
                             >
                               Last backup:{" "}
                               <strong className="text-stone-900">
@@ -4157,7 +4157,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             data-testid="run-manual-backup-btn"
                             onClick={handleRunServerBackup}
                             disabled={isRunningBackup}
-                            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#0D5C63] hover:bg-[#094449] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors disabled:opacity-50"
+                            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors disabled:opacity-50"
                           >
                             <RefreshCw size={13} className={isRunningBackup ? "animate-spin" : ""} />
                             <span>{isRunningBackup ? "Backing up..." : "Run Backup Now"}</span>
@@ -4180,10 +4180,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                               >
                                 <div className="min-w-0">
-                                  <div className="font-mono font-bold text-stone-900 truncate">
+                                  <div className="font-bold text-stone-900 truncate">
                                     {bk.filename}
                                   </div>
-                                  <div className="text-[11px] text-stone-500 font-mono">
+                                  <div className="text-[11px] text-stone-500">
                                     {new Date(bk.createdAt).toLocaleString("en-US", {
                                       month: "short",
                                       day: "numeric",
@@ -4198,7 +4198,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   type="button"
                                   data-testid="download-backup-btn"
                                   onClick={() => handleDownloadServerBackup(bk.filename)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-[#0D5C63] text-white font-mono text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-[#7A5D33] text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
                                 >
                                   <Download size={12} />
                                   <span>Download</span>
@@ -4214,9 +4214,9 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         data-testid="settings-advanced-test-tools"
                         className="group border border-stone-200 rounded-xl bg-stone-50/70 overflow-hidden"
                       >
-                        <summary className="px-4 py-3 cursor-pointer flex items-center justify-between text-xs font-bold uppercase tracking-wider text-stone-700 hover:bg-stone-100 select-none">
+                        <summary className="px-4 py-3 cursor-pointer flex items-center justify-between text-xs font-bold text-stone-700 hover:bg-stone-100 select-none">
                           <span>Advanced &middot; Test-Data Maintenance Tools</span>
-                          <span className="text-[10px] font-mono text-stone-500 group-open:rotate-180 transition-transform">
+                          <span className="text-[10px] text-stone-500 group-open:rotate-180 transition-transform">
                             ▼
                           </span>
                         </summary>
@@ -4329,7 +4329,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
               <button
                 onClick={handleSave}
                 disabled={isSaving}
-                className="flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-stone-950 px-6 py-2.5 rounded-xl font-black text-sm transition-all shadow-md cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white px-6 py-2.5 rounded-xl font-bold text-sm transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isSaving && <RefreshCw size={16} className="animate-spin" />}
                 Save Settings

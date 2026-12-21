@@ -53,8 +53,8 @@ export interface KanbanColumnConfig {
 const KANBAN_COLUMNS: KanbanColumnConfig[] = [
   {
     id: 'pending',
-    title: 'Pending & Sourced',
-    subtitle: 'New commissions & reservations awaiting hook schedule',
+    title: 'New',
+    subtitle: 'Not started yet',
     badgeColor: 'bg-amber-100 text-amber-900 border-amber-300',
     accentBorder: 'border-amber-400',
     bgTint: 'bg-amber-50/40',
@@ -65,8 +65,8 @@ const KANBAN_COLUMNS: KanbanColumnConfig[] = [
   },
   {
     id: 'in_production',
-    title: 'In Production',
-    subtitle: 'Active craftsmanship on hook in Dallas studio',
+    title: 'Crocheting',
+    subtitle: 'On the hook now',
     badgeColor: 'bg-teal-100 text-teal-900 border-teal-300',
     accentBorder: 'border-[#7A5D33]',
     bgTint: 'bg-teal-50/30',
@@ -79,8 +79,8 @@ const KANBAN_COLUMNS: KanbanColumnConfig[] = [
   },
   {
     id: 'ready_fulfillment',
-    title: 'Ready for Pickup / Shipped',
-    subtitle: 'Packaged heirloom ready for studio pickup or courier dispatch',
+    title: 'Ready or shipped',
+    subtitle: 'Waiting for pickup, or on its way',
     badgeColor: 'bg-sky-100 text-sky-900 border-sky-300',
     accentBorder: 'border-sky-500',
     bgTint: 'bg-sky-50/40',
@@ -93,8 +93,8 @@ const KANBAN_COLUMNS: KanbanColumnConfig[] = [
   },
   {
     id: 'completed',
-    title: 'Completed & Delivered',
-    subtitle: 'Handcrafted heirloom delivered & order settled',
+    title: 'Done',
+    subtitle: 'Delivered or picked up',
     badgeColor: 'bg-emerald-100 text-emerald-900 border-emerald-300',
     accentBorder: 'border-emerald-500',
     bgTint: 'bg-emerald-50/30',
@@ -275,19 +275,9 @@ export function ProductionKanbanBoard({
       {/* Top Controls Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 sm:p-5 rounded-2xl border border-stone-200 shadow-2xs">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 bg-[#FAF8F5] border border-stone-200 rounded-lg text-sm">
-              📋
-            </span>
-            <h3 className="font-serif font-bold text-lg text-[#1C1917]">
-              Artisan Production Kanban Board
-            </h3>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-teal-50 text-[#7A5D33] border border-teal-200 font-semibold">
-              Live Firestore Sync
-            </span>
-          </div>
+          <h3 className="font-serif text-lg text-[#1C1917]">Where every order is</h3>
           <p className="text-xs text-stone-500 mt-1">
-            Real-time visual tracking of bespoke commissions and ready-made orders from intake to final stitch and dispatch.
+            Drag a card to the next column, or use its next-step button.
           </p>
         </div>
 
@@ -297,7 +287,7 @@ export function ProductionKanbanBoard({
               type="text"
               value={filterQuery}
               onChange={(e) => setFilterQuery(e.target.value)}
-              placeholder="Search patron, model, ID..."
+              placeholder="Search name, bag or order"
               className="w-full pl-3 pr-8 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33] transition-colors"
             />
             {filterQuery && (
@@ -309,7 +299,7 @@ export function ProductionKanbanBoard({
               </button>
             )}
           </div>
-          <div className="text-xs font-mono text-stone-400 whitespace-nowrap hidden lg:block">
+          <div className="text-xs text-stone-400 whitespace-nowrap hidden lg:block">
             {filteredOrders.length} order{filteredOrders.length === 1 ? '' : 's'} tracked
           </div>
         </div>
@@ -343,7 +333,7 @@ export function ProductionKanbanBoard({
                     </h4>
                   </div>
                   <span
-                    className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${col.badgeColor}`}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${col.badgeColor}`}
                   >
                     {colOrders.length}
                   </span>
@@ -358,7 +348,7 @@ export function ProductionKanbanBoard({
                 {colOrders.length === 0 ? (
                   <div className="py-12 px-4 text-center rounded-xl border border-dashed border-stone-300 text-stone-400 text-xs">
                     <p className="font-serif italic">No orders currently in this stage.</p>
-                    <p className="text-[10px] text-stone-400 mt-1 font-mono">
+                    <p className="text-[10px] text-stone-400 mt-1">
                       Drag orders here or advance from preceding columns.
                     </p>
                   </div>
@@ -373,13 +363,13 @@ export function ProductionKanbanBoard({
                       order.model ||
                       order.bagName ||
                       order.bagTitle ||
-                      'Bespoke Commission';
+                      'Custom bag';
 
                     const colorway =
                       order.yarnColorName ||
                       order.selectedColor ||
                       order.color ||
-                      'Atelier Standard';
+                      '';
 
                     const isShipping =
                       (order.deliveryMethod || '').toLowerCase() === 'shipping';
@@ -398,24 +388,19 @@ export function ProductionKanbanBoard({
                         {/* Order Header / Identifier */}
                         <div className="flex items-start justify-between gap-2 mb-2.5">
                           <div className="min-w-0 flex-1">
-                            <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400 block truncate">
-                              #{order.id.slice(-8).toUpperCase()}
-                            </span>
                             <h5 className="font-serif font-bold text-sm text-[#1C1917] leading-tight mt-0.5 break-words">
                               {title}
                             </h5>
                           </div>
                           <div className="text-right shrink-0">
-                            <span className="text-xs font-mono font-bold text-[#1C1917] block">
+                            <span className="text-xs font-bold text-[#1C1917] block">
                               ${price.toFixed(2)}
                             </span>
-                            <span className="text-[9px] uppercase tracking-widest text-[#7A5D33] font-mono whitespace-nowrap">
-                              {order.tenderType === 'STUDIO_RESERVATION'
-                                ? 'Reserved'
-                                : order.tenderType === 'SQUARE_CARD'
-                                ? 'Square Card'
-                                : 'Settled'}
-                            </span>
+                            {paymentSummary.balanceDue > 0.009 ? (
+                              <span className="text-[11px] text-rose-700 whitespace-nowrap">${paymentSummary.balanceDue.toFixed(2)} due</span>
+                            ) : (
+                              <span className="text-[11px] text-emerald-700 whitespace-nowrap">Paid</span>
+                            )}
                           </div>
                         </div>
 
@@ -434,7 +419,7 @@ export function ProductionKanbanBoard({
                           </div>
 
                           {(order.customerEmail || order.customerContact) && (
-                            <div className="flex items-center justify-between text-[11px] text-stone-500 font-mono gap-1">
+                            <div className="flex items-center justify-between text-[11px] text-stone-500 gap-1">
                               <span className="truncate max-w-[170px]" title={order.customerEmail || order.customerContact}>
                                 {order.customerEmail || order.customerContact}
                               </span>
@@ -455,7 +440,7 @@ export function ProductionKanbanBoard({
                             </div>
                           )}
 
-                          <div className="flex items-center justify-between pt-1 border-t border-stone-200/60 text-[10px] font-mono text-stone-500 flex-wrap gap-1">
+                          <div className="flex items-center justify-between pt-1 border-t border-stone-200/60 text-[10px] text-stone-500 flex-wrap gap-1">
                             <span className="flex items-center gap-1 shrink-0">
                               {isShipping ? (
                                 <Truck size={11} className="text-sky-600" />
@@ -499,7 +484,7 @@ export function ProductionKanbanBoard({
                               onClick={() => handleAdvanceStatus(order, col.prevStatus!)}
                               disabled={isUpdating}
                               title={col.prevStatusLabel}
-                              className="px-2.5 py-1.5 rounded-lg border border-stone-200 text-stone-500 hover:text-stone-900 hover:bg-stone-100 text-[10px] font-mono uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg border border-stone-200 text-stone-500 hover:text-stone-900 hover:bg-stone-100 text-[10px] flex items-center gap-1 transition-colors cursor-pointer"
                             >
                               <ChevronLeft size={12} />
                               <span className="hidden sm:inline">Back</span>
@@ -521,7 +506,7 @@ export function ProductionKanbanBoard({
                                 handleAdvanceStatus(order, nextTarget);
                               }}
                               disabled={isUpdating}
-                              className="px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-[#FAF8F5] text-[10px] font-mono uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto shadow-xs active:scale-[0.98]"
+                              className="px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-[#FAF8F5] text-[10px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ml-auto shadow-xs active:scale-[0.98]"
                             >
                               {isUpdating ? (
                                 <>
@@ -536,7 +521,7 @@ export function ProductionKanbanBoard({
                               )}
                             </button>
                           ) : (
-                            <span className="text-[10px] font-mono uppercase tracking-widest text-emerald-700 font-semibold flex items-center gap-1 ml-auto">
+                            <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1 ml-auto">
                               <ShieldCheck size={13} />
                               <span>Complete</span>
                             </span>

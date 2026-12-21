@@ -411,20 +411,20 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h3 className="font-serif font-bold text-xl text-[#1C1917]">
-              Product Reviews
+              Buyer reviews
             </h3>
             <p className="text-xs text-stone-500 mt-1">
-              Curate verified patron reviews displayed on individual <span className="font-mono">/boutique/&lt;slug&gt;</span> product pages and included in Google Product structured data.
+              Reviews from your buyers. Each one shows on its bag's page in the shop.
             </p>
           </div>
           <button
             type="button"
             data-testid="add-review-btn"
             onClick={handleOpenAddModal}
-            className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors cursor-pointer"
+            className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs flex items-center gap-2 self-start sm:self-auto transition-colors cursor-pointer"
           >
             <Plus size={15} />
-            <span>Add Review</span>
+            <span>Add a review</span>
           </button>
         </div>
 
@@ -436,7 +436,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by patron name, bag name, or review text..."
+              placeholder="Search by name, bag or review"
               className="w-full pl-9 pr-3 py-2 bg-[#FAF8F5] border border-stone-200/80 rounded-xl text-xs text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
             />
           </div>
@@ -480,7 +480,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
             <button
               type="button"
               onClick={fetchReviews}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1C1917] text-white text-xs font-mono uppercase tracking-wider min-h-[44px]"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1C1917] text-white text-xs min-h-[44px]"
             >
               <RefreshCw size={13} />
               <span>Try again</span>
@@ -497,7 +497,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                 : 'No reviews match your current filter'}
             </div>
             <p className="text-xs text-stone-500 max-w-md mx-auto">
-              Add a patron review and assign it to any bag. Bags without reviews automatically hide the reviews section on their public page.
+              Add a buyer's review and pick the bag it's for. Bags without reviews automatically hide the reviews section on their public page.
             </p>
           </div>
         ) : (
@@ -547,18 +547,18 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                           href={`/boutique/${slug}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-teal-50 text-stone-700 hover:text-[#7A5D33] border border-stone-200/80 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 hover:bg-teal-50 text-stone-700 hover:text-[#7A5D33] border border-stone-200/80 transition-colors"
                         >
                           <span>{rev.bagName}</span>
                           <ExternalLink size={10} />
                         </a>
                         {rev.approved ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                             <CheckCircle2 size={10} />
                             <span>Published</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-stone-100 text-stone-600 border border-stone-200">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-600 border border-stone-200">
                             <span>Waiting for approval</span>
                           </span>
                         )}
@@ -567,7 +567,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                         &ldquo;{rev.text}&rdquo;
                       </p>
                       {rev.createdAt && (
-                        <div className="text-[11px] font-mono text-stone-400">
+                        <div className="text-[11px] text-stone-400">
                           Added {String(rev.createdAt).slice(0, 10)}
                         </div>
                       )}
@@ -685,7 +685,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                       value={bagSlugInput}
                       onChange={(e) => setBagSlugInput(e.target.value)}
                       placeholder="e.g. sam-clutch"
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg font-mono text-[#1C1917]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-[#1C1917]"
                     />
                   </div>
                 </div>
@@ -732,7 +732,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                         />
                       </button>
                     ))}
-                    <span className="ml-auto font-mono font-bold text-stone-700">
+                    <span className="ml-auto font-bold text-stone-700">
                       {rating}/5
                     </span>
                   </div>
@@ -768,7 +768,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                     onChange={(e) => setPhotoUrl(e.target.value)}
                     placeholder="https://res.cloudinary.com/..."
                     data-testid="review-photo-input"
-                    className="w-full pl-9 pr-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl font-mono text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full pl-9 pr-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -782,7 +782,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   className="w-4 h-4 accent-[#7A5D33] rounded"
                 />
                 <span className="text-stone-700 font-medium">
-                  Approved &amp; visible on <span className="font-mono">/boutique/{bagSlugInput || 'slug'}</span>
+                  Approved &amp; visible on <span className="">/boutique/{bagSlugInput || 'slug'}</span>
                 </span>
               </label>
 
@@ -811,7 +811,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                     ? 'Saving...'
                     : editingReview
                     ? 'Save Changes'
-                    : 'Add Review'}
+                    : 'Add review'}
                 </button>
               </div>
             </form>

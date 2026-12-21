@@ -615,25 +615,22 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#E7E5E4]">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#0D5C63] block">
-            Bespoke Made-to-Order Commissions Only
-          </span>
           <h3 className="font-serif text-xl md:text-2xl text-[#1C1917]">
-            Custom Quotes &amp; Commission Builder
+            Price a custom bag
           </h3>
           <p className="text-xs text-[#78716C] mt-0.5">
-            Build itemized custom order quotes using your studio&apos;s stored base style and option prices. Estimated ship time: 1&ndash;2 weeks.
+            Pick a style, colour and extras to see the price, then save it as a quote or turn it into an order.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 text-xs text-[#0D5C63] bg-white px-3 py-1.5 rounded-lg border border-[#E7E5E4] font-mono">
+          <div className="flex items-center gap-1.5 text-xs text-[#7A5D33] bg-white px-3 py-1.5 rounded-lg border border-[#E7E5E4]">
             <Clock size={13} />
             <span>Est. Ship Time: 1–2 weeks</span>
           </div>
           <div className="flex items-center gap-2 text-xs text-[#57534E] bg-white px-3 py-1.5 rounded-lg border border-[#E7E5E4]">
-            <Sparkles size={14} className="text-[#0D5C63]" />
+            <Sparkles size={14} className="text-[#7A5D33]" />
             <span>Default Deposit: </span>
-            <strong className="font-mono text-[#1C1917]">{liveDepositPercent}%</strong>
+            <strong className="text-[#1C1917]">{liveDepositPercent}%</strong>
           </div>
         </div>
       </div>
@@ -666,7 +663,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         <div className="lg:col-span-7 space-y-5">
           {/* 1. Bag Style Picker */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2.5">
+            <label className="block text-[11px] font-bold text-[#57534E] mb-2.5">
               1. Base Style (Stored Studio Prices)
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -682,19 +679,19 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     data-testid={`builder-style-${style.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-left transition-all min-h-[44px] ${
                       isSelected
-                        ? 'bg-[#0D5C63]/10 border-[#0D5C63] text-[#1C1917] font-semibold shadow-xs'
+                        ? 'bg-[#7A5D33]/10 border-[#7A5D33] text-[#1C1917] font-semibold shadow-xs'
                         : 'bg-[#FAF8F5] border-[#E7E5E4] text-[#44403C] hover:border-[#A8A29E]'
                     }`}
                   >
                     <div className="truncate pr-2">
                       <span className="text-sm block truncate">{style.name}</span>
                       {style.estimatedHours !== null && style.estimatedHours !== undefined && (
-                        <span className="text-[10px] font-mono text-[#78716C]">
+                        <span className="text-[10px] text-[#78716C]">
                           ~{style.estimatedHours} hrs handwork
                         </span>
                       )}
                     </div>
-                    <span className="font-mono text-xs font-semibold text-[#0D5C63] shrink-0">
+                    <span className="text-xs font-semibold text-[#7A5D33] shrink-0">
                       {style.basePrice !== null && style.basePrice !== undefined
                         ? `$${Number(style.basePrice).toFixed(2)}`
                         : 'Price not set'}
@@ -708,11 +705,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           {/* 2. Yarn/Color, Hardware & Handle Options */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
             <div className="flex items-center justify-between">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
+              <label className="block text-[11px] font-bold text-[#57534E]">
                 2. Yarn / Color, Hardware &amp; Handle Type
               </label>
               <span
-                className="text-xs font-mono px-2.5 py-0.5 rounded bg-[#FAF8F5] border border-[#E7E5E4] text-[#0D5C63]"
+                className="text-xs px-2.5 py-0.5 rounded bg-[#FAF8F5] border border-[#E7E5E4] text-[#7A5D33]"
                 data-testid="builder-yarn-preview"
               >
                 {formatBuilderYarnLabel(yarnColorName, isPremiumYarn)}
@@ -731,7 +728,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   onChange={(e) => setYarnColorName(e.target.value)}
                   placeholder="e.g., Sage Green, Peacock Teal"
                   data-testid="builder-yarn-color-input"
-                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
                 <datalist id="studio-builder-yarn-colors">
                   {yarnColorOptions.map((c) => (
@@ -747,7 +744,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     checked={isPremiumYarn}
                     onChange={(e) => handleTogglePremiumYarn(e.target.checked)}
                     data-testid="builder-premium-yarn-checkbox"
-                    className="w-4 h-4 accent-[#0D5C63] rounded"
+                    className="w-4 h-4 accent-[#7A5D33] rounded"
                   />
                   <div className="text-xs">
                     <span className="font-semibold text-[#1C1917] block">
@@ -771,7 +768,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   value={hardwareOption}
                   onChange={(e) => handleSelectHardwareOption(e.target.value)}
                   data-testid="builder-hardware-select"
-                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 >
                   <option value="Standard Hardware">Standard Hardware ($0.00)</option>
                   <option value="Gold Hardware">
@@ -795,7 +792,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   value={handleOption}
                   onChange={(e) => handleSelectHandleOption(e.target.value)}
                   data-testid="builder-handle-select"
-                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 >
                   <option value="Standard Handle">Standard Handle ($0.00)</option>
                   <option value="Braided Handle">
@@ -820,7 +817,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
           {/* 3. Bespoke Add-Ons Checklist (Hard Bottom, Fringe, Strap, etc.) */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2.5">
+            <label className="block text-[11px] font-bold text-[#57534E] mb-2.5">
               3. Custom Options &amp; Add-Ons (Hard Bottom, Fringe, Strap, Handle, Hardware)
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -848,7 +845,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     data-testid={`builder-addon-${addOn.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border cursor-pointer transition-all min-h-[44px] ${
                       checked
-                        ? 'bg-[#0D5C63]/10 border-[#0D5C63] text-[#1C1917]'
+                        ? 'bg-[#7A5D33]/10 border-[#7A5D33] text-[#1C1917]'
                         : 'bg-[#FAF8F5] border-[#E7E5E4] text-[#44403C] hover:border-[#A8A29E]'
                     }`}
                   >
@@ -857,15 +854,15 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleAddOn(addOn.id)}
-                        className="w-4 h-4 accent-[#0D5C63] rounded shrink-0"
+                        className="w-4 h-4 accent-[#7A5D33] rounded shrink-0"
                       />
                       <span className="text-xs font-medium capitalize truncate">
                         {addOn.name}
                       </span>
                     </div>
                     <span
-                      className={`font-mono text-[11px] shrink-0 ${
-                        hasPrice ? 'text-[#0D5C63] font-semibold' : 'text-[#A8A29E]'
+                      className={`text-[11px] shrink-0 ${
+                        hasPrice ? 'text-[#7A5D33] font-semibold' : 'text-[#A8A29E]'
                       }`}
                     >
                       {priceTag}
@@ -881,7 +878,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
+                <label className="block text-[11px] font-bold text-[#57534E]">
                   4. Labor Time &amp; Make Time Estimate
                 </label>
                 <span className="text-[11px] text-[#78716C]">
@@ -895,7 +892,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     setIsHoursManuallyEdited(false);
                     setCustomEstimatedHoursInput(String(breakdown.defaultEstimatedHours));
                   }}
-                  className="text-[11px] text-[#0D5C63] underline cursor-pointer"
+                  className="text-[11px] text-[#7A5D33] underline cursor-pointer"
                 >
                   Reset to default ({breakdown.defaultEstimatedHours} hrs)
                 </button>
@@ -918,7 +915,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   }}
                   placeholder={String(breakdown.defaultEstimatedHours)}
                   data-testid="builder-estimated-hours-input"
-                  className="w-full px-3 py-2 text-sm font-mono font-bold bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-sm font-bold bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -937,7 +934,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   }}
                   placeholder="Set in Pricing Settings"
                   data-testid="builder-hourly-rate-input"
-                  className="w-full px-3 py-2 text-sm font-mono bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -948,7 +945,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     checked={includeLaborInPrice}
                     onChange={(e) => setIncludeLaborInPrice(e.target.checked)}
                     data-testid="builder-include-labor-toggle"
-                    className="w-4 h-4 accent-[#0D5C63] rounded"
+                    className="w-4 h-4 accent-[#7A5D33] rounded"
                   />
                   <span className="text-xs font-semibold text-[#1C1917]">
                     Include labor in price
@@ -959,12 +956,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FAF8F5] border border-[#E7E5E4] text-xs">
               <span
-                className="font-medium text-[#0D5C63]"
+                className="font-medium text-[#7A5D33]"
                 data-testid="builder-make-time-label"
               >
                 {breakdown.estimatedMakeTimeLabel}
               </span>
-              <span className="font-mono text-[#1C1917] font-semibold">
+              <span className="text-[#1C1917] font-semibold">
                 Labor: {breakdown.estimatedHours} hrs &times; ${breakdown.hourlyRate.toFixed(2)}/hr = ${breakdown.laborCost.toFixed(2)}
                 {!breakdown.includeLaborInPrice ? ' (shown separately)' : ''}
               </span>
@@ -973,7 +970,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
           {/* 5. Optional Rush & Custom-Design Fees */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E] mb-2.5">
+            <label className="block text-[11px] font-bold text-[#57534E] mb-2.5">
               5. Optional Studio Fees
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -984,11 +981,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     checked={includeRushFee}
                     onChange={(e) => setIncludeRushFee(e.target.checked)}
                     data-testid="builder-rush-fee-checkbox"
-                    className="w-4 h-4 accent-[#0D5C63] rounded"
+                    className="w-4 h-4 accent-[#7A5D33] rounded"
                   />
                   <span className="text-xs font-medium text-[#1C1917]">Rush Turnaround Fee</span>
                 </div>
-                <span className="font-mono text-xs text-[#92400E] font-semibold">
+                <span className="text-xs text-[#92400E] font-semibold">
                   {config.rushFee !== null && config.rushFee !== undefined
                     ? `+$${Number(config.rushFee).toFixed(2)}`
                     : '$0.00 (Not set)'}
@@ -1002,11 +999,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     checked={includeCustomDesignFee}
                     onChange={(e) => setIncludeCustomDesignFee(e.target.checked)}
                     data-testid="builder-custom-design-fee-checkbox"
-                    className="w-4 h-4 accent-[#0D5C63] rounded"
+                    className="w-4 h-4 accent-[#7A5D33] rounded"
                   />
                   <span className="text-xs font-medium text-[#1C1917]">Custom-Design Fee</span>
                 </div>
-                <span className="font-mono text-xs text-[#92400E] font-semibold">
+                <span className="text-xs text-[#92400E] font-semibold">
                   {config.customDesignFee !== null && config.customDesignFee !== undefined
                     ? `+$${Number(config.customDesignFee).toFixed(2)}`
                     : '$0.00 (Not set)'}
@@ -1017,7 +1014,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
           {/* 6. Customer Details, Quote Status, Ship Time & Notes */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
+            <label className="block text-[11px] font-bold text-[#57534E]">
               6. Customer Details, Timeline &amp; Notes
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1031,7 +1028,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="e.g., Elena Vance"
                   data-testid="builder-customer-name"
-                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
               <div>
@@ -1042,7 +1039,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   onChange={(e) => setCustomerEmail(e.target.value)}
                   placeholder="patron@example.com"
                   data-testid="builder-customer-email"
-                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
               <div>
@@ -1053,7 +1050,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   placeholder="(214) 555-0192"
                   data-testid="builder-customer-phone"
-                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
             </div>
@@ -1068,7 +1065,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   value={estimatedShipTime}
                   onChange={(e) => setEstimatedShipTime(e.target.value)}
                   data-testid="builder-estimated-ship-time"
-                  className="w-full px-3 py-2 text-xs font-mono bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -1080,7 +1077,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   value={quoteInitialStatus}
                   onChange={(e) => setQuoteInitialStatus(e.target.value as QuoteStatus)}
                   data-testid="builder-quote-status-select"
-                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 >
                   <option value="draft">Draft</option>
                   <option value="sent">Sent</option>
@@ -1094,7 +1091,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 <select
                   value={deliveryMethod}
                   onChange={(e) => setDeliveryMethod(e.target.value as 'shipping' | 'pickup')}
-                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                  className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 >
                   <option value="shipping">Free Shipping ($0.00)</option>
                   <option value="pickup">Dallas Studio Pickup (75219) ($0.00)</option>
@@ -1116,7 +1113,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     onChange={(e) => setInitialPaymentPaidInput(e.target.value)}
                     placeholder="0.00 (Unpaid)"
                     data-testid="builder-initial-paid-input"
-                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                    className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                   />
                   <select
                     value={initialPaymentMethod}
@@ -1142,7 +1139,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Hardware placement, handle length, lining notes..."
                 data-testid="builder-notes-input"
-                className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
               />
             </div>
           </div>
@@ -1153,12 +1150,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           <div className="bg-white rounded-2xl border border-[#E7E5E4] p-5 shadow-xs space-y-4 sticky top-4">
             <div className="flex items-center justify-between border-b border-[#E7E5E4] pb-3">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-[#78716C] block">
-                  Live Itemized Total
+                <span className="text-[10px] font-bold text-[#78716C] block">
+                  Price
                 </span>
                 <h4 className="font-serif text-lg text-[#1C1917]">{breakdown.styleName}</h4>
               </div>
-              <span className="text-xs font-mono px-2.5 py-1 rounded-md bg-[#FAF8F5] border border-[#E7E5E4] text-[#0D5C63]">
+              <span className="text-xs px-2.5 py-1 rounded-md bg-[#FAF8F5] border border-[#E7E5E4] text-[#7A5D33]">
                 {breakdown.yarnDisplayLabel}
               </span>
             </div>
@@ -1167,19 +1164,19 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             <div className="space-y-2 text-xs">
               <div className="flex items-center justify-between py-1">
                 <span className="text-[#44403C]">Base Style ({breakdown.styleName})</span>
-                <span className="font-mono font-semibold text-[#1C1917]" data-testid="builder-base-price">
+                <span className="font-semibold text-[#1C1917]" data-testid="builder-base-price">
                   ${breakdown.basePrice.toFixed(2)}
                 </span>
               </div>
 
               <div className="flex items-center justify-between py-0.5 text-[#57534E]">
                 <span>Hardware: {hardwareOption}</span>
-                <span className="font-mono text-[11px] text-[#78716C]">Included / see add-ons</span>
+                <span className="text-[11px] text-[#78716C]">Included / see add-ons</span>
               </div>
 
               <div className="flex items-center justify-between py-0.5 text-[#57534E]">
                 <span>Handle Type: {handleOption}</span>
-                <span className="font-mono text-[11px] text-[#78716C]">Included / see add-ons</span>
+                <span className="text-[11px] text-[#78716C]">Included / see add-ons</span>
               </div>
 
               {breakdown.addOns.length > 0 ? (
@@ -1192,7 +1189,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                       + {addon.name}
                       {addon.type === 'percent' ? ` (${addon.rate}% of base)` : ''}
                     </span>
-                    <span className="font-mono font-medium text-[#0D5C63]">
+                    <span className="font-medium text-[#7A5D33]">
                       +${addon.amount.toFixed(2)}
                     </span>
                   </div>
@@ -1213,8 +1210,8 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   {!breakdown.includeLaborInPrice ? ' (separate)' : ''}
                 </span>
                 <span
-                  className={`font-mono font-medium ${
-                    breakdown.includeLaborInPrice ? 'text-[#0D5C63]' : 'text-[#78716C]'
+                  className={`font-medium ${
+                    breakdown.includeLaborInPrice ? 'text-[#7A5D33]' : 'text-[#78716C]'
                   }`}
                   data-testid="builder-labor-cost"
                 >
@@ -1230,14 +1227,14 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   className="flex items-center justify-between py-1 text-[#92400E]"
                 >
                   <span>+ {fee.name}</span>
-                  <span className="font-mono font-medium">+${fee.amount.toFixed(2)}</span>
+                  <span className="font-medium">+${fee.amount.toFixed(2)}</span>
                 </div>
               ))}
 
               <div className="flex items-center justify-between pt-2 border-t border-dashed border-[#E7E5E4] text-[#57534E]">
-                <span>Calculated Itemized Subtotal</span>
+                <span>Subtotal</span>
                 <span
-                  className="font-mono font-semibold"
+                  className="font-semibold"
                   data-testid="builder-calculated-subtotal"
                 >
                   ${breakdown.calculatedSubtotal.toFixed(2)}
@@ -1254,7 +1251,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                       </span>
                     )}
                   </div>
-                  <span className="font-mono font-bold">${breakdown.overridePrice.toFixed(2)}</span>
+                  <span className="font-bold">${breakdown.overridePrice.toFixed(2)}</span>
                 </div>
               )}
             </div>
@@ -1262,10 +1259,10 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             {/* Final Total */}
             <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E7E5E4] flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#57534E] block">
-                  Final Itemized Total
+                <span className="text-[10px] font-bold text-[#57534E] block">
+                  Total
                 </span>
-                <span className="text-[11px] text-[#0D5C63] font-medium block">
+                <span className="text-[11px] text-[#7A5D33] font-medium block">
                   Estimated ship time: {estimatedShipTime || '1-2 weeks'}
                 </span>
                 <span className="text-[11px] text-[#78716C]">
@@ -1273,7 +1270,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 </span>
               </div>
               <span
-                className="font-mono text-2xl font-bold text-[#1C1917]"
+                className="text-2xl font-bold text-[#1C1917]"
                 data-testid="builder-final-total"
               >
                 ${breakdown.finalTotal.toFixed(2)}
@@ -1283,8 +1280,8 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             {/* Price Override Controls */}
             <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E7E5E4] space-y-2.5">
               <div className="flex items-center justify-between">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-[#57534E]">
-                  Override Final Price (Optional)
+                <label className="text-[11px] font-bold text-[#57534E]">
+                  Change the final price (optional)
                 </label>
                 {overridePriceInput && (
                   <button
@@ -1293,7 +1290,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                       setOverridePriceInput('');
                       setOverrideReason('');
                     }}
-                    className="text-[11px] text-[#0D5C63] underline"
+                    className="text-[11px] text-[#7A5D33] underline"
                   >
                     Reset to ${breakdown.calculatedSubtotal.toFixed(2)}
                   </button>
@@ -1312,7 +1309,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     onChange={(e) => setOverridePriceInput(e.target.value)}
                     placeholder={breakdown.calculatedSubtotal.toFixed(2)}
                     data-testid="builder-override-price-input"
-                    className="w-full px-3 py-1.5 text-sm font-mono bg-white border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#0D5C63]"
+                    className="w-full px-3 py-1.5 text-sm bg-white border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
                 <div>
@@ -1328,7 +1325,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     className={`w-full px-3 py-1.5 text-xs bg-white border rounded-lg focus:outline-none ${
                       hasOverridePrice && !overrideReason.trim()
                         ? 'border-amber-500 bg-amber-50/30'
-                        : 'border-[#D6D3D1] focus:border-[#0D5C63]'
+                        : 'border-[#D6D3D1] focus:border-[#7A5D33]'
                     }`}
                   />
                 </div>
@@ -1339,7 +1336,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             <div className="p-3.5 rounded-xl bg-[#F0FDF4] border border-emerald-200 space-y-2">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-950 block">
+                  <span className="text-[11px] font-bold text-emerald-950 block">
                     Deposit Due ({liveDepositPercent}% Default)
                   </span>
                   <span className="text-[11px] text-emerald-800">
@@ -1357,7 +1354,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-mono font-bold text-emerald-950">$</span>
+                <span className="text-sm font-bold text-emerald-950">$</span>
                 <input
                   type="number"
                   step="0.01"
@@ -1369,7 +1366,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     setIsDepositManuallyEdited(true);
                   }}
                   data-testid="builder-deposit-due-input"
-                  className="w-full px-3 py-1.5 text-sm font-mono font-bold text-emerald-950 bg-white border border-emerald-300 rounded-lg focus:outline-none focus:border-emerald-700"
+                  className="w-full px-3 py-1.5 text-sm font-bold text-emerald-950 bg-white border border-emerald-300 rounded-lg focus:outline-none focus:border-emerald-700"
                 />
               </div>
             </div>
@@ -1381,7 +1378,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 disabled={isSubmitting}
                 onClick={handleSaveAsQuote}
                 data-testid="builder-save-quote-btn"
-                className="w-full py-3 px-4 rounded-xl bg-[#0D5C63] hover:bg-[#094348] text-white font-semibold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 min-h-[44px] disabled:opacity-50 cursor-pointer"
+                className="w-full py-3 px-4 rounded-xl bg-[#1C1814] hover:bg-[#7A5D33] text-white font-semibold text-xs transition-all flex items-center justify-center gap-2 min-h-[44px] disabled:opacity-50 cursor-pointer"
               >
                 <FileText size={15} />
                 <span>Save custom quote</span>
@@ -1392,7 +1389,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 disabled={isSubmitting}
                 onClick={handleCreateOrder}
                 data-testid="builder-create-order-btn"
-                className="w-full py-3 px-4 rounded-xl bg-[#1C1917] hover:bg-[#292524] text-white font-semibold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 min-h-[44px] disabled:opacity-50 cursor-pointer"
+                className="w-full py-3 px-4 rounded-xl bg-[#1C1917] hover:bg-[#292524] text-white font-semibold text-xs transition-all flex items-center justify-center gap-2 min-h-[44px] disabled:opacity-50 cursor-pointer"
               >
                 <Check size={15} />
                 <span>Create custom order</span>
@@ -1665,7 +1662,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#E7E5E4]">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#0D5C63] block">
+          <span className="text-[10px] font-bold text-[#7A5D33] block">
             Saved Custom Order Estimates
           </span>
           <h3 className="font-serif text-xl text-[#1C1917]">
@@ -1682,7 +1679,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search customer, style, ID..."
               data-testid="quotes-search-input"
-              className="w-full pl-8 pr-7 py-1.5 bg-[#FAF8F5] border border-[#E7E5E4] rounded-lg text-xs focus:outline-none focus:border-[#0D5C63]"
+              className="w-full pl-8 pr-7 py-1.5 bg-[#FAF8F5] border border-[#E7E5E4] rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
             />
             {searchQuery && (
               <button
@@ -1722,7 +1719,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                 setCurrentPage(1);
               }}
               data-testid="quotes-clear-filters-btn"
-              className="px-2.5 py-1.5 rounded-lg text-xs font-mono text-[#0D5C63] hover:bg-[#FAF8F5] border border-[#E7E5E4] cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg text-xs text-[#7A5D33] hover:bg-[#FAF8F5] border border-[#E7E5E4] cursor-pointer"
             >
               Clear filters
             </button>
@@ -1747,7 +1744,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
           </div>
           {feedbackBanner.depositLinkUrl && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <code className="px-2.5 py-1 bg-white rounded border border-emerald-200 font-mono text-[11px] text-[#0D5C63] break-all">
+              <code className="px-2.5 py-1 bg-white rounded border border-emerald-200 text-[11px] text-[#7A5D33] break-all">
                 {feedbackBanner.depositLinkUrl}
               </code>
               <button
@@ -1776,7 +1773,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     } catch (_) {}
                   }
                 }}
-                className="px-3 py-1 rounded-lg bg-[#0D5C63] text-white font-semibold text-[11px] flex items-center gap-1"
+                className="px-3 py-1 rounded-lg bg-[#7A5D33] text-white font-semibold text-[11px] flex items-center gap-1"
               >
                 <Copy size={12} />
                 <span>Copy Deposit Link</span>
@@ -1821,17 +1818,17 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-[#0D5C63]">
+                    <span className="text-xs font-bold text-[#7A5D33]">
                       #{quote.id.slice(-6).toUpperCase()}
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-[#0D5C63]/10 text-[#0D5C63]">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#7A5D33]/10 text-[#7A5D33]">
                       Custom
                     </span>
                     <span className="font-semibold text-sm text-[#1C1917]">
                       {quote.customerName || 'Customer'}
                     </span>
                     {(quote.customerEmail || quote.customerPhone) && (
-                      <span className="text-xs text-[#78716C] font-mono">
+                      <span className="text-xs text-[#78716C]">
                         ({[quote.customerEmail, quote.customerPhone].filter(Boolean).join(' · ')})
                       </span>
                     )}
@@ -1841,7 +1838,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                         handleStatusChange(quote, e.target.value as QuoteStatus)
                       }
                       data-testid={`quote-status-select-${quote.id}`}
-                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wider border cursor-pointer ${statusBadgeStyle(
+                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold border cursor-pointer ${statusBadgeStyle(
                         displayStatus
                       )}`}
                     >
@@ -1851,7 +1848,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       <option value="declined">Declined</option>
                     </select>
                     {quote.convertedOrderId && (
-                      <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                      <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
                         Custom Order #{quote.convertedOrderId.slice(-6)}
                       </span>
                     )}
@@ -1860,7 +1857,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                   <p className="text-xs text-[#44403C]">
                     <strong>{quote.styleName}</strong> ($
                     {Number(bd?.basePrice || 0).toFixed(2)}) ·{' '}
-                    <span className="text-[#0D5C63] font-medium">
+                    <span className="text-[#7A5D33] font-medium">
                       {quote.yarnDisplayLabel || quote.yarnColorName}
                     </span>
                     {quote.hardwareOption ? ` · ${quote.hardwareOption}` : ''}
@@ -1876,7 +1873,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 
                   {makeTimeText && (
                     <p
-                      className="text-[11px] font-medium text-[#0D5C63]"
+                      className="text-[11px] font-medium text-[#7A5D33]"
                       data-testid={`quote-make-time-${quote.id}`}
                     >
                       {makeTimeText}
@@ -1896,7 +1893,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     </p>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-4 text-xs font-mono pt-1">
+                  <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
                     <span>
                       Total:{' '}
                       <strong className="text-[#1C1917]">
@@ -1905,7 +1902,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     </span>
                     <span>
                       Deposit Due:{' '}
-                      <strong className="text-[#0D5C63]">
+                      <strong className="text-[#7A5D33]">
                         ${Number(bd?.depositDue || 0).toFixed(2)}
                       </strong>
                     </span>
@@ -1947,7 +1944,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       disabled={convertingId === quote.id}
                       onClick={() => handleConvertToOrder(quote)}
                       data-testid={`convert-quote-btn-${quote.id}`}
-                      className="px-3.5 py-2 rounded-lg bg-[#0D5C63] hover:bg-[#094348] text-white text-xs font-semibold flex items-center gap-1.5 min-h-[44px] disabled:opacity-50 cursor-pointer"
+                      className="px-3.5 py-2 rounded-lg bg-[#1C1814] hover:bg-[#7A5D33] text-white text-xs font-semibold flex items-center gap-1.5 min-h-[44px] disabled:opacity-50 cursor-pointer"
                     >
                       <ArrowRight size={13} />
                       <span>
@@ -1992,18 +1989,18 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                   type="button"
                   disabled={safeQuotePage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1.5 rounded-lg border border-[#E7E5E4] bg-white text-[#1C1917] hover:bg-[#FAF8F5] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                  className="px-3 py-1.5 rounded-lg border border-[#E7E5E4] bg-white text-[#1C1917] hover:bg-[#FAF8F5] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Previous
                 </button>
-                <span className="font-mono px-1">
+                <span className="px-1">
                   Page {safeQuotePage} of {totalQuotePages}
                 </span>
                 <button
                   type="button"
                   disabled={safeQuotePage >= totalQuotePages}
                   onClick={() => setCurrentPage((p) => Math.min(totalQuotePages, p + 1))}
-                  className="px-3 py-1.5 rounded-lg border border-[#E7E5E4] bg-white text-[#1C1917] hover:bg-[#FAF8F5] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                  className="px-3 py-1.5 rounded-lg border border-[#E7E5E4] bg-white text-[#1C1917] hover:bg-[#FAF8F5] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Next
                 </button>

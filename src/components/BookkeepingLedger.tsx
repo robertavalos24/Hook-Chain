@@ -413,7 +413,7 @@ export function BookkeepingLedger({
       } else if (isMarketPOS) {
         eventName = order.marketName || 'Dallas Atelier Market';
       } else {
-        eventName = order.deliveryMethod === 'pickup' ? 'Studio Commission (Pickup)' : 'Bespoke Client Commission';
+        eventName = order.deliveryMethod === 'pickup' ? 'Order (studio pickup)' : 'Order (shipped)';
       }
 
       const desc = isDonationOrder
@@ -869,19 +869,11 @@ export function BookkeepingLedger({
       <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
-                Firestore Single Source of Truth
-              </span>
-              <span className="text-xs text-stone-400 font-mono">
-                {stats.totalEntries} Total Records
-              </span>
-            </div>
-            <h3 className="font-serif font-bold text-2xl text-[#1C1917]">
-              Studio Fiscal Bookkeeping &amp; Tax Ledger
+            <h3 className="font-serif text-2xl text-[#1C1917]">
+              Your books
             </h3>
             <p className="text-xs text-stone-500 mt-1 max-w-3xl">
-              Official slow-fashion accounting register. Tracks charitable item donations with atomic inventory write-offs, bespoke commission revenue, raw material COGS deductions, and Dallas market receipts.
+              Sales, bag costs, expenses and donations in one place ({stats.totalEntries} entries). Export a spreadsheet for your accountant at tax time.
             </p>
           </div>
 
@@ -917,28 +909,28 @@ export function BookkeepingLedger({
                 }
                 setIsAddModalOpen(true);
               }}
-              className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-mono font-semibold flex items-center gap-2 transition-colors shadow-2xs cursor-pointer"
+              className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors shadow-2xs cursor-pointer"
             >
               {categoryFilter === 'donation' ? (
                 <>
                   <Heart size={14} className="text-amber-300" />
-                  <span>Log Bag Donation</span>
+                  <span>Add a donation</span>
                 </>
               ) : (
                 <>
                   <Plus size={14} />
-                  <span>Log Manual Entry</span>
+                  <span>Add an entry</span>
                 </>
               )}
             </button>
 
             <button
               onClick={handleExportCSV}
-              className="px-3.5 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-mono font-semibold flex items-center gap-2 border border-stone-200 transition-colors shadow-2xs cursor-pointer"
+              className="px-3.5 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-semibold flex items-center gap-2 border border-stone-200 transition-colors shadow-2xs cursor-pointer"
               title="Export complete fiscal ledger as CSV for Schedule C CPA filing"
             >
               <Download size={14} />
-              <span>Export CSV</span>
+              <span>Spreadsheet</span>
             </button>
 
             {onRefresh && (
@@ -973,15 +965,11 @@ export function BookkeepingLedger({
           <div className="flex items-center gap-2">
             <span
               data-testid="bookkeeping-totals-scope-label"
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold uppercase tracking-wider border ${
-                hasActiveBookkeepingFilters
-                  ? 'bg-teal-50 text-[#7A5D33] border-teal-200'
-                  : 'bg-stone-100 text-stone-700 border-stone-200'
-              }`}
+              className="text-[13px] text-stone-600"
             >
               {hasActiveBookkeepingFilters
-                ? `Filtered Totals (${filteredRecords.length} of ${unifiedRecords.length} records)`
-                : `All Records Totals (${unifiedRecords.length} records)`}
+                ? `Totals for ${filteredRecords.length} of ${unifiedRecords.length} entries`
+                : `Totals for all ${unifiedRecords.length} entries`}
             </span>
           </div>
           {hasActiveBookkeepingFilters && (
@@ -999,74 +987,74 @@ export function BookkeepingLedger({
         {/* Directive 4: Financial Metric Cards explicitly separating Production COGS from Operating Overhead */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 mb-6">
           {/* Card 1: Gross Revenue */}
-          <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
+          <div className="p-4 rounded-xl bg-[#FCFAF6] border border-stone-200">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-900 font-bold block">
-                Gross Revenue
+              <span className="text-[10px] text-emerald-900 font-bold block">
+                Sales
               </span>
               <DollarSign size={14} className="text-emerald-700" />
             </div>
             <div data-testid="bookkeeping-total-revenue" className="text-2xl font-serif font-bold text-emerald-950 mt-1">
               ${stats.grossRevenue.toFixed(2)}
             </div>
-            <span className="text-[11px] text-emerald-800/80 font-mono mt-1 block">
-              {stats.completedOrdersCount} completed sales &amp; commissions
+            <span className="text-[11px] text-emerald-800/80 mt-1 block">
+              {stats.completedOrdersCount} finished orders
             </span>
           </div>
 
           {/* Card 2: Bag Production COGS */}
-          <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200">
+          <div className="p-4 rounded-xl bg-[#FCFAF6] border border-stone-200">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-900 font-bold block">
-                Production COGS
+              <span className="text-[10px] text-indigo-900 font-bold block">
+                Bag costs
               </span>
               <Layers size={14} className="text-indigo-700" />
             </div>
             <div data-testid="bookkeeping-total-cogs" className="text-2xl font-serif font-bold text-indigo-950 mt-1">
               ${stats.productionCOGS.toFixed(2)}
             </div>
-            <span className="text-[11px] text-indigo-800/80 font-mono mt-1 block">
-              Direct bag yarn &amp; hardware ({stats.grossMargin.toFixed(0)}% margin)
+            <span className="text-[11px] text-indigo-800/80 mt-1 block">
+              Yarn and hardware ({stats.grossMargin.toFixed(0)}% margin)
             </span>
           </div>
 
           {/* Card 3: Studio Operating Expenses */}
-          <div className="p-4 rounded-xl bg-rose-50/70 border border-rose-200">
+          <div className="p-4 rounded-xl bg-[#FCFAF6] border border-stone-200">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-rose-900 font-bold block">
-                Operating Expenses
+              <span className="text-[10px] text-rose-900 font-bold block">
+                Other expenses
               </span>
               <Package size={14} className="text-rose-700" />
             </div>
             <div data-testid="bookkeeping-total-expenses" className="text-2xl font-serif font-bold text-rose-950 mt-1">
               ${stats.operatingExpenses.toFixed(2)}
             </div>
-            <span className="text-[11px] text-rose-800/80 font-mono mt-1 block">
-              Overhead, tools, utilities &amp; software
+            <span className="text-[11px] text-rose-800/80 mt-1 block">
+              Tools, supplies, fees, software
             </span>
           </div>
 
           {/* Card 4: Net Studio Profit */}
-          <div className={`p-4 rounded-xl border ${stats.netProfit >= 0 ? 'bg-teal-50/70 border-teal-200' : 'bg-amber-50/70 border-amber-200'}`}>
+          <div className="p-4 rounded-xl bg-[#FCFAF6] border border-stone-200">
             <div className="flex items-center justify-between">
-              <span className={`text-[10px] font-mono uppercase tracking-wider font-bold block ${stats.netProfit >= 0 ? 'text-[#7A5D33]' : 'text-amber-900'}`}>
-                Net Studio Profit
+              <span className={`text-[10px] font-bold block ${stats.netProfit >= 0 ? 'text-[#7A5D33]' : 'text-amber-900'}`}>
+                Profit
               </span>
               <TrendingUp size={14} className={stats.netProfit >= 0 ? 'text-[#7A5D33]' : 'text-amber-700'} />
             </div>
             <div data-testid="bookkeeping-total-net-profit" className={`text-2xl font-serif font-bold mt-1 ${stats.netProfit >= 0 ? 'text-teal-950' : 'text-amber-950'}`}>
               ${stats.netProfit.toFixed(2)}
             </div>
-            <span className={`text-[11px] font-mono mt-1 block ${stats.netProfit >= 0 ? 'text-teal-800/80' : 'text-amber-800/80'}`}>
-              Revenue minus (COGS + Expenses)
+            <span className={`text-[11px] mt-1 block ${stats.netProfit >= 0 ? 'text-teal-800/80' : 'text-amber-800/80'}`}>
+              Sales minus bag costs and expenses
             </span>
           </div>
 
           {/* Card 5: Charitable Donations */}
-          <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 sm:col-span-2 lg:col-span-1">
+          <div className="p-4 rounded-xl bg-[#FCFAF6] border border-stone-200 sm:col-span-2 lg:col-span-1">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-amber-900 font-bold block">
-                Charitable Donations
+              <span className="text-[10px] text-amber-900 font-bold block">
+                Donations
               </span>
               <Gift size={14} className="text-amber-700" />
             </div>
@@ -1074,12 +1062,12 @@ export function BookkeepingLedger({
               <span data-testid="bookkeeping-total-donations" className="text-2xl font-serif font-bold text-amber-950">
                 ${stats.totalDonationAmount.toFixed(2)}
               </span>
-              <span className="text-xs font-mono font-semibold text-amber-800">
+              <span className="text-xs font-semibold text-amber-800">
                 ({stats.totalPieces} bags)
               </span>
             </div>
-            <span className="text-[11px] text-amber-700/80 font-mono mt-1 block">
-              {stats.totalDonationCount} registered community write-off(s)
+            <span className="text-[11px] text-amber-700/80 mt-1 block">
+              {stats.totalDonationCount === 1 ? "1 donation logged" : `${stats.totalDonationCount} donations logged`}
             </span>
           </div>
         </div>
@@ -1094,7 +1082,7 @@ export function BookkeepingLedger({
                 data-testid="bookkeeping-search-input"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search description, bag name, event, client..."
+                placeholder="Search name, bag or note"
                 className="w-full pl-9 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
               />
               {searchQuery && (
@@ -1115,9 +1103,9 @@ export function BookkeepingLedger({
                 onChange={(e) => setTypeFilter(e.target.value as 'all' | 'income' | 'expense')}
                 className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33] cursor-pointer"
               >
-                <option value="all">All Types (Income &amp; Expense)</option>
-                <option value="income">Income Only (Sales &amp; Markets)</option>
-                <option value="expense">Expense / Write-Off Only (COGS, Overhead, Donations)</option>
+                <option value="all">Money in and out</option>
+                <option value="income">Money in only</option>
+                <option value="expense">Money out only</option>
               </select>
             </div>
 
@@ -1149,10 +1137,10 @@ export function BookkeepingLedger({
               <Filter size={14} className="text-stone-400 shrink-0" />
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { id: 'all', label: `All Categories (${tabCounts.all})` },
+                  { id: 'all', label: `All (${tabCounts.all})` },
                   { id: 'sale', label: `Sales & Orders (${tabCounts.sale})` },
-                  { id: 'cogs', label: `Production COGS (${tabCounts.cogs})` },
-                  { id: 'expense', label: `Operating Expenses (${tabCounts.expense})` },
+                  { id: 'cogs', label: `Bag costs (${tabCounts.cogs})` },
+                  { id: 'expense', label: `Other expenses (${tabCounts.expense})` },
                   { id: 'market', label: `Markets (${tabCounts.market})` },
                   { id: 'donation', label: `Donations (${tabCounts.donation})` }
                 ].map((tab) => (
@@ -1172,9 +1160,9 @@ export function BookkeepingLedger({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 text-xs font-mono text-stone-500 shrink-0">
+            <div className="flex items-center gap-2 text-xs text-stone-500 shrink-0">
               <span data-testid="bookkeeping-result-count">
-                Showing <strong className="text-stone-900">{filteredRecords.length}</strong> of {unifiedRecords.length} records
+                Showing <strong className="text-stone-900">{filteredRecords.length}</strong> of {unifiedRecords.length} entries
               </span>
             </div>
           </div>
@@ -1184,7 +1172,7 @@ export function BookkeepingLedger({
         <div className="lg:hidden space-y-3 mb-4" data-testid="mobile-bookkeeping-card-list">
           {filteredRecords.length === 0 ? (
             <div className="p-6 text-center text-stone-400 font-serif bg-stone-50/60 rounded-2xl border border-stone-200">
-              No bookkeeping records match the "{categoryFilter.toUpperCase()}" filter.
+              Nothing matches this filter.
             </div>
           ) : (
             paginatedRecords.map((entry, idx) => {
@@ -1202,17 +1190,17 @@ export function BookkeepingLedger({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="font-mono text-[11px] text-stone-500">{entry.date}</span>
+                      <span className="text-[11px] text-stone-500">{entry.date}</span>
                       <div className="font-semibold text-stone-900">{entry.itemName}</div>
                       <div className="text-[11px] text-stone-600">{entry.customerName || entry.eventName}</div>
                     </div>
                     <div className="text-right shrink-0">
-                      <span className={`font-mono font-bold text-sm block ${
+                      <span className={`font-bold text-sm block ${
                         isDonation ? 'text-amber-900' : isExpense ? 'text-rose-700' : 'text-stone-900'
                       }`}>
                         ${displayValue.toFixed(2)}
                       </span>
-                      <span className="text-[10px] font-mono uppercase text-stone-500">{entry.category}</span>
+                      <span className="text-[10px] text-stone-500">{entry.category}</span>
                     </div>
                   </div>
                   <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-200/70">
@@ -1220,7 +1208,7 @@ export function BookkeepingLedger({
                       <button
                         type="button"
                         onClick={() => handleOpenEditModal(entry.rawRecord || (entry as any))}
-                        className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-700 font-mono text-xs flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-700 text-xs flex items-center gap-1.5 cursor-pointer"
                       >
                         <Edit2 size={13} />
                         <span>Edit</span>
@@ -1230,7 +1218,7 @@ export function BookkeepingLedger({
                       type="button"
                       disabled={isDeleting}
                       onClick={() => handleDeleteRecord(entry)}
-                      className="min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-mono text-xs flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <Trash2 size={13} />
                       <span>Delete</span>
@@ -1260,9 +1248,9 @@ export function BookkeepingLedger({
               {filteredRecords.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-stone-400 font-serif">
-                    No bookkeeping records match the "{categoryFilter.toUpperCase()}" filter.
+                    Nothing matches this filter.
                     {unifiedRecords.length === 0 && (
-                      <div className="mt-2 text-xs font-mono text-stone-500">
+                      <div className="mt-2 text-xs text-stone-500">
                         Studio orders, raw inventory investments, and manual fiscal logs will appear here automatically.
                       </div>
                     )}
@@ -1285,7 +1273,7 @@ export function BookkeepingLedger({
 
                   return (
                     <tr key={rowKey} className="hover:bg-stone-50/80 transition-colors">
-                      <td className="py-3.5 px-4 whitespace-nowrap font-mono text-stone-700 font-medium">
+                      <td className="py-3.5 px-4 whitespace-nowrap text-stone-700 font-medium">
                         {entry.date}
                       </td>
                       <td className="py-3.5 px-4 max-w-[220px] break-words">
@@ -1294,7 +1282,7 @@ export function BookkeepingLedger({
                             <span className="font-semibold text-stone-900 block text-xs break-words">
                               {entry.customerName}
                             </span>
-                            <span className="text-[11px] text-stone-500 font-mono block break-words mt-0.5">
+                            <span className="text-[11px] text-stone-500 block break-words mt-0.5">
                               {entry.eventName}
                             </span>
                           </div>
@@ -1305,51 +1293,51 @@ export function BookkeepingLedger({
                             </span>
                             {entry.customerName && entry.customerName.trim() && entry.customerName.toLowerCase() !== 'walk-up customer' && entry.customerName.toLowerCase() !== 'walk-up patron' && (
                               <div className="text-[11px] font-medium text-stone-700 flex items-center gap-1 mt-0.5 flex-wrap">
-                                <span className="text-[10px] uppercase font-mono tracking-wider text-stone-400">Client:</span>
+                                <span className="text-[10px] text-stone-400">Client:</span>
                                 <span className="text-[#7A5D33] font-semibold break-words">{entry.customerName}</span>
                               </div>
                             )}
                           </div>
                         )}
                         {entry.id && (
-                          <span className="text-[10px] text-stone-400 font-mono block mt-0.5 truncate max-w-[200px]" title={entry.id}>
+                          <span className="text-[10px] text-stone-400 block mt-0.5 truncate max-w-[200px]" title={entry.id}>
                             Ref: {entry.id}
                           </span>
                         )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         {isDonation ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                             <Gift size={10} className="text-amber-700" />
-                            Charitable Donation
+                            Donation
                           </span>
                         ) : isMarket ? (
                           type.includes('fee') || type.includes('expense') ? (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-100 text-rose-900 border border-rose-200">
-                              Market Space Fee
+                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-900 border border-rose-200">
+                              Market fee
                             </span>
                           ) : (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-100 text-[#7A5D33] border border-teal-200">
-                              Market POS Sale
+                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8]">
+                              Market sale
                             </span>
                           )
                         ) : isSale ? (
-                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
-                            Bespoke / Retail
+                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
+                            Sale
                           </span>
                         ) : entry.category === 'cogs' || entry.sourceType === 'order_cogs' || type.includes('cogs') ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-50 text-indigo-900 border border-indigo-200">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-900 border border-indigo-200">
                             <Layers size={10} className="text-indigo-600" />
-                            Production COGS
+                            Bag cost
                           </span>
                         ) : isExpense ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
                             <Tag size={10} className="text-rose-600" />
-                            Operating Expense
+                            Expense
                           </span>
                         ) : (
-                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-stone-100 text-stone-700 border border-stone-200">
-                            {entry.category || 'Fiscal Entry'}
+                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200">
+                            {entry.category || 'Entry'}
                           </span>
                         )}
                       </td>
@@ -1366,7 +1354,7 @@ export function BookkeepingLedger({
                           </p>
                         )}
                         {entry.orderCogs !== undefined && entry.orderCogs > 0 && entry.amount > 0 && (
-                          <div className="flex items-center gap-1.5 mt-1 font-mono text-[10.5px] flex-wrap">
+                          <div className="flex items-center gap-1.5 mt-1 text-[10.5px] flex-wrap">
                             <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200" title="Direct raw yarn & hardware cost">
                               COGS: ${entry.orderCogs.toFixed(2)}
                             </span>
@@ -1378,11 +1366,11 @@ export function BookkeepingLedger({
                           </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-center font-mono font-bold text-stone-700 whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-center font-bold text-stone-700 whitespace-nowrap">
                         {displayQty}
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <span className={`font-mono font-bold text-sm ${
+                        <span className={`font-bold text-sm ${
                           isDonation
                             ? 'text-amber-900'
                             : entry.category === 'cogs'
@@ -1464,25 +1452,25 @@ export function BookkeepingLedger({
             <div className="px-4 py-3 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500 bg-stone-50/40">
               <span>
                 Showing {(safeBookkeepingPage - 1) * BOOKKEEPING_PAGE_SIZE + 1}&ndash;
-                {Math.min(safeBookkeepingPage * BOOKKEEPING_PAGE_SIZE, filteredRecords.length)} of {filteredRecords.length} records
+                {Math.min(safeBookkeepingPage * BOOKKEEPING_PAGE_SIZE, filteredRecords.length)} of {filteredRecords.length} entries
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={safeBookkeepingPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Previous
                 </button>
-                <span className="font-mono text-stone-600 px-1">
+                <span className="text-stone-600 px-1">
                   Page {safeBookkeepingPage} of {totalBookkeepingPages}
                 </span>
                 <button
                   type="button"
                   disabled={safeBookkeepingPage >= totalBookkeepingPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalBookkeepingPages, p + 1))}
-                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                  className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Next
                 </button>
@@ -1505,7 +1493,7 @@ export function BookkeepingLedger({
                   <h3 className="font-serif font-bold text-lg text-stone-900">
                     Edit Bookkeeping Record
                   </h3>
-                  <p className="text-[11px] text-stone-500 font-mono">
+                  <p className="text-[11px] text-stone-500">
                     Firestore ID: {editingRecord.id}
                   </p>
                 </div>
@@ -1524,7 +1512,7 @@ export function BookkeepingLedger({
 
             <form onSubmit={handleSaveEdit} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                <label className="block text-stone-700 mb-1 font-bold">
                   Event Name / Beneficiary *
                 </label>
                 <input
@@ -1538,7 +1526,7 @@ export function BookkeepingLedger({
               </div>
 
               <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                <label className="block text-stone-700 mb-1 font-bold">
                   Client / Customer Name (for Sales / Commissions)
                 </label>
                 <input
@@ -1551,7 +1539,7 @@ export function BookkeepingLedger({
               </div>
 
               <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                <label className="block text-stone-700 mb-1 font-bold">
                   Item Name / Handcrafted Piece *
                 </label>
                 <input
@@ -1566,7 +1554,7 @@ export function BookkeepingLedger({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Retail Value / Amount ($) *
                   </label>
                   <input
@@ -1577,12 +1565,12 @@ export function BookkeepingLedger({
                     value={editForm.retailValue}
                     onChange={(e) => setEditForm({ ...editForm, retailValue: parseFloat(e.target.value) || 0 })}
                     placeholder="80.00"
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Quantity *
                   </label>
                   <input
@@ -1591,14 +1579,14 @@ export function BookkeepingLedger({
                     required
                     value={editForm.quantity}
                     onChange={(e) => setEditForm({ ...editForm, quantity: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Date
                   </label>
                   <input
@@ -1610,7 +1598,7 @@ export function BookkeepingLedger({
                 </div>
 
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Status
                   </label>
                   <select
@@ -1626,7 +1614,7 @@ export function BookkeepingLedger({
               </div>
 
               <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                <label className="block text-stone-700 mb-1 font-bold">
                   Studio Notes
                 </label>
                 <textarea
@@ -1697,7 +1685,7 @@ export function BookkeepingLedger({
             <form onSubmit={handleAddFormSubmit} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Classification *
                   </label>
                   <select
@@ -1728,7 +1716,7 @@ export function BookkeepingLedger({
                 </div>
 
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Date *
                   </label>
                   <input
@@ -1736,7 +1724,7 @@ export function BookkeepingLedger({
                     required
                     value={formState.date}
                     onChange={(e) => setFormState({ ...formState, date: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -1744,7 +1732,7 @@ export function BookkeepingLedger({
               {/* Charity Presets for Donation Category */}
               {formState.category === 'donation' && (
                 <div className="space-y-1.5 p-3 rounded-xl bg-amber-50/60 border border-amber-200/80">
-                  <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-amber-900 block">
+                  <span className="text-[10px] font-bold text-amber-900 block">
                     Quick Beneficiary Presets
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -1772,7 +1760,7 @@ export function BookkeepingLedger({
               )}
 
               <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                <label className="block text-stone-700 mb-1 font-bold">
                   {formState.category === 'donation' ? 'Charity / Beneficiary Organization *' : 'Event / Beneficiary / Vendor *'}
                 </label>
                 <input
@@ -1787,7 +1775,7 @@ export function BookkeepingLedger({
 
               {formState.category !== 'donation' && (
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Client / Customer Name (for Sales / Commissions)
                   </label>
                   <input
@@ -1805,10 +1793,10 @@ export function BookkeepingLedger({
                 <div className="space-y-2 p-3.5 rounded-2xl bg-stone-50/80 border border-stone-200">
                   <div className="flex items-center justify-between">
                     <div>
-                      <span className="text-[11px] font-mono uppercase tracking-wider font-bold text-stone-800 block">
+                      <span className="text-[11px] font-bold text-stone-800 block">
                         Select Donated Bag from Ready-Made Catalog *
                       </span>
-                      <span className="text-[10px] text-stone-500 font-mono">
+                      <span className="text-[10px] text-stone-500">
                         {filteredReadyMadeBags.length} of {readyMadeBags.length} studio silhouettes
                       </span>
                     </div>
@@ -1823,7 +1811,7 @@ export function BookkeepingLedger({
                           itemName: prev.isCustomBag ? (readyMadeBags[0]?.name || 'Sam Clutch') : ''
                         }));
                       }}
-                      className={`text-[10px] font-mono font-medium px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                      className={`text-[10px] font-medium px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
                         formState.isCustomBag
                           ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
                           : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-100'
@@ -1840,7 +1828,7 @@ export function BookkeepingLedger({
                         <button
                           type="button"
                           onClick={() => setReadyMadeAvailabilityFilter('in-stock')}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-medium transition-colors cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${
                             readyMadeAvailabilityFilter === 'in-stock'
                               ? 'bg-emerald-800 text-white font-semibold shadow-2xs'
                               : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-50'
@@ -1851,7 +1839,7 @@ export function BookkeepingLedger({
                         <button
                           type="button"
                           onClick={() => setReadyMadeAvailabilityFilter('all')}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-medium transition-colors cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${
                             readyMadeAvailabilityFilter === 'all'
                               ? 'bg-stone-900 text-white font-semibold shadow-2xs'
                               : 'bg-white text-stone-600 border border-stone-200 hover:bg-stone-50'
@@ -1890,7 +1878,7 @@ export function BookkeepingLedger({
                             <button
                               type="button"
                               onClick={() => setFormState((prev) => ({ ...prev, isCustomBag: true }))}
-                              className="block mx-auto mt-1.5 text-[11px] font-mono text-[#7A5D33] underline cursor-pointer"
+                              className="block mx-auto mt-1.5 text-[11px] text-[#7A5D33] underline cursor-pointer"
                             >
                               Log as a custom or uncataloged piece instead
                             </button>
@@ -1938,15 +1926,15 @@ export function BookkeepingLedger({
                                       {isSelected && <Check size={13} className="text-[#7A5D33] shrink-0" />}
                                     </div>
                                     <div className="flex items-center gap-2 mt-0.5">
-                                      <span className="text-[10px] text-stone-500 font-mono truncate">
+                                      <span className="text-[10px] text-stone-500 truncate">
                                         {bag.baseModel || 'Sam Clutch'} &bull; {bag.handleStyle || bag.color || 'Artisan'}
                                       </span>
                                       {stock > 0 ? (
-                                        <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                        <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
                                           In Stock: {stock}
                                         </span>
                                       ) : (
-                                        <span className="text-[9px] font-mono font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                        <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                                           0 stock &bull; Historical
                                         </span>
                                       )}
@@ -1955,10 +1943,10 @@ export function BookkeepingLedger({
                                 </div>
 
                                 <div className="text-right shrink-0">
-                                  <span className="font-mono font-bold text-xs text-stone-900 block">
+                                  <span className="font-bold text-xs text-stone-900 block">
                                     ${price.toFixed(2)}
                                   </span>
-                                  <span className="text-[9px] text-stone-400 font-mono uppercase tracking-wider block">
+                                  <span className="text-[9px] text-stone-400 block">
                                     Fair Value
                                   </span>
                                 </div>
@@ -1972,7 +1960,7 @@ export function BookkeepingLedger({
                       {formState.selectedBagId && (
                         <div className="pt-1.5">
                           {(formState.bagStock ?? 0) > 0 ? (
-                            <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-[11px] font-mono flex items-center justify-between">
+                            <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-900 text-[11px] flex items-center justify-between">
                               <span className="flex items-center gap-1.5">
                                 <Sparkles size={12} className="text-emerald-700 shrink-0" />
                                 <span>Active Inventory: <strong>{formState.bagStock}</strong> on hand</span>
@@ -1982,7 +1970,7 @@ export function BookkeepingLedger({
                               </span>
                             </div>
                           ) : (
-                            <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-[11px] font-mono flex items-center justify-between">
+                            <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-[11px] flex items-center justify-between">
                               <span className="flex items-center gap-1.5">
                                 <Gift size={12} className="text-amber-700 shrink-0" />
                                 <span>0 currently in stock &mdash; records historical charitable donation</span>
@@ -1995,7 +1983,7 @@ export function BookkeepingLedger({
                     </>
                   ) : (
                     <div className="p-3 bg-white border border-stone-200 rounded-xl space-y-2">
-                      <label className="block font-mono text-[10px] uppercase tracking-wider text-stone-600 font-bold">
+                      <label className="block text-[10px] text-stone-600 font-bold">
                         Custom Bag / Piece Name *
                       </label>
                       <input
@@ -2014,7 +2002,7 @@ export function BookkeepingLedger({
               {/* Item input for non-donations */}
               {formState.category !== 'donation' && (
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Item Name / Service *
                   </label>
                   <input
@@ -2030,7 +2018,7 @@ export function BookkeepingLedger({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     Quantity
                   </label>
                   <input
@@ -2038,12 +2026,12 @@ export function BookkeepingLedger({
                     min={1}
                     value={formState.quantity}
                     onChange={(e) => setFormState({ ...formState, quantity: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                  <label className="block text-stone-700 mb-1 font-bold">
                     {formState.category === 'donation' ? 'Fair Market Value ($) *' : 'Retail Value / Amount ($) *'}
                   </label>
                   <input
@@ -2056,13 +2044,13 @@ export function BookkeepingLedger({
                       const val = parseFloat(e.target.value) || 0;
                       setFormState({ ...formState, amount: val, retailValue: val });
                     }}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-bold">
+                <label className="block text-stone-700 mb-1 font-bold">
                   Notes / Description
                 </label>
                 <textarea
@@ -2085,7 +2073,7 @@ export function BookkeepingLedger({
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
                 >
                   {isSaving ? 'Writing to Firestore...' : formState.category === 'donation' ? 'Save Donation Record' : 'Write Record to Firestore'}
                 </button>
@@ -2108,7 +2096,7 @@ export function BookkeepingLedger({
                   <h3 className="font-serif font-bold text-lg text-stone-900 leading-tight">
                     Clear All Operating Expenses
                   </h3>
-                  <p className="text-[10px] text-stone-500 font-mono mt-0.5">
+                  <p className="text-[10px] text-stone-500 mt-0.5">
                     Purge Historical Receipts &amp; Reset Overhead
                   </p>
                 </div>
@@ -2132,7 +2120,7 @@ export function BookkeepingLedger({
                   <Trash2 size={13} />
                   <span>What will be cleared:</span>
                 </div>
-                <ul className="list-disc pl-4 space-y-1 text-[11px] text-rose-800/90 font-mono">
+                <ul className="list-disc pl-4 space-y-1 text-[11px] text-rose-800/90">
                   <li>All past duplicate and imported receipts in the Firestore expenses collection</li>
                   <li>Operating Expenses card will reset to $0.00</li>
                 </ul>
@@ -2140,7 +2128,7 @@ export function BookkeepingLedger({
 
               <div className="p-3.5 bg-emerald-50/80 border border-emerald-200/80 rounded-2xl space-y-1 text-emerald-900 text-xs">
                 <div className="font-bold text-emerald-800">What remains 100% safe:</div>
-                <p className="text-[11px] text-emerald-800/90 font-mono">
+                <p className="text-[11px] text-emerald-800/90">
                   All customer orders, bag sales revenue, and charity donations remain completely intact.
                 </p>
               </div>
@@ -2151,7 +2139,7 @@ export function BookkeepingLedger({
                 type="button"
                 onClick={() => setIsClearExpensesModalOpen(false)}
                 disabled={isPurgingExpenses}
-                className="px-4 py-2 border border-stone-300 hover:bg-stone-100 text-stone-700 rounded-xl font-mono text-xs font-medium cursor-pointer transition-colors disabled:opacity-50"
+                className="px-4 py-2 border border-stone-300 hover:bg-stone-100 text-stone-700 rounded-xl text-xs font-medium cursor-pointer transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -2159,7 +2147,7 @@ export function BookkeepingLedger({
                 type="button"
                 onClick={handlePurgeAllExpenses}
                 disabled={isPurgingExpenses}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-mono text-xs font-bold cursor-pointer transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Trash2 size={13} />
                 <span>{isPurgingExpenses ? 'Purging Receipts from Firestore...' : 'Yes, Purge All Expenses'}</span>
@@ -2182,7 +2170,7 @@ export function BookkeepingLedger({
                   <h3 className="font-serif font-bold text-lg text-stone-900 leading-tight">
                     Delete Bookkeeping Record
                   </h3>
-                  <p className="text-[10px] text-stone-500 font-mono mt-0.5">
+                  <p className="text-[10px] text-stone-500 mt-0.5">
                     ID: {recordToDelete.id}
                   </p>
                 </div>
@@ -2202,26 +2190,26 @@ export function BookkeepingLedger({
                 Delete this record? This can't be undone.
               </p>
 
-              <div className="p-3.5 bg-white border border-stone-200 rounded-2xl space-y-2 font-mono text-[11px] shadow-2xs">
+              <div className="p-3.5 bg-white border border-stone-200 rounded-2xl space-y-2 text-[11px] shadow-2xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-stone-400 uppercase text-[10px] tracking-wider">Beneficiary / Event</span>
+                  <span className="text-stone-400 text-[10px]">Beneficiary / Event</span>
                   <span className="font-bold text-stone-900 truncate max-w-[200px]">{recordToDelete.eventName || 'General Entry'}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-stone-400 uppercase text-[10px] tracking-wider">Item Name</span>
+                  <span className="text-stone-400 text-[10px]">Item Name</span>
                   <span className="font-bold text-stone-900 truncate max-w-[200px]">{recordToDelete.itemName || recordToDelete.description || 'Artisan Piece'}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-stone-400 uppercase text-[10px] tracking-wider">Quantity</span>
+                  <span className="text-stone-400 text-[10px]">Quantity</span>
                   <span className="font-bold text-stone-900">{Number(recordToDelete.quantity) || 1} piece(s)</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-stone-400 uppercase text-[10px] tracking-wider">Amount</span>
+                  <span className="text-stone-400 text-[10px]">Amount</span>
                   <span className="font-bold text-emerald-800">${(Number(recordToDelete.retailValue) || Number(recordToDelete.amount) || 0).toFixed(2)}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-stone-400 uppercase text-[10px] tracking-wider">Category</span>
-                  <span className="font-bold text-amber-900 uppercase text-[10px] px-2 py-0.5 rounded bg-amber-50 border border-amber-200/60">
+                  <span className="text-stone-400 text-[10px]">Category</span>
+                  <span className="font-bold text-amber-900 text-[10px] px-2 py-0.5 rounded bg-amber-50 border border-amber-200/60">
                     {recordToDelete.category || recordToDelete.type || 'entry'}
                   </span>
                 </div>
@@ -2233,7 +2221,7 @@ export function BookkeepingLedger({
                 type="button"
                 onClick={() => setRecordToDelete(null)}
                 disabled={isDeletingId === recordToDelete.id}
-                className="px-4 py-2 border border-stone-300 hover:bg-stone-100 text-stone-700 rounded-xl font-mono text-xs font-medium cursor-pointer transition-colors disabled:opacity-50"
+                className="px-4 py-2 border border-stone-300 hover:bg-stone-100 text-stone-700 rounded-xl text-xs font-medium cursor-pointer transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -2242,7 +2230,7 @@ export function BookkeepingLedger({
                 data-testid="confirm-delete-bookkeeping-record"
                 onClick={() => performDeleteRecord(recordToDelete)}
                 disabled={isDeletingId === recordToDelete.id}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-mono text-xs font-bold cursor-pointer transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-xs flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Trash2 size={13} />
                 <span>{isDeletingId === recordToDelete.id ? 'Deleting...' : 'Delete'}</span>
