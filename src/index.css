@@ -472,3 +472,290 @@ html[data-site="studio"] .font-serif.text-lg { font-size: 1.4rem; line-height: 1
 }
 /* Blind-debossed headings on leather. */
 .leather-deboss { text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 230, 196, 0.10); }
+
+/* ── In-person register: a full-screen selling mode ──────────────────────────
+   Opens over the whole admin (menu, top bar and phone tabs) and is left by "Studio".
+   Its shapes are set here by name, so the admin's corner and colour rules do not reach them.
+   Narrow screens get a bottom dock, wide ones (1000px up) a "This sale" rail on the right. */
+.reg, .reg-toast {
+  --reg-paper: #F5F0E8; --reg-surface: #FBF8F3; --reg-white: #FFFEFB; --reg-ink: #1C1814; --reg-brown: #7A5D33;
+  --reg-muted: #6E655C; --reg-line: rgba(28, 24, 20, .13); --reg-tint: rgba(122, 93, 51, .10); --reg-green: #1F6B4A; --reg-red: #9B2C2C;
+  font-family: 'Jost', system-ui, sans-serif; font-size: 16px; line-height: 1.35; font-variant-numeric: lining-nums;
+  color: var(--reg-ink); -webkit-font-smoothing: antialiased;
+}
+.reg {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 60; display: flex; flex-direction: column;
+  background: var(--reg-paper); padding-top: env(safe-area-inset-top, 0px);
+}
+.reg button, .reg select { cursor: pointer; }
+.reg button:disabled { cursor: default; }
+.reg :focus-visible { outline: 2px solid var(--reg-brown); outline-offset: 2px; }
+.reg input:focus-visible, .reg select:focus-visible { outline: 0; border-color: var(--reg-brown); box-shadow: 0 0 0 3px var(--reg-tint); }
+.reg-money { font-family: 'Cormorant Garamond', Georgia, serif; font-variant-numeric: lining-nums tabular-nums; }
+.reg-link { color: var(--reg-brown); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.reg-quiet { color: var(--reg-muted); text-decoration: underline; text-underline-offset: 3px; }
+.reg-quiet--row { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; font-size: 14px; }
+.reg h2 { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; }
+
+/* One slim bar: back, where you're selling, search, the extras */
+.reg-bar {
+  flex: none; position: relative; z-index: 5; min-height: 60px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 8px 10px; background: var(--reg-surface); border-bottom: 1px solid var(--reg-line);
+}
+.reg-back { flex: none; height: 44px; min-width: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; border-radius: 12px; font-weight: 500; font-size: 15px; }
+.reg-back svg { flex: none; }
+.reg-back span { display: none; }
+.reg-mode { flex: none; display: inline-flex; padding: 3px; border: 1px solid var(--reg-line); border-radius: 13px; background: var(--reg-white); }
+.reg-mode button { height: 36px; padding: 0 13px; border-radius: 10px; font-size: 15px; font-weight: 500; color: var(--reg-muted); white-space: nowrap; }
+.reg-mode button[aria-pressed="true"] { background: var(--reg-ink); color: #fff; }
+.reg-wide-only { display: none; }
+.reg-market {
+  order: 10; flex: 1 0 100%; min-width: 0; height: 44px; padding: 0 36px 0 14px; border-radius: 12px; border: 1px solid var(--reg-line);
+  background-color: var(--reg-white); font: inherit; font-size: 15px; font-weight: 600; color: var(--reg-ink); text-overflow: ellipsis;
+  appearance: none; -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%231C1814' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center;
+}
+input.reg-market { background-image: none; padding-right: 14px; }
+.reg-grow { flex: 1; }
+.reg-search { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border-radius: 999px; background: var(--reg-white); border: 1px solid var(--reg-line); color: var(--reg-muted); }
+.reg-search:focus-within { border-color: var(--reg-brown); box-shadow: 0 0 0 3px var(--reg-tint); }
+.reg-search input { border: 0; outline: 0; background: none; width: 100%; min-width: 0; font: inherit; font-size: 16px; color: var(--reg-ink); box-shadow: none !important; }
+.reg-search input::placeholder { color: var(--reg-muted); }
+.reg-bar > .reg-search { display: none; width: 250px; }
+.reg-searchrow { order: 20; flex: 1 0 100%; display: flex; align-items: center; gap: 8px; }
+.reg-searchrow .reg-search { flex: 1; }
+.reg-searchrow button { height: 44px; padding: 0 10px; font-size: 15px; font-weight: 500; color: var(--reg-brown); }
+.reg-icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--reg-ink); }
+.reg-menu-wrap { flex: none; position: relative; }
+.reg-menu {
+  position: absolute; right: 0; top: 50px; z-index: 8; min-width: 250px; padding: 6px; border-radius: 16px; background: var(--reg-white);
+  border: 1px solid var(--reg-line); box-shadow: 0 18px 44px -18px rgba(28, 24, 20, .45);
+}
+.reg-menu button { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 10px; font-size: 16px; text-align: left; }
+.reg-menu svg { color: var(--reg-brown); flex: none; }
+.reg-strip { flex: none; padding: 9px 14px; font-size: 14.5px; background: #FBEDE3; color: #6B3A12; border-bottom: 1px solid rgba(107, 58, 18, .18); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.reg-strip button { height: 36px; padding: 0 14px; border-radius: 10px; background: var(--reg-ink); color: #fff; font-size: 14.5px; font-weight: 500; flex: none; }
+
+/* The table of bags */
+.reg-stage { flex: 1; min-height: 0; display: block; position: relative; }
+.reg-bags { height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 16px 14px 28px; }
+.reg-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
+.reg-tile { display: block; width: 100%; padding: 0; text-align: left; position: relative; color: inherit; }
+.reg-ph { display: block; position: relative; aspect-ratio: 1 / 1; border-radius: 16px; overflow: hidden; background: #EAE2D5; transition: box-shadow .12s ease; }
+.reg-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.reg-ph-none { width: 100%; height: 100%; display: grid; place-items: center; color: rgba(28, 24, 20, .35); }
+.reg-tile[aria-pressed="true"] .reg-ph { box-shadow: 0 0 0 3px var(--reg-brown); }
+.reg-tile:active:not(:disabled) .reg-ph { transform: scale(.985); }
+.reg-tick { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 50%; background: var(--reg-brown); color: #fff; display: none; place-items: center; box-shadow: 0 0 0 2px var(--reg-white); }
+.reg-tile[aria-pressed="true"] .reg-tick { display: grid; }
+.reg-pill { position: absolute; left: 8px; bottom: 8px; background: var(--reg-white); border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 500; }
+.reg-pill--out { background: var(--reg-ink); color: #fff; }
+.reg-pill--edit { left: auto; right: 8px; top: 8px; bottom: auto; display: inline-flex; align-items: center; gap: 5px; }
+.reg-tile:disabled .reg-ph img { opacity: .5; filter: grayscale(.5); }
+.reg-tile:disabled .reg-nm, .reg-tile:disabled .reg-pr { color: var(--reg-muted); }
+.reg-row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 10px; }
+.reg-nm { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reg-pr { font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.reg-col { display: block; font-size: 14px; color: var(--reg-muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 19px; }
+.reg-tile--custom .reg-ph { background: none; border: 1.5px dashed rgba(28, 24, 20, .32); display: grid; place-items: center; color: var(--reg-muted); }
+.reg-under { display: flex; justify-content: center; margin-top: 22px; }
+.reg-under button { height: 44px; padding: 0 16px; font-size: 15px; }
+.reg-empty { padding: 56px 20px; text-align: center; color: var(--reg-muted); font-size: 16px; max-width: 420px; margin: 0 auto; }
+.reg-empty strong { display: block; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 26px; font-weight: 600; color: var(--reg-ink); margin-bottom: 6px; line-height: 1.15; }
+
+/* The till: a dock at the bottom, or a rail on wide screens */
+.reg-till { display: none; }
+.reg-dock {
+  flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--reg-surface); border-top: 1px solid var(--reg-line);
+}
+.reg-dock-sum { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; min-height: 52px; border-radius: 14px; }
+.reg-badge { position: relative; flex: none; width: 46px; height: 46px; border-radius: 14px; background: var(--reg-tint); display: grid; place-items: center; color: var(--reg-brown); }
+.reg-badge b { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--reg-brown); color: #fff; font-size: 13px; font-weight: 600; display: grid; place-items: center; padding: 0 5px; }
+.reg-dock-n { display: block; font-size: 13px; color: var(--reg-muted); line-height: 1.2; }
+.reg-dock-t { display: block; font-size: 26px; font-weight: 600; line-height: 1.05; }
+.reg-charge {
+  height: 56px; padding: 0 24px; border-radius: 16px; background: var(--reg-ink); color: #fff; font-size: 17px; font-weight: 600; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; transition: background .15s ease;
+}
+.reg-charge:disabled { background: rgba(28, 24, 20, .22); color: rgba(255, 255, 255, .95); }
+.reg-charge--full { width: 100%; height: 60px; font-size: 18px; }
+.reg-second { height: 52px; padding: 0 20px; border-radius: 14px; border: 1px solid rgba(28, 24, 20, .28); background: var(--reg-white); font-size: 16px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.reg-second:disabled { color: var(--reg-muted); }
+.reg a.reg-second { text-decoration: none; color: inherit; text-align: center; }
+
+.reg-sale-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; min-height: 44px; }
+.reg-sale-acts { display: flex; align-items: center; gap: 4px; }
+.reg-sale-acts .reg-icon { margin-right: -8px; }
+.reg-sale-h h2 { font-size: 28px; font-weight: 600; line-height: 1.1; }
+.reg-sale-h button { height: 44px; font-size: 14px; }
+.reg-count { font-size: 14px; color: var(--reg-muted); margin: -10px 0 14px; }
+.reg-receipt { background: var(--reg-white); border: 1px solid var(--reg-line); border-radius: 4px; padding: 16px 18px 18px; }
+.reg-receipt-empty { color: var(--reg-muted); font-size: 15.5px; padding: 14px 0 10px; }
+.reg-ln { display: flex; align-items: baseline; font-size: 16px; padding: 7px 0 0; }
+.reg-ln .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reg-ln .dots { flex: 1; min-width: 16px; border-bottom: 1.5px dotted rgba(28, 24, 20, .38); margin: 0 8px; transform: translateY(-4px); }
+.reg-ln .a { font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
+.reg-ln .x { width: 32px; height: 32px; margin: -4px -8px -4px 4px; display: grid; place-items: center; color: var(--reg-muted); align-self: center; border-radius: 8px; flex: none; }
+.reg-ln--disc { color: var(--reg-brown); padding-bottom: 7px; }
+.reg-qty { display: flex; align-items: center; gap: 10px; padding: 4px 0 2px; font-size: 14px; color: var(--reg-muted); }
+.reg-qty button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--reg-line); background: var(--reg-surface); display: grid; place-items: center; color: var(--reg-ink); }
+.reg-qty b { min-width: 16px; text-align: center; font-weight: 600; color: var(--reg-ink); font-variant-numeric: tabular-nums; }
+.reg-lnwrap { padding-bottom: 7px; }
+.reg-disc-open { display: inline-flex; align-items: center; margin-top: 6px; font-size: 15px; height: 40px; }
+.reg-disc { margin-top: 10px; }
+.reg-disc-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.reg-disc-row button { height: 44px; border-radius: 12px; border: 1px solid var(--reg-line); background: var(--reg-surface); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.reg-disc-row button[aria-pressed="true"] { border: 2px solid var(--reg-brown); background: var(--reg-tint); color: var(--reg-brown); font-weight: 600; }
+.reg-disc-other { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 15px; color: var(--reg-muted); }
+.reg-field { height: 50px; border-radius: 12px; border: 1px solid var(--reg-line); background: var(--reg-white); padding: 0 14px; font: inherit; font-size: 16px; width: 100%; min-width: 0; color: var(--reg-ink); }
+.reg-field::placeholder { color: #8B8178; }
+.reg-disc-other .reg-field { height: 44px; width: 110px; }
+.reg-disc-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.reg-disc-foot button { height: 44px; font-size: 15px; }
+.reg-tear { border-top: 1.5px dashed rgba(28, 24, 20, .3); margin: 12px -18px 0; }
+.reg-tot { display: flex; align-items: baseline; justify-content: space-between; padding-top: 14px; }
+.reg-tot .k { font-size: 24px; font-weight: 600; }
+.reg-tot .v { font-size: 46px; font-weight: 600; line-height: 1; }
+.reg-receipt + .reg-charge { margin-top: 18px; }
+
+/* Sheets: from the bottom on a phone, a centred card from 700px */
+.reg-veil { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 20; background: rgba(28, 24, 20, .46); animation: reg-fade .16s ease-out; }
+.reg-sheet {
+  position: absolute; z-index: 21; left: 0; right: 0; bottom: 0; max-height: calc(100% - 20px - env(safe-area-inset-top, 0px)); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--reg-surface); border-radius: 22px 22px 0 0; padding: 16px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  animation: reg-up .2s cubic-bezier(.2, .8, .2, 1);
+}
+.reg-sheet-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.reg-sheet-t { font-size: 17px; font-weight: 600; }
+.reg-sheet-h .reg-icon { margin-right: -8px; }
+.reg-pay-total { font-size: 58px; font-weight: 600; line-height: 1; margin-top: 6px; }
+.reg-pay-sub { font-size: 15px; color: var(--reg-muted); margin-top: 6px; }
+.reg-lab { font-size: 14px; color: var(--reg-muted); margin: 18px 0 8px; }
+.reg-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.reg-way { height: 74px; border-radius: 14px; border: 1px solid var(--reg-line); background: var(--reg-white); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; font-weight: 500; }
+.reg-way[aria-pressed="true"] { border: 2px solid var(--reg-brown); background: var(--reg-tint); color: var(--reg-brown); font-weight: 600; }
+.reg-hint { font-size: 14px; color: var(--reg-muted); margin-top: 8px; }
+.reg-card { margin-top: 10px; padding: 10px 12px 4px; min-height: 96px; border-radius: 14px; border: 1px solid var(--reg-line); background: var(--reg-white); }
+.reg-card:focus-within { border-color: var(--reg-brown); }
+.reg-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.reg-check { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: 10px; border-top: 1px solid var(--reg-line); font-size: 15px; }
+.reg-check input { width: 20px; height: 20px; accent-color: var(--reg-brown); flex: none; }
+.reg-pay-go { margin-top: 12px; }
+/* The Charge button, and any error above it, stay in view while the rest of the pay window scrolls under them */
+.reg-pay-foot { position: sticky; bottom: 0; z-index: 2; margin: 12px -18px 0; padding: 0 18px calc(12px + env(safe-area-inset-bottom, 0px)); background: var(--reg-surface); }
+.reg-pay-foot::before { content: ''; position: absolute; left: 0; right: 0; top: -12px; height: 12px; background: linear-gradient(to bottom, rgba(251, 248, 243, 0), var(--reg-surface)); pointer-events: none; }
+.reg-pay-foot .reg-alert { margin: 0 0 12px; }
+.reg-helps { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; }
+.reg-pay-foot + .reg-helps { position: relative; z-index: 3; margin-top: calc(-6px - env(safe-area-inset-bottom, 0px)); }
+.reg-helps button { height: 44px; font-size: 14px; }
+.reg-panel { margin-top: 6px; padding: 14px; border-radius: 14px; border: 1px solid var(--reg-line); background: var(--reg-white); font-size: 15px; }
+.reg-panel p { color: var(--reg-muted); font-size: 14px; }
+.reg-panel-btns { display: grid; gap: 8px; margin-top: 10px; }
+.reg-panel details { margin-top: 12px; border-top: 1px solid var(--reg-line); padding-top: 4px; }
+.reg-panel summary, .reg-fold summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; color: var(--reg-muted); cursor: pointer; list-style: none; }
+.reg-panel summary::-webkit-details-marker, .reg-fold summary::-webkit-details-marker { display: none; }
+.reg-panel summary::after, .reg-fold summary::after { content: '+'; margin-left: auto; font-size: 20px; font-weight: 300; }
+.reg-panel details[open] summary::after, .reg-fold[open] summary::after { content: '\2212'; }
+.reg-panel details > * + * { margin-top: 8px; }
+.reg-fold { margin-top: 14px; border-top: 1px solid var(--reg-line); }
+.reg-fold pre { margin: 0 0 4px; padding: 10px 12px; border-radius: 10px; background: var(--reg-white); border: 1px solid var(--reg-line); font: inherit; font-size: 13px; white-space: pre-wrap; word-break: break-all; }
+.reg-linkrow { display: flex; align-items: center; gap: 8px; }
+.reg-linkrow .reg-field { flex: 1; }
+.reg-linkrow .reg-second { flex: none; height: 50px; padding: 0 16px; }
+.reg-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.reg-facts div { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--reg-line); background: var(--reg-white); min-width: 0; }
+.reg-facts span { display: block; font-size: 13px; color: var(--reg-muted); }
+.reg-facts b { display: block; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.reg-addr { padding: 8px 10px; border-radius: 10px; background: var(--reg-surface); border: 1px solid var(--reg-line); font-size: 13px; word-break: break-all; user-select: all; }
+.reg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.reg-chips button { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--reg-line); background: var(--reg-surface); font-size: 14px; }
+.reg-alert { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: #FBEDEA; border: 1px solid rgba(155, 44, 44, .28); color: #6E1F1F; font-size: 15px; }
+.reg-alert strong { display: block; font-weight: 600; }
+.reg-alert ul { margin: 6px 0 0; padding-left: 18px; list-style: disc; }
+.reg-alert li { margin-top: 4px; }
+.reg-alert--note { background: #FBF3E4; border-color: rgba(122, 93, 51, .3); color: #5A431F; }
+.reg-alert-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.reg-alert-btns button { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid rgba(110, 31, 31, .3); background: var(--reg-white); font-size: 15px; font-weight: 500; color: var(--reg-ink); }
+.reg-alert-btns button.is-main { background: var(--reg-ink); color: #fff; border-color: var(--reg-ink); }
+.reg-wait { text-align: center; padding: 18px 4px 4px; }
+.reg-wait h2 { font-size: 30px; font-weight: 600; line-height: 1.12; }
+.reg-wait p { color: var(--reg-muted); font-size: 16px; margin: 10px auto 0; max-width: 340px; }
+.reg-wait .reg-charge { margin-top: 22px; }
+.reg-wait .reg-second { width: 100%; margin-top: 8px; }
+.reg-wait .reg-quiet { display: inline-flex; align-items: center; height: 44px; margin-top: 6px; font-size: 14px; }
+.reg-form { display: grid; gap: 12px; margin-top: 12px; }
+.reg-form label { display: grid; gap: 6px; font-size: 14px; color: var(--reg-muted); }
+.reg-note { font-size: 14px; color: var(--reg-muted); }
+
+/* Paid */
+.reg-paid { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; background: var(--reg-surface); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 28px; animation: reg-fade .18s ease-out; }
+.reg-ok { width: 84px; height: 84px; border-radius: 50%; background: var(--reg-green); color: #fff; display: grid; place-items: center; animation: reg-pop .34s cubic-bezier(.2, .9, .3, 1.3); }
+.reg-ok--wait { background: var(--reg-tint); color: var(--reg-brown); animation: none; }
+.reg-ok--bad { background: #FBEDEA; color: var(--reg-red); animation: none; }
+.reg-paid h2 { font-size: 54px; font-weight: 600; line-height: 1.05; margin-top: 22px; }
+.reg-paid p { font-size: 17px; color: var(--reg-muted); margin-top: 12px; max-width: 340px; }
+.reg-paid .reg-charge { margin-top: 30px; min-width: 240px; }
+.reg-paid .reg-quiet { display: inline-flex; align-items: center; margin-top: 8px; height: 44px; font-size: 15px; }
+.reg-paid p.reg-paid-small { font-size: 14px; margin-top: 16px; }
+.reg-spin { animation: reg-spin 1s linear infinite; }
+
+/* A short message, above the register's own sheets */
+.reg-toast {
+  position: absolute; z-index: 40; left: 50%; top: calc(12px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+  width: max-content; max-width: min(560px, calc(100% - 24px)); display: flex; align-items: flex-start; gap: 10px;
+  padding: 12px 10px 12px 16px; border-radius: 14px; background: var(--reg-ink); color: #fff; font-size: 15px; line-height: 1.35;
+  box-shadow: 0 18px 40px -16px rgba(28, 24, 20, .6); animation: reg-fade .16s ease-out;
+}
+.reg-toast button { flex: none; width: 32px; height: 32px; margin: -5px 0; display: grid; place-items: center; border-radius: 8px; color: rgba(255, 255, 255, .8); cursor: pointer; }
+
+/* Hover colours only where a pointer hovers: on a touch screen a tap would leave them stuck on */
+@media (hover: hover) {
+  .reg-icon:hover, .reg-back:hover, .reg-menu button:hover { background: var(--reg-tint); }
+  .reg-charge:hover:not(:disabled) { background: var(--reg-brown); }
+  .reg-second:hover:not(:disabled) { border-color: var(--reg-ink); }
+  .reg-ln .x:hover { color: var(--reg-ink); background: var(--reg-tint); }
+}
+
+@keyframes reg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes reg-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes reg-pop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes reg-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 699.98px) {
+  .reg-bar.is-searching > *:not(.reg-searchrow) { display: none; }
+}
+@media (min-width: 700px) {
+  .reg-bar { padding: 0 18px; gap: 10px; min-height: 64px; flex-wrap: nowrap; }
+  .reg-wide-only { display: inline; }
+  .reg-narrow-only { display: none !important; }
+  .reg-market { order: 0; flex: 0 1 260px; }
+  .reg-bar > .reg-search { display: flex; }
+  .reg-bags { padding: 24px 24px 36px; }
+  .reg-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 26px 18px; }
+  .reg-dock { padding: 14px 24px calc(14px + env(safe-area-inset-bottom, 0px)); }
+  .reg-dock-t { font-size: 30px; }
+  .reg-charge { height: 60px; padding: 0 34px; font-size: 18px; }
+  .reg-sheet { left: 50%; right: auto; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: 520px; max-height: calc(100% - 40px); border-radius: 22px; padding: 22px 26px; animation: reg-fade .16s ease-out; }
+  .reg-pay-foot { margin: 12px -26px 0; padding: 0 26px 12px; }
+  .reg-pay-foot + .reg-helps { margin-top: -6px; }
+}
+@media (min-width: 1000px) {
+  .reg-stage { display: grid; grid-template-columns: minmax(0, 1fr) 372px; }
+  .reg-back span { display: inline; }
+  .reg-bags { padding: 28px 28px 40px; }
+  .reg-dock { display: none; }
+  .reg-till { display: block; height: 100%; min-height: 0; overflow-y: auto; padding: 28px 26px; background: var(--reg-surface); border-left: 1px solid var(--reg-line); }
+}
+@media (min-width: 1300px) {
+  .reg-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px 20px; }
+  .reg-bags { padding-top: 20px; }
+  .reg-under { margin-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reg-veil, .reg-sheet, .reg-paid, .reg-ok, .reg-toast { animation: none; }
+  .reg-ph { transition: none; }
+}
+/* The admin sets every heading in Cormorant; that is what the register's own headings want too. */
+html[data-site="studio"] .reg h2 { color: var(--reg-ink); }
