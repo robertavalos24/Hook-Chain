@@ -868,7 +868,7 @@ export function BookkeepingLedger({
       {/* Primary Header Card */}
       <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="font-serif text-2xl text-[#1C1917]">
               Your books
             </h3>
@@ -877,7 +877,7 @@ export function BookkeepingLedger({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+          <div className="flex flex-wrap lg:flex-nowrap lg:shrink-0 items-center gap-2.5 self-start lg:self-auto">
             {/* Contextual Log Button */}
             <button
               onClick={() => {
