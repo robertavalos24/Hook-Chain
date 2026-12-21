@@ -326,7 +326,6 @@ export function RecipeBuilderMatrix({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
   const [showSimulator, setShowSimulator] = useState<boolean>(false);
-  const [showGuidance, setShowGuidance] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [storageVersion, setStorageVersion] = useState<number>(0);
   const [pendingDeleteRecipe, setPendingDeleteRecipe] = useState<{ id: string; name: string } | null>(null);
@@ -1696,56 +1695,6 @@ export function RecipeBuilderMatrix({
           </button>
         </div>
       </div>
-
-      {/* Clear Guidance Answers Strip (Addressing User's Core Questions) */}
-      {showGuidance && (
-        <div className="mt-4 p-4 rounded-2xl bg-gradient-to-r from-amber-50/80 via-orange-50/60 to-stone-50 border border-amber-200/90 text-stone-800 text-xs space-y-2.5 shadow-2xs">
-          <div className="flex items-center justify-between pb-1 border-b border-amber-200/60">
-            <div className="flex items-center gap-2 font-bold text-amber-950">
-              <span>🧵</span>
-              <span className="text-sm font-serif">Master Recipe & À La Carte Yarn Guide</span>
-            </div>
-            <button
-              onClick={() => setShowGuidance(false)}
-              className="text-stone-400 hover:text-stone-700 text-xs font-semibold"
-            >
-              Dismiss
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-            <div className="bg-white/90 p-3 rounded-xl border border-amber-200/60">
-              <div className="font-extrabold text-amber-900 mb-1 flex items-center gap-1.5">
-                <span>📸</span>
-                <span>Variation Photos Keying</span>
-              </div>
-              <p className="text-[11px] text-stone-600 leading-relaxed">
-                Photos are stored inside the Master Recipe keyed to variation names. For <em>Sam Clutch</em>, <strong>Tight Stitch</strong> maps to the studio default heirloom image and <strong>Loose Stitch</strong> maps to <code>/Sam Clutch_soft_beige.jpg</code>. Customer selections switch photos automatically!
-              </p>
-            </div>
-
-            <div className="bg-white/90 p-3 rounded-xl border border-amber-200/60">
-              <div className="font-extrabold text-amber-900 mb-1 flex items-center gap-1.5">
-                <span>🧶</span>
-                <span>À La Carte Yarn Selection</span>
-              </div>
-              <p className="text-[11px] text-stone-600 leading-relaxed">
-                In the Recipe Builder, select your <strong>Standard Baseline Yarn</strong> (e.g. 2.0 skeins of Standard T-Shirt Yarn). Customers pick specific colors and specialty tiers (+ $20 for Manufacturer B) à la carte in the Commission Builder.
-              </p>
-            </div>
-
-            <div className="bg-white/90 p-3 rounded-xl border border-amber-200/60">
-              <div className="font-extrabold text-amber-900 mb-1 flex items-center gap-1.5">
-                <span>✨</span>
-                <span>Sam Clutch Master Setup</span>
-              </div>
-              <p className="text-[11px] text-stone-600 leading-relaxed">
-                You only need <strong>1 Master Recipe</strong>: <em>Sam Clutch</em> ($95.00). Baseline yarn: <strong>Standard T-Shirt Yarn (Polyester Blend - 2.0 skeins)</strong>. It automatically handles all variations, yarn colors, and options.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Matrix Table */}
       <div className="mt-5 overflow-x-auto rounded-xl border border-stone-200">

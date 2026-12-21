@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Palette, Plus } from 'lucide-react';
+import { yarnSurchargeFor } from '../lib/yarnPricing';
 
 interface Props {
   materials: any[];
@@ -25,6 +26,17 @@ export default function YarnColoursCard({ materials, onEdit, onAdd }: Props) {
     () => materials.filter(isYarn).sort((a, b) => String(a.name).localeCompare(String(b.name))),
     [materials]
   );
+  // Two colours with the same name both show on the custom order page, which
+  // confuses customers. Flag them here so one can be renamed or removed.
+  const nameCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    yarns.forEach((y) => {
+      const key = String(y.name || '').trim().toLowerCase();
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    return counts;
+  }, [yarns]);
+  const hasDuplicateNames = Object.values(nameCounts).some((n) => n > 1);
   // Use the shop's own colour lookup so swatches match the custom order page.
   const [shopHex, setShopHex] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -51,6 +63,11 @@ export default function YarnColoursCard({ materials, onEdit, onAdd }: Props) {
             Yarn colours <span className="font-sans text-sm text-stone-500">({yarns.length})</span>
           </h2>
           <p className="text-xs text-stone-500 mt-1">These are the colours on your custom order page. Amounts aren’t counted, so every colour can always be ordered.</p>
+          {hasDuplicateNames && (
+            <p data-testid="yarn-duplicate-warning" className="text-xs text-amber-800 mt-1.5">
+              Some colours share a name, and customers see both. Tap one to rename it or remove it.
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -66,7 +83,8 @@ export default function YarnColoursCard({ materials, onEdit, onAdd }: Props) {
         <ul className="p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
           {yarns.map((m) => {
             const hex = (m.hex && m.hex !== '#008080' ? m.hex : shopHex[String(m.id)]) || '#D8C7B5';
-            const extra = Number(m.retailSurcharge || m.premiumSurcharge || m.surcharge || 0);
+            const extra = yarnSurchargeFor(m);
+            const isDuplicate = (nameCounts[String(m.name || '').trim().toLowerCase()] || 0) > 1;
             return (
               <li key={m.id}>
                 <button
@@ -79,6 +97,7 @@ export default function YarnColoursCard({ materials, onEdit, onAdd }: Props) {
                   <span className="min-w-0">
                     <span className="block text-[13px] text-[#1C1814] truncate">{m.name}</span>
                     <span className="block text-[11px] text-stone-500">{extra > 0 ? `+$${extra} extra` : 'Included'}</span>
+                    {isDuplicate && <span className="block text-[11px] text-amber-800">Same name as another colour</span>}
                   </span>
                 </button>
               </li>

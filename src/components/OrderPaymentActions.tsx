@@ -69,6 +69,9 @@ export const OrderTrackingAndPickupControl: React.FC<
   const [isSaving, setIsSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Early on (new, delayed) the pickup / tracking box folds into a small link,
+  // so each order shows its next step first. Tapping the link opens it.
+  const [isOpenedEarly, setIsOpenedEarly] = useState(false);
 
   useEffect(() => {
     setCarrier(normalizeShippingCarrier(order?.carrier));
@@ -166,6 +169,27 @@ export const OrderTrackingAndPickupControl: React.FC<
     : '';
   const isAlreadyPickedUp =
     String(order?.status || '').trim().toLowerCase() === 'picked up';
+  const statusKey = String(order?.status || '').trim().toLowerCase();
+  const isPickupStage = /pickup|picked up/.test(statusKey);
+  const isShippingStage = statusKey.includes('crochet') || statusKey === 'in progress' || statusKey === 'shipped';
+  const showFullControl =
+    isOpenedEarly || (pickup ? isPickupStage : isShippingStage || Boolean(savedTracking));
+
+  if (!showFullControl) {
+    return (
+      <div className={compact ? 'mt-2' : 'mt-2.5'} onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          data-testid={`${pickup ? 'open-pickup' : 'open-tracking'}-controls-${orderId}`}
+          onClick={() => setIsOpenedEarly(true)}
+          className="min-h-[36px] inline-flex items-center gap-1.5 text-[12px] text-stone-500 hover:text-stone-900 underline underline-offset-2 cursor-pointer"
+        >
+          {pickup ? <MapPin size={12} /> : <Truck size={12} />}
+          <span>{pickup ? 'Picked up already? Mark it here' : 'Shipped already? Add tracking'}</span>
+        </button>
+      </div>
+    );
+  }
 
   if (pickup) {
     return (

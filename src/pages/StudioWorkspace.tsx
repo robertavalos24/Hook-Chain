@@ -135,6 +135,7 @@ import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
+import MoreMenu from '../components/MoreMenu';
 
 interface StudioWorkspaceProps {
   initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts' | 'leather';
@@ -1547,7 +1548,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
         body: JSON.stringify(updates)
       }).catch(() => {});
-      showToast(willPhaseOut ? `Piece "${bag.name}" moved to Phased Out / Vault Archive.` : `Piece "${bag.name}" reactivated in Studio Catalog.`);
+      showToast(willPhaseOut ? `"${bag.name}" now shows as sold out.` : `"${bag.name}" is back on sale.`);
     } catch (err: any) {
       console.error('Error updating bag phase status:', err);
       await syncServerEntity('materials', bag.id, updates);
@@ -2260,7 +2261,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (text.includes('chelsea')) return 'Chelsea';
     if (text.includes('ella b')) return 'Ella B';
 
-    return 'Bespoke Clutch';
+    return 'Custom bag';
   }, [recipes]);
 
   // Resolves the yarn color palette, cleaned of raw skein calculations
@@ -2276,12 +2277,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       const colorMatch = order.notes.match(/color:\s*([^\n,]+)/i);
       if (colorMatch) rawColor = colorMatch[1].trim();
     }
-    if (!rawColor) return 'Standard Colorway';
+    if (!rawColor) return '';
 
     // Strip formulas like "(1.8 skeins)" or "(0.75 Skein)"
-    const cleaned = rawColor.replace(/\s*\([\d\.]+\s*(?:skeins?|pieces?)\)/i, '').trim();
-    return cleaned || rawColor;
-  }, []);
+    const cleaned = rawColor.replace(/\s*\([\d\.]+\s*(?:skeins?|pieces?)\)/i, '').trim() || rawColor;
+    // Ready-made bag names already carry the colour ("Chelsea - Beige"): don't say it twice.
+    if (resolveOrderModel(order).toLowerCase().includes(String(cleaned).toLowerCase())) return '';
+    return cleaned;
+  }, [resolveOrderModel]);
 
   // Helper to distinguish raw supplies from finished bags
   const isRawMaterial = useCallback((m: any) => {
@@ -3228,9 +3231,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             <div className="p-2.5 rounded-xl bg-white border border-stone-200/80 text-xs">
                               <div className="font-semibold text-stone-900">{baseModel}</div>
                               <div className="text-[11px] text-[#7A5D33] font-medium mt-0.5">
-                                {paletteColor}
-                                {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
-                                {o.handleStyle ? ` • ${o.handleStyle}` : ''}
+                                {[paletteColor, o.hardwareColor && o.hardwareColor !== 'None' ? o.hardwareColor : '', o.handleStyle || '']
+                                  .filter(Boolean)
+                                  .join(' • ')}
                               </div>
                             </div>
 
@@ -3302,15 +3305,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   <Mail size={13} />
                                   <span>Resend Email</span>
                                 </button>
-                                <button
-                                  type="button"
-                                  data-testid={`mobile-delete-order-btn-${o.id}`}
-                                  onClick={() => setOrderToDelete(o)}
-                                  className="min-h-[44px] px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-mono font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                                >
-                                  <Trash2 size={13} />
-                                  <span>Delete order</span>
-                                </button>
+                                <MoreMenu
+                                  label={`More for order ${seqNumber}`}
+                                  testId={`mobile-order-more-${o.id}`}
+                                  items={[
+                                    {
+                                      label: 'Delete order',
+                                      icon: <Trash2 size={14} className="text-rose-600" />,
+                                      danger: true,
+                                      testId: `mobile-delete-order-btn-${o.id}`,
+                                      onSelect: () => setOrderToDelete(o),
+                                    },
+                                  ]}
+                                />
                               </div>
                             </div>
                           </div>
@@ -3374,9 +3381,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     )}
                                   </div>
                                   <div className="text-[11px] text-[#7A5D33] font-medium font-sans mt-0.5 break-words">
-                                    {paletteColor}
-                                    {o.hardwareColor && o.hardwareColor !== 'None' ? ` • ${o.hardwareColor}` : ''}
-                                    {o.handleStyle ? ` • ${o.handleStyle}` : ''}
+                                    {[paletteColor, o.hardwareColor && o.hardwareColor !== 'None' ? o.hardwareColor : '', o.handleStyle || '']
+                                      .filter(Boolean)
+                                      .join(' • ')}
                                   </div>
                                   {(o.estimatedShipTime || o.estimatedTimeline) && (
                                     <div className="text-[10px] font-mono text-stone-500 mt-0.5">
@@ -3497,16 +3504,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         className="justify-end"
                                       />
                                     )}
-                                    <button
-                                      type="button"
-                                      data-testid={`delete-order-btn-${o.id}`}
-                                      onClick={() => setOrderToDelete(o)}
-                                      className="w-10 h-10 rounded-lg text-rose-700 hover:bg-rose-50 border border-rose-200/80 flex items-center justify-center transition-colors cursor-pointer"
-                                      title="Delete order"
-                                      aria-label="Delete order"
-                                    >
-                                      <Trash2 size={14} className="text-rose-600" />
-                                    </button>
                                     <button
                                       type="button"
                                       data-testid={`order-row-menu-btn-${o.id}`}
@@ -4103,7 +4100,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   }`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
-                  <span>Phased Out / Vault Archive</span>
+                  <span>Sold out</span>
                   <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'phased-out' ? 'bg-stone-900 text-stone-200' : 'bg-stone-100 text-stone-700'}`}>
                     {phasedOutReadyMadeBags.length}
                   </span>
@@ -4221,16 +4218,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 );
                               })()}
                             </div>
-                            {/* Quick Trash Icon Delete Button on Every Ready-Made Item */}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
-                              className="absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full bg-white/95 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200/90 hover:border-rose-300 flex items-center justify-center shadow-2xs transition-colors cursor-pointer"
-                              title="Delete this bag permanently"
-                              aria-label={`Delete ${bag.name}`}
-                            >
-                              <Trash2 size={14} />
-                            </button>
                           </div>
 
                           <div className="flex items-start justify-between gap-2">
@@ -4239,7 +4226,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 {bag.name}
                               </h4>
                               <p className="text-xs text-stone-500 font-mono mt-0.5">
-                                Base: {bag.baseModel || 'Sam Clutch'} &bull; Handle: {bag.handleStyle || 'Standard'}
+                                {[bag.baseModel, bag.handleStyle ? `${bag.handleStyle} handle` : ''].filter(Boolean).join(' · ')}
                               </p>
 
                               {(() => {
@@ -4382,45 +4369,40 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
                                     : 'bg-white text-stone-700 border border-stone-200 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-200'
                                 }`}
-                                title={isPhased ? 'Reactivate piece to Active In-Stock catalog' : 'Phase out piece and archive to Studio Vault'}
+                                title={isPhased ? 'Put this bag back on sale' : 'Show this bag as sold out in the shop'}
                               >
                                 {isPhased ? (
                                   <>
                                     <RotateCcw size={12} className="text-emerald-700" />
-                                    <span>Reactivate</span>
+                                    <span>Back on sale</span>
                                   </>
                                 ) : (
                                   <>
                                     <Archive size={12} className="text-stone-500" />
-                                    <span>Phase Out</span>
+                                    <span>Mark sold out</span>
                                   </>
                                 )}
                               </button>
                             </div>
 
-                            <div className="flex items-center gap-1.5">
-                              {/* Donate Button */}
-                              <button
-                                type="button"
-                                onClick={() => handleOpenDonateModal(bag)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-amber-900 bg-amber-50/80 border border-amber-200 hover:bg-amber-100 hover:border-amber-300 transition-colors shadow-2xs cursor-pointer"
-                                title={stock <= 0 ? "Log Historical Donation of Piece to Charity" : "Donate Piece to Charity (Atomic Transaction)"}
-                              >
-                                <Gift size={12} className="text-amber-700" />
-                                <span>{stock <= 0 ? "Log Donation" : "Donate"}</span>
-                              </button>
-
-                              {/* Delete Button */}
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-rose-700 bg-white border border-stone-200 hover:bg-rose-50 hover:border-rose-200 transition-colors shadow-2xs cursor-pointer"
-                                title="Permanently Delete Piece from Firestore"
-                              >
-                                <Trash2 size={12} className="text-rose-600" />
-                                <span>Delete</span>
-                              </button>
-                            </div>
+                            <MoreMenu
+                              label={`More for ${bag.name}`}
+                              testId={`bag-more-menu-${bag.id}`}
+                              items={[
+                                {
+                                  label: stock <= 0 ? 'Log a donation' : 'Donate this bag',
+                                  icon: <Gift size={14} className="text-amber-700" />,
+                                  onSelect: () => handleOpenDonateModal(bag),
+                                },
+                                {
+                                  label: 'Delete bag',
+                                  icon: <Trash2 size={14} className="text-rose-600" />,
+                                  danger: true,
+                                  testId: `bag-delete-${bag.id}`,
+                                  onSelect: () => handleDeleteReadyMadePiece(bag.id, bag.name),
+                                },
+                              ]}
+                            />
                           </div>
                         </div>
                       </div>
