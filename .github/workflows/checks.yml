@@ -32,6 +32,9 @@ jobs:
       - name: Studio to-do date math
         run: npm run test:studio-todo
 
+      - name: Review reminders
+        run: npm run test:review-reminders
+
       - name: Shipping label helpers
         run: npm run test:shipping-label
 

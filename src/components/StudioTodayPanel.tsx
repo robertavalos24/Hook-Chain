@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CalendarClock, CheckCircle2, DollarSign, Package, Star } from "lucide-react";
 import { buildDueOrders, buildOwedOrders, describeDue, type DueOrder } from "../lib/studioTodo";
+import { buildReviewReminders, REVIEW_REMINDER_WAIT_DAYS } from "../lib/reviewReminders";
+import ReviewReminderList from "./ReviewReminderList";
 
 type StudioTab = "orders" | "kanban" | "materials" | "reviews" | "money";
 
@@ -32,6 +34,26 @@ function formatShortDate(date: Date) {
  */
 export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, onNavigate }: StudioTodayPanelProps) {
   const [pendingReviews, setPendingReviews] = useState<number | null>(null);
+  // Orders that already have a review. Null until loaded, so nobody is listed by mistake.
+  const [reviewedIds, setReviewedIds] = useState<Set<string> | null>(null);
+  // Orders asked or skipped from this panel, hidden at once without waiting for a reload.
+  const [handledIds, setHandledIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/admin/reviewed-order-ids")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (cancelled || !body || !Array.isArray(body.ids)) return;
+        setReviewedIds(new Set(body.ids.map(String)));
+      })
+      .catch(() => {
+        // Without the list the reminder stays hidden rather than risk asking someone twice.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,7 +77,14 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
   const owed = useMemo(() => buildOwedOrders(orders), [orders]);
   const owedTotal = owed.reduce((sum, o) => sum + o.balanceDue, 0);
 
-  const nothingToDo = urgent.length === 0 && owed.length === 0 && lowStockCount === 0 && !pendingReviews;
+  const reviewReminders = useMemo(
+    () => (reviewedIds ? buildReviewReminders(orders, reviewedIds).filter((r) => !handledIds.has(r.id)) : []),
+    [orders, reviewedIds, handledIds]
+  );
+  const markHandled = (id: string) => setHandledIds((prev) => new Set(prev).add(id));
+
+  const nothingToDo =
+    urgent.length === 0 && owed.length === 0 && lowStockCount === 0 && !pendingReviews && reviewReminders.length === 0;
 
   return (
     <section aria-labelledby="studio-today-heading" className="bg-white rounded-2xl border border-stone-200/70 overflow-hidden">
@@ -72,7 +101,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
       {nothingToDo ? (
         <div className="px-6 py-8 text-center text-sm text-stone-600 flex flex-col items-center gap-2">
           <CheckCircle2 size={22} className="text-emerald-600" />
-          All caught up: nothing is late, owed or waiting for review.
+          All caught up: nothing is late, owed or waiting on a review.
         </div>
       ) : (
         <div className="divide-y divide-stone-100">
@@ -143,7 +172,12 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
             </button>
           )}
 
-          {/* 4. Reviews waiting for approval */}
+          {/* 4. Customers to ask for a review (sent only when the studio presses Send) */}
+          {reviewReminders.length > 0 && (
+            <ReviewReminderList reminders={reviewReminders} onOpenOrder={onOpenOrder} onHandled={markHandled} />
+          )}
+
+          {/* 5. Reviews waiting for approval */}
           {pendingReviews ? (
             <button type="button" className={ROW_CLASS} onClick={() => onNavigate("reviews")}>
               <span className="text-sm text-stone-900 flex items-center gap-2">
@@ -157,7 +191,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
       )}
 
       <p className="px-5 py-3 border-t border-stone-100 text-[11px] text-stone-500">
-        Days are business days. Uses each order's Due Date when set; "est." dates count 7 business days from the order for commissions, 5 to ship a ready-made bag.
+        Days are business days. Uses each order's Due Date when set; "est." dates count 7 business days from the order for commissions, 5 to ship a ready-made bag. Review reminders show {REVIEW_REMINDER_WAIT_DAYS} days after a bag is delivered, picked up or shipped, and nothing is emailed until you press Send.
       </p>
     </section>
   );
