@@ -1087,7 +1087,7 @@ export function BookkeepingLedger({
         {/* Filters & Search */}
         <div className="space-y-3 mb-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-            <div className="relative sm:col-span-2 lg:col-span-5">
+            <div className="relative sm:col-span-2 lg:col-span-3">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
               <input
                 type="text"
@@ -1121,8 +1121,8 @@ export function BookkeepingLedger({
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 lg:col-span-2">
-              <span className="text-[10px] font-mono uppercase text-stone-400 shrink-0">From</span>
+            <div className="flex items-center gap-1.5 lg:col-span-3">
+              <span className="text-[12px] text-stone-500 shrink-0">From</span>
               <input
                 type="date"
                 data-testid="bookkeeping-date-from-input"
@@ -1132,8 +1132,8 @@ export function BookkeepingLedger({
               />
             </div>
 
-            <div className="flex items-center gap-1.5 lg:col-span-2">
-              <span className="text-[10px] font-mono uppercase text-stone-400 shrink-0">To</span>
+            <div className="flex items-center gap-1.5 lg:col-span-3">
+              <span className="text-[12px] text-stone-500 shrink-0">To</span>
               <input
                 type="date"
                 data-testid="bookkeeping-date-to-input"
@@ -1145,9 +1145,9 @@ export function BookkeepingLedger({
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+            <div className="flex items-center gap-2 min-w-0">
               <Filter size={14} className="text-stone-400 shrink-0" />
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {[
                   { id: 'all', label: `All Categories (${tabCounts.all})` },
                   { id: 'sale', label: `Sales & Orders (${tabCounts.sale})` },
@@ -1181,7 +1181,7 @@ export function BookkeepingLedger({
         </div>
 
         {/* Mobile Stacked Bookkeeping Cards (< md) */}
-        <div className="md:hidden space-y-3 mb-4" data-testid="mobile-bookkeeping-card-list">
+        <div className="lg:hidden space-y-3 mb-4" data-testid="mobile-bookkeeping-card-list">
           {filteredRecords.length === 0 ? (
             <div className="p-6 text-center text-stone-400 font-serif bg-stone-50/60 rounded-2xl border border-stone-200">
               No bookkeeping records match the "{categoryFilter.toUpperCase()}" filter.
@@ -1243,24 +1243,23 @@ export function BookkeepingLedger({
         </div>
 
         {/* Bookkeeping Table */}
-        <div className="hidden md:block overflow-x-auto rounded-2xl border border-stone-200 bg-white">
-          <table className="w-full min-w-[960px] text-left border-collapse">
+        <div className="hidden lg:block overflow-x-auto rounded-2xl border border-stone-200 bg-white">
+          <table data-testid="bookkeeping-table" className="w-full min-w-[700px] text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 text-[11px] font-mono uppercase tracking-wider text-stone-400 bg-stone-50/50">
-                <th className="py-3 px-4 w-[105px] whitespace-nowrap">Date</th>
-                <th className="py-3 px-4 min-w-[170px] max-w-[220px]">Event / Beneficiary / Client</th>
-                <th className="py-3 px-4 w-[130px] whitespace-nowrap">Classification</th>
-                <th className="py-3 px-4 min-w-[190px] max-w-[250px]">Item &amp; Description</th>
-                <th className="py-3 px-4 w-[60px] text-center whitespace-nowrap">Qty</th>
-                <th className="py-3 px-4 w-[130px] text-right whitespace-nowrap">Retail Value / Amount</th>
-                <th className="py-3 px-4 w-[110px] text-center whitespace-nowrap">Status</th>
-                <th className="py-3 px-4 w-[180px] text-right whitespace-nowrap">Actions</th>
+              <tr className="border-b border-stone-200 text-[12px] text-stone-500 bg-stone-50/50">
+                <th className="py-3 px-4 w-[105px] whitespace-nowrap font-medium">Date</th>
+                <th className="py-3 px-4 font-medium">Who</th>
+                <th className="py-3 px-4 w-[130px] whitespace-nowrap font-medium">Type</th>
+                <th className="py-3 px-4 font-medium">Item</th>
+                <th className="py-3 px-4 w-[50px] text-center whitespace-nowrap font-medium">Qty</th>
+                <th className="py-3 px-4 w-[110px] text-right whitespace-nowrap font-medium">Amount</th>
+                <th className="py-3 px-4 w-[56px] text-right whitespace-nowrap"><span className="sr-only">More</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-xs">
               {filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-stone-400 font-serif">
+                  <td colSpan={7} className="py-12 text-center text-stone-400 font-serif">
                     No bookkeeping records match the "{categoryFilter.toUpperCase()}" filter.
                     {unifiedRecords.length === 0 && (
                       <div className="mt-2 text-xs font-mono text-stone-500">
@@ -1289,7 +1288,7 @@ export function BookkeepingLedger({
                       <td className="py-3.5 px-4 whitespace-nowrap font-mono text-stone-700 font-medium">
                         {entry.date}
                       </td>
-                      <td className="py-3.5 px-4 min-w-[170px] max-w-[220px] break-words">
+                      <td className="py-3.5 px-4 max-w-[220px] break-words">
                         {entry.customerName && entry.customerName.trim() && !isMarket && !isDonation ? (
                           <div>
                             <span className="font-semibold text-stone-900 block text-xs break-words">
@@ -1354,10 +1353,13 @@ export function BookkeepingLedger({
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 min-w-[190px] max-w-[250px] break-words">
+                      <td className="py-3.5 px-4 max-w-[260px] break-words">
                         <div className="font-semibold text-stone-800 break-words">
                           {entry.itemName}
                         </div>
+                        {entry.receiptStatus && (
+                          <div className="text-[11px] text-stone-500 mt-0.5">{entry.receiptStatus}</div>
+                        )}
                         {entry.description && (
                           <p className="text-[11px] text-stone-500 mt-0.5 line-clamp-2 break-words" title={entry.description}>
                             {entry.description}
@@ -1392,36 +1394,15 @@ export function BookkeepingLedger({
                           ${displayValue.toFixed(2)}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <span className={`inline-block px-2 py-0.5 text-[9.5px] font-mono rounded uppercase font-bold ${
-                          entry.receiptStatus === 'In Stock'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : entry.receiptStatus === 'Completed' || entry.receiptStatus === 'Paid & Complete'
-                            ? 'bg-stone-100 text-stone-700'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}>
-                          {entry.receiptStatus}
-                        </span>
-                      </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="relative inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
-                            data-testid={`bookkeeping-delete-btn-${entry.id}`}
-                            onClick={() => handleDeleteRecord(entry)}
-                            disabled={isDeleting}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
-                            title="Delete record"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-
-                          <button
-                            type="button"
                             data-testid={`bookkeeping-row-menu-${entry.id}`}
                             onClick={() => setOpenActionMenuKey(isRowMenuOpen ? null : rowKey)}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
+                            className="w-10 h-10 rounded-lg flex items-center justify-center text-stone-500 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
                             title="Row actions"
+                            aria-label="More for this record"
                           >
                             <MoreHorizontal size={16} />
                           </button>

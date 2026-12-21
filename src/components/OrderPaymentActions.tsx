@@ -53,11 +53,28 @@ export interface OrderTrackingAndPickupControlProps {
   order: any;
   onOrderUpdated?: (updatedOrder: any) => void;
   compact?: boolean;
+  /** Show the full box straight away, even before the order reaches that step. */
+  startOpen?: boolean;
+}
+
+/**
+ * True once an order has reached the pickup / shipping step (or already has
+ * tracking saved), so the pickup button or tracking box belongs on screen.
+ */
+export function isOrderAtHandoverStep(order: any): boolean {
+  const status = String(order?.status || '').trim().toLowerCase();
+  if (isPickupOrder(order)) return /pickup|picked up/.test(status);
+  return (
+    status.includes('crochet') ||
+    status === 'in progress' ||
+    status === 'shipped' ||
+    Boolean(String(order?.trackingNumber || '').trim())
+  );
 }
 
 export const OrderTrackingAndPickupControl: React.FC<
   OrderTrackingAndPickupControlProps
-> = ({ order, onOrderUpdated, compact = false }) => {
+> = ({ order, onOrderUpdated, compact = false, startOpen = false }) => {
   const orderId = String(order?.id || order?.orderId || '');
   const pickup = isPickupOrder(order);
   const [carrier, setCarrier] = useState<ShippingCarrier>(() =>
@@ -169,11 +186,7 @@ export const OrderTrackingAndPickupControl: React.FC<
     : '';
   const isAlreadyPickedUp =
     String(order?.status || '').trim().toLowerCase() === 'picked up';
-  const statusKey = String(order?.status || '').trim().toLowerCase();
-  const isPickupStage = /pickup|picked up/.test(statusKey);
-  const isShippingStage = statusKey.includes('crochet') || statusKey === 'in progress' || statusKey === 'shipped';
-  const showFullControl =
-    isOpenedEarly || (pickup ? isPickupStage : isShippingStage || Boolean(savedTracking));
+  const showFullControl = startOpen || isOpenedEarly || isOrderAtHandoverStep(order);
 
   if (!showFullControl) {
     return (
