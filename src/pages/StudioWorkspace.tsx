@@ -3200,7 +3200,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             className="p-4 rounded-2xl border border-stone-200 bg-[#FAF8F5]/70 space-y-3 shadow-2xs"
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <div>
+                              <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2">
                                   <span className="font-bold text-sm text-stone-900">
                                     #{seqNumber}
@@ -3217,7 +3217,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 <div className="font-semibold text-sm text-stone-900 mt-0.5">
                                   {o.customerName || 'Anonymous Collector'}
                                 </div>
-                                <div className="text-xs text-stone-500 break-all">
+                                <div className="text-xs text-stone-500 truncate" title={o.customerEmail || o.customerContact || ''}>
                                   {o.customerEmail || o.customerContact || 'No contact email'}
                                 </div>
                               </div>
