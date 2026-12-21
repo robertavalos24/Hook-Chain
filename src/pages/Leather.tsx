@@ -38,7 +38,7 @@ function PieceCard({ piece }: { piece: PublicPiece }) {
   const about = [piece.name, facts && `(${facts})`].filter(Boolean).join(' ');
   return (
     <article className="flex flex-col" data-testid="leather-piece">
-      <div className="relative bg-white aspect-[4/5] overflow-hidden">
+      <div className="leather-plate relative aspect-[4/5] overflow-hidden">
         {photos[shown] ? (
           <img
             src={photos[shown]}
@@ -50,6 +50,8 @@ function PieceCard({ piece }: { piece: PublicPiece }) {
         ) : null}
         {soldOut && <span className="absolute top-4 left-4 bg-[#241812] text-[#F2EBE0] text-[12px] px-3 py-1.5">Sold out</span>}
       </div>
+      {/* Side by side, a bag with one photo keeps the thumbnail row's space so the names line up */}
+      {photos.length <= 1 && <div className="hidden sm:block mt-3 h-[70px]" aria-hidden="true" />}
       {photos.length > 1 && (
         <div className="mt-3 flex gap-2" role="group" aria-label={`More photos of ${piece.name}`}>
           {photos.map((url, i) => (
@@ -59,19 +61,19 @@ function PieceCard({ piece }: { piece: PublicPiece }) {
               onClick={() => setShown(i)}
               aria-label={`Photo ${i + 1} of ${photos.length}`}
               aria-pressed={i === shown}
-              className={`w-14 h-[70px] bg-white overflow-hidden border ${i === shown ? 'border-[#241812]' : 'border-transparent hover:border-[#241812]/40'}`}
+              className={`w-14 h-[70px] bg-[#F2ECE0] overflow-hidden border ${i === shown ? 'border-[#8E663A]' : 'border-[#8E663A]/15 hover:border-[#8E663A]/50'}`}
             >
               <img src={url} alt="" className="w-full h-full object-contain" loading="lazy" />
             </button>
           ))}
         </div>
       )}
-      <div className="mt-5 flex items-baseline justify-between gap-4">
+      <div className="mt-6 pb-3 border-b border-[#8E663A]/30 flex items-baseline justify-between gap-4">
         <h3 className="mx-display text-[28px] leading-tight">{piece.name}</h3>
         <p className="text-[20px] tabular-nums text-[#241812] shrink-0">{formatLeatherPrice(piece.price)}</p>
       </div>
-      {facts && <p className="mt-1 text-[15px] text-[#6B5646]">{facts}{piece.status === 'made-to-order' ? ', made to order' : ''}</p>}
-      {!facts && piece.status === 'made-to-order' && <p className="mt-1 text-[15px] text-[#6B5646]">Made to order</p>}
+      {facts && <p className="mt-3 text-[15px] text-[#6B5646]">{facts}{piece.status === 'made-to-order' ? ', made to order' : ''}</p>}
+      {!facts && piece.status === 'made-to-order' && <p className="mt-3 text-[15px] text-[#6B5646]">Made to order</p>}
       {piece.details && <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">{piece.details}</p>}
       <Link
         to={`/contact?about=${encodeURIComponent(soldOut ? `a bag like ${about}` : about)}`}
@@ -217,14 +219,14 @@ export default function Leather() {
   const pieces = useLeatherPieces();
   const hasPieces = pieces.length > 0;
   return (
-    <div className="min-h-screen flex flex-col bg-[#241812] text-[#241812]">
+    <div className="min-h-screen flex flex-col leather-hide text-[#241812]">
       <StudioHeader overlay />
       <main className="flex-1">
-        <section className="relative bg-[#241812] text-[#F2EBE0] overflow-hidden" aria-labelledby="leather-heading">
+        <section className="leather-hide relative text-[#F2EBE0] overflow-hidden" aria-labelledby="leather-heading">
           <div className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-36 sm:pt-44 pb-20 sm:pb-28 grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-14 lg:gap-20 items-end">
             <div>
-              <p className="text-[13px] tracking-[0.24em] uppercase text-[#CDBCA8]">{hasPieces ? 'The first pieces' : 'Coming soon'}</p>
-              <h1 id="leather-heading" className="mx-display !text-[#F2EBE0] text-[56px] sm:text-[88px] lg:text-[112px] leading-[0.95] mt-5">
+              <p className="mx-display text-[20px] text-[#C9A97E]">{hasPieces ? 'The first pieces' : 'Coming soon'}</p>
+              <h1 id="leather-heading" className="leather-deboss mx-display !text-[#F2EBE0] text-[56px] sm:text-[88px] lg:text-[112px] leading-[0.95] mt-5">
                 Hook &amp; Chain Leather
               </h1>
               <p className="mt-8 max-w-xl text-[18px] sm:text-[20px] leading-relaxed text-[#E6D3B3]">
@@ -232,57 +234,70 @@ export default function Leather() {
               </p>
             </div>
 
-            {/* The stitched seam around the sign-up: the page's one decoration */}
-            <div className="leather-seam relative bg-[#2E2018] p-7 sm:p-10">
+            {/* The sign-up sits on a lighter leather patch, stitched on */}
+            <div className="leather-seam leather-patch relative p-7 sm:p-10">
               <SignupForm hasPieces={hasPieces} />
             </div>
           </div>
+          {/* The hero ends like the edge of a bag: a row of saddle stitches, then the painted edge */}
+          <div className="leather-stitch mx-6 sm:mx-10 mb-4" aria-hidden="true" />
+          <div className="leather-edge" aria-hidden="true" />
         </section>
 
-        <div className="bg-[#F2EBE0]">
         {hasPieces && (
-          <section className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-20 sm:pt-28" aria-labelledby="leather-bags">
-            <h2 id="leather-bags" className="mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">The bags</h2>
-            <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-[#4A3A2E]">
-              Each one is cut and stitched by hand in Dallas. Ask about a bag and we’ll reply with how to buy it, shipping or pickup.
-            </p>
-            <div className="mt-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-16">
-              {pieces.map((p) => (
-                <PieceCard key={p.id} piece={p} />
-              ))}
-            </div>
-          </section>
-        )}
-        <section className="max-w-[1440px] mx-auto px-6 sm:px-10 py-20 sm:py-28" aria-labelledby="leather-coming">
-          <h2 id="leather-coming" className="mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">{hasPieces ? 'How it works' : 'What’s coming'}</h2>
-          <div className="mt-12 grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-12 max-w-5xl">
-            <div className="border-t border-[#241812]/20 pt-6">
-              <h3 className="mx-display text-[28px]">Ready-made bags</h3>
-              <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">
-                {hasPieces
-                  ? 'Pick a bag above and tap Ask about this bag. We’ll reply with how to pay, and you can have it shipped free or pick it up in Dallas.'
-                  : 'Finished pieces you can buy and have shipped free, or pick up in Dallas, the same way our crochet bags work.'}
+          <div className="leather-vellum">
+            <section className="max-w-[1440px] mx-auto px-6 sm:px-10 py-20 sm:py-28" aria-labelledby="leather-bags">
+              <h2 id="leather-bags" className="mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">The bags</h2>
+              <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-[#4A3A2E]">
+                Each one is cut and stitched by hand in Dallas. Ask about a bag and we’ll reply with how to buy it, shipping or pickup.
               </p>
-            </div>
-            <div className="border-t border-[#241812]/20 pt-6">
-              <h3 className="mx-display text-[28px]">Made for you</h3>
-              <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">
-                {hasPieces
-                  ? 'Choose the leather colour, thread and hardware, and we’ll make it to order. Ask about a bag like one above and tell us what you’d change.'
-                  : 'Choose the leather colour, thread and hardware, and we’ll make it to order. Details when the first pieces are ready.'}
-              </p>
-            </div>
+              <div
+                className={`mt-12 grid grid-cols-1 gap-x-10 gap-y-16 ${
+                  pieces.length === 1 ? 'max-w-xl' : pieces.length === 2 ? 'sm:grid-cols-2 max-w-5xl' : 'sm:grid-cols-2 lg:grid-cols-3'
+                }`}
+              >
+                {pieces.map((p) => (
+                  <PieceCard key={p.id} piece={p} />
+                ))}
+              </div>
+            </section>
           </div>
+        )}
 
-          <div className="mt-20 border-t border-[#241812]/20 pt-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6 max-w-5xl">
-            <p className="text-[16px] leading-relaxed text-[#4A3A2E] max-w-xl">
-              {hasPieces ? 'Our crochet bags are ready to ship too, and new leather work goes up on Instagram' : 'Until then, our crochet bags are ready to ship, and new leather work goes up on Instagram'}{' '}
-              <a href={STUDIO_INSTAGRAM_URL} className="underline underline-offset-2 text-[#8E4F2B]">{STUDIO_INSTAGRAM_HANDLE}</a> first.
-            </p>
-            <Link to="/boutique" className="mx-btn mx-btn--ink shrink-0">Shop crochet bags</Link>
+        <section className="leather-hide--saddle text-[#F2EBE0]" aria-labelledby="leather-coming">
+          <div className="leather-edge rotate-180" aria-hidden="true" />
+          <div className="max-w-[1440px] mx-auto px-6 sm:px-10 py-20 sm:py-28">
+            <h2 id="leather-coming" className="leather-deboss mx-display !text-[#F2EBE0] text-[40px] sm:text-[56px] leading-tight max-w-3xl">{hasPieces ? 'How it works' : 'What’s coming'}</h2>
+            <div className="mt-12 grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-12 max-w-5xl">
+              <div>
+                <div className="leather-stitch" aria-hidden="true" />
+                <h3 className="mx-display !text-[#F2EBE0] text-[28px] mt-6">Ready-made bags</h3>
+                <p className="mt-3 text-[16px] leading-relaxed text-[#D9C8B2]">
+                  {hasPieces
+                    ? 'Pick a bag above and tap Ask about this bag. We’ll reply with how to pay, and you can have it shipped free or pick it up in Dallas.'
+                    : 'Finished pieces you can buy and have shipped free, or pick up in Dallas, the same way our crochet bags work.'}
+                </p>
+              </div>
+              <div>
+                <div className="leather-stitch" aria-hidden="true" />
+                <h3 className="mx-display !text-[#F2EBE0] text-[28px] mt-6">Made for you</h3>
+                <p className="mt-3 text-[16px] leading-relaxed text-[#D9C8B2]">
+                  {hasPieces
+                    ? 'Choose the leather colour, thread and hardware, and we’ll make it to order. Ask about a bag like one above and tell us what you’d change.'
+                    : 'Choose the leather colour, thread and hardware, and we’ll make it to order. Details when the first pieces are ready.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-20 border-t border-[#C9A97E]/25 pt-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6 max-w-5xl">
+              <p className="text-[16px] leading-relaxed text-[#D9C8B2] max-w-xl">
+                {hasPieces ? 'Our crochet bags are ready to ship too, and new leather work goes up on Instagram' : 'Until then, our crochet bags are ready to ship, and new leather work goes up on Instagram'}{' '}
+                <a href={STUDIO_INSTAGRAM_URL} className="underline underline-offset-2 text-[#E3C595]">{STUDIO_INSTAGRAM_HANDLE}</a> first.
+              </p>
+              <Link to="/boutique" className="shrink-0 inline-flex items-center justify-center min-h-[52px] px-8 border border-[#C9A97E]/70 text-[#F2EBE0] text-[12px] uppercase tracking-[0.2em] hover:bg-[#C9A97E] hover:text-[#241812] transition-colors">Shop crochet bags</Link>
+            </div>
           </div>
         </section>
-        </div>
       </main>
       <StudioFooter />
     </div>
