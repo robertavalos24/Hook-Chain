@@ -39,6 +39,7 @@ import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isV
 import { cleanLeatherPieceInput, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagDetails } from "./src/lib/bagDetails";
+import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
@@ -1970,10 +1971,9 @@ app.get("/api/public/catalog", async (req, res) => {
           }
           const lowName = name.toLowerCase();
           const mappedColor = ATELIER_YARN_COLOR_MAP[lowName] || ATELIER_YARN_COLOR_MAP[lowName.replace(/\s*\(p\)/i, "")];
-          const isBeige = lowName.includes("beige");
-          const rawSurcharge = Number(m.surcharge || m.retailSurcharge || m.premiumSurcharge) || 0;
-          const surchargeVal = isBeige ? 0 : rawSurcharge;
-          const isPremiumVal = isBeige ? false : Boolean(m.isPremium || surchargeVal > 0);
+          // Same rule as the checkout total below, so the listed price is the charged price.
+          const surchargeVal = yarnSurchargeFor({ ...m, name });
+          const isPremiumVal = isExtraCostYarn({ ...m, name });
           const resolvedHex = (m.hex && m.hex !== "#008080") ? String(m.hex) : (mappedColor?.hex || "#D8C7B5");
 
           return {
@@ -10428,7 +10428,8 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
       const yarnDoc = db ? await db.collection("materials").doc(String(selectedYarnId)).get() : null;
       if (yarnDoc?.exists) {
         const yData = yarnDoc.data();
-        yarnSurcharge = Number(yData?.retailSurcharge || yData?.surcharge || yData?.premiumSurcharge || 0);
+        // Same rule as the public colour list, so the colour's listed price is what's charged.
+        yarnSurcharge = yarnSurchargeFor(yData);
       } else if (
         String(selectedYarnId).toLowerCase().includes("leopard") ||
         String(commissionOrder?.selectedColor || commissionOrder?.color || "").toLowerCase().includes("leopard") ||

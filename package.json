@@ -22,7 +22,8 @@
     "test:cream-photos": "tsx scripts/verify-cream-photos.ts",
     "test:preview-photos": "tsx scripts/verify-preview-photos.ts",
     "test:cloudinary": "tsx scripts/verify-cloudinary-credentials.ts",
-    "test:review-reminders": "tsx scripts/verify-review-reminders.ts"
+    "test:review-reminders": "tsx scripts/verify-review-reminders.ts",
+    "test:yarn-pricing": "tsx scripts/verify-yarn-pricing.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

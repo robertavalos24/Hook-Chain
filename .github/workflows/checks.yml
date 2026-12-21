@@ -34,6 +34,8 @@ jobs:
 
       - name: Review reminders
         run: npm run test:review-reminders
+      - name: Yarn pricing
+        run: npm run test:yarn-pricing
 
       - name: Shipping label helpers
         run: npm run test:shipping-label

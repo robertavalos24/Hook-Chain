@@ -60,17 +60,22 @@ export function handleStudioLogoPointerUp(
     return;
   }
 
+  // The first tap goes home straight away (it used to wait out the whole tap window).
+  // The count keeps going, so two more taps within the window still open the studio sign-in.
+  if (nextCount === 1) {
+    const onHome = typeof window !== 'undefined' && window.location.pathname === '/';
+    if (onHome) {
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      activeNavigate('/');
+    }
+  }
+
   const timer = setTimeout(() => {
-    const finalCount = getLogoTapCount();
     setLogoTapCount(0);
     moduleLogoTapTimer = null;
     if (typeof window !== 'undefined') {
       (window as any).__hcLogoTapTimer = null;
-    }
-    if (finalCount === 1) {
-      const nav =
-        (typeof window !== 'undefined' && (window as any).__hcNavigate) || activeNavigate;
-      nav('/');
     }
   }, LOGO_TAP_WINDOW_MS);
 
