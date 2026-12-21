@@ -1,4 +1,3 @@
-import { STUDIO_EMAIL } from './PickupContactNote';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail } from 'lucide-react';
@@ -131,9 +130,9 @@ export const StudioFooter: React.FC = () => {
             <p className="mt-6 max-w-sm text-[14px] leading-relaxed text-[#F5F0E8]/65">
               An independent crochet atelier. Every bag is made by hand, one at a time, in Dallas, Texas.
             </p>
-            <a href={`mailto:${STUDIO_EMAIL}`} className="mt-6 inline-flex items-center gap-2 min-h-[44px] text-[14px] text-[#C9B38C] hover:text-[#F5F0E8] transition-colors">
-              <Mail size={15} strokeWidth={1.25} /> {STUDIO_EMAIL}
-            </a>
+            <Link to="/contact#message" className="mt-6 inline-flex items-center gap-2 min-h-[44px] text-[14px] text-[#C9B38C] hover:text-[#F5F0E8] transition-colors">
+              <Mail size={15} strokeWidth={1.25} /> Send the studio a message
+            </Link>
             <div className="mt-6">
               <AddToHomeScreenButton />
             </div>
@@ -153,7 +152,6 @@ export const StudioFooter: React.FC = () => {
             <p className="mx-label text-[#C9B38C] mb-4">Client services</p>
             <Link to="/contact" className={item}>Contact</Link>
             <Link to="/policies" className={item}>Studio policies &amp; legal</Link>
-            <a href={`mailto:${STUDIO_EMAIL}`} className={item}>Email the studio</a>
           </div>
 
           <div className={col}>

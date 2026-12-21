@@ -12,7 +12,6 @@ import {
   STUDIO_TIKTOK_URL
 } from '../lib/socialLinks';
 import { PAGE_META } from '../lib/pageMeta';
-import { STUDIO_EMAIL } from '../components/PickupContactNote';
 
 const InstagramIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = "" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -220,27 +219,24 @@ export const Contact: React.FC = () => {
         <section aria-labelledby="contact-details" className="bg-white border border-[#1C1814]/15 p-8 sm:p-12 rounded-3xl shadow-2xs space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pb-8 border-b border-[#1C1814]/10">
             
-            {/* Direct Email */}
+            {/* How to reach the studio: the form below (no email address on the site, to keep spam out) */}
             <div className="space-y-3">
               <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#7A5D33] font-semibold">
                 <Mail size={16} />
-                <span>Direct Studio Email</span>
+                <span>Write to the studio</span>
               </div>
-              <a
-                href={`mailto:${STUDIO_EMAIL}`}
-                className="text-xl sm:text-2xl font-serif text-[#1C1814] hover:text-[#7A5D33] transition-colors block break-all font-normal"
-              >
-                {STUDIO_EMAIL}
-              </a>
+              <p className="text-xl sm:text-2xl font-serif text-[#1C1814] font-normal">
+                Use the form below
+              </p>
               <p className="text-xs text-[#1C1814]/75 font-normal leading-relaxed">
-                We respond to bespoke inquiries and order questions promptly within 24 business hours.
+                Messages come straight to the studio inbox, and we reply by email within a day. You can also message us on Instagram.
               </p>
               <div className="pt-2">
                 <a
-                  href={`mailto:${STUDIO_EMAIL}`}
+                  href="#message"
                   className="inline-flex items-center gap-2 border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#7A5D33] hover:border-[#7A5D33] transition-all min-h-[44px]"
                 >
-                  <span>Compose Email</span>
+                  <span>Write a message</span>
                   <ArrowRight size={14} />
                 </a>
               </div>
@@ -267,17 +263,17 @@ export const Contact: React.FC = () => {
           </div>
 
           {/* Custom Commission & Atelier Inquiry Form */}
-          <div className="pt-6 pb-8 border-b border-[#1C1814]/10 space-y-6">
+          <div id="message" className="scroll-mt-28 pt-6 pb-8 border-b border-[#1C1814]/10 space-y-6">
             <div>
               <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.2em] text-[#7A5D33] font-semibold mb-2">
                 <Mail size={16} />
-                <span>Custom Request & Commission Inquiry</span>
+                <span>Message the studio</span>
               </div>
               <h2 className="text-xl sm:text-2xl font-serif text-[#1C1814] font-normal">
-                Direct Studio Inquiry Form
+                Send us a message
               </h2>
               <p className="text-xs sm:text-sm text-[#1C1814]/75 font-normal leading-relaxed mt-1">
-                Have a bespoke silhouette, specific colorway, or custom sizing in mind? Send us a message and we'll reply within 24 hours.
+                A custom order, a question about your order, arranging pickup or anything else. It comes straight to the studio, and we'll reply by email within a day.
               </p>
             </div>
 

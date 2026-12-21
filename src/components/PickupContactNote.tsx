@@ -1,13 +1,13 @@
 import React from 'react';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
 
-// Put together when the page runs, so the address never sits as plain text in the site's
-// files where spam bots scan for it.
-export const STUDIO_EMAIL = ['hookanchain', 'gmail.com'].join('@');
+// The studio's email address is not shown anywhere on the site, to keep it away from spam
+// bots. Customers reach the studio through the contact form, which emails the studio.
 
 /**
  * Pickup is arranged by the customer: the studio keeps irregular hours,
  * so there are no booking slots. This line tells buyers how to reach us.
+ * The contact form opens in a new tab so a checkout in progress isn't lost.
  */
 export const PickupContactNote: React.FC<{ className?: string; lead?: string }> = ({
   className = '',
@@ -23,9 +23,9 @@ export const PickupContactNote: React.FC<{ className?: string; lead?: string }> 
     >
       {STUDIO_INSTAGRAM_HANDLE}
     </a>{' '}
-    or email{' '}
-    <a href={`mailto:${STUDIO_EMAIL}`} className="underline underline-offset-2 hover:text-[#7A5D33]">
-      {STUDIO_EMAIL}
+    or through our{' '}
+    <a href="/contact#message" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-[#7A5D33]">
+      contact form
     </a>
     . We usually reply within a day.
   </p>
