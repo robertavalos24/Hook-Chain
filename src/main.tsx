@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { PENDING_SALE_KEY, readPendingSale, squareReturnDestination } from './lib/registerSale';
 
 // Ensure standard React instances are available globally for atelier auxiliary modules and staging bar
 if (typeof window !== 'undefined') {
@@ -84,4 +85,25 @@ function mountApplication() {
   }
 }
 
-mountApplication();
+/**
+ * After a sale in the Square app, Square sends the seller back to the shop's front page.
+ * When this device has a sale waiting on Square, go on to the register, which saves it.
+ */
+function goToRegisterAfterSquare(): boolean {
+  try {
+    const waiting = readPendingSale(window.localStorage.getItem(PENDING_SALE_KEY), Date.now()) !== null;
+    const destination = squareReturnDestination(window.location.pathname, window.location.search, waiting);
+    if (destination) {
+      window.location.replace(destination);
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+if (goToRegisterAfterSquare()) {
+  // On the way to the register. Should the page somehow stay, show the site instead of a blank screen.
+  window.setTimeout(mountApplication, 4000);
+} else {
+  mountApplication();
+}

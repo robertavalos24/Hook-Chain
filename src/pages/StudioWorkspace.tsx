@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { isOrderFinished } from '../lib/orderStatus';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -302,6 +302,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // Mobile Navigation Drawer State
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  // The register opens over the whole admin; its back arrow returns to the screen you left.
+  const screenBeforeRegister = useRef<typeof activeTab>('dashboard');
+  const openRegister = () => {
+    if (activeTab !== 'pos') screenBeforeRegister.current = activeTab;
+    setActiveTab('pos');
+    setIsMobileNavOpen(false);
+  };
 
   // Orders Management Edit Modal State
   const [editingOrder, setEditingOrder] = useState<any | null>(null);
@@ -2462,7 +2469,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             const tools: NavItem[] = [
               { id: 'kanban', label: 'Production board', Icon: Kanban },
               { id: 'quotes', label: 'Quote a price', Icon: Calculator, testId: 'sidebar-quotes-tab' },
-              { id: 'pos', label: 'In-person register', Icon: CreditCard },
               { id: 'markets', label: 'Markets & pop-ups', Icon: Compass },
               { id: 'discounts', label: 'Discount codes', Icon: Ticket, testId: 'sidebar-discounts-tab' },
               { id: 'leather', label: 'Leather bags', Icon: Briefcase, testId: 'sidebar-leather-tab' },
@@ -2502,6 +2508,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             return (
               <>
+                <button
+                  type="button"
+                  data-testid="open-register"
+                  onClick={openRegister}
+                  className="w-full min-h-[48px] shrink-0 flex items-center justify-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#7A5D33] text-white text-[14px] font-medium hover:bg-[#1C1917] transition-colors cursor-pointer"
+                >
+                  <CreditCard size={17} />
+                  <span>Open the register</span>
+                </button>
                 <div className="space-y-1">{daily.map(item)}</div>
                 <div className="space-y-2 border-t border-[#1C1917]/10 pt-4">
                   {fold('More tools', tools)}
@@ -4498,9 +4513,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="p-6 sm:p-8 max-w-7xl">
             <StudioMarketsHub
               orders={orders}
-              onOpenPosWithMarket={(marketId, marketName) => {
-                setActiveTab('pos');
-              }}
+              onOpenPosWithMarket={() => openRegister()}
               showToast={showToast}
             />
           </div>
@@ -4521,13 +4534,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
         {/* Tab 6: POS REGISTER (Market & Studio Sales) */}
         {activeTab === 'pos' && (
-          <div className="p-3 sm:p-6 flex-1 flex flex-col">
-            <MarketsRegisterManager
-              onExit={() => setActiveTab('dashboard')}
-              catalogMaterials={materials}
-              activeReadyMadeBags={activeReadyMadeBags}
-            />
-          </div>
+          <MarketsRegisterManager
+            onExit={() => setActiveTab(screenBeforeRegister.current)}
+            catalogMaterials={materials}
+            activeReadyMadeBags={activeReadyMadeBags}
+            soldOutReadyMadeBags={phasedOutReadyMadeBags}
+            onRefreshBags={fetchStudioState}
+          />
         )}
 
         {/* Tab 7: BOOKKEEPING & FISCAL TAX LEDGER (Firestore Single Source of Truth) */}
@@ -4565,14 +4578,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         onCreate={saveNewReadyMadeBag}
       />
 
-      {/* Phone tab bar: the four screens used most, plus the full menu */}
+      {/* Phone tab bar: the four screens used most, the register, and the full menu */}
       {activeTab !== 'pos' && (
         <nav
           aria-label="Studio sections"
           data-testid="admin-phone-tabbar"
           className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FCFAF6]/95 backdrop-blur border-t border-[#1C1814]/10 pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-5">
+          <div className="grid grid-cols-6">
             {([
               { id: 'dashboard', label: 'Today', Icon: LayoutDashboard },
               { id: 'orders', label: 'Orders', Icon: ShoppingBag },
@@ -4597,6 +4610,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <span className={`h-0.5 w-5 rounded-full ${activeTab === id ? 'bg-[#7A5D33]' : 'bg-transparent'}`} />
               </button>
             ))}
+            <button
+              type="button"
+              data-testid="open-register"
+              onClick={openRegister}
+              className="min-h-[60px] flex flex-col items-center justify-center gap-1 text-[11px] cursor-pointer text-[#7A5D33] font-semibold"
+            >
+              <CreditCard size={20} strokeWidth={1.8} />
+              <span>Register</span>
+              <span className="h-0.5 w-5 rounded-full bg-transparent" />
+            </button>
             <button
               type="button"
               onClick={() => {

@@ -23,7 +23,8 @@
     "test:preview-photos": "tsx scripts/verify-preview-photos.ts",
     "test:cloudinary": "tsx scripts/verify-cloudinary-credentials.ts",
     "test:review-reminders": "tsx scripts/verify-review-reminders.ts",
-    "test:yarn-pricing": "tsx scripts/verify-yarn-pricing.ts"
+    "test:yarn-pricing": "tsx scripts/verify-yarn-pricing.ts",
+    "test:register-sale": "tsx scripts/verify-register-sale.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

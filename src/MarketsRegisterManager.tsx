@@ -2,38 +2,26 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import ReactDOM from "react-dom/client";
 import { createPortal } from "react-dom";
 import { initializeSquarePayments } from "./utils/squarePayment";
-import { 
-  Package, 
-  Trash2, 
-  Edit2, 
-  History, 
-  Search, 
-  ShoppingCart, 
-  Layers, 
-  Plus, 
-  Minus, 
-  Tag, 
-  Sparkles,
+import { optimizeCloudinaryUrl } from "./utils/cloudinary";
+import {
   ArrowLeft,
-  Smartphone,
-  CreditCard,
-  Banknote,
-  X,
-  Tablet,
-  CheckCircle2,
-  AlertCircle,
-  Copy,
   Check,
+  CreditCard,
+  Eye,
+  EyeOff,
+  Link2,
+  Loader2,
+  Minus,
+  MoreHorizontal,
+  Pencil,
+  Plus,
   RefreshCw,
+  Search,
+  Smartphone,
   Store,
-  MapPin,
-  ExternalLink,
-  ChevronRight,
-  SlidersHorizontal,
-  AlertTriangle,
-  Activity,
-  Compass,
-  Settings
+  TriangleAlert,
+  Wrench,
+  X
 } from "lucide-react";
 import {
   runDeepLinkDiagnostics,
@@ -53,8 +41,48 @@ import {
   isPhasedOutReadyMadePiece,
   readyMadePieceStock
 } from "./lib/readyMadeStock";
+import { useBodyScrollLock } from "./lib/useBodyScrollLock";
+import {
+  LAST_SALE_KEY,
+  PENDING_SALE_KEY,
+  SOLD_STOCK_HOLD_MS,
+  type BagEdit,
+  type LastSale,
+  type PendingSale,
+  applyRegisterEdits,
+  bagPrice,
+  bagStock,
+  changeBagInSale,
+  changeLineQuantity,
+  followBagList,
+  holdSoldStock,
+  isCustomPiece,
+  isSaleFinishedElsewhere,
+  listInWords,
+  mayHaveChargedCard,
+  paidMessage,
+  pendingSaleDiscount,
+  pendingSaleMode,
+  pendingSaleRecord,
+  placeName,
+  registerBagList,
+  readLastSale,
+  readPendingSale,
+  readSquareReturn,
+  saleCountLabel,
+  saleErrorInWords,
+  saleTotals,
+  soldLines,
+  soldOutCount,
+  splitBagName,
+  squareErrorInWords,
+  stockAfterSale,
+  toggleBagInSale,
+  unmatchedPaidReturnMessage,
+  visibleBags
+} from "./lib/registerSale";
 
-// Custom Handcrafted Artisan Slow-Fashion Bag SVG Icon
+// The studio's bag mark
 export const ArtisanBagIcon = ({ className = "w-5 h-5", size = 20 }: { className?: string; size?: number }) => (
   <svg
     width={size}
@@ -98,12 +126,12 @@ export const mapFirestoreBagToItem = (b: any): BagItem => {
   const name = String(b.name || b.Name || b.bagName || b.bag_name || b.title || b.Title || "Artisan Bag").trim();
 
   // 2. Identify Image URL across possible gallery / variations / overrides
-  const imageUrl = b.imageUrl || b.image || b.img || b.photoUrl || b.photo || b.coverImageOverride || 
+  const imageUrl = b.imageUrl || b.image || b.img || b.photoUrl || b.photo || b.coverImageOverride ||
     (Array.isArray(b.galleryImages) && b.galleryImages.length > 0 ? b.galleryImages[0] : undefined) ||
     (b.variationPhotos && typeof b.variationPhotos === 'object' ? Object.values(b.variationPhotos)[0] as string : undefined);
 
   // 3. Robust Price Mapping (e.g., ensure retailPrice maps to price / retailPrice)
-  const rawPrice = 
+  const rawPrice =
     b.retailPrice ??
     b.price ??
     b.retail_price ??
@@ -161,6 +189,7 @@ export interface StudioRemoteInvoiceProps {
   showToast: (msg: string) => void;
 }
 
+/** "Customer not here?": makes a pay link to text or email. The order is saved as waiting for payment. */
 export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartData, showToast }) => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [paymentLink, setPaymentLink] = useState<string | null>(null);
@@ -168,7 +197,7 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
 
   const generateSquareLink = async () => {
     if (!cartData.totalAmount || cartData.totalAmount <= 0) {
-      showToast("❌ Cannot generate invoice for empty cart.");
+      showToast("Add a bag before making a pay link.");
       return;
     }
     setIsGenerating(true);
@@ -178,17 +207,18 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cartData),
       });
-      
-      const data = await response.json();
+
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.url) {
-        throw new Error(data.error || "Failed to generate payment link");
+        throw new Error(data.error || "");
       }
-      
+
       setPaymentLink(data.url);
-      showToast("✅ Square checkout link generated & saved to pending orders.");
+      showToast("Pay link made. The order is saved as waiting for payment.");
     } catch (error: any) {
       console.error('Link Generation Failed:', error);
-      showToast(`❌ ${error.message || "Failed to generate payment link."}`);
+      const reason = error?.message ? saleErrorInWords(error.message) : "Try again in a moment.";
+      showToast(`The pay link could not be made. ${reason}`);
     } finally {
       setIsGenerating(false);
     }
@@ -196,65 +226,49 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
 
   const copyToClipboard = () => {
     if (paymentLink) {
-      navigator.clipboard.writeText(paymentLink);
+      navigator.clipboard?.writeText(paymentLink);
       setCopied(true);
-      showToast("📋 Link copied to clipboard!");
+      showToast("Link copied.");
       setTimeout(() => setCopied(false), 2000);
     }
   };
 
   return (
-    <div className="mt-4 pt-4 border-t border-[#1C1917]/10">
-      <div className="flex items-center justify-between mb-2">
-        <h4 className="text-sm text-[#1C1917]/80">
-          Customer not here? Send them a pay link
-        </h4>
-      </div>
-      
+    <div>
+      <p>
+        Makes a link you can text or email. The order is saved as waiting for payment. When it is paid, mark the
+        bags sold out under Ready-made bags.
+      </p>
       {!paymentLink ? (
-        <button
-          type="button"
-          onClick={generateSquareLink}
-          disabled={isGenerating || cartData.totalAmount <= 0}
-          className="w-full py-3 px-4 rounded-xl text-sm font-medium transition-all duration-200 border border-[#1C1917]/20 bg-[#FAF8F5] text-[#1C1917] hover:bg-[#1C1917] hover:text-[#FAF8F5] disabled:opacity-40 disabled:cursor-not-allowed min-h-[44px] flex items-center justify-center gap-2 cursor-pointer"
-        >
-          {isGenerating ? (
-            <span>Making the link…</span>
-          ) : (
-            <span>Make a pay link to send</span>
-          )}
-        </button>
+        <div className="reg-panel-btns">
+          <button
+            type="button"
+            className="reg-second"
+            onClick={generateSquareLink}
+            disabled={isGenerating || cartData.totalAmount <= 0}
+          >
+            {isGenerating ? "Making the link…" : "Make a pay link to send"}
+          </button>
+        </div>
       ) : (
-        <div className="bg-[#FAF8F5] border border-[#1C1917]/10 rounded-2xl p-3.5 flex flex-col space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#1C1917]/80 font-bold">
-              Saved as waiting for payment. Send this link:
-            </span>
-            <button
-              type="button"
-              onClick={() => setPaymentLink(null)}
-              className="text-[10px] text-[#1C1917]/40 hover:text-rose-600 underline cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <input 
-              type="text" 
-              readOnly 
-              value={paymentLink} 
-              className="flex-grow bg-white border border-[#1C1917]/15 rounded-xl px-3 py-2 text-xs text-[#1C1917] focus:outline-none select-all min-h-[40px]"
+        <div className="reg-panel-btns">
+          <div className="reg-linkrow">
+            <input
+              type="text"
+              readOnly
+              value={paymentLink}
+              aria-label="Pay link"
+              className="reg-field"
+              onFocus={(e) => e.currentTarget.select()}
             />
-            <button 
-              type="button"
-              onClick={copyToClipboard}
-              className="px-3 py-2 rounded-xl bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors min-h-[40px] flex items-center justify-center gap-1 text-xs font-bold cursor-pointer shrink-0"
-              title="Copy checkout link to clipboard"
-            >
-              {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+            <button type="button" className="reg-second" onClick={copyToClipboard}>
+              {copied ? <Check size={16} /> : null}
               <span>{copied ? "Copied" : "Copy"}</span>
             </button>
           </div>
+          <button type="button" className="reg-quiet reg-quiet--row" onClick={() => setPaymentLink(null)}>
+            Make a new link
+          </button>
         </div>
       )}
     </div>
@@ -269,45 +283,123 @@ function sellableRegisterBags(list: any[]): any[] {
   );
 }
 
+/** The bags the shop has as sold out: shown greyed when asked for, never sellable. */
+function soldOutRegisterBags(list: any[]): any[] {
+  return (list || []).filter((item) =>
+    isReadyMadeBag(item) &&
+    !isDonatedReadyMadePiece(item) &&
+    isPhasedOutReadyMadePiece(item)
+  );
+}
+
+const NO_BAGS: any[] = [];
+const DISCOUNT_STEPS = [5, 10, 15, 20];
+
+type Tender = "app_switch" | "square_link" | "card";
+
+type PaidScreen =
+  | { status: "saving"; total: number }
+  | { status: "saved"; total: number; message: string }
+  | { status: "failed"; total: number; reason: string; sale: PendingSale };
+
+const money = (amount: number) => `$${(Number(amount) || 0).toFixed(2)}`;
+const tilePrice = (amount: number) => (Number.isInteger(amount) ? `$${amount}` : money(amount));
+const lineAmount = (line: CartItem) => (Math.round(bagPrice(line.item) * 100) * line.quantity) / 100;
+const tilePhoto = (url?: string) => {
+  if (!url) return "";
+  return url.includes("res.cloudinary.com") ? optimizeCloudinaryUrl(url, "f_auto,q_auto,c_limit,w_640") : url;
+};
+
+const readStored = (key: string): string | null => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch (_) {
+    return null;
+  }
+};
+const writeStored = (key: string, value: string): boolean => {
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch (_) {
+    return false;
+  }
+};
+const clearStored = (key: string) => {
+  try {
+    window.localStorage.removeItem(key);
+  } catch (_) {}
+};
+
+/**
+ * The in-person register: a full-screen selling mode over the admin.
+ * Tap a bag to put it in the sale, tap Charge, pick how they're paying.
+ * The sale rules live in lib/registerSale.ts; this file is the screen and the calls to Square.
+ */
 export const MarketsRegisterManager: React.FC<{
   onExit?: () => void;
+  /** Kept for the stand-alone launcher below; the register always opens over the whole screen. */
   isModal?: boolean;
   catalogMaterials?: any[];
   activeReadyMadeBags?: any[];
-}> = ({ onExit, isModal = false, catalogMaterials = [], activeReadyMadeBags = [] }) => {
-  // POS Register Mode: Market Pop-up vs Studio In-Person Sales
+  /** The admin's own "Sold out" group, for the "Show sold-out bags" link. */
+  soldOutReadyMadeBags?: any[];
+  /** Fetches the bags afresh. Called after every saved sale and by "Refresh bags". */
+  onRefreshBags?: () => void | Promise<void>;
+}> = ({
+  onExit,
+  catalogMaterials = NO_BAGS,
+  activeReadyMadeBags = NO_BAGS,
+  soldOutReadyMadeBags = NO_BAGS,
+  onRefreshBags
+}) => {
+  // Where you're selling: at a market, or at the studio
   const [registerMode, setRegisterMode] = useState<"market" | "studio">("market");
-
   const [marketName, setMarketName] = useState<string>("Dallas Atelier Market");
   const [marketId, setMarketId] = useState<string>("market-local");
   const [markets, setMarkets] = useState<StudioMarket[]>([]);
 
-  // Quick Add Market Modal
+  // "New market" sheet
   const [isQuickAddMarketOpen, setIsQuickAddMarketOpen] = useState(false);
   const [quickMarketName, setQuickMarketName] = useState("");
   const [quickMarketLocation, setQuickMarketLocation] = useState("");
   const [isSavingQuickMarket, setIsSavingQuickMarket] = useState(false);
 
-  const [inventory, setInventory] = useState<BagItem[]>([]);
+  // Bags and the sale. The tiles show the shop's list with this register's own changes laid over it.
+  const [shopBags, setShopBags] = useState<BagItem[]>([]);
+  const [bagEdits, setBagEdits] = useState<Record<string, BagEdit>>({});
+  const inventory = useMemo(() => applyRegisterEdits(shopBags, bagEdits), [shopBags, bagEdits]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [showOutOfStock, setShowOutOfStock] = useState(false);
-  const [squareConfig, setSquareConfig] = useState<{applicationId?: string, locationId?: string, environment?: string} | null>(null);
-  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [customDiscount, setCustomDiscount] = useState<number>(0);
+  const [discountText, setDiscountText] = useState("");
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [editingItem, setEditingItem] = useState<BagItem | null>(null);
+
+  // Sheets and menus
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [saleSheetOpen, setSaleSheetOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customPrice, setCustomPrice] = useState("");
+  const [customError, setCustomError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; sticky: boolean; key: number } | null>(null);
+
+  // Taking payment
+  const [squareConfig, setSquareConfig] = useState<{ applicationId?: string; locationId?: string; environment?: string } | null>(null);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [isDeposit, setIsDeposit] = useState(false);
-  
   const [isProcessing, setIsProcessing] = useState(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [lastFailedTender, setLastFailedTender] = useState<string>("square_link");
+  const [paymentError, setPaymentError] = useState<{ message: string; tender: Tender } | null>(null);
   const [generatedCheckoutUrl, setGeneratedCheckoutUrl] = useState<string | null>(null);
-  const [editingItem, setEditingItem] = useState<BagItem | null>(null);
+  const [helpOpen, setHelpOpen] = useState<"square" | "remote" | null>(null);
   const [isOfflineMode, setIsOfflineMode] = useState(!navigator.onLine);
-  const [offlineQueue, setOfflineQueue] = useState<any[]>([]);
-
-  // Payment Tender & Square Web Payments SDK State (Zero Cash Policy: Tap to Pay, Square Link, Manual Card)
-  const [tenderMethod, setTenderMethod] = useState<"app_switch" | "square_link" | "card">(() => {
+  const [tenderMethod, setTenderMethod] = useState<Tender>(() => {
     if (typeof navigator !== "undefined" && (/iPad|iPhone|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) {
       return "app_switch";
     }
@@ -325,111 +417,107 @@ export const MarketsRegisterManager: React.FC<{
     }
   });
 
-  // Responsive Device & Layout Viewport Tracking (iPad / Tablet >= 768px vs iPhone Mobile < 768px)
-  const [isTabletView, setIsTabletView] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      return window.innerWidth >= 768;
-    }
-    return true;
-  });
+  // A sale handed to the Square app: when it was handed over (null when none is waiting)
+  const [awaitingSince, setAwaitingSince] = useState<number | null>(null);
+  const handedSale = useRef<{ record: PendingSale; stored: boolean } | null>(null);
+  const [paid, setPaid] = useState<PaidScreen | null>(null);
+  const soldRecently = useRef<{ id: string; newStock: number; at: number }[]>([]);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const callbackInputRef = useRef<HTMLInputElement>(null);
+  const startedRef = useRef(false);
 
-  // Mobile Single-Column Tab state (< 768px)
-  const [mobileTab, setMobileTab] = useState<"catalog" | "cart">("catalog");
-  const [isMobileCartDrawerOpen, setIsMobileCartDrawerOpen] = useState<boolean>(false);
-  const [isMarketDrawerOpen, setIsMarketDrawerOpen] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [showQuickAdd, setShowQuickAdd] = useState<boolean>(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  useBodyScrollLock(true);
 
-  // Viewport resize listener for dynamic layout adaptation
-  useEffect(() => {
-    const handleResize = () => {
-      const isTablet = window.innerWidth >= 768;
-      setIsTabletView(isTablet);
-      if (isTablet) {
-        setIsMobileCartDrawerOpen(false);
-      }
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+  // A short message at the top of the register. Important ones stay until dismissed.
+  const say = useCallback((text: string, sticky = false) => {
+    setNotice({ text, sticky, key: Date.now() + Math.random() });
   }, []);
-  
-  // Real-time toast notifications
-  const showToast = (msg: string) => {
-    if (typeof window !== "undefined" && (window as any).HookAndChainToast) {
-      (window as any).HookAndChainToast.show(msg);
-    } else {
-      console.log(msg);
-    }
-  };
-
-  const fetchInventory = useCallback(async () => {
-    // The desk's active list is the same in-stock count as the dashboard, in both register modes.
-    let bagDocs: any[] = sellableRegisterBags(activeReadyMadeBags);
-    if (bagDocs.length === 0) {
-      bagDocs = sellableRegisterBags(catalogMaterials);
-    }
-
-    if (bagDocs.length === 0) {
-      try {
-        const res = await fetch("/api/bags");
-        if (res.ok) {
-          const data = await res.json();
-          const sellable = sellableRegisterBags(Array.isArray(data?.data) ? data.data : []);
-          if (sellable.length > 0) {
-            bagDocs = sellable;
-          }
-        }
-      } catch (err) {
-        console.warn("Primary live bags fetch error:", err);
-      }
-    }
-
-    if (bagDocs.length === 0) {
-      try {
-        const res = await fetch("/api/materials");
-        if (res.ok) {
-          const data = await res.json();
-          const items = Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []);
-          const matched = sellableRegisterBags(items);
-          if (matched.length > 0) {
-            bagDocs = matched;
-          }
-        }
-      } catch (err) {
-        console.warn("Secondary materials fetch error:", err);
-      }
-    }
-
-    // 4. Fallback: Local storage cache if offline
-    if (bagDocs.length === 0) {
-      try {
-        const stored = JSON.parse(localStorage.getItem("hc_materials") || "[]");
-        const readyMade = sellableRegisterBags(stored);
-        if (readyMade.length > 0) {
-          bagDocs = readyMade;
-        }
-      } catch (e) {}
-    }
-
-    if (bagDocs.length > 0) {
-      const mapped = bagDocs.map(mapFirestoreBagToItem);
-      setInventory(mapped);
-    }
-  }, [catalogMaterials, activeReadyMadeBags]);
 
   useEffect(() => {
-    fetchInventory();
+    if (!notice || notice.sticky) return;
+    const timer = window.setTimeout(() => setNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
-    const handleSync = () => fetchInventory();
-    window.addEventListener("hc_inventory_sync_requested", handleSync);
+  // The bags: the admin's own lists first (same count as the rest of the admin), then the site, then this device's copy.
+  const syncBags = useCallback(async () => {
+    let ready: any[] = sellableRegisterBags(activeReadyMadeBags);
+    let soldOut: any[] = (soldOutReadyMadeBags || []).filter((bag) => !isDonatedReadyMadePiece(bag));
 
-    // Subscribe to Firestore markets in real-time
+    // A full list to take both groups from, when the admin's own lists hold nothing.
+    const takeFrom = (list: any[]) => {
+      const sellable = sellableRegisterBags(list);
+      if (sellable.length === 0) return;
+      ready = sellable;
+      if (soldOut.length === 0) soldOut = soldOutRegisterBags(list);
+    };
+
+    if (ready.length === 0 && soldOut.length === 0) {
+      takeFrom(catalogMaterials);
+
+      if (ready.length === 0) {
+        try {
+          const res = await fetch("/api/bags");
+          if (res.ok) {
+            const data = await res.json();
+            takeFrom(Array.isArray(data?.data) ? data.data : []);
+          }
+        } catch (err) {
+          console.warn("Primary live bags fetch error:", err);
+        }
+      }
+
+      if (ready.length === 0) {
+        try {
+          const res = await fetch("/api/materials");
+          if (res.ok) {
+            const data = await res.json();
+            takeFrom(Array.isArray(data.data) ? data.data : (Array.isArray(data) ? data : []));
+          }
+        } catch (err) {
+          console.warn("Secondary materials fetch error:", err);
+        }
+      }
+
+      if (ready.length === 0) {
+        try {
+          takeFrom(JSON.parse(localStorage.getItem("hc_materials") || "[]"));
+        } catch (e) {}
+      }
+    }
+
+    if (ready.length > 0 || soldOut.length > 0) {
+      const list = registerBagList(ready.map(mapFirestoreBagToItem), soldOut.map(mapFirestoreBagToItem));
+      // Data fetched a moment before a sale can still show a sold bag in stock: the sale wins for a short while.
+      setShopBags(holdSoldStock(list, soldRecently.current, Date.now()));
+    }
+  }, [catalogMaterials, activeReadyMadeBags, soldOutReadyMadeBags]);
+
+  useEffect(() => {
+    syncBags();
+  }, [syncBags]);
+
+  const refreshBags = useCallback(async (announce: boolean) => {
+    if (announce && !navigator.onLine) {
+      say("You're offline, so the bags could not be refreshed.");
+      return;
+    }
+    try {
+      if (onRefreshBags) await onRefreshBags();
+      else await syncBags();
+      if (announce) say("Bags refreshed.");
+    } catch (_) {
+      if (announce) say("The bags could not be refreshed. Check the connection.");
+    }
+  }, [onRefreshBags, syncBags, say]);
+
+  // Markets, Square settings and the connection: once, when the register opens
+  useEffect(() => {
     const unsubscribeMarkets = subscribeToMarkets(
       (firestoreMarkets) => {
         if (Array.isArray(firestoreMarkets) && firestoreMarkets.length > 0) {
           setMarkets(firestoreMarkets);
-          // If no market currently selected or using fallback, select the first active/upcoming
+          // If no market is picked yet, pick the first active or upcoming one
           setMarketId((prevId) => {
             const exists = firestoreMarkets.some((m) => String(m.id) === String(prevId));
             if (!exists || prevId === "market-local") {
@@ -460,83 +548,18 @@ export const MarketsRegisterManager: React.FC<{
         }
       })
       .catch(err => console.error("Failed to load Square config", err));
-    
-    // Handle Square POS App Switch Callback (iOS data JSON & Android Intent parameters)
-    const urlParams = new URLSearchParams(window.location.search);
-    const dataParam = urlParams.get('data');
-    const androidTxId = urlParams.get('com.squareup.pos.SERVER_TRANSACTION_ID') || urlParams.get('com.squareup.pos.CLIENT_TRANSACTION_ID');
-    const androidError = urlParams.get('com.squareup.pos.ERROR_CODE') || urlParams.get('com.squareup.pos.ERROR_DESCRIPTION');
 
-    let isSuccess = false;
-    let errorMessage: string | null = null;
-
-    if (dataParam) {
-      try {
-        const decoded = JSON.parse(decodeURIComponent(dataParam));
-        if (decoded.error_code) {
-          errorMessage = decoded.error_code;
-        } else if (decoded.transaction_id || decoded.client_transaction_id) {
-          isSuccess = true;
-        }
-      } catch(e) {
-        console.error("Failed to parse Square iOS callback", e);
-      }
-    } else if (androidTxId) {
-      isSuccess = true;
-    } else if (androidError) {
-      errorMessage = androidError;
-    }
-
-    if (errorMessage) {
-      showToast("❌ Square POS Notice: " + errorMessage);
-      localStorage.removeItem('hc_pending_pos_cart');
-      const newUrl = window.location.pathname + window.location.hash;
-      window.history.replaceState({}, document.title, newUrl);
-    } else if (isSuccess) {
-      showToast("✅ Tap Payment Successful via Square POS!");
-      const pendingStr = localStorage.getItem('hc_pending_pos_cart');
-      if (pendingStr) {
-        try {
-          const pending = JSON.parse(pendingStr);
-          fetch("/api/pos/checkout", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              cart: pending.cart,
-              amount: pending.cartTotal,
-              tenderType: "SQUARE_POS",
-              marketId: pending.marketId,
-              marketName: pending.marketName,
-              customerName: pending.customerName || "Walk-up Patron",
-              customerEmail: pending.customerEmail || ""
-            })
-          }).then(res => res.json()).then(data => {
-            if (data.success) {
-              showToast("✅ Inventory atomically decremented in Firestore.");
-              window.dispatchEvent(new CustomEvent("hc_inventory_sync_requested"));
-              fetchInventory();
-            }
-          }).catch(e => console.error(e));
-        } catch (_) {}
-        localStorage.removeItem('hc_pending_pos_cart');
-      }
-      const newUrl = window.location.pathname + window.location.hash;
-      window.history.replaceState({}, document.title, newUrl);
-    }
-    
     const handleOnline = () => setIsOfflineMode(false);
     const handleOffline = () => setIsOfflineMode(true);
-    
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    
+
     return () => {
       unsubscribeMarkets();
-      window.removeEventListener("hc_inventory_sync_requested", handleSync);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [fetchInventory]);
+  }, []);
 
   const handleQuickAddMarket = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -552,67 +575,147 @@ export const MarketsRegisterManager: React.FC<{
       });
       setMarketId(newId);
       setMarketName(quickMarketName.trim());
+      say(`${quickMarketName.trim()} added. Sales are now saved under it.`);
       setQuickMarketName('');
       setQuickMarketLocation('');
       setIsQuickAddMarketOpen(false);
-      showToast(`✅ Created market "${quickMarketName.trim()}" and set as active.`);
     } catch (err: any) {
-      showToast(`❌ Failed to add market: ${err.message || 'Please retry.'}`);
+      say("The market could not be added. Check the connection and try again.");
     } finally {
       setIsSavingQuickMarket(false);
     }
   };
 
-  const addToCart = (item: BagItem) => {
-    const availableStock = item.stock ?? item.Current_Stock ?? 1;
-    setCart(prev => {
-      const existing = prev.find(c => c.item.id === item.id);
-      if (existing) {
-        if (existing.quantity >= availableStock && !item.isCustom) {
-          showToast(`⚠️ Only ${availableStock} available in stock.`);
-          return prev;
-        }
-        return prev.map(c => c.item.id === item.id ? { ...c, quantity: c.quantity + 1 } : c);
-      }
-      return [...prev, { item, quantity: 1 }];
-    });
-    showToast(`Added ${item.name} to cart.`);
-  };
+  // What the customer is charged
+  const totals = useMemo(() => saleTotals(cart, customDiscount), [cart, customDiscount]);
+  const cartTotal = totals.total;
+  const countLabel = saleCountLabel(cart);
+  const tiles = useMemo(
+    () => visibleBags(inventory, { search: searchQuery, showSoldOut: showOutOfStock }),
+    [inventory, searchQuery, showOutOfStock]
+  );
+  const soldOut = useMemo(() => soldOutCount(inventory), [inventory]);
+  const soldOutLabel = showOutOfStock ? "Hide sold-out bags" : `Show ${soldOut} sold-out bag${soldOut === 1 ? "" : "s"}`;
+  const chargeLabel = totals.canCharge ? `Charge ${money(cartTotal)}` : "Charge";
 
-  const updateCartQuantity = (id: string, qty: number) => {
-    if (qty <= 0) {
-      setCart(prev => prev.filter(c => c.item.id !== id));
+  const tapBag = (bag: BagItem) => {
+    if (editMode) {
+      setEditingItem(bag);
       return;
     }
-    setCart(prev => prev.map(c => {
-      if (c.item.id === id) {
-        const availableStock = c.item.stock ?? c.item.Current_Stock ?? 1;
-        if (qty > availableStock && !c.item.isCustom) {
-          showToast(`⚠️ Only ${availableStock} available in stock.`);
-          return { ...c, quantity: availableStock };
-        }
-        return { ...c, quantity: qty };
-      }
-      return c;
-    }));
+    setCart((prev) => toggleBagInSale(prev, bag));
   };
 
-  const cartSubtotal = useMemo(() => {
-    return cart.reduce((sum, c) => {
-      const itemPrice = c.item.retailPrice ?? c.item.price ?? 0;
-      return sum + (itemPrice * c.quantity);
-    }, 0);
-  }, [cart]);
+  const setQuantity = (id: string, quantity: number) => {
+    const next = changeLineQuantity(cart, id, quantity);
+    setCart(next.cart);
+    if (next.cappedAt !== null) say(`Only ${next.cappedAt} in stock.`);
+  };
 
-  const cartTotal = useMemo(() => {
-    return Math.max(0, cartSubtotal - customDiscount);
-  }, [cartSubtotal, customDiscount]);
+  const clearSaleFields = () => {
+    setCart([]);
+    setCustomDiscount(0);
+    setDiscountText("");
+    setDiscountOpen(false);
+    setCustomerName("");
+    setCustomerEmail("");
+    setIsDeposit(false);
+    setPaymentError(null);
+    setGeneratedCheckoutUrl(null);
+    setHelpOpen(null);
+  };
 
-  const totalItems = useMemo(() => {
-    return cart.reduce((sum, c) => sum + c.quantity, 0);
-  }, [cart]);
+  const openPay = () => {
+    if (!totals.canCharge) return;
+    setPaymentError(null);
+    setSaleSheetOpen(false);
+    setMenuOpen(false);
+    setIsCheckoutOpen(true);
+  };
 
-  // Mount Square Web Payments SDK card field when Review & Pay modal opens with Card tender
+  const closePay = () => {
+    setIsCheckoutOpen(false);
+    setPaymentError(null);
+    setHelpOpen(null);
+  };
+
+  const addCustomPiece = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = customName.trim();
+    const price = Math.round((Number(customPrice) || 0) * 100) / 100;
+    if (!name || !(price > 0)) {
+      setCustomError("Type what it is and a price above $0.");
+      return;
+    }
+    const piece: BagItem = {
+      id: `custom_${Date.now()}`,
+      name,
+      price,
+      retailPrice: price,
+      stock: 1,
+      Current_Stock: 1,
+      isCustom: true
+    };
+    setCart((prev) => [...prev, { item: piece, quantity: 1 }]);
+    setCustomName("");
+    setCustomPrice("");
+    setCustomError(null);
+    setCustomOpen(false);
+  };
+
+  // Change bag: a market-day price or a bag left at home. Kept on this register only; the shop's records do not change.
+  const editingShopBag = editingItem ? shopBags.find((bag) => bag.id === editingItem.id) || null : null;
+  const editingShopCount = editingShopBag ? bagStock(editingShopBag) : 0;
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem || !editingShopBag) {
+      setEditingItem(null);
+      return;
+    }
+    const edit: BagEdit = {
+      name: editingItem.name,
+      price: Number(editingItem.retailPrice ?? editingItem.price ?? 0),
+      stock: Number(editingItem.stock ?? editingItem.Current_Stock ?? 0)
+    };
+    const changed = applyRegisterEdits([editingShopBag], { [editingShopBag.id]: edit })[0];
+    setBagEdits((prev) => ({ ...prev, [editingShopBag.id]: edit }));
+    setCart((prev) => changeBagInSale(prev, changed));
+    setEditingItem(null);
+    say(`${changed.name} changed on this register.`);
+  };
+
+  const undoBagEdit = () => {
+    if (!editingItem) return;
+    const id = editingItem.id;
+    setBagEdits((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    if (editingShopBag) {
+      setCart((prev) => changeBagInSale(prev, editingShopBag));
+      say(`${editingShopBag.name} is back to the shop's price and count.`);
+    }
+    setEditingItem(null);
+  };
+
+  // Fresh bag data while a sale is open (a bag sold online a minute ago): the sale follows it.
+  useEffect(() => {
+    const next = followBagList(cart, inventory);
+    if (next.cart === cart) return;
+    setCart(next.cart);
+    if (next.removed.length > 0) {
+      const several = next.removed.length > 1;
+      say(
+        `${listInWords(next.removed)} ${several ? "are" : "is"} sold out now, so ${several ? "they were" : "it was"} taken out of this sale.`,
+        true
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inventory]);
+
+  // The card form (Square's own secure fields) is put in place when "Type card" is picked
   useEffect(() => {
     let isMounted = true;
     let cardObj: any = null;
@@ -692,41 +795,26 @@ export const MarketsRegisterManager: React.FC<{
     }
   }, [isCheckoutOpen, tenderMethod]);
 
-  // Robust Mobile Platform Detection (iPhone/iPad/Android)
-  const checkIsIOS = () => {
-    if (typeof navigator === 'undefined') return false;
-    return /iPad|iPhone|iPod/.test(navigator.userAgent) || 
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  };
-
   const checkIsAndroid = () => {
     if (typeof navigator === 'undefined') return false;
     return /Android/i.test(navigator.userAgent);
   };
 
-  const checkIsMobile = () => {
-    return checkIsIOS() || checkIsAndroid();
-  };
-
-  // Square Web Callback URL calculation & custom override support
+  // The web address Square sends the seller back to. It has to match the one saved with Square.
   const [customCallbackOverride, setCustomCallbackOverride] = useState<string>(() => {
     if (typeof window !== "undefined") {
       return localStorage.getItem('hc_square_callback_override') || '';
     }
     return '';
   });
-  const [showCallbackSettings, setShowCallbackSettings] = useState(false);
 
-  // Deep Link Calculation for Square Point of Sale (iOS & Android)
   const squareClientId = squareConfig?.applicationId || (import.meta as any).env?.VITE_SQUARE_APPLICATION_ID || "sq0idp--I9qLq50ZolZ57tjVR_a6A";
-  
-  // Clean, deterministic callback URL matching Square Developer Portal requirements
+
   const posCallbackUrl = useMemo(() => {
     if (customCallbackOverride.trim()) {
       return customCallbackOverride.trim();
     }
     if (typeof window === "undefined") return "";
-    // Default to clean origin without trailing slash (e.g. https://ais-dev-...run.app)
     return window.location.origin;
   }, [customCallbackOverride]);
 
@@ -740,6 +828,7 @@ export const MarketsRegisterManager: React.FC<{
         localStorage.removeItem('hc_square_callback_override');
       }
     }
+    say(trimmed ? "Return address saved." : "Back to the usual return address.");
   };
 
   const posOrderNotes = useMemo(() => {
@@ -764,47 +853,240 @@ export const MarketsRegisterManager: React.FC<{
     });
   }, [cartTotal, squareClientId, posCallbackUrl, posOrderNotes]);
 
-  // Launch Native Square POS App Switch (Phone Tap to Pay) or Square Web Checkout Link
-  const triggerSquareCheckout = async (targetMode: "link" | "app_switch" = "app_switch") => {
-    if (cart.length === 0) return;
-    setPaymentError(null);
-    setLastFailedTender(targetMode === "app_switch" ? "app_switch" : "square_link");
+  const openCardReaderHelp = () => {
+    setDiagnosticsReport(runDeepLinkDiagnostics(Math.round(cartTotal * 100), squareClientId, posCallbackUrl));
+    setShowDiagnosticsModal(true);
+    setMenuOpen(false);
+  };
 
-    const activeOrigin = registerMode === "market" ? "Market_POS" : "Studio_In_Person";
-    const activeMarketName = registerMode === "market" ? marketName : "Dallas Atelier Studio (In-Person)";
-    const activeMarketId = registerMode === "market" ? marketId : "studio-in-person";
+  // ── After a sale is saved ──
+  const afterSavedSale = (decremented: unknown) => {
+    const list: { id: string; newStock: number }[] = Array.isArray(decremented) ? decremented : [];
+    const at = Date.now();
+    soldRecently.current = [
+      ...soldRecently.current.filter((sale) => at - sale.at <= SOLD_STOCK_HOLD_MS),
+      ...list.map((d) => ({ id: String(d.id), newStock: Math.max(0, Number(d.newStock) || 0), at }))
+    ];
+    setShopBags((prev) => stockAfterSale(prev, list));
+    clearSaleFields();
+    refreshBags(false);
+  };
 
-    if (targetMode === "app_switch") {
-      try {
-        localStorage.setItem('hc_pending_pos_cart', JSON.stringify({
-          cart,
-          cartTotal,
-          marketId: activeMarketId,
-          marketName: activeMarketName,
-          origin: activeOrigin,
-          customerName: customerName.trim() || "Walk-up Patron",
-          customerEmail: customerEmail.trim() || ""
-        }));
-      } catch (_) {}
+  /** Puts a sale that was handed to Square back on screen (this tab was reloaded, or Square came back in a new tab). */
+  const restoreSale = (sale: PendingSale) => {
+    setCart(sale.cart as CartItem[]);
+    const discount = pendingSaleDiscount(sale);
+    setCustomDiscount(discount);
+    setDiscountText(discount > 0 && !DISCOUNT_STEPS.includes(discount) ? String(discount) : "");
+    const mode = pendingSaleMode(sale);
+    setRegisterMode(mode);
+    if (mode === "market") {
+      setMarketId(sale.marketId);
+      setMarketName(sale.marketName);
+    }
+    setCustomerName(sale.customerName === "Walk-up Patron" ? "" : sale.customerName || "");
+    setCustomerEmail(sale.customerEmail || "");
+  };
 
-      showToast("📱 Launching Square POS App...");
-
-      if (isInsideIframe) {
-        showToast("⚠️ Note: Preview iframe may block app-switching. Use 'Open in Safari' if needed.");
+  /**
+   * Saves a sale the Square app took the payment for, and marks the bags sold.
+   * Used when Square sends the seller back and when the seller answers "Yes, it was paid".
+   */
+  const saveSquareAppSale = async (sale: PendingSale) => {
+    // Taken off this device first, so a second open register tab cannot save the same sale too.
+    clearStored(PENDING_SALE_KEY);
+    handedSale.current = null;
+    setAwaitingSince(null);
+    setIsCheckoutOpen(false);
+    setSaleSheetOpen(false);
+    setPaid({ status: "saving", total: sale.cartTotal });
+    let answered = false;
+    try {
+      const res = await fetch("/api/pos/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cart: sale.cart,
+          amount: sale.cartTotal,
+          tenderType: "SQUARE_POS",
+          marketId: sale.marketId,
+          marketName: sale.marketName,
+          customerName: sale.customerName || "Walk-up Patron",
+          customerEmail: sale.customerEmail || ""
+        })
+      });
+      answered = true;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "");
       }
+      const message = paidMessage(soldLines(sale.cart, data.decrementedItems || []));
+      const done: LastSale = { at: Date.now(), total: sale.cartTotal, message };
+      writeStored(LAST_SALE_KEY, JSON.stringify(done));
+      afterSavedSale(data.decrementedItems);
+      setPaid({ status: "saved", total: sale.cartTotal, message });
+    } catch (err: any) {
+      console.error("Register: the Square app sale was not saved", err);
+      // No answer from the site at all: keep the sale on this device so it can be saved once the connection is back.
+      if (!answered) writeStored(PENDING_SALE_KEY, JSON.stringify(sale));
+      setPaid({ status: "failed", total: sale.cartTotal, reason: String(err?.message || ""), sale });
+    }
+  };
 
-      if (checkIsAndroid()) {
-        triggerTopLevelDeepLink(androidDeepLinkUrl);
-      } else {
-        triggerTopLevelDeepLink(iosDeepLinkUrl);
+  /** Another open register tab finished the sale this tab was waiting on. */
+  const finishedInAnotherTab = (last: LastSale) => {
+    const mine = handedSale.current;
+    const kept = readPendingSale(readStored(PENDING_SALE_KEY), Date.now());
+    if (mine && kept && kept.startedAt === mine.record.startedAt) clearStored(PENDING_SALE_KEY);
+    handedSale.current = null;
+    setAwaitingSince(null);
+    setIsCheckoutOpen(false);
+    setSaleSheetOpen(false);
+    clearSaleFields();
+    setPaid({ status: "saved", total: last.total, message: last.message || "Saved to your sales." });
+    refreshBags(false);
+  };
+
+  // While a sale is with the Square app: notice when another tab on this device saves it
+  useEffect(() => {
+    if (awaitingSince === null) return;
+    const check = () => {
+      const last = readLastSale(readStored(LAST_SALE_KEY));
+      if (last && isSaleFinishedElsewhere(last, awaitingSince)) finishedInAnotherTab(last);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === LAST_SALE_KEY) check();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awaitingSince]);
+
+  /** Tap to pay: the sale is kept on this device, then the Square app is opened to take the payment. */
+  const handOffToSquare = (launch: "app" | "link-tapped") => {
+    if (cart.length === 0 || !totals.canCharge) return;
+    setPaymentError(null);
+    const now = Date.now();
+    const record = pendingSaleRecord({
+      cart,
+      total: cartTotal,
+      mode: registerMode,
+      marketId,
+      marketName,
+      customerName,
+      customerEmail,
+      now
+    });
+    handedSale.current = { record, stored: writeStored(PENDING_SALE_KEY, JSON.stringify(record)) };
+    if (launch === "app") {
+      setAwaitingSince(now);
+      triggerTopLevelDeepLink(checkIsAndroid() ? androidDeepLinkUrl : iosDeepLinkUrl);
+    } else {
+      // A link the seller tapped opens the app by itself; the question shows once the link has been followed.
+      window.setTimeout(() => setAwaitingSince(now), 60);
+    }
+  };
+
+  const openSquareAgain = () => {
+    const record = handedSale.current?.record;
+    if (!record) return;
+    const link = {
+      amountInCents: Math.round(record.cartTotal * 100),
+      clientId: squareClientId,
+      callbackUrl: posCallbackUrl,
+      notes: "Hook & Chain Pop-up: " + record.cart.map((c) => `${c.quantity}x ${c.item.name}`).join(", ")
+    };
+    triggerTopLevelDeepLink(checkIsAndroid() ? buildSquareAndroidDeepLink(link) : buildSquareIosDeepLink(link));
+  };
+
+  const answerPaidInSquare = () => {
+    const mine = handedSale.current;
+    const last = readLastSale(readStored(LAST_SALE_KEY));
+    if (last && isSaleFinishedElsewhere(last, awaitingSince)) {
+      finishedInAnotherTab(last);
+      return;
+    }
+    if (!mine) {
+      setAwaitingSince(null);
+      return;
+    }
+    if (mine.stored) {
+      // The kept sale is read as of the moment it was handed over, so a long wait does not lose it.
+      const kept = readPendingSale(readStored(PENDING_SALE_KEY), mine.record.startedAt);
+      if (!kept || kept.startedAt !== mine.record.startedAt) {
+        say("This sale is being saved in another tab, or is already saved. Look in Orders before charging again.", true);
+        return;
+      }
+    }
+    saveSquareAppSale(mine.record);
+  };
+
+  const answerNotPaid = () => {
+    const mine = handedSale.current;
+    const kept = readPendingSale(readStored(PENDING_SALE_KEY), mine ? mine.record.startedAt : Date.now());
+    if (mine && kept && kept.startedAt === mine.record.startedAt) clearStored(PENDING_SALE_KEY);
+    handedSale.current = null;
+    setAwaitingSince(null);
+    setIsCheckoutOpen(true);
+  };
+
+  // When the register opens: a return from the Square app, or a sale that was still waiting on Square
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+
+    const result = readSquareReturn(window.location.search);
+    const waiting = readPendingSale(readStored(PENDING_SALE_KEY), Date.now());
+
+    if (result.outcome === "none") {
+      // This tab was reloaded while the Square app was open: ask again instead of losing the sale.
+      if (waiting) {
+        restoreSale(waiting);
+        handedSale.current = { record: waiting, stored: true };
+        setIsCheckoutOpen(true);
+        setAwaitingSince(waiting.startedAt);
       }
       return;
     }
 
-    // UNIVERSAL SQUARE WEB CHECKOUT LINK (Mobile Phone & Desktop PC)
+    // Tidy the address so a reload does not read the same return twice.
+    try {
+      window.history.replaceState(window.history.state, document.title, window.location.pathname + window.location.hash);
+    } catch (_) {}
+
+    if (result.outcome === "failed") {
+      clearStored(PENDING_SALE_KEY);
+      if (waiting) restoreSale(waiting);
+      say(`${squareErrorInWords(result.code)} Nothing was marked sold.`, true);
+      return;
+    }
+
+    if (!waiting) {
+      say(unmatchedPaidReturnMessage(readLastSale(readStored(LAST_SALE_KEY)), Date.now()), true);
+      return;
+    }
+    restoreSale(waiting);
+    saveSquareAppSale(waiting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Pay link: Square's own payment page (Apple Pay, Google Pay or a card). */
+  const openPayLink = async () => {
+    if (cart.length === 0) return;
+    setPaymentError(null);
     try {
       setIsProcessing(true);
-      showToast("⚡ Generating secure Square payment link...");
 
       const res = await fetch("/api/square/create-payment-link", {
         method: "POST",
@@ -834,88 +1116,42 @@ export const MarketsRegisterManager: React.FC<{
       try {
         data = JSON.parse(responseText);
       } catch (parseErr) {
-        throw new Error(responseText || "Server returned non-JSON response.");
+        throw new Error("");
       }
 
       const checkoutUrl = data.url || data.paymentLink || data.checkoutUrl;
       if (!res.ok || !data.success || !checkoutUrl) {
-        throw new Error(data.error || "Failed to create Square checkout link.");
+        throw new Error(data.error || "");
       }
 
-      // Save pending cart for post-checkout inventory sync
-      try {
-        localStorage.setItem('hc_pending_pos_cart', JSON.stringify({
-          cart,
-          cartTotal,
-          marketId: activeMarketId,
-          marketName: activeMarketName,
-          origin: activeOrigin,
-          customerName: customerName.trim() || "Walk-up Patron",
-          customerEmail: customerEmail.trim() || ""
-        }));
-      } catch (_) {}
-
       setGeneratedCheckoutUrl(checkoutUrl);
-
-      // Open in window or redirect
       window.location.assign(checkoutUrl);
     } catch (err: any) {
       console.error("Square checkout error:", err);
-      const msg = err.message || "Could not generate Square checkout link.";
-      setPaymentError(msg);
-      setLastFailedTender("square_link");
-      showToast("❌ " + msg);
+      setPaymentError({ message: err.message || "The pay link could not be made.", tender: "square_link" });
     } finally {
       setIsProcessing(false);
     }
   };
 
-  // Re-trigger payment without page reload
-  const handleRetryPayment = async () => {
-    setPaymentError(null);
-    if (tenderMethod === "square_link" || lastFailedTender === "square_link") {
-      await triggerSquareCheckout("link");
-    } else if (tenderMethod === "app_switch" || lastFailedTender === "app_switch") {
-      await triggerSquareCheckout("app_switch");
-    } else {
-      await handleRingUp();
-    }
-  };
-
-  const handleRingUp = async (e?: React.FormEvent) => {
-    if (e && e.preventDefault) e.preventDefault();
+  /** Type card: the card is charged through Square, then the sale is saved and the bags marked sold. */
+  const chargeTypedCard = async () => {
     if (cart.length === 0) return;
     setPaymentError(null);
-
-    // If Square Link or App Switch tender, delegate to triggerSquareCheckout
-    if (tenderMethod === "square_link") {
-      await triggerSquareCheckout("link");
-      return;
-    }
-    if (tenderMethod === "app_switch") {
-      await triggerSquareCheckout("app_switch");
-      return;
-    }
-
     setIsProcessing(true);
-    setLastFailedTender(tenderMethod);
 
     try {
-      let sourceId: string | undefined = undefined;
-
-      if (tenderMethod === "card") {
-        if (!posCardInstance) {
-          throw new Error("Square secure card field is initializing. Please wait a moment.");
-        }
-        const tokenResult = await posCardInstance.tokenize();
-        if (tokenResult.status !== "OK") {
-          const errMsg = tokenResult.errors
-            ? tokenResult.errors.map((err: any) => err.message).join(" ")
-            : `Tokenization failed: ${tokenResult.status}`;
-          throw new Error(errMsg);
-        }
-        sourceId = tokenResult.token;
+      if (!posCardInstance) {
+        throw new Error("Square secure card field is initializing. Please wait a moment.");
       }
+      const tokenResult = await posCardInstance.tokenize();
+      if (tokenResult.status !== "OK") {
+        const errMsg = tokenResult.errors
+          ? tokenResult.errors.map((err: any) => err.message).join(" ")
+          : `Tokenization failed: ${tokenResult.status}`;
+        throw new Error(errMsg);
+      }
+      const sourceId: string = tokenResult.token;
 
       const res = await fetch("/api/pos/checkout", {
         method: "POST",
@@ -942,1769 +1178,1133 @@ export const MarketsRegisterManager: React.FC<{
         })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(data.error || "Payment and atomic inventory lock failed.");
+        throw new Error(data.error || "");
       }
 
-      showToast(`✅ Sale Complete! Order #${data.orderId.slice(-6)} • Stock updated atomically.`);
-
-      // Update local state inventory with new stocks
-      if (Array.isArray(data.decrementedItems)) {
-        setInventory(prev => prev.map(invItem => {
-          const dec = data.decrementedItems.find((d: any) => d.id === invItem.id);
-          if (dec) {
-            return { 
-              ...invItem, 
-              stock: dec.newStock, 
-              Current_Stock: dec.newStock 
-            };
-          }
-          return invItem;
-        }));
-      }
-
-      // Reset cart and checkout modal
-      setCart([]);
-      setCustomDiscount(0);
-      setCustomerName("");
-      setCustomerEmail("");
+      const total = cartTotal;
+      const message = paidMessage(soldLines(cart, data.decrementedItems || []));
       setIsCheckoutOpen(false);
-      setIsMobileCartDrawerOpen(false);
-
-      // Trigger global inventory sync
-      window.dispatchEvent(new CustomEvent("hc_inventory_sync_requested"));
-      fetchInventory();
+      setSaleSheetOpen(false);
+      afterSavedSale(data.decrementedItems);
+      setPaid({ status: "saved", total, message });
     } catch (err: any) {
       console.error("POS Checkout error:", err);
-      const msg = err.message || "Failed to process sale.";
-      setPaymentError(msg);
-      showToast("❌ " + msg);
+      setPaymentError({ message: err.message || "", tender: "card" });
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingItem) return;
-    const finalPrice = Number(editingItem.retailPrice ?? editingItem.price ?? 0);
-    const finalStock = Number(editingItem.stock ?? editingItem.Current_Stock ?? 0);
-    const updated: BagItem = {
-      ...editingItem,
-      retailPrice: finalPrice,
-      price: finalPrice,
-      stock: finalStock,
-      Current_Stock: finalStock
-    };
-    setInventory(prev => prev.map(item => item.id === updated.id ? updated : item));
-    setEditingItem(null);
-    showToast(`Updated ${updated.name}`);
+  const submitPay = () => {
+    if (isProcessing || !totals.canCharge) return;
+    if (tenderMethod === "app_switch") handOffToSquare("app");
+    else if (tenderMethod === "square_link") openPayLink();
+    else chargeTypedCard();
   };
 
-  const filteredInventory = useMemo(() => {
-    return inventory.filter(item => {
-      const currentStock = item.stock ?? item.Current_Stock ?? 0;
-      const matchesStock = showOutOfStock || currentStock > 0;
-      if (!matchesStock) return false;
-      if (!searchQuery.trim()) return true;
-      return item.name.toLowerCase().includes(searchQuery.trim().toLowerCase());
-    });
-  }, [inventory, showOutOfStock, searchQuery]);
+  const pickTender = (tender: Tender) => {
+    setTenderMethod(tender);
+    setPaymentError(null);
+    if (tender !== "app_switch" && helpOpen === "square") setHelpOpen(null);
+  };
 
-  // Shared Cart Panel Component (Used in iPad sticky column AND iPhone bottom drawer/tab)
-  const renderCartPanel = (isDrawer = false) => (
-    <div className={`flex flex-col h-full ${isDrawer ? 'p-4 sm:p-5' : 'bg-white rounded-2xl p-5 shadow-sm border border-[#1C1917]/10'}`}>
-      <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#1C1917]/10">
-        <div className="flex items-center gap-2">
-          <ShoppingCart size={18} className="text-[#7A5D33] shrink-0" aria-hidden="true" />
-          <div>
-            <h3 className="font-serif text-xl text-[#1C1917] leading-none">Cart</h3>
-            <p className="text-xs text-[#1C1917]/60 mt-1">
-              {totalItems === 0 ? 'Nothing added yet' : `${totalItems} ${totalItems === 1 ? 'item' : 'items'}`}
-            </p>
-          </div>
-        </div>
-        {cart.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setCart([])}
-            className="text-xs font-medium text-rose-700 hover:text-rose-900 transition-colors py-1 px-2.5 rounded-lg hover:bg-rose-50 cursor-pointer min-h-[36px]"
-          >
-            Clear cart
-          </button>
-        )}
-      </div>
+  // Escape closes whatever is on top
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (paid || awaitingSince !== null) return;
+      if (showDiagnosticsModal) setShowDiagnosticsModal(false);
+      else if (editingItem) setEditingItem(null);
+      else if (isQuickAddMarketOpen) setIsQuickAddMarketOpen(false);
+      else if (customOpen) setCustomOpen(false);
+      else if (isCheckoutOpen) closePay();
+      else if (saleSheetOpen) setSaleSheetOpen(false);
+      else if (menuOpen) setMenuOpen(false);
+      else if (searchOpen) {
+        setSearchOpen(false);
+        setSearchQuery("");
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
 
-      {/* Cart Items List with tactile touch targets */}
-      <div className="bg-[#FAF8F5] rounded-xl border border-[#1C1917]/10 min-h-[160px] p-3 flex flex-col mb-4 flex-1">
-        {cart.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-[#1C1917]/40 py-10 space-y-2">
-            <Package size={36} className="opacity-25 stroke-1" />
-            <p className="text-sm text-[#1C1917]/70 text-center max-w-[220px]">
-              Tap a bag to add it, or add a custom piece.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-2.5 max-h-[42vh] overflow-y-auto pr-1">
-            {cart.map(c => {
-              const price = c.item.retailPrice ?? c.item.price ?? 0;
-              return (
-                <div key={c.item.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-white p-3 rounded-xl border border-[#1C1917]/10 shadow-xs">
-                  <div className="flex-1 min-w-[8rem]">
-                    <div className="font-medium text-[#1C1917] text-sm leading-snug">{c.item.name}</div>
-                    <div className="text-xs text-[#1C1917]/60 mt-0.5 tabular-nums">
-                      {c.quantity > 1 ? <>${price.toFixed(2)} each, <strong className="text-[#1C1917]">${(price * c.quantity).toFixed(2)}</strong></> : <strong className="text-[#1C1917]">${price.toFixed(2)}</strong>}
-                    </div>
-                  </div>
-                  
-                  {/* Plus Jakarta Sans / Outfit Quantities with min 44px touch targets */}
-                  <div className="flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#1C1917]/5 ml-auto">
-                    <button 
-                      onClick={() => updateCartQuantity(c.item.id, c.quantity - 1)} 
-                      className="w-10 h-10 min-w-[40px] min-h-[40px] flex items-center justify-center bg-white rounded-lg shadow-xs font-black text-stone-700 hover:text-stone-900 transition-colors active:scale-95 cursor-pointer"
-                      title="One fewer"
-                      aria-label={`One fewer ${c.item.name}`}
-                    >
-                      <Minus size={15} />
-                    </button>
-                    <span className="font-bold text-sm w-7 text-center text-[#1C1917]">{c.quantity}</span>
-                    <button 
-                      onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} 
-                      className="w-10 h-10 min-w-[40px] min-h-[40px] flex items-center justify-center bg-white rounded-lg shadow-xs font-black text-stone-700 hover:text-stone-900 transition-colors active:scale-95 cursor-pointer"
-                      title="One more"
-                      aria-label={`One more ${c.item.name}`}
-                    >
-                      <Plus size={15} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+  // The "…" menu closes on a tap outside it
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("touchstart", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("touchstart", close);
+    };
+  }, [menuOpen]);
 
-      {/* Quick Discount Presets */}
-      <div className="mb-4">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-sm text-[#1C1917]/80 flex items-center gap-1.5">
-            <Tag size={14} className="text-[#7A5D33]" aria-hidden="true" />
-            Discount
-          </span>
-          {customDiscount > 0 && (
-            <button 
-              type="button" 
-              onClick={() => setCustomDiscount(0)}
-              className="text-[11px] text-rose-700 hover:underline cursor-pointer"
-            >
-              Remove
+  // The sale sheet belongs to narrow screens; wide ones show the sale in the side rail
+  useEffect(() => {
+    const onResize = () => {
+      if (window.matchMedia("(min-width: 1000px)").matches) setSaleSheetOpen(false);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const submitLabel = (() => {
+    if (tenderMethod === "app_switch") return `Charge ${money(cartTotal)} in Square`;
+    if (tenderMethod === "square_link") return isProcessing ? "Making the pay link…" : `Open pay link for ${money(cartTotal)}`;
+    return isProcessing ? "Charging the card…" : `Charge ${money(cartTotal)} to card`;
+  })();
+
+  const tenderHint =
+    tenderMethod === "app_switch"
+      ? "Opens the Square app. The customer taps their card or phone, then you come back here."
+      : tenderMethod === "square_link"
+        ? "Opens Square's payment page for Apple Pay, Google Pay or a card. Afterwards, mark the bags sold out under Ready-made bags."
+        : "Type the card number here. The bags are marked sold as soon as the card goes through.";
+
+  const waitingSale = awaitingSince !== null ? handedSale.current?.record ?? null : null;
+
+  // ── The sale: lines, discount, total, Charge. In the side rail on wide screens, in a sheet on narrow ones. ──
+  const renderSale = (inSheet: boolean) => (
+    <>
+      <div className="reg-sale-h">
+        <h2>This sale</h2>
+        <div className="reg-sale-acts">
+          {cart.length > 0 && (
+            <button type="button" className="reg-quiet" onClick={clearSaleFields}>
+              Clear
+            </button>
+          )}
+          {inSheet && (
+            <button type="button" className="reg-icon" aria-label="Close" onClick={() => setSaleSheetOpen(false)}>
+              <X size={22} />
             </button>
           )}
         </div>
-        <div className="grid grid-cols-4 gap-2">
-          {[5, 10, 15, 20].map((disc) => (
-            <button
-              key={disc}
-              type="button"
-              onClick={() => setCustomDiscount(customDiscount === disc ? 0 : disc)}
-              aria-pressed={customDiscount === disc}
-              className={`py-2 px-1 rounded-xl text-sm font-medium tabular-nums border transition-all min-h-[44px] cursor-pointer whitespace-nowrap ${
-                customDiscount === disc 
-                  ? "bg-[#7A5D33]/15 border-[#7A5D33] text-[#7A5D33] shadow-xs" 
-                  : "bg-white border-[#1C1917]/10 text-[#1C1917]/80 hover:bg-[#FAF8F5]"
-              }`}
-            >
-              -${disc}
-            </button>
-          ))}
-        </div>
       </div>
+      {cart.length > 0 && <p className="reg-count">{countLabel}</p>}
 
-      {/* Order Totals Breakdown */}
-      <div className="space-y-1.5 pt-3 border-t border-[#1C1917]/10 mb-4 text-sm tabular-nums">
-        <div className="flex justify-between text-[#1C1917]/70">
-          <span>Subtotal</span>
-          <span className="text-[#1C1917]">${cartSubtotal.toFixed(2)}</span>
-        </div>
-        {customDiscount > 0 && (
-          <div className="flex justify-between text-[#7A5D33]">
-            <span>Discount</span>
-            <span>-${customDiscount.toFixed(2)}</span>
+      <div className="reg-receipt">
+        {cart.length === 0 ? (
+          <p className="reg-receipt-empty">Tap a bag to start a sale.</p>
+        ) : (
+          cart.map((line) => {
+            const custom = isCustomPiece(line.item);
+            const stock = bagStock(line.item);
+            return (
+              <div className="reg-lnwrap" data-testid="register-sale-line" key={line.item.id}>
+                <div className="reg-ln">
+                  <span className="n">{line.item.name}</span>
+                  <span className="dots" aria-hidden="true" />
+                  <span className="a">{money(lineAmount(line))}</span>
+                  <button
+                    type="button"
+                    className="x"
+                    aria-label={`Remove ${line.item.name}`}
+                    onClick={() => setQuantity(line.item.id, 0)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                {(custom || stock > 1) && (
+                  <div className="reg-qty">
+                    <button
+                      type="button"
+                      aria-label={`One fewer ${line.item.name}`}
+                      onClick={() => setQuantity(line.item.id, line.quantity - 1)}
+                    >
+                      <Minus size={16} />
+                    </button>
+                    <b>{line.quantity}</b>
+                    <button
+                      type="button"
+                      aria-label={`One more ${line.item.name}`}
+                      disabled={!custom && line.quantity >= stock}
+                      onClick={() => setQuantity(line.item.id, line.quantity + 1)}
+                    >
+                      <Plus size={16} />
+                    </button>
+                    <span>{money(bagPrice(line.item))} each</span>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+
+        {totals.discount > 0 && (
+          <div className="reg-ln reg-ln--disc">
+            <span className="n">Discount</span>
+            <span className="dots" aria-hidden="true" />
+            <span className="a">−{money(totals.discount)}</span>
           </div>
         )}
-        <div className="flex justify-between items-baseline text-[#1C1917] pt-1">
-          <span className="font-serif text-lg">Total</span>
-          <span className="text-2xl font-semibold">${cartTotal.toFixed(2)}</span>
-        </div>
-      </div>
 
-      {/* Quick-Tap Checkout Action Button with min 48px target */}
-      <button 
-        onClick={() => {
-          setIsCheckoutOpen(true);
-          setIsMobileCartDrawerOpen(false);
-        }}
-        disabled={cart.length === 0}
-        className="w-full py-4 px-6 rounded-2xl bg-[#1C1917] hover:bg-[#7A5D33] active:scale-[0.99] text-white font-sans font-bold text-sm sm:text-base tracking-wide shadow-md transition-all disabled:opacity-40 disabled:active:scale-100 disabled:cursor-not-allowed min-h-[48px] flex items-center justify-center gap-2 cursor-pointer"
-      >
-        <CreditCard size={17} aria-hidden="true" />
-        <span className="whitespace-nowrap">Charge ${cartTotal.toFixed(2)}</span>
-      </button>
-    </div>
-  );
-
-  const content = (
-    <div className={`w-full max-w-7xl mx-auto flex flex-col gap-4 font-sans pb-40 sm:pb-36 md:pb-4 text-[#1C1917] ${isModal ? 'p-3 sm:p-5 bg-[#FAF8F5]' : ''} ${isModal ? 'sm:rounded-3xl sm:my-8 sm:border sm:border-[#1C1917]/10 sm:shadow-2xl' : ''}`}>
-      
-      {/* Where you're selling, then the few actions needed while selling */}
-      <header className="bg-white rounded-2xl p-3 sm:p-4 shadow-xs border border-[#1C1917]/10 flex flex-col gap-3" data-testid="register-header">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div role="group" aria-label="Where you're selling" className="flex w-full sm:w-auto sm:inline-flex p-1 bg-[#FAF8F5] rounded-xl border border-[#1C1917]/10">
-            <button
-              type="button"
-              aria-pressed={registerMode === "market"}
-              onClick={() => setRegisterMode("market")}
-              className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-3.5 rounded-lg text-sm font-medium transition-colors cursor-pointer min-h-[44px] whitespace-nowrap ${
-                registerMode === "market" ? "bg-[#1C1917] text-white shadow-xs" : "text-[#1C1917]/70 hover:text-[#1C1917]"
-              }`}
-            >
-              <Store size={15} />
-              At a market
-            </button>
-            <button
-              type="button"
-              aria-pressed={registerMode === "studio"}
-              onClick={() => {
-                setRegisterMode("studio");
-                setMarketId("studio-in-person");
-                setMarketName("Dallas Atelier Studio (In-Person)");
-              }}
-              className={`flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-3.5 rounded-lg text-sm font-medium transition-colors cursor-pointer min-h-[44px] whitespace-nowrap ${
-                registerMode === "studio" ? "bg-[#1C1917] text-white shadow-xs" : "text-[#1C1917]/70 hover:text-[#1C1917]"
-              }`}
-            >
-              <Compass size={15} />
-              At the studio
-            </button>
-          </div>
-
-          {registerMode === "market" ? (
-            <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
-              <label htmlFor="register-market" className="sr-only">Market</label>
-              <MapPin size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />
-              {markets.length > 0 ? (
-                <select
-                  id="register-market"
-                  value={marketId}
-                  onChange={(e) => {
-                    const selected = markets.find(m => String(m.id) === e.target.value);
-                    if (selected) {
-                      setMarketId(selected.id);
-                      setMarketName(selected.name);
-                    }
-                  }}
-                  className="min-w-0 flex-1 sm:flex-none sm:max-w-xs bg-white border border-[#1C1917]/15 rounded-xl px-3 min-h-[44px] text-sm font-medium text-[#1C1917] focus:outline-none focus:border-[#7A5D33] cursor-pointer truncate"
-                >
-                  {markets.map(m => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} {m.location || m.venueAddress ? `(${m.location || m.venueAddress})` : ''}
-                    </option>
-                  ))}
-                </select>
-              ) : (
+        {cart.length > 0 &&
+          (discountOpen ? (
+            <div className="reg-disc">
+              <div className="reg-disc-row">
+                {DISCOUNT_STEPS.map((step) => (
+                  <button
+                    type="button"
+                    key={step}
+                    aria-pressed={customDiscount === step}
+                    onClick={() => {
+                      setCustomDiscount(step);
+                      setDiscountText("");
+                    }}
+                  >
+                    ${step} off
+                  </button>
+                ))}
+              </div>
+              <label className="reg-disc-other">
+                <span>Another amount</span>
                 <input
-                  id="register-market"
-                  type="text"
-                  value={marketName}
-                  onChange={(e) => setMarketName(e.target.value)}
-                  placeholder="Market name"
-                  className="min-w-0 flex-1 sm:flex-none bg-white border border-[#1C1917]/15 rounded-xl px-3 min-h-[44px] text-sm font-medium text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
+                  className="reg-field"
+                  inputMode="decimal"
+                  placeholder="$0"
+                  value={discountText}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^0-9.]/g, "");
+                    setDiscountText(raw);
+                    setCustomDiscount(Math.max(0, Number(raw) || 0));
+                  }}
                 />
-              )}
-              <button
-                type="button"
-                onClick={() => setIsQuickAddMarketOpen(true)}
-                className="shrink-0 inline-flex items-center gap-1 px-3 min-h-[44px] rounded-xl border border-[#1C1917]/15 text-sm text-[#1C1917] hover:bg-[#FAF8F5] cursor-pointer"
-                title="Add a market"
-              >
-                <Plus size={14} />
-                <span className="hidden sm:inline">New market</span>
-                <span className="sm:hidden">New</span>
-              </button>
+              </label>
+              <div className="reg-disc-foot">
+                {customDiscount > 0 ? (
+                  <button
+                    type="button"
+                    className="reg-quiet"
+                    onClick={() => {
+                      setCustomDiscount(0);
+                      setDiscountText("");
+                    }}
+                  >
+                    Remove discount
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button type="button" className="reg-link" onClick={() => setDiscountOpen(false)}>
+                  Done
+                </button>
+              </div>
             </div>
           ) : (
-            <p className="text-sm text-[#1C1917]/70">Sales are saved as studio sales.</p>
-          )}
-
-          {isOfflineMode && (
-            <span className="px-2.5 py-1 rounded-lg text-xs font-medium bg-rose-50 text-rose-800 border border-rose-200">
-              Offline: sales will sync when you’re back online
-            </span>
-          )}
-          <div className="hidden sm:flex flex-wrap items-center gap-2 sm:ml-auto">
             <button
               type="button"
-              onClick={() => setShowQuickAdd(!showQuickAdd)}
-              aria-expanded={showQuickAdd}
-              className={`hidden md:inline-flex px-3.5 rounded-xl border text-sm font-medium items-center gap-1.5 transition-colors min-h-[44px] cursor-pointer ${
-                showQuickAdd
-                  ? "bg-[#7A5D33]/10 border-[#7A5D33] text-[#7A5D33]"
-                  : "bg-white border-[#1C1917]/15 text-[#1C1917] hover:bg-[#FAF8F5]"
-              }`}
+              className="reg-link reg-disc-open"
+              data-testid="register-discount-open"
+              onClick={() => setDiscountOpen(true)}
             >
-              <Plus size={15} />
-              Custom piece
+              {customDiscount > 0 ? "Change the discount" : "Add a discount"}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                const rep = runDeepLinkDiagnostics(
-                  Math.round(cartTotal * 100) || 10500,
-                  squareClientId,
-                  posCallbackUrl
-                );
-                setDiagnosticsReport(rep);
-                setShowDiagnosticsModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-xl text-sm text-[#1C1917]/70 hover:text-[#1C1917] hover:bg-[#FAF8F5] cursor-pointer"
-              title="Check the card reader and Square app connection"
-            >
-              <Activity size={15} />
-              <span className="hidden sm:inline">Card reader help</span>
-            </button>
-          </div>
-        </div>
+          ))}
 
-        {/* Phone: switch between the bags and the cart */}
-        <div className="flex md:hidden bg-[#FAF8F5] p-1 rounded-xl border border-[#1C1917]/10" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === "catalog"}
-            onClick={() => setMobileTab("catalog")}
-            className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium min-h-[40px] ${
-              mobileTab === "catalog" ? "bg-white text-[#1C1917] shadow-xs" : "text-[#1C1917]/60"
-            }`}
-          >
-            <Layers size={15} />
-            Bags
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === "cart"}
-            onClick={() => setMobileTab("cart")}
-            className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium min-h-[40px] ${
-              mobileTab === "cart" ? "bg-white text-[#1C1917] shadow-xs" : "text-[#1C1917]/60"
-            }`}
-          >
-            <ShoppingCart size={15} />
-            Cart ({totalItems})
-          </button>
-        </div>
-      </header>
-
-      {/* Quick Add Custom Item Collapsible Panel */}
-      {showQuickAdd && (
-        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-[#1C1917]/10 animate-fadeIn">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-xs text-[#1C1917] font-bold flex items-center gap-2">
-              <Sparkles size={14} className="text-[#7A5D33]" />
-              Add a custom item (not in your bag list)
-            </h3>
-            <button 
-              type="button" 
-              onClick={() => setShowQuickAdd(false)}
-              className="text-[#1C1917]/40 hover:text-[#1C1917] p-1.5 cursor-pointer"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <form className="flex flex-col sm:flex-row gap-2.5" onSubmit={(e) => {
-            e.preventDefault();
-            const form = e.target as HTMLFormElement;
-            const nameInput = form.elements.namedItem("itemName") as HTMLInputElement;
-            const priceInput = form.elements.namedItem("itemPrice") as HTMLInputElement;
-            if (nameInput.value && priceInput.value) {
-              const parsedVal = Number(priceInput.value) || 0;
-              addToCart({
-                id: `custom_${Date.now()}`,
-                name: nameInput.value,
-                price: parsedVal,
-                retailPrice: parsedVal,
-                stock: 1,
-                Current_Stock: 1,
-                isCustom: true
-              });
-              nameInput.value = "";
-              priceInput.value = "";
-              setShowQuickAdd(false);
-            }
-          }}>
-            <input 
-              type="text" 
-              name="itemName" 
-              placeholder="Item Description (e.g. Bespoke Leopard Strap)" 
-              required 
-              className="flex-1 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl px-4 py-3 text-sm font-bold text-[#1C1917] outline-none focus:border-[#7A5D33] placeholder:font-normal min-h-[48px]" 
-            />
-            <div className="relative sm:w-36">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#1C1917]/40 text-sm font-bold">$</span>
-              <input 
-                type="number" 
-                name="itemPrice" 
-                min="0" 
-                step="any" 
-                placeholder="0.00" 
-                required 
-                className="w-full bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl pl-8 pr-3 py-3 text-sm font-bold text-[#1C1917] outline-none focus:border-[#7A5D33] placeholder:font-normal min-h-[48px]" 
-              />
-            </div>
-            <button 
-              type="submit" 
-              className="bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold px-6 py-3 rounded-xl transition-colors min-h-[48px] flex items-center justify-center gap-1.5 shrink-0 cursor-pointer text-xs"
-            >
-              <Plus size={16} />
-              Add to cart
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* DUAL-LAYOUT POS ARCHITECTURE */}
-      <div className="grid grid-cols-1 md:grid-cols-12 lg:grid-cols-12 gap-6 items-start">
-        
-        {/* 1. PRODUCT CATALOG SECTION */}
-        {/* Tablet: 8 Cols (lg:col-span-8) with 3-column large tactile cards. Mobile: 1 Col stack. */}
-        <div className={`md:col-span-7 lg:col-span-8 flex flex-col gap-4 ${mobileTab === "cart" ? "hidden md:flex" : "flex"}`}>
-          <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-[#1C1917]/10 flex flex-col">
-            
-            {/* Search & Stock Filter Header */}
-            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between mb-4">
-              <div className="relative flex-1">
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#1C1917]/40" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search bags"
-                  aria-label="Search bags"
-                  className="w-full bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl pl-10 pr-8 py-2.5 text-sm font-medium text-[#1C1917] outline-none focus:border-[#7A5D33] placeholder:text-[#1C1917]/40 min-h-[48px]"
-                />
-                {searchQuery && (
-                  <button 
-                    type="button" 
-                    onClick={() => setSearchQuery("")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#1C1917]/40 hover:text-[#1C1917] p-1 cursor-pointer"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                <label className="flex items-center gap-2 cursor-pointer text-xs text-[#1C1917]/70 min-h-[44px] select-none">
-                  <input 
-                    type="checkbox" 
-                    checked={showOutOfStock}
-                    onChange={(e) => setShowOutOfStock(e.target.checked)}
-                    className="w-4 h-4 rounded border-[#1C1917]/30 text-[#7A5D33] focus:ring-[#7A5D33]"
-                  />
-                  <span>Show sold out</span>
-                </label>
-                <span className="text-sm text-[#1C1917]/60 tabular-nums whitespace-nowrap">
-                  {filteredInventory.length} {filteredInventory.length === 1 ? 'bag' : 'bags'}
-                </span>
-              </div>
-            </div>
-
-            {/* Inventory Display: 
-                - Tablet/iPad View (>= 768px): 3-Column Large Tactile Touch Cards 
-                - Mobile iPhone View (< 768px): Single-Column Streamlined Vertical Card Stack
-            */}
-            {filteredInventory.length === 0 ? (
-              <div className="py-16 px-4 text-center text-[#1C1917]/40 space-y-2">
-                <Package size={40} className="mx-auto opacity-30 stroke-1" />
-                <p className="text-base font-bold font-serif text-[#1C1917]/70">
-                  {searchQuery ? `No bags match “${searchQuery}”` : `No ready-made bags in stock. Add them under Ready-made bags, or ring up a custom piece.`}
-                </p>
-                {searchQuery && (
-                  <button 
-                    type="button" 
-                    onClick={() => setSearchQuery("")}
-                    className="text-xs text-[#7A5D33] font-bold underline cursor-pointer"
-                  >
-                    Clear search
-                  </button>
-                )}
-              </div>
-            ) : isTabletView ? (
-              /* IPAD / TABLET 3-COLUMN TACTILE GRID (Touch-screen optimized) */
-              <div className="grid grid-cols-2 2xl:grid-cols-3 gap-4 overflow-y-auto max-h-[72vh] pr-1">
-                {filteredInventory.map(item => {
-                  const currentStock = item.stock ?? item.Current_Stock ?? 0;
-                  const isInStock = currentStock > 0;
-                  const itemPrice = item.retailPrice ?? item.price ?? 0;
-                  const itemInCart = cart.find(c => c.item.id === item.id);
-
-                  return (
-                    <div 
-                      key={item.id} 
-                      className={`group flex flex-col justify-between bg-white rounded-2xl border transition-all duration-200 p-4 relative ${
-                        itemInCart 
-                          ? "border-[#7A5D33] ring-1 ring-[#7A5D33] shadow-sm bg-[#7A5D33]/5" 
-                          : "border-[#1C1917]/10 hover:border-[#7A5D33]/50 hover:shadow-md bg-white"
-                      } ${!isInStock ? "opacity-60 bg-[#FAF8F5]" : ""}`}
-                    >
-                      <div>
-                        {/* Tactile Image / Placeholder */}
-                        <div 
-                          className="aspect-[4/3] rounded-xl overflow-hidden bg-[#FAF8F5] border border-[#1C1917]/5 mb-3 relative cursor-pointer"
-                          onClick={() => isInStock && addToCart(item)}
-                        >
-                          {item.imageUrl ? (
-                            <img 
-                              src={item.imageUrl} 
-                              alt={item.name} 
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
-                            />
-                          ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center text-[#1C1917]/30">
-                              <Package size={28} className="mb-1 stroke-1" />
-                            </div>
-                          )}
-
-                          {/* Stock Badge Overlay */}
-                          <div className="absolute top-2 left-2 flex gap-1">
-                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                              isInStock ? "bg-white/95 text-[#1C1917] border border-[#1C1917]/10" : "bg-[#1C1917] text-white"
-                            }`}>
-                              {isInStock ? `${currentStock} in stock` : "Sold out"}
-                            </span>
-                          </div>
-
-                          {itemInCart && (
-                            <div className="absolute bottom-2 right-2 bg-[#7A5D33] text-white px-2 py-0.5 rounded-full text-xs font-medium">
-                              In cart: {itemInCart.quantity}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Title and Pricing */}
-                        <h4 className="font-serif text-lg text-[#1C1917] line-clamp-2 leading-snug break-words" title={item.name}>
-                          {item.name}
-                        </h4>
-                        <div className="flex items-center justify-between mt-1 mb-3">
-                          <span className="font-semibold tabular-nums text-lg text-[#1C1917]">
-                            ${itemPrice.toFixed(2)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setEditingItem(item);
-                            }}
-                            className="w-11 h-11 flex items-center justify-center text-[#1C1917]/50 hover:text-[#1C1917] rounded-lg hover:bg-stone-100 transition-colors"
-                            title="Change stock or price"
-                            aria-label={`Change stock or price of ${item.name}`}
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Large Tactile Add to cart Button (min 48px height) */}
-                      <button
-                        type="button"
-                        onClick={() => addToCart(item)}
-                        disabled={!isInStock}
-                        className="w-full py-3 px-3 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] active:scale-[0.98] text-white font-medium text-sm transition-all disabled:opacity-40 disabled:active:scale-100 disabled:cursor-not-allowed min-h-[48px] flex items-center justify-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap"
-                      >
-                        <Plus size={16} />
-                        <span>{isInStock ? (itemInCart ? 'Add another' : 'Add to cart') : 'Sold out'}</span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              /* IPHONE / MOBILE SINGLE-COLUMN VERTICAL STACK */
-              <div className="space-y-3 overflow-y-auto max-h-[66vh] pr-1">
-                {filteredInventory.map(item => {
-                  const currentStock = item.stock ?? item.Current_Stock ?? 0;
-                  const isInStock = currentStock > 0;
-                  const itemPrice = item.retailPrice ?? item.price ?? 0;
-                  const itemInCart = cart.find(c => c.item.id === item.id);
-
-                  return (
-                    <div 
-                      key={item.id} 
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all ${
-                        itemInCart 
-                          ? "bg-[#7A5D33]/5 border-[#7A5D33]" 
-                          : "bg-white border-[#1C1917]/10"
-                      } ${!isInStock ? "opacity-60 bg-[#FAF8F5]" : ""}`}
-                    >
-                      <div 
-                        className="flex-1 min-w-0 pr-2 cursor-pointer flex items-center gap-3" 
-                        onClick={() => isInStock && addToCart(item)}
-                      >
-                        {item.imageUrl ? (
-                          <img 
-                            src={item.imageUrl} 
-                            alt={item.name} 
-                            className="w-16 h-16 object-cover rounded-xl bg-stone-100 shrink-0 border border-[#1C1917]/10" 
-                          />
-                        ) : (
-                          <div className="w-16 h-16 rounded-xl bg-[#FAF8F5] flex items-center justify-center shrink-0 border border-[#1C1917]/10">
-                            <Package size={22} className="text-[#1C1917]/40" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="font-serif text-[#1C1917] text-[17px] leading-snug line-clamp-2">
-                            {item.name}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#1C1917]/60 mt-1 tabular-nums">
-                            <span className="font-semibold text-[#1C1917] text-sm">
-                              ${itemPrice.toFixed(2)}
-                            </span>
-                            <span className={isInStock ? "text-[#1C1917]/60" : "text-rose-700 font-medium"}>
-                              {isInStock ? `${currentStock} in stock` : 'Sold out'}
-                            </span>
-                            {itemInCart && (
-                              <span className="bg-[#7A5D33] text-white px-1.5 py-0.5 rounded-full text-[11px] font-medium">
-                                In cart: {itemInCart.quantity}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        <button 
-                          onClick={() => addToCart(item)}
-                          disabled={!isInStock}
-                          aria-label={`Add ${item.name} to cart`}
-                          className="px-4 py-3 min-h-[48px] rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] active:scale-95 text-white font-medium text-sm shadow-xs transition-all disabled:opacity-40 disabled:active:scale-100 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer"
-                        >
-                          <Plus size={15} />
-                          <span>Add</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingItem(item)}
-                          className="min-h-[36px] px-2 inline-flex items-center gap-1 text-xs text-[#1C1917]/60 hover:text-[#1C1917] cursor-pointer"
-                          aria-label={`Change stock or price of ${item.name}`}
-                        >
-                          <Edit2 size={12} />
-                          Edit
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 2. TABLET PERSISTENT STICKY CART DRAWER (>= 768px, Occupies lg:col-span-4) */}
-        <div className="hidden md:flex md:col-span-5 lg:col-span-4 sticky top-6 self-start flex-col gap-4">
-          {renderCartPanel(false)}
-
-          {/* Pending Offline Sync Card */}
-          {offlineQueue.length > 0 && (
-            <div className="bg-white rounded-2xl p-4 shadow-xs border border-[#1C1917]/10 border-l-4 border-l-amber-500 text-xs">
-              <div className="flex items-center gap-2 mb-2">
-                <History size={16} className="text-amber-600" />
-                <h3 className="font-medium text-[#1C1917]">Waiting to sync</h3>
-              </div>
-              <p className="text-[#1C1917]/60">
-                {offlineQueue.length} {offlineQueue.length === 1 ? 'sale was' : 'sales were'} saved while offline. They’ll be added to your records once you’re back online.
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* Mobile Full Cart Tab View (< 768px when user switches tab to cart) */}
-        <div className={`md:hidden col-span-1 flex-col gap-4 ${mobileTab === "cart" ? "flex" : "hidden"}`}>
-          {renderCartPanel(false)}
+        <div className="reg-tear" aria-hidden="true" />
+        <div className="reg-tot">
+          <span className="k reg-money">Total</span>
+          <span className="v reg-money" data-testid="register-total">{money(cartTotal)}</span>
         </div>
       </div>
 
-      {/* 3. PERSISTENT STICKY MOBILE ADMIN/POS ACTION BAR (< 768px) */}
-      <nav 
-        aria-label="Mobile Point of Sale Action Bar"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#1C1917]/15 shadow-[0_-8px_25px_rgba(0,0,0,0.08)] px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+0.6rem)] md:hidden"
+      <button
+        type="button"
+        className="reg-charge reg-charge--full"
+        data-testid="register-charge"
+        disabled={!totals.canCharge}
+        onClick={openPay}
       >
-        {/* Row 1: Cart Status & Quick Checkout Trigger */}
-        <div className="flex items-center justify-between gap-3 max-w-lg mx-auto">
-          <button 
+        {chargeLabel}
+      </button>
+    </>
+  );
+
+  const layer = (
+    <section className="reg" data-testid="register" aria-label="In-person register">
+      {/* One slim bar: back, where you're selling, search, the extras */}
+      <header className={`reg-bar${searchOpen ? " is-searching" : ""}`} data-testid="register-header">
+        <button type="button" className="reg-back" data-testid="register-back" aria-label="Back to the studio" onClick={() => onExit?.()}>
+          <ArrowLeft size={20} />
+          <span>Back</span>
+        </button>
+
+        <div className="reg-mode" role="group" aria-label="Where you're selling">
+          <button
             type="button"
-            className="flex items-center gap-2.5 py-1 px-2.5 rounded-xl hover:bg-stone-100 active:bg-stone-200 transition-colors text-left cursor-pointer min-h-[44px]"
-            onClick={() => setIsMobileCartDrawerOpen(true)}
-            aria-label="Open Register Cart Drawer"
+            data-testid="register-mode-market"
+            aria-pressed={registerMode === "market"}
+            onClick={() => setRegisterMode("market")}
           >
-            <div className="relative">
-              <div className="w-10 h-10 rounded-xl bg-[#FAF8F5] border border-[#1C1917]/10 flex items-center justify-center text-[#1C1917]">
-                <ShoppingCart size={18} />
-              </div>
-              {totalItems > 0 && (
-                <span className="absolute -top-1 -right-1 bg-[#7A5D33] text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
-                  {totalItems}
-                </span>
-              )}
-            </div>
-            <div>
-              <div className="text-xs text-[#1C1917]/60 whitespace-nowrap">
-                {totalItems > 0 ? `${totalItems} item${totalItems === 1 ? '' : 's'}` : "Cart is empty"}
-              </div>
-              <div className="text-lg font-black text-[#1C1917] leading-tight">
-                ${cartTotal.toFixed(2)}
-              </div>
-            </div>
+            <span className="reg-wide-only">At a market</span>
+            <span className="reg-narrow-only">Market</span>
           </button>
-          
-          <div className="flex items-center gap-2">
-            {cart.length > 0 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setIsCheckoutOpen(true)}
-                  className="px-4 py-2.5 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] active:scale-95 text-white font-medium text-sm min-h-[46px] shadow-sm flex items-center gap-2 cursor-pointer transition-all whitespace-nowrap"
-                >
-                  <CreditCard size={15} aria-hidden="true" />
-                  <span>Charge ${cartTotal.toFixed(2)}</span>
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowQuickAdd(true)}
-                className="px-4 py-2.5 rounded-xl bg-[#7A5D33] hover:bg-[#1C1917] active:scale-95 text-white font-medium text-sm min-h-[46px] shadow-sm flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
-              >
-                <Plus size={15} />
-                <span>Custom piece</span>
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            data-testid="register-mode-studio"
+            aria-pressed={registerMode === "studio"}
+            onClick={() => setRegisterMode("studio")}
+          >
+            <span className="reg-wide-only">At the studio</span>
+            <span className="reg-narrow-only">Studio</span>
+          </button>
         </div>
 
-        {/* Row 2: Management Tasks Bar (One-Tap Access without Scrolling to Top of Long Lists) */}
-        <div className="flex items-center justify-around gap-1 max-w-lg mx-auto mt-2 pt-2 border-t border-[#1C1917]/10 text-[#1C1917]/75 text-xs [&_svg]:shrink-0">
-          {/* 2. Instant Search Shortcut (Focuses and scrolls to search) */}
-          <button
-            type="button"
-            onClick={() => {
-              setMobileTab("catalog");
-              setTimeout(() => {
-                if (searchInputRef.current) {
-                  searchInputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-                  searchInputRef.current.focus();
+        {registerMode === "market" &&
+          (markets.length > 0 ? (
+            <select
+              className="reg-market"
+              data-testid="register-market"
+              aria-label="Which market"
+              value={marketId}
+              onChange={(e) => {
+                if (e.target.value === "__add") {
+                  setIsQuickAddMarketOpen(true);
+                  return;
                 }
-              }, 50);
-            }}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-stone-100 active:bg-stone-200 transition-colors cursor-pointer min-h-[40px]"
-            title="Search Catalog"
-          >
-            <Search size={14} />
-            <span>Search</span>
-          </button>
-
-          {/* 3. Sync Live Inventory from Firestore */}
-          <button
-            type="button"
-            onClick={() => {
-              fetchInventory();
-              showToast("🔄 Syncing live studio inventory...");
-            }}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-stone-100 active:bg-stone-200 transition-colors cursor-pointer min-h-[40px]"
-            title="Sync Live Stock"
-          >
-            <RefreshCw size={14} />
-            <span>Sync</span>
-          </button>
-
-          {/* 4. Quick Custom Piece Adder */}
-          <button
-            type="button"
-            onClick={() => setShowQuickAdd(prev => !prev)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-stone-100 active:bg-stone-200 transition-colors cursor-pointer min-h-[40px]"
-            title="Custom Piece"
-          >
-            <Plus size={14} />
-            <span>Custom</span>
-          </button>
-
-          {/* 5. Clear Cart (When cart has items) */}
-          {cart.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm("Clear all items from register cart?")) {
-                  setCart([]);
-                  showToast("🗑️ Register cart cleared.");
+                const picked = markets.find((m) => String(m.id) === e.target.value);
+                if (picked) {
+                  setMarketId(picked.id);
+                  setMarketName(picked.name);
                 }
               }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 text-stone-500 hover:text-rose-600 transition-colors cursor-pointer min-h-[40px]"
-              title="Clear Cart"
             >
-              <Trash2 size={14} />
-              <span>Clear</span>
-            </button>
-          )}
-
-          {/* 6. Exit POS to Studio Workspace */}
-          {onExit && (
-            <button
-              type="button"
-              onClick={onExit}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-stone-100 text-stone-500 hover:text-stone-900 transition-colors cursor-pointer min-h-[40px]"
-              title="Return to Studio Workspace"
-            >
-              <ArrowLeft size={14} />
-              <span>Exit</span>
-            </button>
-          )}
-        </div>
-      </nav>
-
-      {/* Mobile Market Switcher Bottom Sheet Drawer */}
-      {isMarketDrawerOpen && typeof document !== "undefined" && createPortal(
-        <div
-          className="fixed inset-0 z-[9999998] flex items-end justify-center bg-stone-950/60 backdrop-blur-sm md:hidden animate-fadeIn"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsMarketDrawerOpen(false);
-          }}
-        >
-          <div className="bg-white w-full max-h-[80vh] rounded-t-3xl shadow-2xl border-t border-[#1C1917]/10 flex flex-col overflow-hidden animate-slideUp">
-            <div className="p-4 border-b border-[#1C1917]/10 flex items-center justify-between bg-[#FAF8F5]">
-              <div className="flex items-center gap-2">
-                <Store size={18} className="text-[#7A5D33]" />
-                <h3 className="font-serif font-bold text-base text-[#1C1917]">Select Pop-Up Market Event</h3>
-              </div>
-              <button 
-                type="button" 
-                onClick={() => setIsMarketDrawerOpen(false)}
-                className="w-9 h-9 flex items-center justify-center rounded-xl bg-white text-stone-500 hover:text-stone-900 border border-[#1C1917]/10 cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="p-4 overflow-y-auto space-y-2">
-              <p className="text-xs text-[#1C1917]/60 mb-3">
-                Switching active market tags sales and inventory decrements to the chosen venue without having to scroll.
-              </p>
-
-              {markets.map(m => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    setMarketId(m.id);
-                    setMarketName(m.name);
-                    setIsMarketDrawerOpen(false);
-                    showToast(`📍 Active Market switched to: ${m.name}`);
-                  }}
-                  className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition-all min-h-[48px] cursor-pointer ${
-                    marketId === m.id
-                      ? "border-[#7A5D33] bg-[#7A5D33]/10 text-[#7A5D33] font-bold"
-                      : "border-[#1C1917]/10 bg-white hover:bg-[#FAF8F5] text-[#1C1917]"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Store size={16} className={marketId === m.id ? "text-[#7A5D33]" : "text-stone-400"} />
-                    <div>
-                      <div className="text-sm font-sans font-bold">{m.name}</div>
-                      {m.dates && <div className="text-[11px] text-stone-500">{m.dates}</div>}
-                    </div>
-                  </div>
-                  {marketId === m.id && <CheckCircle2 size={18} className="text-[#7A5D33]" />}
-                </button>
+              {!markets.some((m) => String(m.id) === String(marketId)) && <option value={marketId}>{marketName}</option>}
+              {markets.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
               ))}
+              <option value="__add">Add a market…</option>
+            </select>
+          ) : (
+            <input
+              className="reg-market"
+              data-testid="register-market"
+              aria-label="Market name"
+              placeholder="Market name"
+              value={marketName}
+              onChange={(e) => setMarketName(e.target.value)}
+            />
+          ))}
 
-              <div className="pt-3 border-t border-[#1C1917]/10 mt-3 space-y-2">
-                <label className="block text-xs font-bold text-[#1C1917]/70">
-                  Or enter Custom Pop-Up Event Name:
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    defaultValue={marketName}
-                    placeholder="e.g. Bishop Arts Market"
-                    id="mobile-custom-market-input"
-                    className="flex-1 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl px-3.5 py-2 text-sm font-sans font-medium outline-none focus:border-[#7A5D33] min-h-[44px]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const inp = document.getElementById("mobile-custom-market-input") as HTMLInputElement;
-                      if (inp && inp.value.trim()) {
-                        setMarketName(inp.value.trim());
-                        setMarketId(`custom-${Date.now()}`);
-                        setIsMarketDrawerOpen(false);
-                        showToast(`📍 Market set to: ${inp.value.trim()}`);
-                      }
-                    }}
-                    className="px-4 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold text-xs rounded-xl min-h-[44px] cursor-pointer"
-                  >
-                    Set
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+        <span className="reg-grow" />
 
-      {/* Mobile Bottom Sheet Cart Drawer */}
-      {isMobileCartDrawerOpen && typeof document !== "undefined" && createPortal(
-        <div 
-          className="fixed inset-0 z-[9999998] flex items-end justify-center bg-stone-950/60 backdrop-blur-sm md:hidden animate-fadeIn"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsMobileCartDrawerOpen(false);
-          }}
+        <label className="reg-search">
+          <Search size={18} aria-hidden="true" />
+          <input
+            type="search"
+            data-testid="register-search"
+            aria-label="Search bags"
+            placeholder="Search bags"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="reg-icon reg-narrow-only"
+          data-testid="register-search-open"
+          aria-label="Search bags"
+          onClick={() => setSearchOpen(true)}
         >
-          <div className="bg-white w-full max-h-[85vh] rounded-t-3xl shadow-2xl border-t border-[#1C1917]/10 flex flex-col overflow-hidden animate-slideUp">
-            <div className="p-4 border-b border-[#1C1917]/10 flex items-center justify-between">
-              <span className="font-serif font-bold text-base text-[#1C1917]">Register Cart</span>
-              <button 
-                type="button" 
-                onClick={() => setIsMobileCartDrawerOpen(false)}
-                className="w-10 h-10 flex items-center justify-center rounded-xl bg-[#FAF8F5] text-stone-500 hover:text-stone-900 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto flex-1">
-              {renderCartPanel(true)}
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          <Search size={21} />
+        </button>
 
-      {/* Review & Pay Checkout Modal */}
-      {isCheckoutOpen && typeof document !== "undefined" && createPortal(
-        <div 
-          className="fixed inset-0 z-[9999999] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-stone-950/75 backdrop-blur-sm overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsCheckoutOpen(false);
-          }}
-        >
-          <form 
-            onSubmit={handleRingUp}
-            className="bg-white text-[#1C1917] w-full sm:max-w-md max-h-[88vh] flex flex-col rounded-3xl shadow-2xl border border-[#1C1917]/10 animate-fadeIn my-auto overflow-hidden"
+        <div className="reg-menu-wrap" ref={menuRef}>
+          <button
+            type="button"
+            className="reg-icon"
+            data-testid="register-more"
+            aria-label="More"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
           >
-            <div className="flex items-center justify-between p-5 border-b border-[#1C1917]/10 bg-white sticky top-0 z-10">
-              <div>
-                <h3 className="font-serif text-2xl text-[#1C1917]">Take payment</h3>
-                <p className="text-sm text-[#1C1917]/60">{registerMode === "market" ? marketName : "At the studio"}</p>
-              </div>
+            <MoreHorizontal size={22} />
+          </button>
+          {menuOpen && (
+            <div className="reg-menu" role="menu">
               <button
                 type="button"
-                onClick={() => setIsCheckoutOpen(false)}
-                className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-[#FAF8F5] hover:bg-stone-200 text-stone-600 font-black text-sm flex items-center justify-center transition-colors cursor-pointer border border-[#1C1917]/5"
-                aria-label="Close"
+                role="menuitem"
+                data-testid="register-more-custom"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setCustomOpen(true);
+                }}
               >
-                <X size={18} />
+                <Plus size={18} />
+                Custom piece
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="register-more-soldout"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setShowOutOfStock((shown) => !shown);
+                }}
+              >
+                {showOutOfStock ? <EyeOff size={18} /> : <Eye size={18} />}
+                {showOutOfStock ? "Hide sold-out bags" : "Show sold-out bags"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="register-more-refresh"
+                onClick={() => {
+                  setMenuOpen(false);
+                  refreshBags(true);
+                }}
+              >
+                <RefreshCw size={18} />
+                Refresh bags
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="register-more-edit"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setEditMode((on) => !on);
+                }}
+              >
+                <Pencil size={18} />
+                {editMode ? "Stop changing bags" : "Change a price or stock"}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="register-more-market"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setRegisterMode("market");
+                  setIsQuickAddMarketOpen(true);
+                }}
+              >
+                <Store size={18} />
+                Add a market
+              </button>
+              <button type="button" role="menuitem" data-testid="register-more-reader" onClick={openCardReaderHelp}>
+                <Wrench size={18} />
+                Card reader help
               </button>
             </div>
+          )}
+        </div>
 
-            <div className="p-5 overflow-y-auto space-y-4 flex-1 overscroll-contain">
-              {/* Cart Items List */}
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1 bg-[#FAF8F5] p-3 rounded-2xl border border-[#1C1917]/10">
-                {cart.map(c => {
-                  const price = c.item.retailPrice ?? c.item.price ?? 0;
-                  return (
-                    <div key={c.item.id} className="flex justify-between items-center bg-white p-2.5 rounded-xl border border-[#1C1917]/5">
-                      <div className="flex-1 pr-2 truncate">
-                        <div className="font-bold text-[#1C1917] truncate text-xs sm:text-sm">{c.item.name}</div>
-                        <div className="text-[11px] text-[#1C1917]/60">${price.toFixed(2)} each</div>
-                      </div>
-                      <div className="flex items-center gap-1.5 bg-[#FAF8F5] p-1 rounded-lg shrink-0">
-                        <button 
-                          type="button" 
-                          onClick={() => updateCartQuantity(c.item.id, c.quantity - 1)} 
-                          className="w-8 h-8 rounded bg-white flex items-center justify-center font-bold text-stone-700 shadow-xs cursor-pointer"
-                        >
-                          −
-                        </button>
-                        <span className="font-bold w-5 text-center text-xs">{c.quantity}</span>
-                        <button 
-                          type="button" 
-                          onClick={() => updateCartQuantity(c.item.id, c.quantity + 1)} 
-                          className="w-8 h-8 rounded bg-white flex items-center justify-center font-bold text-stone-700 shadow-xs cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+        {searchOpen && (
+          <div className="reg-searchrow reg-narrow-only">
+            <label className="reg-search">
+              <Search size={18} aria-hidden="true" />
+              <input
+                type="search"
+                data-testid="register-search"
+                aria-label="Search bags"
+                placeholder="Search bags"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              data-testid="register-search-close"
+              onClick={() => {
+                setSearchOpen(false);
+                setSearchQuery("");
+              }}
+            >
+              Done
+            </button>
+          </div>
+        )}
+      </header>
 
-              {/* Subtotal and Discount Controls */}
-              <div className="space-y-2 pt-1 text-xs">
-                <div className="flex justify-between text-[#1C1917]/70 font-bold">
-                  <span>Subtotal</span>
-                  <span>${cartSubtotal.toFixed(2)}</span>
-                </div>
-                
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-sm text-[#1C1917]">Discount ($)</label>
-                    {customDiscount > 0 && (
-                      <span className="text-xs text-[#7A5D33] font-bold">-${customDiscount} applied</span>
-                    )}
-                  </div>
-                  <input 
-                    type="number" 
-                    step="any" 
-                    min="0" 
-                    max={cartSubtotal}
-                    value={customDiscount}
-                    onChange={e => setCustomDiscount(Number(e.target.value) || 0)}
-                    className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl text-sm font-bold min-h-[44px]"
-                  />
-                </div>
-              </div>
+      {isOfflineMode && (
+        <div className="reg-strip" role="status">
+          <span>You're offline. Payments and stock updates need a connection.</span>
+        </div>
+      )}
+      {editMode && (
+        <div className="reg-strip">
+          <span>Tap a bag to change its price or count on this register.</span>
+          <button type="button" onClick={() => setEditMode(false)}>
+            Done
+          </button>
+        </div>
+      )}
 
-              {/* Patron Identification (Optional) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="block text-sm text-[#1C1917]/80 mb-1">Customer name <span className="text-[#1C1917]/50">(optional)</span></label>
-                  <input 
-                    type="text"
-                    value={customerName}
-                    onChange={e => setCustomerName(e.target.value)}
-                    placeholder="Name"
-                    className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl text-xs font-medium min-h-[44px]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm text-[#1C1917]/80 mb-1">Email for a receipt <span className="text-[#1C1917]/50">(optional)</span></label>
-                  <input 
-                    type="email"
-                    value={customerEmail}
-                    onChange={e => setCustomerEmail(e.target.value)}
-                    placeholder="name@email.com"
-                    className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl text-xs font-medium min-h-[44px]"
-                  />
-                </div>
-              </div>
-              
-              {/* Optional Commission Deposit Toggle */}
-              <label className="flex items-start gap-2.5 cursor-pointer p-3 rounded-2xl bg-[#7A5D33]/5 border border-[#7A5D33]/20">
-                <input 
-                  type="checkbox" 
-                  checked={isDeposit} 
-                  onChange={e => setIsDeposit(e.target.checked)} 
-                  className="mt-1 w-4 h-4 rounded text-[#7A5D33] focus:ring-[#7A5D33] cursor-pointer" 
-                />
-                <div>
-                  <span className="text-sm font-medium text-[#1C1917] block">Deposit on a custom order</span>
-                  <span className="text-[11px] text-[#1C1917]/60 leading-tight block">
-                    Take a deposit now; the rest is due when the bag is ready.
-                  </span>
-                </div>
-              </label>
+      <div className="reg-stage">
+        <div className="reg-bags">
+          {inventory.length === 0 && (
+            <div className="reg-empty">
+              <strong>No bags to sell yet</strong>
+              Add ready-made bags in the studio, or ring up a custom piece below.
+            </div>
+          )}
+          {inventory.length > 0 && tiles.length === 0 && (
+            <div className="reg-empty">
+              <strong>{searchQuery.trim() ? "No bag matches that search" : "Every bag is sold out"}</strong>
+              {searchQuery.trim() ? "Try the style or the colour." : "Sold-out bags can be shown from the link below."}
+            </div>
+          )}
 
-              {/* Tender Type Selection (Cash Free Atelier) */}
-              <div className="space-y-2 pt-1">
-                <div className="flex items-center justify-between">
-                  <span className="block text-sm text-[#1C1917]/80">How they’re paying</span>
-                  <span className="text-xs text-[#1C1917]/50">Card or phone only, no cash</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTenderMethod("app_switch");
-                      setPaymentError(null);
-                    }}
-                    className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition-all min-h-[56px] cursor-pointer ${
-                      tenderMethod === "app_switch"
-                        ? "border-[#7A5D33] bg-[#7A5D33]/10 text-[#7A5D33] ring-1 ring-[#7A5D33]"
-                        : "border-[#1C1917]/10 bg-white text-[#1C1917]/70 hover:bg-[#FAF8F5]"
-                    }`}
-                  >
-                    <ArtisanBagIcon size={20} className={tenderMethod === "app_switch" ? "text-[#7A5D33]" : "text-stone-600"} />
-                    <span className="leading-tight text-center text-sm font-medium">Tap to pay</span>
-                    <span className="text-[11px] text-[#1C1917]/55 font-normal">Square app</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTenderMethod("square_link");
-                      setPaymentError(null);
-                    }}
-                    className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition-all min-h-[56px] cursor-pointer ${
-                      tenderMethod === "square_link"
-                        ? "border-[#7A5D33] bg-[#7A5D33]/10 text-[#7A5D33] ring-1 ring-[#7A5D33]"
-                        : "border-[#1C1917]/10 bg-white text-[#1C1917]/70 hover:bg-[#FAF8F5]"
-                    }`}
-                  >
-                    <ExternalLink size={20} className={tenderMethod === "square_link" ? "text-[#7A5D33]" : "text-stone-600"} />
-                    <span className="leading-tight text-center text-sm font-medium">Pay link</span>
-                    <span className="text-[11px] text-[#1C1917]/55 font-normal">Apple / Google Pay</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTenderMethod("card");
-                      setPaymentError(null);
-                    }}
-                    className={`p-3 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-1.5 transition-all min-h-[56px] cursor-pointer ${
-                      tenderMethod === "card"
-                        ? "border-[#7A5D33] bg-[#7A5D33]/10 text-[#7A5D33] ring-1 ring-[#7A5D33]"
-                        : "border-[#1C1917]/10 bg-white text-[#1C1917]/70 hover:bg-[#FAF8F5]"
-                    }`}
-                  >
-                    <CreditCard size={20} className={tenderMethod === "card" ? "text-[#7A5D33]" : "text-stone-600"} />
-                    <span className="leading-tight text-center text-sm font-medium">Type card</span>
-                    <span className="text-[11px] text-[#1C1917]/55 font-normal">Card number</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Square POS Native App Switch Indicator (Tap to Pay on Phone) */}
-              {tenderMethod === "app_switch" && (
-                <div className="p-3.5 bg-teal-50/70 border border-[#7A5D33]/20 rounded-2xl space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#7A5D33]">
-                    <ArtisanBagIcon size={15} className="text-[#7A5D33]" />
-                    <span>Tap to pay in the Square app</span>
-                  </div>
-                  <p className="text-[11px] text-[#1C1917]/70 leading-relaxed">
-                    The button below opens the Square app on this phone or iPad. The customer taps their card or phone; when it’s approved, you come back here and the bags are marked sold.
-                  </p>
-                </div>
-              )}
-
-              {/* Square Web Checkout Link Explanation (Universal Mobile Phone & PC) */}
-              {tenderMethod === "square_link" && (
-                <div className="p-3.5 bg-[#FAF8F5] border border-[#1C1917]/10 rounded-2xl space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#1C1917]">
-                    <ExternalLink size={15} className="text-[#7A5D33]" />
-                    <span>Square pay link</span>
-                  </div>
-                  <p className="text-[11px] text-[#1C1917]/70 leading-relaxed">
-                    Opens a Square payment page that takes Apple Pay, Google Pay and cards. When it’s paid, the bags are marked sold.
-                  </p>
-                </div>
-              )}
-
-              {/* Inline Square Card Field (When in-browser card tender is active) */}
-              {tenderMethod === "card" && (
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-sm text-[#1C1917]/80">Card details</label>
-                    <span className="text-[10px] text-[#7A5D33] bg-[#7A5D33]/10 px-2 py-0.5 rounded font-bold">
-                      256-Bit SSL
-                    </span>
-                  </div>
-                  <div className="p-3 bg-white border border-[#1C1917]/15 rounded-2xl shadow-xs min-h-[95px] focus-within:border-[#7A5D33] focus-within:ring-1 focus-within:ring-[#7A5D33]">
-                    <div id="pos-card-container" className="min-h-[85px]"></div>
-                    {isPosSquareInitializing && (
-                      <div className="text-center py-3 text-xs text-[#1C1917]/50 animate-pulse">
-                        Loading the card form…
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Total Due Callout */}
-              <div className="p-4 bg-[#FAF8F5] rounded-2xl flex items-center justify-between border border-[#1C1917]/10">
-                <span className="font-serif text-lg text-[#1C1917]">Total</span>
-                <span className="text-2xl font-semibold text-[#1C1917] tabular-nums">
-                  ${cartTotal.toFixed(2)}
-                </span>
-              </div>
-
-              {/* Persistent Manual Square POS Launch & Mobile Diagnostics Fallback */}
-              <details className="group rounded-2xl border border-[#1C1917]/15 bg-white" data-testid="square-help">
-                <summary className="cursor-pointer list-none px-4 min-h-[48px] flex items-center justify-between text-sm text-[#1C1917]/80">
-                  <span>Square app didn’t open?</span>
-                  <span className="text-xs text-[#7A5D33] group-open:hidden">Show options</span>
-                  <span className="text-xs text-[#7A5D33] hidden group-open:inline">Hide</span>
-                </summary>
-                <div className="px-4 pb-4 pt-1 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Smartphone size={16} className="text-[#7A5D33]" />
-                    <span className="text-sm text-[#1C1917]">Open the Square app directly</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const rep = runDeepLinkDiagnostics(
-                        Math.round(cartTotal * 100),
-                        squareClientId,
-                        posCallbackUrl
-                      );
-                      setDiagnosticsReport(rep);
-                      setShowDiagnosticsModal(true);
-                    }}
-                    className="text-[10px] text-[#7A5D33] hover:text-[#1C1917] flex items-center gap-1 cursor-pointer bg-[#7A5D33]/10 hover:bg-[#7A5D33]/20 px-2.5 py-1 rounded-lg transition-colors font-bold"
-                  >
-                    <Activity size={12} />
-                    <span>POS Diagnostics</span>
-                  </button>
-                </div>
-
-                {/* If running in an iframe (e.g. AI Studio mobile preview), inform user to escape to native Safari */}
-                {isInsideIframe && (
-                  <div className="p-3 bg-amber-50 border border-amber-200/90 rounded-xl space-y-1.5 text-amber-950">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                      <AlertTriangle size={14} className="text-amber-700 shrink-0" />
-                      <span>Inside Preview Iframe (iOS App Switching Blocked)</span>
-                    </div>
-                    <p className="text-[10px] leading-relaxed text-amber-900/80">
-                      Apple WebKit strictly disables external app schemes (<code className="bg-amber-100 px-1 py-0.5 rounded">square-commerce-v1://</code>) within iframes. Tap below to launch Hook &amp; Chain directly in Mobile Safari:
-                    </p>
-                    <a
-                      href={window.location.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 w-full py-2 bg-amber-900 hover:bg-black text-white text-[11px] font-sans font-bold rounded-lg transition-colors cursor-pointer"
-                    >
-                      <Compass size={14} />
-                      <span>Open in Native Mobile Safari (Compass 🧭)</span>
-                    </a>
-                  </div>
-                )}
-
-                {/* Square Web Callback URL Alignment & Validator */}
-                <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span className="text-[11px] font-bold text-stone-800">
-                        Square Callback URL:
-                      </span>
-                      {customCallbackOverride && (
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
-                          Custom Override
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(posCallbackUrl);
-                          showToast("📋 Copied Square Callback URL to clipboard!");
-                        }}
-                        className="px-2 py-1 text-[10px] font-bold bg-white hover:bg-stone-100 border border-stone-200 rounded-lg text-stone-700 flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
-                        title="Copy exact callback URL"
-                      >
-                        <Copy size={11} />
-                        <span>Copy</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowCallbackSettings(prev => !prev)}
-                        className={`px-2 py-1 text-[10px] font-bold border rounded-lg flex items-center gap-1 cursor-pointer transition-colors ${
-                          showCallbackSettings
-                            ? 'bg-[#7A5D33] text-white border-[#7A5D33]'
-                            : 'bg-white hover:bg-stone-100 text-stone-700 border-stone-200'
-                        }`}
-                      >
-                        <Settings size={11} />
-                        <span>{showCallbackSettings ? 'Close' : 'Adjust'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="p-1.5 bg-white rounded-lg border border-stone-200 text-[10px] text-stone-700 break-all select-all">
-                    {posCallbackUrl}
-                  </div>
-
-                  {showCallbackSettings && (
-                    <div className="pt-2 border-t border-stone-200/80 space-y-2 animate-fadeIn">
-                      <span className="text-[10px] text-stone-600 block">
-                        Select callback format to match what you saved in Square Dashboard:
-                      </span>
-                      
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateCallbackOverride(typeof window !== 'undefined' ? window.location.origin : '')}
-                          className="px-2 py-1 rounded text-[10px] bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
-                        >
-                          Origin (No Slash)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateCallbackOverride((typeof window !== 'undefined' ? window.location.origin : '') + '/')}
-                          className="px-2 py-1 rounded text-[10px] bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
-                        >
-                          Origin With Slash (/)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateCallbackOverride('https://hookandchain.co')}
-                          className="px-2 py-1 rounded text-[10px] bg-white hover:bg-stone-100 border border-stone-200 text-stone-800 cursor-pointer"
-                        >
-                          hookandchain.co
-                        </button>
-                        {customCallbackOverride && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateCallbackOverride('')}
-                            className="px-2 py-1 rounded text-[10px] bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 cursor-pointer"
-                          >
-                            Reset to Default
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 pt-1">
-                        <input
-                          type="text"
-                          defaultValue={customCallbackOverride}
-                          placeholder="Or paste exact Square Callback URL..."
-                          className="flex-1 px-2.5 py-1 text-[10px] bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33]"
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              handleUpdateCallbackOverride(e.currentTarget.value);
-                              showToast("Updated Square Callback URL");
-                            }
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            const input = e.currentTarget.previousElementSibling as HTMLInputElement;
-                            if (input) {
-                              handleUpdateCallbackOverride(input.value);
-                              showToast("Updated Square Callback URL");
-                            }
-                          }}
-                          className="px-2.5 py-1 text-[10px] font-bold bg-[#7A5D33] hover:bg-[#1C1917] text-white rounded-lg cursor-pointer"
-                        >
-                          Save
-                        </button>
-                      </div>
-
-                      <p className="text-[9.5px] text-stone-500 leading-tight">
-                        💡 Square requires this URL to <strong>strictly match</strong> an entry in <em>Square Developer Dashboard → Point of Sale API → Web Callback URLs</em>.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[10px] text-stone-500">
-                    Manual 1-Tap Device Fallbacks:
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <a
-                      href={iosDeepLinkUrl}
-                      target="_top"
-                      rel="noopener noreferrer"
-                      onClick={() => {
-                        try {
-                          localStorage.setItem('hc_pending_pos_cart', JSON.stringify({
-                            cart,
-                            cartTotal,
-                            marketId,
-                            marketName,
-                            customerName: customerName.trim() || "Walk-up Patron",
-                            customerEmail: customerEmail.trim() || ""
-                          }));
-                        } catch (_) {}
-                      }}
-                      className="p-2.5 rounded-xl border border-stone-200 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] flex items-center justify-between text-xs font-medium transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Smartphone size={15} className="text-[#7A5D33]" />
-                        <span className="font-bold">Open in iOS Square POS</span>
-                      </span>
-                      <ExternalLink size={12} className="text-stone-400" />
-                    </a>
-
-                    <a
-                      href={androidDeepLinkUrl}
-                      target="_top"
-                      rel="noopener noreferrer"
-                      onClick={() => {
-                        try {
-                          localStorage.setItem('hc_pending_pos_cart', JSON.stringify({
-                            cart,
-                            cartTotal,
-                            marketId,
-                            marketName,
-                            customerName: customerName.trim() || "Walk-up Patron",
-                            customerEmail: customerEmail.trim() || ""
-                          }));
-                        } catch (_) {}
-                      }}
-                      className="p-2.5 rounded-xl border border-stone-200 bg-[#FAF8F5] hover:bg-stone-100 text-[#1C1917] flex items-center justify-between text-xs font-medium transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Tablet size={15} className="text-[#7A5D33]" />
-                        <span className="font-bold">Open in Android Square POS</span>
-                      </span>
-                      <ExternalLink size={12} className="text-stone-400" />
-                    </a>
-                  </div>
-                </div>
-              </div>
-              </details>
-
-              {/* Ready Link Direct Action (Fallback for popup blockers) */}
-              {generatedCheckoutUrl && (
-                <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-2xl flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2 text-emerald-900">
-                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                    <span>Square payment link ready</span>
-                  </div>
-                  <a
-                    href={generatedCheckoutUrl}
-                    target="_top"
-                    rel="noopener noreferrer"
-                    className="px-3.5 py-2 bg-[#7A5D33] hover:bg-[#1C1917] text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer min-h-[40px] shrink-0"
-                  >
-                    <span>Proceed to Square</span>
-                    <ExternalLink size={13} />
-                  </a>
-                </div>
-              )}
-
-              {/* RETRY PAYMENT FEEDBACK LOOP COMPONENT */}
-              {paymentError && (
-                <div 
-                  role="alert"
-                  aria-live="assertive"
-                  className="p-4 sm:p-5 bg-rose-50 border-2 border-rose-300 rounded-2xl space-y-3 animate-fadeIn"
+          <div className="reg-grid">
+            {tiles.map((bag) => {
+              const { style, colour } = splitBagName(bag.name);
+              const stock = bagStock(bag);
+              const out = stock <= 0;
+              const picked = cart.some((line) => line.item.id === bag.id);
+              const photo = tilePhoto(bag.imageUrl);
+              return (
+                <button
+                  type="button"
+                  key={bag.id}
+                  className="reg-tile"
+                  data-testid="register-tile"
+                  data-bag-id={bag.id}
+                  aria-pressed={picked}
+                  disabled={out && !editMode}
+                  onClick={() => tapBag(bag)}
                 >
-                  <div className="flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0 mt-0.5">
-                      <AlertCircle size={18} className="text-rose-600" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="font-serif font-bold text-sm text-stone-900">Payment Generation Issue</h4>
-                        <span className="text-[10px] bg-rose-200/80 text-rose-800 px-2 py-0.5 rounded font-bold">
-                          Retry Ready
-                        </span>
-                      </div>
-                      <p className="text-xs text-stone-700 mt-1 leading-relaxed break-words">
-                        {paymentError}
-                      </p>
-                      <p className="text-[11px] text-stone-500 mt-1 font-sans">
-                        Cart items and quantities are securely preserved. You can re-trigger payment immediately without reloading the page.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-rose-200">
-                    <button
-                      type="button"
-                      onClick={() => handleRetryPayment()}
-                      disabled={isProcessing}
-                      className="flex-1 sm:flex-initial px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] active:scale-95 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all min-h-[44px] cursor-pointer shadow-sm disabled:opacity-50 font-sans"
-                    >
-                      <RefreshCw size={14} className={isProcessing ? "animate-spin" : ""} />
-                      <span>{isProcessing ? "Retrying..." : "Try payment again"}</span>
-                    </button>
-
-                    {tenderMethod !== "app_switch" && checkIsMobile() && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTenderMethod("app_switch");
-                          setPaymentError(null);
-                          triggerSquareCheckout("app_switch");
-                        }}
-                        disabled={isProcessing}
-                        className="px-3.5 py-2.5 bg-white hover:bg-stone-100 text-[#7A5D33] border border-[#7A5D33]/30 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all min-h-[44px] cursor-pointer active:scale-95"
-                      >
-                        <Smartphone size={14} />
-                        <span>Try Tap to Pay (App)</span>
-                      </button>
+                  <span className="reg-ph">
+                    {photo ? (
+                      <img src={photo} alt="" loading="lazy" decoding="async" />
+                    ) : (
+                      <span className="reg-ph-none">
+                        <ArtisanBagIcon size={36} />
+                      </span>
                     )}
-
-                    {tenderMethod !== "square_link" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTenderMethod("square_link");
-                          setPaymentError(null);
-                          triggerSquareCheckout("link");
-                        }}
-                        disabled={isProcessing}
-                        className="px-3.5 py-2.5 bg-white hover:bg-stone-100 text-[#7A5D33] border border-[#7A5D33]/30 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all min-h-[44px] cursor-pointer active:scale-95"
-                      >
-                        <ExternalLink size={14} />
-                        <span>Try Square Link</span>
-                      </button>
+                    <span className="reg-tick" aria-hidden="true">
+                      <Check size={18} strokeWidth={3} />
+                    </span>
+                    {out ? (
+                      <span className="reg-pill reg-pill--out">Sold out</span>
+                    ) : stock > 1 ? (
+                      <span className="reg-pill">{stock} left</span>
+                    ) : null}
+                    {editMode && (
+                      <span className="reg-pill reg-pill--edit">
+                        <Pencil size={12} />
+                        Change
+                      </span>
                     )}
+                  </span>
+                  <span className="reg-row1">
+                    <span className="reg-nm">{style}</span>
+                    <span className="reg-pr">{tilePrice(bagPrice(bag))}</span>
+                  </span>
+                  <span className="reg-col">{colour}</span>
+                </button>
+              );
+            })}
 
-                    {tenderMethod !== "card" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTenderMethod("card");
-                          setPaymentError(null);
-                        }}
-                        disabled={isProcessing}
-                        className="px-3.5 py-2.5 bg-white hover:bg-stone-100 text-stone-700 border border-stone-200 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all min-h-[44px] cursor-pointer active:scale-95"
-                      >
-                        <CreditCard size={14} />
-                        <span>Manual Card Entry</span>
-                      </button>
-                    )}
+            <button
+              type="button"
+              className="reg-tile reg-tile--custom"
+              data-testid="register-custom-tile"
+              onClick={() => setCustomOpen(true)}
+            >
+              <span className="reg-ph">
+                <Plus size={30} strokeWidth={1.6} />
+              </span>
+              <span className="reg-row1">
+                <span className="reg-nm">Custom piece</span>
+              </span>
+              <span className="reg-col">Type a name and price</span>
+            </button>
+          </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setPaymentError(null)}
-                      className="px-3 py-2.5 text-stone-500 hover:text-stone-800 text-xs font-medium ml-auto cursor-pointer"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                </div>
-              )}
+          {soldOut > 0 && (
+            <div className="reg-under">
+              <button
+                type="button"
+                className="reg-link"
+                data-testid="register-soldout-toggle"
+                onClick={() => setShowOutOfStock((shown) => !shown)}
+              >
+                {soldOutLabel}
+              </button>
+            </div>
+          )}
+        </div>
 
-              {/* Remote Commission & Patron Invoicing */}
-              <StudioRemoteInvoice 
-                cartData={{
-                  cartItems: cart.map(c => ({
-                    item: {
-                      id: c.item.id,
-                      name: c.item.name,
-                      retailPrice: c.item.retailPrice ?? c.item.price ?? 0,
-                      price: c.item.retailPrice ?? c.item.price ?? 0
-                    },
-                    quantity: c.quantity
-                  })),
-                  totalAmount: cartTotal,
-                  customerDetails: {
-                    name: customerName.trim() || "Patron",
-                    email: customerEmail.trim() || ""
-                  },
-                  orderType: isDeposit ? "Bespoke Commission Deposit" : "Pop-Up Market Remote Sale",
-                  notes: `Market: ${marketName}`
-                }}
-                showToast={showToast}
+        <aside className="reg-till" data-testid="register-sale" aria-label="This sale">
+          {renderSale(false)}
+        </aside>
+      </div>
+
+      {/* Narrow screens: the sale sits in a dock at the bottom */}
+      <div className="reg-dock" data-testid="register-dock">
+        <button
+          type="button"
+          className="reg-dock-sum"
+          data-testid="register-dock-open"
+          onClick={() => setSaleSheetOpen(true)}
+        >
+          <span className="reg-badge">
+            <ArtisanBagIcon size={22} />
+            {totals.count > 0 && <b>{totals.count}</b>}
+          </span>
+          <span>
+            <span className="reg-dock-n">{cart.length > 0 ? countLabel : "Tap a bag to start"}</span>
+            <span className="reg-dock-t reg-money">{money(cartTotal)}</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="reg-charge"
+          data-testid="register-charge"
+          disabled={!totals.canCharge}
+          onClick={openPay}
+        >
+          {chargeLabel}
+        </button>
+      </div>
+
+      {saleSheetOpen && (
+        <>
+          <div className="reg-veil" onClick={() => setSaleSheetOpen(false)} />
+          <aside className="reg-sheet" data-testid="register-sale-sheet" role="dialog" aria-modal="true" aria-label="This sale">
+            {renderSale(true)}
+          </aside>
+        </>
+      )}
+
+      {/* Custom piece */}
+      {customOpen && (
+        <>
+          <div className="reg-veil" onClick={() => setCustomOpen(false)} />
+          <form
+            className="reg-sheet"
+            data-testid="register-custom"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Custom piece"
+            onSubmit={addCustomPiece}
+          >
+            <div className="reg-sheet-h">
+              <div className="reg-sheet-t" role="heading" aria-level={2}>
+                Custom piece
+              </div>
+              <button type="button" className="reg-icon" aria-label="Close" onClick={() => setCustomOpen(false)}>
+                <X size={22} />
+              </button>
+            </div>
+            <p className="reg-note">For something that is not in your bag list. It is added to this sale only.</p>
+            <div className="reg-form">
+              <label>
+                What is it
+                <input
+                  className="reg-field"
+                  autoFocus
+                  placeholder="Extra strap"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                />
+              </label>
+              <label>
+                Price
+                <input
+                  className="reg-field"
+                  inputMode="decimal"
+                  placeholder="$0.00"
+                  value={customPrice}
+                  onChange={(e) => setCustomPrice(e.target.value.replace(/[^0-9.]/g, ""))}
+                />
+              </label>
+            </div>
+            {customError && (
+              <div className="reg-alert" role="alert">
+                {customError}
+              </div>
+            )}
+            <button type="submit" className="reg-charge reg-charge--full reg-pay-go">
+              Add to sale
+            </button>
+          </form>
+        </>
+      )}
+
+      {/* Take payment */}
+      {isCheckoutOpen && awaitingSince === null && (
+        <>
+          <div className="reg-veil" onClick={closePay} />
+          <form
+            className="reg-sheet"
+            data-testid="register-pay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Take payment"
+            onSubmit={(e) => e.preventDefault()}
+          >
+            <div className="reg-sheet-h">
+              <div className="reg-sheet-t" role="heading" aria-level={2}>
+                Take payment
+              </div>
+              <button type="button" className="reg-icon" aria-label="Close" onClick={closePay}>
+                <X size={22} />
+              </button>
+            </div>
+            <div className="reg-pay-total reg-money" data-testid="register-pay-total">
+              {money(cartTotal)}
+            </div>
+            <div className="reg-pay-sub" data-testid="register-pay-sub">
+              {countLabel} at {placeName(registerMode, marketName)}
+            </div>
+
+            <div className="reg-lab" id="reg-ways-label">
+              How they're paying
+            </div>
+            <div className="reg-ways" role="group" aria-labelledby="reg-ways-label">
+              <button
+                type="button"
+                className="reg-way"
+                data-testid="register-way-tap"
+                aria-pressed={tenderMethod === "app_switch"}
+                onClick={() => pickTender("app_switch")}
+              >
+                <Smartphone size={22} />
+                Tap to pay
+              </button>
+              <button
+                type="button"
+                className="reg-way"
+                data-testid="register-way-link"
+                aria-pressed={tenderMethod === "square_link"}
+                onClick={() => pickTender("square_link")}
+              >
+                <Link2 size={22} />
+                Pay link
+              </button>
+              <button
+                type="button"
+                className="reg-way"
+                data-testid="register-way-card"
+                aria-pressed={tenderMethod === "card"}
+                onClick={() => pickTender("card")}
+              >
+                <CreditCard size={22} />
+                Type card
+              </button>
+            </div>
+            <p className="reg-hint" data-testid="register-pay-hint">
+              {tenderHint}
+            </p>
+
+            {tenderMethod === "card" && (
+              <div className="reg-card">
+                <div id="pos-card-container" />
+                {isPosSquareInitializing && <p className="reg-note">Loading the card form…</p>}
+              </div>
+            )}
+
+            <div className="reg-lab">Customer (optional)</div>
+            <div className="reg-fields">
+              <input
+                className="reg-field"
+                aria-label="Customer name"
+                placeholder="Name"
+                autoComplete="off"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+              />
+              <input
+                className="reg-field"
+                type="email"
+                aria-label="Email for a receipt"
+                placeholder="Email for receipt"
+                autoComplete="off"
+                value={customerEmail}
+                onChange={(e) => setCustomerEmail(e.target.value)}
               />
             </div>
 
-            {/* Modal Bottom Actions */}
-            <div className="p-5 border-t border-[#1C1917]/10 bg-white sticky bottom-0 z-20 space-y-2">
-              {tenderMethod === "app_switch" ? (
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => triggerSquareCheckout("app_switch")}
-                    disabled={isProcessing || cart.length === 0}
-                    className="w-full py-4 rounded-2xl bg-[#7A5D33] hover:bg-[#1C1917] active:scale-[0.99] text-white font-bold text-sm cursor-pointer shadow-md transition-all disabled:opacity-50 min-h-[48px] flex items-center justify-center gap-2 whitespace-nowrap"
-                  >
-                    <ArtisanBagIcon size={18} />
-                    <span>
-                      {isProcessing
-                        ? "Opening the Square app…"
-                        : `Charge $${cartTotal.toFixed(2)} in Square`}
-                    </span>
-                  </button>
+            {(tenderMethod === "square_link" || helpOpen === "remote") && (
+              <label className="reg-check">
+                <input type="checkbox" checked={isDeposit} onChange={(e) => setIsDeposit(e.target.checked)} />
+                <span>This is a deposit on a custom order</span>
+              </label>
+            )}
 
-                  <div className="pt-0.5 text-center">
-                    <a
-                      href={checkIsAndroid() ? androidDeepLinkUrl : iosDeepLinkUrl}
-                      target="_top"
-                      onClick={() => {
-                        try {
-                          localStorage.setItem('hc_pending_pos_cart', JSON.stringify({
-                            cart,
-                            cartTotal,
-                            marketId,
-                            marketName,
-                            customerName: customerName.trim() || "Walk-up Patron",
-                            customerEmail: customerEmail.trim() || ""
-                          }));
-                        } catch (_) {}
-                      }}
-                      className="inline-flex w-full py-3 items-center justify-center gap-2 text-xs font-bold text-[#7A5D33] hover:text-[#1C1917] bg-[#7A5D33]/10 hover:bg-[#7A5D33]/15 rounded-xl transition-all border border-[#7A5D33]/20 cursor-pointer text-center"
-                    >
-                      <Smartphone size={14} />
-                      <span>Square app didn’t open? Tap here</span>
-                    </a>
-                  </div>
+            {generatedCheckoutUrl && tenderMethod === "square_link" && (
+              <div className="reg-panel">
+                Pay link ready.{" "}
+                <a className="reg-link" href={generatedCheckoutUrl} target="_top" rel="noopener noreferrer">
+                  Open the pay link
+                </a>
+              </div>
+            )}
+
+            <div className="reg-pay-foot">
+              {paymentError && (
+                <div className="reg-alert" role="alert">
+                  <strong>{paymentError.tender === "square_link" ? "The pay link was not made" : "The sale was not saved"}</strong>
+                  {saleErrorInWords(paymentError.message)}
+                  {paymentError.tender === "card" && mayHaveChargedCard(paymentError.message)
+                    ? " If the card was charged, refund it in the Square app."
+                    : ""}{" "}
+                  Your sale is still here.
                 </div>
-              ) : tenderMethod === "square_link" ? (
-                <button
-                  type="button"
-                  onClick={() => triggerSquareCheckout("link")}
-                  disabled={isProcessing || cart.length === 0}
-                  className="w-full py-4 rounded-2xl bg-[#7A5D33] hover:bg-[#1C1917] active:scale-[0.99] text-white font-bold text-sm cursor-pointer shadow-md transition-all disabled:opacity-50 min-h-[48px] flex items-center justify-center gap-2 whitespace-nowrap"
-                >
-                  <ExternalLink size={18} />
-                  <span>
-                    {isProcessing
-                      ? "Making the pay link…"
-                      : `Open pay link for $${cartTotal.toFixed(2)}`}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={isProcessing || cart.length === 0 || (!posCardInstance || isPosSquareInitializing)}
-                  className="w-full py-4 rounded-2xl bg-[#1C1917] hover:bg-[#7A5D33] active:scale-[0.99] text-white font-bold text-sm cursor-pointer shadow-md transition-all disabled:opacity-50 min-h-[48px]"
-                >
-                  {isProcessing
-                    ? "Charging the card…"
-                    : `Charge $${cartTotal.toFixed(2)} to card`}
-                </button>
               )}
-            </div>
-          </form>
-        </div>,
-        document.body
-      )}
-
-      {/* Edit Bag Stock/Price Modal */}
-      {editingItem && typeof document !== "undefined" && createPortal(
-        <div 
-          className="fixed inset-0 z-[9999999] flex items-center justify-center p-3 sm:p-4 bg-stone-950/75 backdrop-blur-sm overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setEditingItem(null);
-          }}
-        >
-          <form 
-            onSubmit={handleSaveEdit}
-            className="bg-white text-[#1C1917] w-full sm:max-w-sm rounded-3xl p-6 shadow-2xl border border-[#1C1917]/10 space-y-4 animate-fadeIn my-auto"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#1C1917]/10">
-              <h3 className="font-serif text-xl text-[#1C1917]">Change bag</h3>
               <button
                 type="button"
-                onClick={() => setEditingItem(null)}
-                className="w-8 h-8 rounded-xl bg-[#FAF8F5] hover:bg-stone-200 text-[#1C1917]/60 font-bold text-xs flex items-center justify-center cursor-pointer"
+                className="reg-charge reg-charge--full"
+                data-testid="register-pay-submit"
+                disabled={
+                  isProcessing ||
+                  !totals.canCharge ||
+                  (tenderMethod === "card" && (!posCardInstance || isPosSquareInitializing))
+                }
+                onClick={submitPay}
               >
-                <X size={16} />
+                {submitLabel}
               </button>
             </div>
-            
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block text-sm text-[#1C1917]/80 mb-1">Name</label>
-                <input
-                  type="text"
-                  value={editingItem.name}
-                  onChange={e => setEditingItem({ ...editingItem, name: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl text-sm font-sans font-bold min-h-[44px]"
+
+            <div className="reg-helps">
+              {tenderMethod === "app_switch" ? (
+                <button
+                  type="button"
+                  className="reg-link"
+                  aria-expanded={helpOpen === "square"}
+                  onClick={() => setHelpOpen(helpOpen === "square" ? null : "square")}
+                >
+                  Square app didn't open?
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                className="reg-link"
+                aria-expanded={helpOpen === "remote"}
+                onClick={() => setHelpOpen(helpOpen === "remote" ? null : "remote")}
+              >
+                Customer not here?
+              </button>
+            </div>
+
+            {helpOpen === "square" && tenderMethod === "app_switch" && (
+              <div className="reg-panel">
+                <p>Open the Square app yourself with one of these, take the payment, then come back here.</p>
+                <div className="reg-panel-btns">
+                  <a
+                    className="reg-second"
+                    href={iosDeepLinkUrl}
+                    target="_top"
+                    rel="noopener noreferrer"
+                    onClick={() => handOffToSquare("link-tapped")}
+                  >
+                    Open Square on iPhone or iPad
+                  </a>
+                  <a
+                    className="reg-second"
+                    href={androidDeepLinkUrl}
+                    target="_top"
+                    rel="noopener noreferrer"
+                    onClick={() => handOffToSquare("link-tapped")}
+                  >
+                    Open Square on Android
+                  </a>
+                </div>
+                {isInsideIframe && (
+                  <p>
+                    This page is open inside a preview, which stops other apps from opening.{" "}
+                    <a className="reg-link" href={window.location.href} target="_blank" rel="noopener noreferrer">
+                      Open it in the browser
+                    </a>
+                  </p>
+                )}
+                <details>
+                  <summary>Advanced set-up</summary>
+                  <p>
+                    After a sale, Square sends you back to this web address. It has to match the one saved in your
+                    Square developer account, under Point of Sale API.
+                  </p>
+                  <div className="reg-addr">{posCallbackUrl}</div>
+                  <div className="reg-chips">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(posCallbackUrl);
+                        say("Address copied.");
+                      }}
+                    >
+                      Copy
+                    </button>
+                    <button type="button" onClick={() => handleUpdateCallbackOverride(window.location.origin)}>
+                      This site's address
+                    </button>
+                    <button type="button" onClick={() => handleUpdateCallbackOverride(window.location.origin + "/")}>
+                      With a slash at the end
+                    </button>
+                    <button type="button" onClick={() => handleUpdateCallbackOverride("https://hookandchain.co")}>
+                      hookandchain.co
+                    </button>
+                    {customCallbackOverride && (
+                      <button type="button" onClick={() => handleUpdateCallbackOverride("")}>
+                        Back to the usual one
+                      </button>
+                    )}
+                  </div>
+                  <div className="reg-linkrow">
+                    <input
+                      ref={callbackInputRef}
+                      className="reg-field"
+                      aria-label="Another address"
+                      placeholder="Or paste the exact address"
+                      defaultValue={customCallbackOverride}
+                    />
+                    <button
+                      type="button"
+                      className="reg-second"
+                      onClick={() => handleUpdateCallbackOverride(callbackInputRef.current?.value || "")}
+                    >
+                      Save
+                    </button>
+                  </div>
+                  <button type="button" className="reg-link reg-quiet--row" onClick={openCardReaderHelp}>
+                    Check this device
+                  </button>
+                </details>
+              </div>
+            )}
+
+            {helpOpen === "remote" && (
+              <div className="reg-panel">
+                <StudioRemoteInvoice
+                  cartData={{
+                    cartItems: cart.map(c => ({
+                      item: {
+                        id: c.item.id,
+                        name: c.item.name,
+                        retailPrice: c.item.retailPrice ?? c.item.price ?? 0,
+                        price: c.item.retailPrice ?? c.item.price ?? 0
+                      },
+                      quantity: c.quantity
+                    })),
+                    totalAmount: cartTotal,
+                    customerDetails: {
+                      name: customerName.trim() || "Patron",
+                      email: customerEmail.trim() || ""
+                    },
+                    orderType: isDeposit ? "Bespoke Commission Deposit" : "Pop-Up Market Remote Sale",
+                    notes: `Market: ${marketName}`
+                  }}
+                  showToast={say}
                 />
               </div>
-              <div>
-                <label className="block text-sm text-[#1C1917]/80 mb-1">Price ($)</label>
+            )}
+          </form>
+        </>
+      )}
+
+      {/* The Square app has the sale: did the payment go through? */}
+      {awaitingSince !== null && !paid && (
+        <>
+          <div className="reg-veil" />
+          <section className="reg-sheet" data-testid="register-waiting" role="dialog" aria-modal="true" aria-label="Did the payment go through?">
+            <div className="reg-wait">
+              <h2>Did the payment go through?</h2>
+              <p>
+                {waitingSale
+                  ? `${money(waitingSale.cartTotal)} for ${saleCountLabel(waitingSale.cart)} went to the Square app.`
+                  : "This sale went to the Square app."}{" "}
+                Answer once the customer has paid.
+              </p>
+              <button type="button" className="reg-charge reg-charge--full" data-testid="register-waiting-yes" onClick={answerPaidInSquare}>
+                Yes, it was paid
+              </button>
+              <button type="button" className="reg-second" data-testid="register-waiting-no" onClick={answerNotPaid}>
+                No, go back
+              </button>
+              <button type="button" className="reg-quiet" onClick={openSquareAgain}>
+                Open the Square app again
+              </button>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Change a bag on this register */}
+      {editingItem && (
+        <>
+          <div className="reg-veil" onClick={() => setEditingItem(null)} />
+          <form
+            className="reg-sheet"
+            data-testid="register-edit"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Change bag"
+            onSubmit={handleSaveEdit}
+          >
+            <div className="reg-sheet-h">
+              <div className="reg-sheet-t" role="heading" aria-level={2}>
+                Change bag
+              </div>
+              <button type="button" className="reg-icon" aria-label="Close" onClick={() => setEditingItem(null)}>
+                <X size={22} />
+              </button>
+            </div>
+            <p className="reg-note">
+              This changes the bag on this register only, until you leave it. To change it for good, or to add stock,
+              use Ready-made bags.
+            </p>
+            <div className="reg-form">
+              <label>
+                Name
                 <input
+                  className="reg-field"
+                  value={editingItem.name}
+                  onChange={e => setEditingItem({ ...editingItem, name: e.target.value })}
+                />
+              </label>
+              <label>
+                Price
+                <input
+                  className="reg-field"
                   type="number"
+                  inputMode="decimal"
                   min="0"
                   step="0.01"
                   value={editingItem.retailPrice ?? editingItem.price ?? 0}
                   onChange={e => {
-                    const val = Number(e.target.value) || 0;
+                    const val = Math.max(0, Number(e.target.value) || 0);
                     setEditingItem({ ...editingItem, retailPrice: val, price: val });
                   }}
-                  className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl text-sm font-bold min-h-[44px]"
                 />
-              </div>
-              <div>
-                <label className="block text-sm text-[#1C1917]/80 mb-1">How many you have</label>
+              </label>
+              <label>
+                How many you have with you
                 <input
+                  className="reg-field"
                   type="number"
+                  inputMode="numeric"
                   min="0"
-                  step="any"
+                  max={editingShopCount}
+                  step="1"
+                  disabled={editingShopCount <= 0}
                   value={editingItem.stock ?? editingItem.Current_Stock ?? 0}
                   onChange={e => {
-                    const val = Number(e.target.value) || 0;
+                    const val = Math.max(0, Math.min(Math.floor(Number(e.target.value) || 0), editingShopCount));
                     setEditingItem({ ...editingItem, stock: val, Current_Stock: val });
                   }}
-                  className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#1C1917]/15 rounded-xl text-sm font-bold min-h-[44px]"
                 />
-              </div>
+                <span>
+                  {editingShopCount <= 0
+                    ? "The shop has this bag as sold out. Add stock under Ready-made bags."
+                    : `The shop has ${editingShopCount}. Set it to 0 to hide a bag you did not bring.`}
+                </span>
+              </label>
             </div>
-
-            <button
-              type="submit"
-              className="w-full py-3.5 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white font-medium text-sm cursor-pointer shadow-sm transition-all mt-2 min-h-[48px]"
-            >
+            <button type="submit" className="reg-charge reg-charge--full reg-pay-go">
               Save
             </button>
+            {bagEdits[editingItem.id] && (
+              <button type="button" className="reg-quiet reg-quiet--row" onClick={undoBagEdit}>
+                Back to the shop's price and count
+              </button>
+            )}
           </form>
-        </div>,
-        document.body
+        </>
       )}
 
-      {/* POS Deep-Link & Device Diagnostic Modal */}
-      {showDiagnosticsModal && diagnosticsReport && typeof document !== "undefined" && createPortal(
-        <div 
-          className="fixed inset-0 z-[9999999] flex items-center justify-center p-3 sm:p-4 bg-stone-950/75 backdrop-blur-sm overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowDiagnosticsModal(false);
-          }}
-        >
-          <div className="bg-white rounded-3xl p-5 sm:p-6 w-full max-w-xl shadow-2xl border border-[#1C1917]/10 my-auto animate-scaleUp max-h-[90vh] overflow-y-auto space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#1C1917]/10">
-              <div className="flex items-center gap-2">
-                <Activity size={20} className="text-[#7A5D33]" />
-                <h3 className="font-serif font-bold text-base sm:text-lg text-[#1C1917]">Card reader help</h3>
+      {/* New market */}
+      {isQuickAddMarketOpen && (
+        <>
+          <div className="reg-veil" onClick={() => setIsQuickAddMarketOpen(false)} />
+          <form
+            className="reg-sheet"
+            data-testid="register-new-market"
+            role="dialog"
+            aria-modal="true"
+            aria-label="New market"
+            onSubmit={handleQuickAddMarket}
+          >
+            <div className="reg-sheet-h">
+              <div className="reg-sheet-t" role="heading" aria-level={2}>
+                New market
               </div>
-              <button
-                type="button"
-                onClick={() => setShowDiagnosticsModal(false)}
-                className="w-8 h-8 rounded-xl bg-[#FAF8F5] hover:bg-stone-200 text-[#1C1917]/60 font-bold text-xs flex items-center justify-center cursor-pointer"
-              >
-                <X size={16} />
+              <button type="button" className="reg-icon" aria-label="Close" onClick={() => setIsQuickAddMarketOpen(false)}>
+                <X size={22} />
               </button>
             </div>
+            <p className="reg-note">Sales you ring up are saved under this market.</p>
+            <div className="reg-form">
+              <label>
+                Market name
+                <input
+                  className="reg-field"
+                  required
+                  autoFocus
+                  placeholder="Quarterly Market"
+                  value={quickMarketName}
+                  onChange={(e) => setQuickMarketName(e.target.value)}
+                />
+              </label>
+              <label>
+                Where (optional)
+                <input
+                  className="reg-field"
+                  placeholder="Quarterly Coffee, Dallas"
+                  value={quickMarketLocation}
+                  onChange={(e) => setQuickMarketLocation(e.target.value)}
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              className="reg-charge reg-charge--full reg-pay-go"
+              disabled={isSavingQuickMarket || !quickMarketName.trim()}
+            >
+              {isSavingQuickMarket ? "Saving…" : "Add market"}
+            </button>
+          </form>
+        </>
+      )}
 
-            {/* Status Summary */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-              <div className="p-3 bg-[#FAF8F5] rounded-xl border border-stone-200/60">
-                <span className="text-[10px] text-stone-500 block">Detected OS</span>
-                <span className="font-bold text-[#1C1917] mt-0.5 block truncate">{diagnosticsReport.detectedEnvironment}</span>
+      {/* Card reader help: for when the Square app will not open */}
+      {showDiagnosticsModal && diagnosticsReport && (
+        <>
+          <div className="reg-veil" onClick={() => setShowDiagnosticsModal(false)} />
+          <section className="reg-sheet" data-testid="register-reader-help" role="dialog" aria-modal="true" aria-label="Card reader help">
+            <div className="reg-sheet-h">
+              <div className="reg-sheet-t" role="heading" aria-level={2}>
+                Card reader help
               </div>
-              <div className="p-3 bg-[#FAF8F5] rounded-xl border border-stone-200/60">
-                <span className="text-[10px] text-stone-500 block">Frame Context</span>
-                <span className={`font-bold mt-0.5 block truncate ${diagnosticsReport.isIframe ? 'text-amber-700' : 'text-emerald-700'}`}>
-                  {diagnosticsReport.isIframe ? 'Inside Iframe' : 'Top Window'}
-                </span>
+              <button type="button" className="reg-icon" aria-label="Close" onClick={() => setShowDiagnosticsModal(false)}>
+                <X size={22} />
+              </button>
+            </div>
+            <p className="reg-note">
+              Tap to pay opens the Square app on this phone or tablet. If it will not open, these checks help find why.
+            </p>
+
+            <div className="reg-facts">
+              <div>
+                <span>This device</span>
+                <b>{diagnosticsReport.detectedEnvironment}</b>
               </div>
-              <div className="p-3 bg-[#FAF8F5] rounded-xl border border-stone-200/60 col-span-2 sm:col-span-1">
-                <span className="text-[10px] text-stone-500 block">Screen / Touch</span>
-                <span className="font-bold text-[#1C1917] mt-0.5 block truncate">
-                  {diagnosticsReport.screenWidth}x{diagnosticsReport.screenHeight} ({diagnosticsReport.maxTouchPoints} pts)
-                </span>
+              <div>
+                <span>Opened</span>
+                <b>{diagnosticsReport.isIframe ? "Inside a preview" : "In the browser"}</b>
               </div>
             </div>
 
-            {/* Recommendations & Warnings */}
             {diagnosticsReport.recommendations.length > 0 && (
-              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl space-y-2 text-xs text-amber-950">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <AlertTriangle size={15} className="text-amber-700 shrink-0" />
-                  <span>Studio Compatibility Notes</span>
-                </div>
-                <ul className="space-y-1.5 list-disc pl-4 text-[11px] leading-relaxed">
+              <div className="reg-alert reg-alert--note">
+                <strong>Things to check</strong>
+                <ul>
                   {diagnosticsReport.recommendations.map((rec, i) => (
                     <li key={i}>{rec}</li>
                   ))}
@@ -2712,249 +2312,148 @@ export const MarketsRegisterManager: React.FC<{
               </div>
             )}
 
-            {/* Live Interactive Trigger Tests */}
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-stone-700 block">
-                Live URL Scheme Execution Tests:
-              </span>
-              
-              <div className="space-y-2">
-                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                  <div>
-                    <span className="font-bold text-[#1C1917] block">iOS Custom Scheme:</span>
-                    <span className="text-[10px] text-stone-500">square-commerce-v1://payment/create</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerTopLevelDeepLink(diagnosticsReport.iosDeepLink);
-                        showToast("📱 Triggered iOS square-commerce-v1://");
-                      }}
-                      className="px-3 py-1.5 bg-[#7A5D33] hover:bg-[#1C1917] text-white rounded-lg font-bold text-xs cursor-pointer transition-colors"
-                    >
-                      Trigger Scheme
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(diagnosticsReport.iosDeepLink);
-                        showToast("📋 Copied iOS Deep Link URI");
-                      }}
-                      className="p-1.5 bg-white border border-stone-200 rounded-lg text-stone-600 hover:text-black cursor-pointer"
-                      title="Copy iOS Deep Link"
-                    >
-                      <Copy size={14} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                  <div>
-                    <span className="font-bold text-[#1C1917] block">Android Chrome Intent:</span>
-                    <span className="text-[10px] text-stone-500">intent:#Intent;action=com.squareup.pos.action.CHARGE;...</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerTopLevelDeepLink(diagnosticsReport.androidDeepLink);
-                        showToast("📱 Triggered Android Intent");
-                      }}
-                      className="px-3 py-1.5 bg-[#7A5D33] hover:bg-[#1C1917] text-white rounded-lg font-bold text-xs cursor-pointer transition-colors"
-                    >
-                      Trigger Scheme
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(diagnosticsReport.androidDeepLink);
-                        showToast("📋 Copied Android Deep Link URI");
-                      }}
-                      className="p-1.5 bg-white border border-stone-200 rounded-lg text-stone-600 hover:text-black cursor-pointer"
-                      title="Copy Android Intent Link"
-                    >
-                      <Copy size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Direct Safari Breakout Action */}
-            <div className="p-3.5 bg-stone-100 rounded-2xl border border-stone-200/80 flex items-center justify-between gap-3 text-xs">
-              <div className="min-w-0">
-                <span className="font-bold text-[#1C1917] block">Native Mobile Safari Launcher</span>
-                <span className="text-[10px] text-stone-500 block truncate">Opens top-level tab to guarantee Apple protocol execution</span>
-              </div>
-              <a
-                href={window.location.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-2 bg-stone-900 hover:bg-[#7A5D33] text-white rounded-xl font-bold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-              >
-                <Compass size={14} />
-                <span>Open Safari</span>
-              </a>
-            </div>
-
-            {/* Web Callback URL Verification & Quick Copy */}
-            <div className="p-3.5 bg-white rounded-2xl border border-stone-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-xs text-[#1C1917] flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  Active Square Web Callback URL:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(posCallbackUrl);
-                    showToast("📋 Copied Square Callback URL to clipboard!");
-                  }}
-                  className="px-2.5 py-1 text-[10px] font-bold bg-stone-100 hover:bg-stone-200 rounded-lg text-stone-800 flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Copy size={11} />
-                  <span>Copy URL</span>
-                </button>
-              </div>
-
-              <div className="p-2 bg-stone-50 rounded-xl border border-stone-200 text-[10px] text-stone-700 break-all select-all font-semibold">
-                {posCallbackUrl}
-              </div>
-
-              <div className="text-[10px] text-stone-500 space-y-1">
-                <p>
-                  <strong>Must match Square Developer Portal:</strong> Applications &rarr; Point of Sale API &rarr; Web Callback URLs.
-                </p>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateCallbackOverride(typeof window !== 'undefined' ? window.location.origin : '')}
-                    className="px-2 py-0.5 rounded text-[9.5px] bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
-                  >
-                    Set Origin (No Slash)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateCallbackOverride((typeof window !== 'undefined' ? window.location.origin : '') + '/')}
-                    className="px-2 py-0.5 rounded text-[9.5px] bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
-                  >
-                    Set Origin (With Slash /)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateCallbackOverride('https://hookandchain.co')}
-                    className="px-2 py-0.5 rounded text-[9.5px] bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 cursor-pointer"
-                  >
-                    Set hookandchain.co
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Raw Diagnostic Metadata Collapsible */}
-            <details className="text-[10px] text-stone-600 bg-stone-50 p-2.5 rounded-xl border border-stone-200">
-              <summary className="cursor-pointer font-bold select-none text-stone-700">Raw Diagnostic Metadata &amp; Client ID</summary>
-              <pre className="mt-2 p-2 bg-white rounded border border-stone-200 overflow-x-auto text-[9px] text-stone-800 whitespace-pre-wrap">
-                {JSON.stringify({
-                  timestamp: diagnosticsReport.timestamp,
-                  userAgent: diagnosticsReport.userAgent,
-                  platform: diagnosticsReport.platform,
-                  maxTouchPoints: diagnosticsReport.maxTouchPoints,
-                  clientId: squareClientId,
-                  callbackUrl: posCallbackUrl
-                }, null, 2)}
-              </pre>
-            </details>
-
-            <button
-              type="button"
-              onClick={() => setShowDiagnosticsModal(false)}
-              className="w-full py-3 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs cursor-pointer transition-colors"
-            >
-              Close
-            </button>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* Quick Add Market Modal in POS */}
-      {isQuickAddMarketOpen && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[999999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-7 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <div>
-                <h3 className="font-serif text-xl text-stone-900">New market</h3>
-                <p className="text-xs text-stone-500 font-sans mt-0.5">Sales you ring up will be saved under this market.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsQuickAddMarketOpen(false)}
-                className="p-1.5 text-stone-400 hover:text-stone-700 rounded-full hover:bg-stone-100 cursor-pointer"
-              >
-                <X size={18} />
+            <div className="reg-lab">Try opening the Square app</div>
+            <div className="reg-panel-btns">
+              <button type="button" className="reg-second" onClick={() => triggerTopLevelDeepLink(diagnosticsReport.iosDeepLink)}>
+                On iPhone or iPad
+              </button>
+              <button type="button" className="reg-second" onClick={() => triggerTopLevelDeepLink(diagnosticsReport.androidDeepLink)}>
+                On Android
               </button>
             </div>
+            <p className="reg-hint">
+              If Square opens and shows the amount, the link works. Cancel there, or nothing here is marked sold.
+            </p>
 
-            <form onSubmit={handleQuickAddMarket} className="space-y-3.5 text-xs font-sans">
-              <div>
-                <label className="block text-stone-700 text-sm mb-1">Market name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Quarterly Market, Gay Bingo, S4 Pop-up"
-                  value={quickMarketName}
-                  onChange={(e) => setQuickMarketName(e.target.value)}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
-                  autoFocus
-                />
-              </div>
+            {diagnosticsReport.isIframe && (
+              <p className="reg-hint">
+                This page is open inside a preview, which stops other apps from opening.{" "}
+                <a className="reg-link" href={window.location.href} target="_blank" rel="noopener noreferrer">
+                  Open it in the browser
+                </a>
+              </p>
+            )}
 
-              <div>
-                <label className="block text-stone-700 text-sm mb-1">Where <span className="text-stone-500">(optional)</span></label>
-                <input
-                  type="text"
-                  placeholder="e.g. Quarterly Coffee, S4 Rose Room, Dallas 75219"
-                  value={quickMarketLocation}
-                  onChange={(e) => setQuickMarketLocation(e.target.value)}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
-                />
-              </div>
+            <div className="reg-lab">Where Square sends you back</div>
+            <div className="reg-addr">{posCallbackUrl}</div>
+            <div className="reg-chips">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(posCallbackUrl);
+                  say("Address copied.");
+                }}
+              >
+                Copy
+              </button>
+              <button type="button" onClick={() => handleUpdateCallbackOverride(window.location.origin)}>
+                This site's address
+              </button>
+              <button type="button" onClick={() => handleUpdateCallbackOverride(window.location.origin + "/")}>
+                With a slash at the end
+              </button>
+              <button type="button" onClick={() => handleUpdateCallbackOverride("https://hookandchain.co")}>
+                hookandchain.co
+              </button>
+            </div>
+            <p className="reg-hint">
+              It has to match the address saved in your Square developer account, under Point of Sale API.
+            </p>
 
-              <div className="pt-2 border-t border-stone-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsQuickAddMarketOpen(false)}
-                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingQuickMarket || !quickMarketName.trim()}
-                  className="px-5 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-xl font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {isSavingQuickMarket ? "Saving…" : "Add market"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
+            <details className="reg-fold">
+              <summary>Technical details</summary>
+              <pre>
+                {JSON.stringify(
+                  {
+                    timestamp: diagnosticsReport.timestamp,
+                    userAgent: diagnosticsReport.userAgent,
+                    platform: diagnosticsReport.platform,
+                    screen: `${diagnosticsReport.screenWidth}x${diagnosticsReport.screenHeight}`,
+                    maxTouchPoints: diagnosticsReport.maxTouchPoints,
+                    clientId: squareClientId,
+                    callbackUrl: posCallbackUrl
+                  },
+                  null,
+                  2
+                )}
+              </pre>
+            </details>
+          </section>
+        </>
       )}
-    </div>
+
+      {/* Paid */}
+      {paid && (
+        <section className="reg-paid" data-testid="register-paid" role="dialog" aria-modal="true" aria-label="Sale">
+          {paid.status === "saving" && (
+            <>
+              <span className="reg-ok reg-ok--wait">
+                <Loader2 size={38} className="reg-spin" />
+              </span>
+              <h2>Saving the sale…</h2>
+              <p>{money(paid.total)} through the Square app. Marking the bags sold.</p>
+            </>
+          )}
+          {paid.status === "saved" && (
+            <>
+              <span className="reg-ok">
+                <Check size={46} strokeWidth={2.6} />
+              </span>
+              <h2>Paid {money(paid.total)}</h2>
+              <p>{paid.message}</p>
+              <button type="button" className="reg-charge" data-testid="register-new-sale" autoFocus onClick={() => setPaid(null)}>
+                New sale
+              </button>
+              <button
+                type="button"
+                className="reg-quiet"
+                data-testid="register-paid-back"
+                onClick={() => {
+                  setPaid(null);
+                  onExit?.();
+                }}
+              >
+                Back to studio
+              </button>
+            </>
+          )}
+          {paid.status === "failed" && (
+            <>
+              <span className="reg-ok reg-ok--bad">
+                <TriangleAlert size={40} />
+              </span>
+              <h2>Not saved yet</h2>
+              <p role="alert">
+                {saleErrorInWords(paid.reason)} If Square took the {money(paid.total)}, save the sale here so the bags
+                are not sold twice.
+              </p>
+              <button type="button" className="reg-charge" onClick={() => saveSquareAppSale(paid.sale)}>
+                Try again
+              </button>
+              <p className="reg-paid-small">
+                Still not saving? Mark the bags sold out under Ready-made bags.
+              </p>
+              <button type="button" className="reg-quiet" onClick={() => setPaid(null)}>
+                Back to the sale
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
+      {notice && (
+        <div className="reg-toast" role="status" data-testid="register-notice" key={notice.key}>
+          <span>{notice.text}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>
+            <X size={16} />
+          </button>
+        </div>
+      )}
+    </section>
   );
 
-  if (isModal) {
-    return (
-      <div className="fixed inset-0 z-[999990] bg-stone-900/60 backdrop-blur-xs overflow-y-auto flex items-start justify-center p-0 sm:p-4 md:p-6">
-        {content}
-      </div>
-    );
-  }
-
-  return content;
+  if (typeof document === "undefined") return null;
+  return createPortal(layer, document.body);
 };
 
 // Global initializer for atelier toolbelt and staging triggers
