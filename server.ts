@@ -6120,7 +6120,7 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
           }
         }
 
-        // Remember when an order shipped or was picked up (the review email waits a week from then)
+        // Remember when an order shipped or was picked up (the front-page review reminder counts from then)
         const nextStatusLower = String(incomingUpdates.status || "").toLowerCase().trim();
         if (nextStatusLower === "shipped" && !existingOrder.shippedAt && !incomingUpdates.shippedAt) incomingUpdates.shippedAt = nowIso;
         if (nextStatusLower === "picked up" && !existingOrder.pickedUpAt && !incomingUpdates.pickedUpAt) incomingUpdates.pickedUpAt = nowIso;
@@ -8324,6 +8324,47 @@ app.post("/api/orders/:id/review-request", requireAdminAuth, async (req, res) =>
   } catch (err: any) {
     console.error("[Review Request] error:", err);
     return res.status(500).json({ success: false, error: "Couldn't send the review request." });
+  }
+});
+
+// The front-page review reminder needs to know which orders already have a review.
+// Reviews don't carry order numbers (see review_orders), so the studio reads the links here.
+// Read-only: nothing is sent.
+app.get("/api/admin/reviewed-order-ids", requireAdminAuth, async (_req, res) => {
+  const ids = new Set<string>();
+  const db = getFirestoreInstance();
+  if (db) {
+    try {
+      const links = await db.collection(REVIEW_ORDER_COLLECTION).get();
+      links.forEach((d: any) => { const k = String(d.data()?.orderId || ""); if (k) ids.add(k); });
+      const reviews = await db.collection("reviews").get();
+      reviews.forEach((d: any) => { const k = String(d.data()?.orderId || ""); if (k) ids.add(k); });
+    } catch (err: any) {
+      console.warn("[Review Reminder] Could not read review links:", err?.message || err);
+    }
+  }
+  try {
+    const localDb = await getStoredDatabase();
+    (Array.isArray(localDb.reviewOrders) ? localDb.reviewOrders : []).forEach((l: any) => { if (l?.orderId) ids.add(String(l.orderId)); });
+    (Array.isArray(localDb.reviews) ? localDb.reviews : []).forEach((r: any) => { if (r?.orderId) ids.add(String(r.orderId)); });
+  } catch (_) {}
+  return res.json({ success: true, ids: Array.from(ids) });
+});
+
+// "Skip" on the front-page review reminder: hides the order from the reminder. Sends nothing.
+app.post("/api/orders/:id/review-reminder-skip", requireAdminAuth, async (req, res) => {
+  try {
+    const orderId = String(req.params.id || "").trim();
+    const order = orderId ? await findStudioOrderById(orderId) : null;
+    if (!order) return res.status(404).json({ success: false, error: "Order not found." });
+    const skippedAt = new Date().toISOString();
+    await runStudioOrderPaymentTransaction(String(order.id || orderId), (existing) => ({
+      updatedOrder: { ...existing, reviewReminderSkippedAt: skippedAt, updatedAt: skippedAt }
+    }));
+    return res.json({ success: true, skippedAt });
+  } catch (err: any) {
+    console.error("[Review Reminder] skip error:", err?.message || err);
+    return res.status(500).json({ success: false, error: "Couldn't hide that reminder. Try again." });
   }
 });
 
