@@ -23,6 +23,7 @@ import {
   readFirebaseAppletConfig
 } from "./server/studioAdminAuth";
 import { securityHeaders } from "./server/securityHeaders";
+import { cloudinaryConfigured, describeCredentialProblems, getCloudinaryCredentials, signCloudinaryParams } from "./server/cloudinaryCredentials";
 import {
   assignUniquePublicSlugs,
   normalizePublicImageList,
@@ -2445,12 +2446,33 @@ const reviewPhotoLimiter = rateLimit({
 });
 
 function reviewPhotoUploadEnabled() {
-  return Boolean(process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET);
+  return cloudinaryConfigured();
+}
+
+/** Signed upload to Cloudinary. On failure, logs Cloudinary's reason plus safe clues about the credentials. */
+async function uploadToCloudinary(file: string, folder: string, logLabel: string): Promise<{ ok: true; url: string; width?: number; height?: number } | { ok: false; reason: string; clues: string[] }> {
+  const creds = getCloudinaryCredentials();
+  if (!creds) return { ok: false, reason: "not configured", clues: describeCredentialProblems(null) };
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = signCloudinaryParams({ folder, timestamp }, creds.apiSecret);
+  const form = new URLSearchParams({ file, api_key: creds.apiKey, timestamp: String(timestamp), folder, signature });
+  const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(creds.cloudName)}/image/upload`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString()
+  });
+  const j: any = await r.json().catch(() => ({}));
+  if (r.ok && j.secure_url) return { ok: true, url: String(j.secure_url), width: j.width, height: j.height };
+  const reason = String(j?.error?.message || `HTTP ${r.status}`);
+  const credentialError = /signature|api[_ ]?key|api[_ ]?secret|cloud[_ ]?name|credentials/i.test(reason);
+  const clues = credentialError ? describeCredentialProblems(creds) : [];
+  console.warn(`[${logLabel}] Cloudinary notice:`, reason.replace(/String to sign.*$/i, "").trim(), clues.length ? `| Clues (${creds.source}): ${clues.join(" ")}` : "");
+  return { ok: false, reason, clues };
 }
 
 /** True only for photos this site uploaded into the review folder. */
 function isOwnReviewPhotoUrl(url: string): boolean {
-  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "k8ue88kp").trim();
+  const cloudName = getCloudinaryCredentials()?.cloudName || "k8ue88kp";
   const prefix = `https://res.cloudinary.com/${cloudName}/image/upload/`;
   return url.startsWith(prefix) && url.includes(`/${REVIEW_PHOTO_FOLDER}/`) && url.length < 400 && !/[\s"'<>]/.test(url);
 }
@@ -2463,22 +2485,11 @@ function isOwnReviewPhotoUrl(url: string): boolean {
 async function copyPhotoToCloudinary(url: string): Promise<string> {
   const clean = String(url || "").trim();
   if (!/^https?:\/\//i.test(clean) || !reviewPhotoUploadEnabled()) return clean;
-  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "k8ue88kp").trim();
+  const cloudName = getCloudinaryCredentials()?.cloudName || "k8ue88kp";
   if (clean.startsWith(`https://res.cloudinary.com/${cloudName}/`)) return clean;
   try {
-    const apiKey = String(process.env.CLOUDINARY_API_KEY || "").trim();
-    const apiSecret = String(process.env.CLOUDINARY_API_SECRET || "").trim();
-    const timestamp = Math.floor(Date.now() / 1000);
-    const signature = crypto.createHash("sha1").update(`folder=${REVIEW_PHOTO_FOLDER}&timestamp=${timestamp}${apiSecret}`).digest("hex");
-    const form = new URLSearchParams({ file: clean, api_key: apiKey, timestamp: String(timestamp), folder: REVIEW_PHOTO_FOLDER, signature });
-    const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: form.toString()
-    });
-    const j: any = await r.json().catch(() => ({}));
-    if (r.ok && j.secure_url) return String(j.secure_url);
-    console.warn("[Review Photo Copy] Cloudinary notice:", j?.error?.message || r.status);
+    const result = await uploadToCloudinary(clean, REVIEW_PHOTO_FOLDER, "Review Photo Copy");
+    if ("url" in result) return result.url;
   } catch (err: any) {
     console.warn("[Review Photo Copy] notice:", err?.message || err);
   }
@@ -2503,23 +2514,11 @@ app.post("/api/public/review-photo", reviewPhotoLimiter, async (req, res) => {
       return res.status(400).json({ success: false, error: "That file isn’t a photo we can use. Try a JPEG or PNG." });
     }
     if (dataUrl.length > 5_500_000) return res.status(413).json({ success: false, error: "That photo is too large. Try a smaller one." });
-    const apiKey = String(process.env.CLOUDINARY_API_KEY || "").trim();
-    const apiSecret = String(process.env.CLOUDINARY_API_SECRET || "").trim();
-    const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "k8ue88kp").trim();
-    const timestamp = Math.floor(Date.now() / 1000);
-    const signature = crypto.createHash("sha1").update(`folder=${REVIEW_PHOTO_FOLDER}&timestamp=${timestamp}${apiSecret}`).digest("hex");
-    const form = new URLSearchParams({ file: dataUrl, api_key: apiKey, timestamp: String(timestamp), folder: REVIEW_PHOTO_FOLDER, signature });
-    const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: form.toString()
-    });
-    const j: any = await r.json().catch(() => ({}));
-    if (!r.ok || !j.secure_url) {
-      console.warn("[Review Photo] Cloudinary notice:", j?.error?.message || r.status);
+    const result = await uploadToCloudinary(dataUrl, REVIEW_PHOTO_FOLDER, "Review Photo");
+    if (!("url" in result)) {
       return res.status(502).json({ success: false, error: "The photo didn’t upload. Please try again." });
     }
-    return res.json({ success: true, url: String(j.secure_url) });
+    return res.json({ success: true, url: result.url });
   } catch (err: any) {
     console.error("[Review Photo] error:", err?.message || err);
     return res.status(500).json({ success: false, error: "The photo didn’t upload. Please try again." });
@@ -7418,36 +7417,28 @@ app.get(["/hookandchain_gmail_filters.xml", "/api/download-gmail-filters", "/api
 // Product photo upload to Cloudinary (signed). Needs CLOUDINARY_API_KEY and
 // CLOUDINARY_API_SECRET in Cloud Run; CLOUDINARY_CLOUD_NAME defaults to the studio's cloud.
 app.get("/api/admin/upload-photo/status", requireAdminAuth, (_req, res) => {
-  res.json({ enabled: Boolean(process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) });
+  res.json({ enabled: cloudinaryConfigured() });
 });
 
 app.post("/api/admin/upload-photo", requireAdminAuth, async (req, res) => {
   try {
-    const apiKey = String(process.env.CLOUDINARY_API_KEY || "").trim();
-    const apiSecret = String(process.env.CLOUDINARY_API_SECRET || "").trim();
-    const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || "k8ue88kp").trim();
-    if (!apiKey || !apiSecret) {
+    if (!cloudinaryConfigured()) {
       return res.status(503).json({ error: "Photo upload isn't set up yet. Paste a photo link instead." });
     }
     const dataUrl = String(req.body?.dataUrl || "");
     if (!/^data:image\/(jpeg|png|webp|heic|heif);base64,/i.test(dataUrl)) {
       return res.status(400).json({ error: "That file isn't a photo we can use. Try a JPEG or PNG." });
     }
-    const timestamp = Math.floor(Date.now() / 1000);
     const folder = req.body?.folder === "leather" ? "hook-chain/leather" : "hook-chain/ready-made";
-    const signature = crypto.createHash("sha1").update(`folder=${folder}&timestamp=${timestamp}${apiSecret}`).digest("hex");
-    const form = new URLSearchParams({ file: dataUrl, api_key: apiKey, timestamp: String(timestamp), folder, signature });
-    const r = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: form.toString()
-    });
-    const j: any = await r.json().catch(() => ({}));
-    if (!r.ok || !j.secure_url) {
-      console.warn("[Photo Upload] Cloudinary notice:", j?.error?.message || r.status);
-      return res.status(502).json({ error: "The photo didn't upload. Please try again." });
+    const result = await uploadToCloudinary(dataUrl, folder, "Photo Upload");
+    if (!("url" in result)) {
+      // Admin only: say why, so a key/secret mix-up can be fixed without digging through logs.
+      const why = result.clues.length
+        ? ` Cloudinary rejected the API key/secret on the server. ${result.clues.join(" ")}`
+        : "";
+      return res.status(502).json({ error: `The photo didn't upload.${why || " Please try again."}` });
     }
-    return res.json({ success: true, url: String(j.secure_url), width: j.width, height: j.height });
+    return res.json({ success: true, url: result.url, width: (result as any).width, height: (result as any).height });
   } catch (err: any) {
     console.error("[Photo Upload] error:", err?.message || err);
     return res.status(500).json({ error: "The photo didn't upload. Please try again." });
