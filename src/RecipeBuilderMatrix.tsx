@@ -1649,14 +1649,11 @@ export function RecipeBuilderMatrix({
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h2 className="text-xl sm:text-2xl font-serif font-bold text-stone-900 tracking-tight">
-              Artisan Recipe Builder & Formulation Matrix
+              Bag recipes
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-              Master Recipe Architecture Active
-            </span>
           </div>
           <p className="text-xs sm:text-sm text-stone-500 mt-1 max-w-3xl">
-            Single Master Recipe per silhouette. Eliminates duplicate recipes: stitch tensions, sizes, hardware finishes, and yarn swatches are customized à la carte.
+            One recipe per bag shape. Sizes, hardware and yarn colours are picked per order, so you don't need a separate recipe for each.
           </p>
         </div>
 
@@ -1664,34 +1661,30 @@ export function RecipeBuilderMatrix({
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={handleAddNewRecipe}
-            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-800 hover:bg-amber-900 text-white transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
-            title="Create a new master recipe"
+            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#1C1814] hover:bg-[#7A5D33] text-white transition-colors cursor-pointer flex items-center gap-1.5"
+            title="Add a recipe for a new bag shape"
           >
-            <span>➕</span>
-            <span>New Master Recipe</span>
+            <span>Add a recipe</span>
           </button>
           <button
             onClick={() => setShowTagManager(true)}
-            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300 transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
-            title="Open handle & strap tag manager (edit, add, delete tags and descriptions)"
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 text-stone-800 hover:bg-stone-200 border border-stone-200 transition-colors cursor-pointer flex items-center gap-1.5"
+            title="Add, rename or remove handle and strap options"
           >
-            <span>🏷️</span>
-            <span>Handle & Strap Tags ({handleTags.length})</span>
+            <span>Handles and straps ({handleTags.length})</span>
           </button>
           <button
             onClick={handleConsolidateRecipes}
-            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white transition-all shadow-xs cursor-pointer flex items-center gap-1.5"
-            title="Consolidates redundant duplicate recipes into clean Master Recipes"
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 text-stone-800 hover:bg-stone-200 border border-stone-200 transition-colors cursor-pointer flex items-center gap-1.5"
+            title="Merge recipes that are for the same bag shape"
           >
-            <span>✨</span>
-            <span>Consolidate Duplicate Recipes</span>
+            <span>Merge duplicates</span>
           </button>
           <button
             onClick={() => setShowSimulator(!showSimulator)}
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 text-stone-800 hover:bg-stone-200 border border-stone-200 transition-all cursor-pointer flex items-center gap-1.5"
           >
-            <span>🎛️</span>
-            <span>{showSimulator ? "Close Simulator" : "Margin Simulator"}</span>
+            <span>{showSimulator ? "Close profit check" : "Profit check"}</span>
           </button>
         </div>
       </div>
@@ -1699,7 +1692,7 @@ export function RecipeBuilderMatrix({
       {/* Matrix Table */}
       <div className="mt-5 overflow-x-auto rounded-xl border border-stone-200">
         <table className="w-full text-left text-xs text-stone-700">
-          <thead className="bg-stone-50 border-b border-stone-200 text-stone-600 uppercase font-semibold text-[10.5px]">
+          <thead className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold text-[10.5px]">
             <tr>
               <th className="p-3">Master Silhouette</th>
               <th className="p-3">Hook Gauge & Dimensions</th>
@@ -1845,7 +1838,7 @@ export function RecipeBuilderMatrix({
                   </td>
 
                   {/* Hook Gauge & Dimensions */}
-                  <td className="p-3 font-mono">
+                  <td className="p-3">
                     <div className="font-bold text-amber-950">🧶 {row.recipe.hookSize}</div>
                     <div className="text-[10.5px] text-stone-500 font-sans mt-0.5">{row.recipe.dimensions}</div>
                     {row.recipe.variationDimensions && Object.keys(row.recipe.variationDimensions).length > 0 && (
@@ -1883,7 +1876,7 @@ export function RecipeBuilderMatrix({
                   </td>
 
                   {/* COGS */}
-                  <td className="p-3 text-right font-mono">
+                  <td className="p-3 text-right">
                     <div className="font-bold text-stone-900">
                       ${row.totalCOGS.toFixed(2)}
                     </div>
@@ -1897,7 +1890,7 @@ export function RecipeBuilderMatrix({
 
                   {/* Retail */}
                   <td className="p-3 text-right">
-                    <div className="font-mono font-bold text-stone-900 text-sm">
+                    <div className="font-bold text-stone-900 text-sm">
                       ${row.retail.toFixed(2)}
                     </div>
                     <div className="text-[9px] text-stone-400 mt-1 flex flex-col items-end gap-0.5 font-sans font-medium">
@@ -1907,14 +1900,14 @@ export function RecipeBuilderMatrix({
                   </td>
 
                   {/* Margin % */}
-                  <td className="p-3 text-right font-mono">
+                  <td className="p-3 text-right">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px]">
                       {row.marginPct.toFixed(1)}%
                     </span>
                   </td>
 
                   {/* Workshop Yield */}
-                  <td className="p-3 text-center font-mono font-bold">
+                  <td className="p-3 text-center font-bold">
                     <span className="px-2 py-1 rounded-lg bg-stone-100 text-stone-800 text-xs">
                       {row.craftableUnits} units
                     </span>
@@ -1926,7 +1919,7 @@ export function RecipeBuilderMatrix({
                       type="button"
                       onClick={(e) => handleToggleProductionReady(row.recipe, e)}
                       title={isItemPublished(row.recipe) ? "Live on storefront. Click to set as Draft." : "Hidden draft. Click to make Live for storefront."}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider transition-all duration-300 cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold transition-all duration-300 cursor-pointer ${
                         isItemPublished(row.recipe)
                           ? "bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100"
                           : "bg-stone-100 text-stone-600 border border-stone-300 hover:bg-stone-200"
@@ -2010,11 +2003,11 @@ export function RecipeBuilderMatrix({
               >
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-stone-900">
+                    <span className="text-xs font-bold text-stone-900">
                       Ready for Production
                     </span>
                     <span 
-                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider transition-colors duration-300 ${
+                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full transition-colors duration-300 ${
                         editIsProductionReady
                           ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
                           : "bg-stone-200 text-stone-600 border border-stone-300"
@@ -2077,7 +2070,7 @@ export function RecipeBuilderMatrix({
                     value={editRetail}
                     onChange={(e) => setEditRetail(parseFloat(e.target.value) || 0)}
                     required
-                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono font-bold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-bold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
                   />
                 </div>
                 <div>
@@ -2087,7 +2080,7 @@ export function RecipeBuilderMatrix({
                     step="0.01"
                     value={editSurcharge}
                     onChange={(e) => setEditSurcharge(parseFloat(e.target.value) || 0)}
-                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono font-bold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-bold focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
                   />
                 </div>
               </div>
@@ -2100,7 +2093,7 @@ export function RecipeBuilderMatrix({
                     type="text"
                     value={editHook}
                     onChange={(e) => setEditHook(e.target.value)}
-                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono"
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs"
                     placeholder="e.g. 7.0mm"
                   />
                 </div>
@@ -2122,7 +2115,7 @@ export function RecipeBuilderMatrix({
                   <label className="block text-xs font-bold text-stone-700">
                     Master Silhouette Description &amp; Patron Story
                   </label>
-                  <span className="text-[10px] font-mono text-stone-400">
+                  <span className="text-[10px] text-stone-400">
                     Displayed under bag title &amp; pricing in Commission Builder
                   </span>
                 </div>
@@ -2147,7 +2140,7 @@ export function RecipeBuilderMatrix({
                     type="text"
                     value={editCoverImageOverride}
                     onChange={(e) => setEditCoverImageOverride(e.target.value)}
-                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono"
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs"
                     placeholder="e.g. /The_Sam_Clutch_Cover.jpg"
                   />
                 </div>
@@ -2221,7 +2214,7 @@ export function RecipeBuilderMatrix({
                 {/* Selected tag descriptions */}
                 {editTags.length > 0 && (
                   <div className="mt-2.5 pt-2.5 border-t border-stone-200/80 space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                    <div className="text-[10px] font-bold text-stone-500">
                       Active Tag Descriptions:
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2232,7 +2225,7 @@ export function RecipeBuilderMatrix({
                           <div key={`edit-tag-${t.id}-${tagIndex}`} className="p-2 bg-white rounded-lg border border-stone-200 text-[11px] shadow-2xs">
                             <div className="font-bold text-amber-950 flex items-center justify-between">
                               <span>{t.name}</span>
-                              <span className="text-[9px] text-stone-500 font-mono">{t.category}</span>
+                              <span className="text-[9px] text-stone-500">{t.category}</span>
                             </div>
                             <div className="text-stone-600 text-[10.5px] mt-0.5 leading-snug">{t.description}</div>
                           </div>
@@ -2281,7 +2274,7 @@ export function RecipeBuilderMatrix({
                       max="10"
                       value={editBaselineSkeins}
                       onChange={(e) => setEditBaselineSkeins(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono font-bold"
+                      className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-bold"
                     />
                   </div>
                 </div>
@@ -2341,7 +2334,7 @@ export function RecipeBuilderMatrix({
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10.5px] text-stone-500 font-mono">
+                              <div className="text-[10.5px] text-stone-500">
                                 Unit Cost: ${unitCost.toFixed(2)} {spec.notes && !spec.notes.includes(displayName) ? `• ${spec.notes}` : ""}
                               </div>
                             </div>
@@ -2361,7 +2354,7 @@ export function RecipeBuilderMatrix({
                                     prev.map((item, i) => (i === idx ? { ...item, quantity: val } : item))
                                   );
                                 }}
-                                className="w-14 px-2 py-1 bg-white border border-stone-300 rounded text-xs font-mono font-bold text-center"
+                                className="w-14 px-2 py-1 bg-white border border-stone-300 rounded text-xs font-bold text-center"
                               />
                             </div>
 
@@ -2432,7 +2425,7 @@ export function RecipeBuilderMatrix({
                         step="any"
                         value={newHardwareQty}
                         onChange={(e) => setNewHardwareQty(Number(e.target.value) || 0)}
-                        className="w-14 px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono font-bold text-center"
+                        className="w-14 px-2 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-bold text-center"
                       />
                     </div>
 
@@ -2524,7 +2517,7 @@ export function RecipeBuilderMatrix({
                         value={editPrimaryImage}
                         onChange={(e) => setEditPrimaryImage(e.target.value)}
                         placeholder={`${DEFAULT_SAM_CLUTCH_IMAGE} or https://...`}
-                        className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-700"
+                        className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-stone-700"
                       />
                     </div>
                   </div>
@@ -2543,7 +2536,7 @@ export function RecipeBuilderMatrix({
                       Curated multi-angle photography shown in the VIP consultation modal and commission showcase (e.g. Profile, Detail, Drape, Interior)
                     </span>
                   </div>
-                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">
                     {editGalleryImages.length} photo{editGalleryImages.length === 1 ? "" : "s"}
                   </span>
                 </div>
@@ -2560,7 +2553,7 @@ export function RecipeBuilderMatrix({
                           onError={(e) => { (e.target as HTMLImageElement).src = "/icon-512.png"; }}
                         />
                         <div className="absolute inset-0 bg-stone-900/75 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 p-1">
-                          <span className="text-[10px] text-white font-mono font-bold">Angle #{idx + 1}</span>
+                          <span className="text-[10px] text-white font-bold">Angle #{idx + 1}</span>
                           <button
                             type="button"
                             onClick={() => setEditPrimaryImage(imgUrl)}
@@ -2594,7 +2587,7 @@ export function RecipeBuilderMatrix({
                     value={newGalleryUrl}
                     onChange={(e) => setNewGalleryUrl(e.target.value)}
                     placeholder="Paste direct Cloudinary image URL..."
-                    className="flex-1 px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-700"
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs text-stone-700"
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -2643,7 +2636,7 @@ export function RecipeBuilderMatrix({
                       Clean numbered slots linked to customer customization choices (No sliders, simple & fast)
                     </span>
                   </div>
-                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">
                     {Object.entries(editPhotos).filter(([k]) => k && k !== "variationPhotos" && k !== "imageUrl").length} slot{Object.entries(editPhotos).filter(([k]) => k && k !== "variationPhotos" && k !== "imageUrl").length === 1 ? "" : "s"}
                   </span>
                 </div>
@@ -2785,17 +2778,17 @@ export function RecipeBuilderMatrix({
                                   type="text"
                                   value={photoUrlStr}
                                   onChange={(e) => setEditPhotos({ ...editPhotos, [varKey]: e.target.value })}
-                                  className="w-full px-2.5 py-1 bg-white border border-stone-300 rounded text-xs font-mono text-stone-700 placeholder-stone-400 focus:outline-none focus:border-amber-500"
+                                  className="w-full px-2.5 py-1 bg-white border border-stone-300 rounded text-xs text-stone-700 placeholder-stone-400 focus:outline-none focus:border-amber-500"
                                   placeholder={`Paste Cloudinary URL (${CLOUDINARY_CLOUD_NAME}) or image path...`}
                                 />
                               </div>
 
                               {/* Variation Description Input */}
                               <div className="flex flex-col gap-1 pt-0.5">
-                                <label className="text-[10px] uppercase tracking-wider font-semibold text-stone-500 flex items-center justify-between">
+                                <label className="text-[10px] font-semibold text-stone-500 flex items-center justify-between">
                                   <span>Variation Description (Customer View):</span>
                                   {editVariationDescriptions[varKey] && (
-                                    <span className="text-[9px] font-mono text-stone-400 font-normal">
+                                    <span className="text-[9px] text-stone-400 font-normal">
                                       {editVariationDescriptions[varKey].length} chars
                                     </span>
                                   )}
@@ -2811,7 +2804,7 @@ export function RecipeBuilderMatrix({
 
                               {/* Internal Variation Dimensions (Admin-Only Workshop Specs) */}
                               <div className="flex flex-col gap-1 pt-0.5">
-                                <label className="text-[10px] uppercase tracking-wider font-semibold text-stone-600 flex items-center justify-between">
+                                <label className="text-[10px] font-semibold text-stone-600 flex items-center justify-between">
                                   <span className="flex items-center gap-1.5">
                                     <span>Internal Dimensions:</span>
                                     <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-bold">
@@ -2819,7 +2812,7 @@ export function RecipeBuilderMatrix({
                                     </span>
                                   </span>
                                   {editVariationDimensions[varKey] && (
-                                    <span className="text-[9px] font-mono text-stone-400 font-normal">
+                                    <span className="text-[9px] text-stone-400 font-normal">
                                       {editVariationDimensions[varKey]}
                                     </span>
                                   )}
@@ -2835,7 +2828,7 @@ export function RecipeBuilderMatrix({
                                       ? 'e.g. 8.5" W x 6.5" H x 3.5" D (internal studio workshop reference)'
                                       : 'e.g. 13.5" W x 10" H x 5" D (internal studio workshop reference)'
                                   }
-                                  className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs font-mono text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-500"
+                                  className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded text-xs text-stone-800 placeholder-stone-400 focus:outline-none focus:border-amber-500"
                                 />
                               </div>
                             </div>
@@ -2858,7 +2851,7 @@ export function RecipeBuilderMatrix({
                 {/* Quick-Tag Helper Buttons & Add Slot Form */}
                 <div className="p-3 bg-amber-50/50 rounded-xl border border-amber-200/90 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-amber-950 uppercase tracking-wider">Quick Option Tags:</span>
+                    <span className="text-[11px] font-bold text-amber-950">Quick Option Tags:</span>
                     <span className="text-[10px] text-stone-500">Tap to auto-insert into option name</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -2916,7 +2909,7 @@ export function RecipeBuilderMatrix({
                       value={newVarUrl}
                       onChange={(e) => setNewVarUrl(e.target.value)}
                       placeholder="Photo URL (optional)"
-                      className="w-full sm:flex-1 px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-mono"
+                      className="w-full sm:flex-1 px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs"
                     />
                     <button
                       type="button"
@@ -3005,7 +2998,7 @@ export function RecipeBuilderMatrix({
               {/* Add New Tag Section */}
               <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="font-extrabold text-xs text-amber-950 uppercase tracking-wider flex items-center gap-1.5">
+                  <div className="font-extrabold text-xs text-amber-950 flex items-center gap-1.5">
                     <span>✨</span>
                     <span>Create New Handle / Strap Tag</span>
                   </div>
@@ -3071,7 +3064,7 @@ export function RecipeBuilderMatrix({
               <div className="space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-xs text-stone-900 uppercase tracking-wider">
+                    <span className="font-extrabold text-xs text-stone-900">
                       Catalog Tags ({handleTags.length})
                     </span>
                     <span className="text-[11px] text-stone-500">
@@ -3115,7 +3108,7 @@ export function RecipeBuilderMatrix({
                           >
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                               <div className="sm:col-span-2">
-                                <label className="block text-[10px] font-bold uppercase text-stone-600 mb-0.5">Tag Name</label>
+                                <label className="block text-[10px] font-bold text-stone-600 mb-0.5">Tag Name</label>
                                 <input
                                   type="text"
                                   value={editTagName}
@@ -3125,7 +3118,7 @@ export function RecipeBuilderMatrix({
                                 />
                               </div>
                               <div>
-                                <label className="block text-[10px] font-bold uppercase text-stone-600 mb-0.5">Category</label>
+                                <label className="block text-[10px] font-bold text-stone-600 mb-0.5">Category</label>
                                 <select
                                   value={editTagCategory}
                                   onChange={(e) => setEditTagCategory(e.target.value as any)}
@@ -3138,7 +3131,7 @@ export function RecipeBuilderMatrix({
                               </div>
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold uppercase text-stone-600 mb-0.5">Description</label>
+                              <label className="block text-[10px] font-bold text-stone-600 mb-0.5">Description</label>
                               <textarea
                                 rows={2}
                                 value={editTagDesc}
@@ -3175,7 +3168,7 @@ export function RecipeBuilderMatrix({
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-bold text-stone-900 text-xs sm:text-sm">{tag.name}</span>
                               <span
-                                className={`text-[9.5px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                                className={`text-[9.5px] px-2 py-0.5 rounded-full font-bold ${
                                   tag.category === "Strap"
                                     ? "bg-purple-100 text-purple-800 border border-purple-200"
                                     : tag.category === "Specialty"
@@ -3307,7 +3300,7 @@ export function RecipeBuilderMatrix({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 text-xs font-mono">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 text-xs">
             <div className="p-3 bg-white rounded-xl border border-amber-200">
               <span className="text-stone-500 block text-[10px]">Skein Count</span>
               <span className="text-base font-bold text-stone-900">{simSkeins.toFixed(1)} skeins</span>

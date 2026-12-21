@@ -93,7 +93,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
           <CalendarClock size={18} className="text-[#7A5D33]" />
           Needs attention today
         </h2>
-        <span className="text-xs font-mono text-stone-500">
+        <span className="text-xs text-stone-500">
           {formatShortDate(new Date())}
         </span>
       </div>
@@ -108,7 +108,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
           {/* 1. Orders due soon or late */}
           {urgent.length > 0 && (
             <div>
-              <div className="px-5 pt-4 pb-2 text-xs font-mono uppercase tracking-wider text-stone-500 flex items-center gap-2">
+              <div className="px-5 pt-4 pb-2 text-xs text-stone-500 flex items-center gap-2">
                 <Package size={14} /> Orders to finish ({urgent.length})
               </div>
               <ul>
@@ -117,12 +117,12 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                     <button type="button" className={ROW_CLASS} onClick={() => onOpenOrder(item.order)}>
                       <span className="min-w-0">
                         <span className="block text-sm font-medium text-stone-900 truncate">{item.customerName}</span>
-                        <span className="block text-xs text-stone-500 font-mono">
+                        <span className="block text-xs text-stone-500">
                           {item.status} · {item.isReadyMade ? "ship by" : "finish by"} {formatShortDate(item.dueDate)}
                           {item.dueDateIsSet ? "" : item.neededBy && item.neededBy.getTime() === item.dueDate.getTime() ? " (customer's date)" : " (est.)"}
                         </span>
                       </span>
-                      <span className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full font-mono font-bold border ${DUE_STYLES[item.dueState]}`}>
+                      <span className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full font-bold border ${DUE_STYLES[item.dueState]}`}>
                         {describeDue(item)}
                       </span>
                     </button>
@@ -130,7 +130,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 ))}
               </ul>
               {urgent.length > 6 && (
-                <button type="button" onClick={() => onNavigate("kanban")} className="px-5 pb-3 min-h-[44px] text-xs font-mono uppercase text-[#7A5D33] hover:underline">
+                <button type="button" onClick={() => onNavigate("kanban")} className="px-5 pb-3 min-h-[44px] text-xs text-[#7A5D33] hover:underline">
                   See all {urgent.length} on the Kanban &rarr;
                 </button>
               )}
@@ -140,7 +140,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
           {/* 2. Balances to collect */}
           {owed.length > 0 && (
             <div>
-              <div className="px-5 pt-4 pb-2 text-xs font-mono uppercase tracking-wider text-stone-500 flex items-center gap-2">
+              <div className="px-5 pt-4 pb-2 text-xs text-stone-500 flex items-center gap-2">
                 <DollarSign size={14} /> Balances to collect · ${owedTotal.toFixed(2)}
               </div>
               <ul>
@@ -148,13 +148,13 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                   <li key={item.id || item.customerName}>
                     <button type="button" className={ROW_CLASS} onClick={() => onOpenOrder(item.order)}>
                       <span className="text-sm font-medium text-stone-900 truncate">{item.customerName}</span>
-                      <span className="shrink-0 text-sm font-mono font-bold text-stone-800">${item.balanceDue.toFixed(2)}</span>
+                      <span className="shrink-0 text-sm font-bold text-stone-800">${item.balanceDue.toFixed(2)}</span>
                     </button>
                   </li>
                 ))}
               </ul>
               {owed.length > 4 && (
-                <button type="button" onClick={() => onNavigate("money")} className="px-5 pb-3 min-h-[44px] text-xs font-mono uppercase text-[#7A5D33] hover:underline">
+                <button type="button" onClick={() => onNavigate("money")} className="px-5 pb-3 min-h-[44px] text-xs text-[#7A5D33] hover:underline">
                   See all {owed.length} in the Money Dashboard &rarr;
                 </button>
               )}
@@ -168,7 +168,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 <AlertCircle size={15} className="text-amber-600" />
                 {lowStockCount} material{lowStockCount === 1 ? " is" : "s are"} short for open orders
               </span>
-              <span className="text-xs font-mono uppercase text-[#7A5D33]">Materials &rarr;</span>
+              <span className="text-xs text-[#7A5D33]">Materials &rarr;</span>
             </button>
           )}
 
@@ -184,7 +184,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 <Star size={15} className="text-amber-500" />
                 {pendingReviews} review{pendingReviews === 1 ? "" : "s"} waiting for approval
               </span>
-              <span className="text-xs font-mono uppercase text-[#7A5D33]">Reviews &rarr;</span>
+              <span className="text-xs text-[#7A5D33]">Reviews &rarr;</span>
             </button>
           ) : null}
         </div>

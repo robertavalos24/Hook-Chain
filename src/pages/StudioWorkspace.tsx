@@ -2419,7 +2419,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <source type="image/webp" srcSet="/brand/wordmark.webp" />
               <img src="/brand/wordmark.png" alt="Hook & Chain" width={1200} height={326} className="h-9 md:h-10 w-auto" />
             </picture>
-            <p className="mt-1.5 text-[10px] uppercase tracking-[0.32em] text-[#7A5D33] font-medium">Studio</p>
+            <p className="mt-1.5 text-[10px] text-[#7A5D33] font-medium">Studio</p>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -2493,7 +2493,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             const fold = (title: string, items: NavItem[]) => (
               <details className="group" open={items.some((i) => i.id === activeTab) || undefined}>
-                <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[40px] px-3.5 flex items-center justify-between text-[11px] uppercase tracking-[0.16em] text-stone-500 cursor-pointer select-none hover:text-stone-800">
+                <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[40px] px-3.5 flex items-center justify-between text-[11px] text-stone-500 cursor-pointer select-none hover:text-stone-800">
                   <span>{title}</span>
                   <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
                 </summary>
@@ -2536,7 +2536,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Top Header Bar */}
         <header className="bg-white border-b border-[#1C1917]/10 px-4 sm:px-6 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-20">
           <div className="min-w-0">
-            <span className="hidden sm:block text-[10px] uppercase tracking-[0.25em] text-[#1C1917]/45 truncate">
+            <span className="hidden sm:block text-[10px] text-[#1C1917]/45 truncate">
               Hook &amp; Chain studio, Dallas
             </span>
             <h2 className="text-[26px] sm:text-[28px] font-serif text-[#1C1917] truncate leading-tight">
@@ -2576,12 +2576,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               }}
             />
             {isFirebaseSignedIn ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                 Studio Connected
               </span>
             ) : (
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono text-stone-500 bg-stone-100 border border-stone-200" title="Changes appear when you refresh. Real-time updates are off.">
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] text-stone-500 bg-stone-100 border border-stone-200" title="Changes appear when you refresh. Real-time updates are off.">
                 <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
                 Live updates off
               </span>
@@ -2589,7 +2589,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             <button
               onClick={handleLogout}
-              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200 hover:border-rose-200 transition-colors cursor-pointer"
+              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200 hover:border-rose-200 transition-colors cursor-pointer"
               title="Lock Admin Workspace"
             >
               <LogOut size={12} />
@@ -2605,26 +2605,26 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             {/* ONE row of 4 KPI cards: Active orders, Ready-to-ship, Balance due, Paid this month */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Active orders</span>
+                <span className="text-xs text-stone-500">Active orders</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
                   <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{activeOrders.length}</span>
-                  <span className="text-xs text-stone-400 font-mono">in pipeline</span>
+                  <span className="text-xs text-stone-400">in pipeline</span>
                 </div>
               </div>
 
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Ready-to-ship</span>
+                <span className="text-xs text-stone-500">Ready-to-ship</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
                   <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{activeReadyMadeBags.length}</span>
-                  <span className="text-xs text-stone-400 font-mono">in stock</span>
+                  <span className="text-xs text-stone-400">in stock</span>
                 </div>
               </div>
 
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Balance due</span>
+                <span className="text-xs text-stone-500">Balance due</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
                   <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">${totalBalanceDue.toFixed(2)}</span>
-                  <span className="text-xs text-stone-400 font-mono">{owedOrders.length} owed</span>
+                  <span className="text-xs text-stone-400">{owedOrders.length} owed</span>
                 </div>
               </div>
 
@@ -2633,12 +2633,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 onClick={() => setActiveTab('money')}
                 className="text-left p-4 sm:p-5 rounded-2xl border bg-white border-stone-200/70 flex flex-col justify-between hover:border-stone-300 cursor-pointer"
               >
-                <span className="text-xs font-mono uppercase tracking-wider text-stone-500">Paid this month</span>
+                <span className="text-xs text-stone-500">Paid this month</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
                   <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">
                     ${paidThisMonth.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                   </span>
-                  <span className="text-xs text-stone-400 font-mono">see report</span>
+                  <span className="text-xs text-stone-400">see report</span>
                 </div>
               </button>
             </div>
@@ -2861,7 +2861,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <span>Owed</span>
                       <span
                         data-testid="owed-filter-count-badge"
-                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                           ordersFilter === 'owed'
                             ? 'bg-white/20 text-white'
                             : 'bg-rose-100 text-rose-800'
@@ -2995,7 +2995,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 >
                   <table className="w-full min-w-[960px] text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-stone-200/70 text-[11px] font-mono uppercase tracking-wider text-stone-500 font-semibold bg-amber-50/40">
+                      <tr className="border-b border-stone-200/70 text-[11px] text-stone-500 font-semibold bg-amber-50/40">
                         <th className="py-3 px-4">Customer</th>
                         <th className="py-3 px-4">Bag</th>
                         <th className="py-3 px-4 whitespace-nowrap">Total</th>
@@ -3031,7 +3031,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 <div className="font-semibold text-stone-900">
                                   {o.customerName || 'Anonymous Collector'}
                                 </div>
-                                <div className="text-[11px] text-stone-500 font-mono">
+                                <div className="text-[11px] text-stone-500">
                                   {o.customerEmail || o.customerContact || `#${o.id}`}
                                 </div>
                               </td>
@@ -3043,19 +3043,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </td>
                               <td
                                 data-testid="owed-row-total"
-                                className="py-3.5 px-4 font-mono font-bold text-stone-900 whitespace-nowrap"
+                                className="py-3.5 px-4 font-bold text-stone-900 whitespace-nowrap"
                               >
                                 ${paymentNorm.total.toFixed(2)}
                               </td>
                               <td
                                 data-testid="owed-row-paid"
-                                className="py-3.5 px-4 font-mono font-semibold text-emerald-800 whitespace-nowrap"
+                                className="py-3.5 px-4 font-semibold text-emerald-800 whitespace-nowrap"
                               >
                                 ${paymentNorm.amountPaid.toFixed(2)}
                               </td>
                               <td
                                 data-testid="owed-row-balance-due"
-                                className="py-3.5 px-4 font-mono font-bold text-amber-900 whitespace-nowrap"
+                                className="py-3.5 px-4 font-bold text-amber-900 whitespace-nowrap"
                               >
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200">
                                   ${paymentNorm.balanceDue.toFixed(2)}
@@ -3063,7 +3063,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </td>
                               <td
                                 data-testid="owed-row-days-since"
-                                className="py-3.5 px-4 font-mono text-stone-700 whitespace-nowrap"
+                                className="py-3.5 px-4 text-stone-700 whitespace-nowrap"
                               >
                                 <span className="font-bold text-stone-900">
                                   {daysSince} {daysSince === 1 ? 'day' : 'days'}
@@ -3202,14 +3202,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             <div className="flex items-start justify-between gap-2">
                               <div>
                                 <div className="flex items-center gap-2">
-                                  <span className="font-mono font-bold text-sm text-stone-900">
+                                  <span className="font-bold text-sm text-stone-900">
                                     #{seqNumber}
                                   </span>
-                                  <span className="text-[11px] font-mono text-stone-500">
+                                  <span className="text-[11px] text-stone-500">
                                     {orderDate}
                                   </span>
                                   {(o.orderType === 'Custom' || o.isCustomOrder || o.category === 'Custom' || o.source === 'quote_conversion') && (
-                                    <span className="px-1.5 py-0.5 rounded bg-teal-50 text-[#0D5C63] border border-teal-200 text-[10px] font-mono font-bold uppercase">
+                                    <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">
                                       Custom
                                     </span>
                                   )}
@@ -3217,7 +3217,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 <div className="font-semibold text-sm text-stone-900 mt-0.5">
                                   {o.customerName || 'Anonymous Collector'}
                                 </div>
-                                <div className="text-xs text-stone-500 font-mono break-all">
+                                <div className="text-xs text-stone-500 break-all">
                                   {o.customerEmail || o.customerContact || 'No contact email'}
                                 </div>
                               </div>
@@ -3328,7 +3328,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEditOrderModal(o)}
-                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-800 text-xs font-mono font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-800 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                                 >
                                   <FileText size={13} />
                                   <span>Details</span>
@@ -3336,7 +3336,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 <button
                                   type="button"
                                   onClick={() => setResendConfirmationOrder(o)}
-                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-[#7A5D33] text-xs font-mono font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-[#7A5D33] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                                 >
                                   <Mail size={13} />
                                   <span>Resend Email</span>
@@ -3399,7 +3399,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               <React.Fragment key={o.id}>
                               <tr className={`hover:bg-stone-50/80 transition-colors ${showHandoverRow ? '[&>td]:pb-1.5' : ''}`}>
                                 <td className="py-3.5 px-4 whitespace-nowrap">
-                                  <div className="font-mono font-bold text-sm text-stone-900 tracking-tight" title={`ID: ${o.id || o.orderId}`}>
+                                  <div className="font-bold text-sm text-stone-900 tracking-tight" title={`ID: ${o.id || o.orderId}`}>
                                     #{seqNumber}
                                   </div>
                                   <div className="text-[11px] text-stone-500 font-sans font-normal mt-0.5">
@@ -3416,7 +3416,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-semibold text-stone-900 break-words">{baseModel}</span>
                                     {(o.orderType === 'Custom' || o.isCustomOrder || o.category === 'Custom' || o.source === 'quote_conversion') && (
-                                      <span className="px-1.5 py-0.5 rounded bg-teal-50 text-[#0D5C63] border border-teal-200 text-[10px] font-mono font-bold uppercase">
+                                      <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">
                                         Custom
                                       </span>
                                     )}
@@ -3435,7 +3435,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   </div>
                                 </td>
                                 {/* Order Total / Deposit & Balance Summary / Donation FMV */}
-                                <td className="py-3.5 px-4 font-mono text-stone-900">
+                                <td className="py-3.5 px-4 text-stone-900">
                                   {(() => {
                                     const isOrderDonation =
                                       String(o.status || '').toLowerCase().includes('donat') ||
@@ -3452,7 +3452,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       return (
                                         <div>
                                           <span className="text-stone-400 text-xs">$0.00</span>
-                                          <span className="block text-[10px] font-mono font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5" title="Charitable Tax Deduction Fair Market Value">
+                                          <span className="block text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5" title="Charitable Tax Deduction Fair Market Value">
                                             ${donationFmv.toFixed(2)} FMV
                                           </span>
                                         </div>
@@ -3482,7 +3482,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                                     if (isOrderDonation) {
                                       return (
-                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-100 text-amber-900 border border-amber-300">
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300">
                                           <Gift size={11} className="text-amber-700" />
                                           <span>Donated (Charity)</span>
                                         </span>
@@ -3719,18 +3719,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="button"
                       disabled={safeOrdersPage <= 1}
                       onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
-                      className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                      className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                     >
                       Previous
                     </button>
-                    <span className="font-mono text-stone-600 px-1">
+                    <span className="text-stone-600 px-1">
                       Page {safeOrdersPage} of {totalOrderPages}
                     </span>
                     <button
                       type="button"
                       disabled={safeOrdersPage >= totalOrderPages}
                       onClick={() => setOrdersPage((p) => Math.min(totalOrderPages, p + 1))}
-                      className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer font-mono"
+                      className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                     >
                       Next
                     </button>
@@ -3791,7 +3791,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
                 <button
                   onClick={() => setIsAddMaterialModalOpen(true)}
-                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs font-mono uppercase tracking-wider flex items-center gap-2 self-start sm:self-auto transition-colors"
+                  className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs flex items-center gap-2 self-start sm:self-auto transition-colors"
                 >
                   <Plus size={15} />
                   <span>Add New Material</span>
@@ -3834,7 +3834,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-stone-200 text-xs font-mono uppercase tracking-wider text-stone-700 font-semibold">
+                    <tr className="border-b border-stone-200 text-xs text-stone-700 font-semibold">
                       <th className="py-3 px-4">Material / Color</th>
                       <th className="py-3 px-4">Category &amp; Brand</th>
                       <th className="py-3 px-4">Current Stock</th>
@@ -3886,23 +3886,23 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 )}
                                 <span className="font-semibold text-stone-900">{m.name}</span>
                                 {hasShortage && (
-                                  <span className="text-[9.5px] px-2 py-0.5 rounded-full font-mono font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                  <span className="text-[9.5px] px-2 py-0.5 rounded-full font-bold bg-rose-100 text-rose-800 border border-rose-200">
                                     Short by {shortageItem?.deficit}
                                   </span>
                                 )}
                               </div>
-                              {m.color && <div className="text-xs text-stone-700 font-mono font-medium">Color: {m.color}</div>}
+                              {m.color && <div className="text-xs text-stone-700 font-medium">Color: {m.color}</div>}
                               {hasShortage && (
-                                <div className="text-[10px] text-amber-800 font-mono mt-0.5">
+                                <div className="text-[10px] text-amber-800 mt-0.5">
                                   Need {shortageItem?.requiredForOrders} for {shortageItem?.orderCount} active order(s)
                                 </div>
                               )}
                             </td>
                             <td className="py-3 px-4">
-                              <span className="inline-block px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[11px] font-mono">
+                              <span className="inline-block px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[11px]">
                                 {m.category || 'General'}
                               </span>
-                              {m.brand && <div className="text-[10px] text-stone-400 font-mono mt-0.5">{m.brand}</div>}
+                              {m.brand && <div className="text-[10px] text-stone-400 mt-0.5">{m.brand}</div>}
                             </td>
                             <td className="py-3 px-4">
                               <div className="flex items-center gap-2">
@@ -3911,22 +3911,22 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   min={0}
                                   value={m.stock ?? 0}
                                   onChange={(e) => handleUpdateMaterialStock(m.id, Number(e.target.value))}
-                                  className={`w-16 px-2 py-1 text-center font-mono border rounded-lg text-xs font-bold ${
+                                  className={`w-16 px-2 py-1 text-center border rounded-lg text-xs font-bold ${
                                     hasShortage
                                       ? 'border-rose-400 bg-rose-50 text-rose-700'
                                       : 'border-stone-200 bg-white text-stone-900'
                                   }`}
                                 />
-                                <span className="text-xs text-stone-700 font-mono font-medium">{m.unit || 'pcs'}</span>
+                                <span className="text-xs text-stone-700 font-medium">{m.unit || 'pcs'}</span>
                               </div>
                             </td>
-                            <td className="py-3 px-4 font-mono font-medium text-stone-700">
+                            <td className="py-3 px-4 font-medium text-stone-700">
                               ${unitCost.toFixed(2)}
                             </td>
-                            <td className="py-3 px-4 font-mono font-bold text-[#7A5D33]">
+                            <td className="py-3 px-4 font-bold text-[#7A5D33]">
                               +${surcharge.toFixed(2)}
                             </td>
-                            <td className="py-3 px-4 font-mono text-[11px]">
+                            <td className="py-3 px-4 text-[11px]">
                               {isYarn ? (
                                 <div className="space-y-1">
                                   <div className="flex items-center justify-between gap-2">
@@ -4050,9 +4050,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                 <div>
-                  <h3 className="font-serif font-bold text-xl">Ready-To-Ship Studio Catalog</h3>
+                  <h3 className="font-serif text-xl">Your finished bags</h3>
                   <p className="text-xs text-stone-500 mt-1">
-                    Finished artisan bags available for immediate dispatch or in-person market acquisition.
+                    What's here shows in the shop and the in-person register. Set the number ready to sell; at 0 the bag shows as sold out.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
@@ -4075,42 +4075,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
-              {/* Ready-Made Production & Live Inventory Callout */}
-              <div className="mb-6 p-4 bg-[#FAF8F5] border border-stone-200/90 rounded-2xl flex items-start gap-3.5 shadow-2xs">
-                <div className="w-9 h-9 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-[#7A5D33] shrink-0 mt-0.5 shadow-2xs">
-                  <Package size={18} />
-                </div>
-                <div className="space-y-1 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-serif font-bold text-stone-900 text-sm">
-                      Ready-Made Production &amp; Live Inventory Hub
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                      Synchronized to Boutique &amp; POS
-                    </span>
-                  </div>
-                  <p className="text-stone-600 leading-relaxed">
-                    To craft a new ready-to-ship bag, click <strong className="text-stone-900">"Build Ready-Made Item"</strong> above. Formulate the piece by selecting your silhouette recipe, fiber colorway, and hardware.
-                  </p>
-                  <p className="text-stone-500 text-[11px] font-mono">
-                    &bull; <strong>Inventory Location:</strong> Finished bag stock is tracked directly in this catalog and automatically syncs to your online <strong>Boutique</strong> and <strong>POS Register</strong>.<br />
-                    &bull; <strong>Raw Materials:</strong> Fiber skeins and metal rings consumed are automatically deducted from your <strong>Materials &amp; Stock</strong> matrix.
-                  </p>
-                </div>
-              </div>
-
               {/* Ready-Made Filter Controls */}
               <div className="flex flex-wrap items-center gap-2 mb-6 p-1.5 bg-stone-50 border border-stone-200/80 rounded-xl">
                 <button
                   type="button"
                   onClick={() => setReadyMadeFilter('all')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${
                     readyMadeFilter === 'all'
                       ? 'bg-stone-900 text-white shadow-2xs'
                       : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
                   }`}
                 >
-                  <span>All Pieces</span>
+                  <span>All</span>
                   <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'all' ? 'bg-stone-700 text-stone-200' : 'bg-stone-200/80 text-stone-600'}`}>
                     {readyMadeBags.length}
                   </span>
@@ -4119,14 +4095,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <button
                   type="button"
                   onClick={() => setReadyMadeFilter('active')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${
                     readyMadeFilter === 'active'
                       ? 'bg-emerald-800 text-white shadow-2xs'
                       : 'text-stone-600 hover:text-emerald-900 hover:bg-emerald-50'
                   }`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                  <span>Active &amp; In Stock</span>
+                  <span>For sale</span>
                   <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'active' ? 'bg-emerald-950 text-emerald-200' : 'bg-emerald-100 text-emerald-800'}`}>
                     {activeReadyMadeBags.length}
                   </span>
@@ -4135,14 +4111,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <button
                   type="button"
                   onClick={() => setReadyMadeFilter('donated')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${
                     readyMadeFilter === 'donated'
                       ? 'bg-amber-900 text-white shadow-2xs'
                       : 'text-amber-900 hover:text-amber-950 hover:bg-amber-50'
                   }`}
                 >
                   <Gift size={13} className={readyMadeFilter === 'donated' ? 'text-amber-200' : 'text-amber-700'} />
-                  <span>Donated Pieces</span>
+                  <span>Donated</span>
                   <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'donated' ? 'bg-amber-950 text-amber-200' : 'bg-amber-100 text-amber-900'}`}>
                     {donatedReadyMadeBags.length}
                   </span>
@@ -4151,7 +4127,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <button
                   type="button"
                   onClick={() => setReadyMadeFilter('phased-out')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all cursor-pointer flex items-center gap-2 ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${
                     readyMadeFilter === 'phased-out'
                       ? 'bg-stone-800 text-white shadow-2xs'
                       : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
@@ -4188,7 +4164,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <button
                         type="button"
                         onClick={() => setReadyMadeFilter('all')}
-                        className="px-3.5 py-1.5 rounded-xl text-xs font-mono text-stone-700 bg-white border border-stone-200 hover:bg-stone-50 cursor-pointer"
+                        className="px-3.5 py-1.5 rounded-xl text-xs text-stone-700 bg-white border border-stone-200 hover:bg-stone-50 cursor-pointer"
                       >
                         View All Pieces ({readyMadeBags.length})
                       </button>
@@ -4229,7 +4205,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 }}
                               />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center text-stone-400 text-xs font-mono">
+                              <div className="w-full h-full flex items-center justify-center text-stone-400 text-xs">
                                 No photo attached
                               </div>
                             )}
@@ -4243,25 +4219,25 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                                 if (isDraftBag) {
                                   return (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-stone-800/90 text-stone-200 border border-white/20 backdrop-blur-xs shadow-2xs">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-stone-800/90 text-stone-200 border border-white/20 backdrop-blur-xs shadow-2xs">
                                       <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
-                                      <span>Draft &bull; Hidden</span>
+                                      <span>Hidden from shop</span>
                                     </span>
                                   );
                                 }
 
                                 if (isDonated) {
                                   return (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-amber-950/95 text-amber-200 border border-amber-300/50 backdrop-blur-xs shadow-2xs">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-950/95 text-amber-200 border border-amber-300/50 backdrop-blur-xs shadow-2xs">
                                       <Gift size={11} className="text-amber-300" />
-                                      <span>Donated Piece • Tax Write-Off</span>
+                                      <span>Donated</span>
                                     </span>
                                   );
                                 }
 
                                 if (isPhased) {
                                   return (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-stone-900/90 text-amber-200 border border-white/20 backdrop-blur-xs shadow-2xs">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-stone-900/90 text-amber-200 border border-white/20 backdrop-blur-xs shadow-2xs">
                                       <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
                                       <span>Sold out</span>
                                     </span>
@@ -4269,9 +4245,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 }
 
                                 return (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono font-semibold bg-emerald-900/90 text-emerald-100 border border-white/20 backdrop-blur-xs shadow-2xs">
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-900/90 text-emerald-100 border border-white/20 backdrop-blur-xs shadow-2xs">
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                    <span>Active &bull; {stock} in Studio</span>
+                                    <span>For sale · {stock} ready</span>
                                   </span>
                                 );
                               })()}
@@ -4283,7 +4259,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               <h4 className="font-serif font-bold text-base text-stone-900 leading-snug">
                                 {bag.name}
                               </h4>
-                              <p className="text-xs text-stone-500 font-mono mt-0.5">
+                              <p className="text-xs text-stone-500 mt-0.5">
                                 {[bag.baseModel, bag.handleStyle ? `${bag.handleStyle} handle` : ''].filter(Boolean).join(' · ')}
                               </p>
 
@@ -4292,7 +4268,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 const isDonated = isBagDonated(bag);
                                 if (!isDonated) return null;
                                 return (
-                                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[11px] text-amber-950 font-mono space-y-2">
+                                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[11px] text-amber-950 space-y-2">
                                     <div>
                                       <div className="font-semibold flex items-center gap-1.5 text-amber-900">
                                         <Gift size={12} className="text-amber-700 shrink-0" />
@@ -4311,7 +4287,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <button
                                         type="button"
                                         onClick={() => setBagToUndoDonation(bag)}
-                                        className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/80 hover:border-amber-400 transition-colors cursor-pointer shadow-2xs"
+                                        className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/80 hover:border-amber-400 transition-colors cursor-pointer shadow-2xs"
                                         title="Undo donation and return this bag to normal Active stock"
                                       >
                                         <RotateCcw size={12} className="text-amber-800" />
@@ -4320,7 +4296,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <button
                                         type="button"
                                         onClick={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
-                                        className="min-h-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-mono font-semibold text-rose-700 bg-white border border-rose-200 hover:bg-rose-50 hover:border-rose-300 transition-colors cursor-pointer shadow-2xs"
+                                        className="min-h-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-700 bg-white border border-rose-200 hover:bg-rose-50 hover:border-rose-300 transition-colors cursor-pointer shadow-2xs"
                                         title="Delete this bag permanently"
                                       >
                                         <Trash2 size={12} className="text-rose-600" />
@@ -4343,15 +4319,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 const isDonated = isBagDonated(bag);
                                 return (
                                   <div>
-                                    <span className="text-[10px] text-stone-400 font-mono uppercase">
-                                      {isDonated ? 'FMV / Retail: ' : 'Retail: '}
-                                    </span>
+                                    {isDonated && <span className="text-[11px] text-stone-500">Value </span>}
                                     <span className="font-serif font-bold text-lg text-stone-900">
                                       ${Number(bag.retailPrice || bag.price || donInfo?.amount || 0).toFixed(2)}
                                     </span>
                                     {isDonated && (
-                                      <span className="block text-[10px] font-mono text-amber-800 font-semibold">
-                                        Tax Write-Off
+                                      <span className="block text-[11px] text-amber-800">
+                                        Tax write-off
                                       </span>
                                     )}
                                   </div>
@@ -4373,7 +4347,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 >
                                   <Minus size={14} />
                                 </button>
-                                <span className="text-sm font-mono font-bold text-stone-800 min-w-6 text-center" data-testid="bag-stock-count">
+                                <span className="text-sm font-bold text-stone-800 min-w-6 text-center" data-testid="bag-stock-count">
                                   {stock}
                                 </span>
                                 <button
@@ -4396,8 +4370,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditReadyMadeBag(bag)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-stone-800 bg-white border border-stone-200 hover:bg-[#7A5D33] hover:text-white hover:border-[#7A5D33] transition-colors shadow-2xs cursor-pointer"
-                                title="Edit Bag Name, Retail Price & Details"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-stone-800 bg-white border border-stone-200 hover:bg-[#7A5D33] hover:text-white hover:border-[#7A5D33] transition-colors shadow-2xs cursor-pointer"
+                                title="Change the name, price, photos and details"
                               >
                                 <Edit3 size={12} />
                                 <span>Edit</span>
@@ -4407,22 +4381,22 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               <button
                                 type="button"
                                 onClick={() => handleToggleDraftReadyMade(bag)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold transition-colors cursor-pointer shadow-2xs ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer shadow-2xs ${
                                   isItemPublished(bag)
                                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
                                     : 'bg-stone-100 text-stone-600 border border-stone-300 hover:bg-stone-200'
                                 }`}
-                                title={isItemPublished(bag) ? 'Live on storefront. Click to set as Draft.' : 'Draft (hidden from public). Click to make Live.'}
+                                title={isItemPublished(bag) ? 'Showing in the shop. Click to hide it.' : 'Hidden from the shop. Click to show it.'}
                               >
                                 <span className={`w-1.5 h-1.5 rounded-full ${isItemPublished(bag) ? 'bg-emerald-500' : 'bg-stone-400'}`} />
-                                <span>{isItemPublished(bag) ? 'Live' : 'Draft'}</span>
+                                <span>{isItemPublished(bag) ? 'In shop' : 'Hidden'}</span>
                               </button>
 
                               {/* Phase Out / Reactivate Toggle */}
                               <button
                                 type="button"
                                 onClick={() => handleTogglePhaseOutReadyMade(bag)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-mono font-medium transition-colors cursor-pointer shadow-2xs ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer shadow-2xs ${
                                   isPhased
                                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
                                     : 'bg-white text-stone-700 border border-stone-200 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-200'
@@ -4656,7 +4630,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             <form onSubmit={handleCreateMaterial} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Material Name *</label>
+                <label className="block text-stone-700 mb-1 font-semibold">Material Name *</label>
                 <input
                   type="text"
                   required
@@ -4669,7 +4643,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Category</label>
+                  <label className="block text-stone-700 mb-1 font-semibold">Category</label>
                   <select
                     value={newMaterial.category}
                     onChange={e => setNewMaterial({ ...newMaterial, category: e.target.value })}
@@ -4686,7 +4660,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
 
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Unit of Measure</label>
+                  <label className="block text-stone-700 mb-1 font-semibold">Unit of Measure</label>
                   <input
                     type="text"
                     value={newMaterial.unit}
@@ -4701,7 +4675,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {newMaterial.category === 'Yarn' && (
                 <div className="grid grid-cols-2 gap-3 p-3 bg-stone-50/80 rounded-xl border border-stone-200">
                   <div>
-                    <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Yarn Brand / Mill</label>
+                    <label className="block text-stone-700 mb-1 font-semibold">Yarn Brand / Mill</label>
                     <input
                       type="text"
                       value={newMaterial.brand}
@@ -4711,7 +4685,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     />
                   </div>
                   <div>
-                    <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Color Swatch &amp; Hex</label>
+                    <label className="block text-stone-700 mb-1 font-semibold">Color Swatch &amp; Hex</label>
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
@@ -4724,7 +4698,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         value={newMaterial.hex || '#008080'}
                         onChange={e => setNewMaterial({ ...newMaterial, hex: e.target.value })}
                         placeholder="#008080"
-                        className="w-full px-2.5 py-2 bg-white border border-stone-200 rounded-xl font-mono text-xs focus:outline-none focus:border-[#7A5D33]"
+                        className="w-full px-2.5 py-2 bg-white border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>
                   </div>
@@ -4733,37 +4707,37 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Stock</label>
+                  <label className="block text-stone-700 mb-1 font-semibold">Stock</label>
                   <input
                     type="number"
                     min={0}
                     value={newMaterial.stock}
                     onChange={e => setNewMaterial({ ...newMaterial, stock: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Unit Cost ($)</label>
+                  <label className="block text-stone-700 mb-1 font-semibold">Unit Cost ($)</label>
                   <input
                     type="number"
                     step="0.01"
                     min={0}
                     value={newMaterial.unitCost}
                     onChange={e => setNewMaterial({ ...newMaterial, unitCost: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Surcharge ($)</label>
+                  <label className="block text-stone-700 mb-1 font-semibold">Surcharge ($)</label>
                   <input
                     type="number"
                     step="0.01"
                     min={0}
                     value={newMaterial.retailSurcharge}
                     onChange={e => setNewMaterial({ ...newMaterial, retailSurcharge: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
@@ -4772,10 +4746,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {newMaterial.category === 'Yarn' && (
                 <div className="p-3 bg-stone-100/70 rounded-xl border border-stone-200 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-stone-600 font-bold">
+                    <span className="text-[10px] text-stone-600 font-bold">
                       Bag Economics &amp; Margin Simulator
                     </span>
-                    <span className="text-[10px] font-mono text-[#7A5D33] font-bold">
+                    <span className="text-[10px] text-[#7A5D33] font-bold">
                       ${Number(newMaterial.unitCost || 0).toFixed(2)}/skein &bull; +${Number(newMaterial.retailSurcharge || 0).toFixed(2)} tier
                     </span>
                   </div>
@@ -4796,19 +4770,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             <span>Sam Clutch</span>
                             <span>${retail.toFixed(0)}</span>
                           </div>
-                          <div className="flex justify-between text-stone-500 font-mono text-[10px]">
+                          <div className="flex justify-between text-stone-500 text-[10px]">
                             <span>Yarn (1.8 sk):</span>
                             <span>${yarnCogs.toFixed(2)}</span>
                           </div>
-                          <div className="flex justify-between text-stone-500 font-mono text-[10px]">
+                          <div className="flex justify-between text-stone-500 text-[10px]">
                             <span>Hardware (Frame):</span>
                             <span>$5.41</span>
                           </div>
-                          <div className="flex justify-between font-mono font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
+                          <div className="flex justify-between font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
                             <span>Total COG:</span>
                             <span>${totalCogs.toFixed(2)}</span>
                           </div>
-                          <div className="flex justify-between font-mono font-bold text-[10px] pt-0.5">
+                          <div className="flex justify-between font-bold text-[10px] pt-0.5">
                             <span>Profit:</span>
                             <span className={margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
                               ${profit.toFixed(2)} ({margin.toFixed(0)}%)
@@ -4833,19 +4807,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             <span>Chelsea</span>
                             <span>${retail.toFixed(0)}</span>
                           </div>
-                          <div className="flex justify-between text-stone-500 font-mono text-[10px]">
+                          <div className="flex justify-between text-stone-500 text-[10px]">
                             <span>Yarn (2.8 sk):</span>
                             <span>${yarnCogs.toFixed(2)}</span>
                           </div>
-                          <div className="flex justify-between text-stone-500 font-mono text-[10px]">
+                          <div className="flex justify-between text-stone-500 text-[10px]">
                             <span>Hardware:</span>
                             <span>$8.50</span>
                           </div>
-                          <div className="flex justify-between font-mono font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
+                          <div className="flex justify-between font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
                             <span>Total COG:</span>
                             <span>${totalCogs.toFixed(2)}</span>
                           </div>
-                          <div className="flex justify-between font-mono font-bold text-[10px] pt-0.5">
+                          <div className="flex justify-between font-bold text-[10px] pt-0.5">
                             <span>Profit:</span>
                             <span className={margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
                               ${profit.toFixed(2)} ({margin.toFixed(0)}%)
@@ -4859,7 +4833,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               )}
 
               <div>
-                <label className="block font-mono text-stone-700 uppercase tracking-wider mb-1 font-semibold">Supplier Re-Order URL</label>
+                <label className="block text-stone-700 mb-1 font-semibold">Supplier Re-Order URL</label>
                 <input
                   type="url"
                   value={newMaterial.link}
@@ -4916,7 +4890,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </p>
               <p>
                 Order{' '}
-                <span className="font-mono font-bold text-stone-900">
+                <span className="font-bold text-stone-900">
                   #{orderToDelete.id || orderToDelete.orderId}
                 </span>{' '}
                 ({orderToDelete.customerName || 'Patron'} &mdash; {orderToDelete.recipeName || orderToDelete.bagName || 'Heirloom Piece'})
@@ -5069,7 +5043,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </p>
               <p className="text-stone-500">
                 Any matching donation entry in the tax write-off log linked to this exact bag ID (
-                <span className="font-mono text-stone-700">{bagToUndoDonation.id}</span>) will also be removed. Orders, prices, photos, and other bags will not be changed.
+                <span className="text-stone-700">{bagToUndoDonation.id}</span>) will also be removed. Orders, prices, photos, and other bags will not be changed.
               </p>
             </div>
 
@@ -5195,7 +5169,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Order Status & Delivery */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                  <label className="block text-xs text-stone-800 font-bold mb-1">
                     Order Status
                   </label>
                   <select
@@ -5214,7 +5188,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                  <label className="block text-xs text-stone-800 font-bold mb-1">
                     Delivery Method
                   </label>
                   <select
@@ -5253,7 +5227,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 />
               ) : (
                 <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
-                  <div className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold flex items-center gap-1.5">
+                  <div className="text-[11px] text-stone-600 font-bold flex items-center gap-1.5">
                     <Truck size={13} className="text-[#7A5D33]" />
                     <span>Shipping &amp; Tracking Details</span>
                   </div>
@@ -5274,7 +5248,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         aria-label="Carrier"
                         value={editOrderForm.carrier}
                         onChange={(e) => setEditOrderForm({ ...editOrderForm, carrier: normalizeShippingCarrier(e.target.value) })}
-                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                       >
                         {SHIPPING_CARRIERS.map((c) => (
                           <option key={c} value={c}>
@@ -5291,7 +5265,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         value={editOrderForm.trackingNumber}
                         onChange={(e) => setEditOrderForm({ ...editOrderForm, trackingNumber: e.target.value })}
                         placeholder="e.g. 9400100000000000000000"
-                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>
                     <div>
@@ -5302,7 +5276,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         min="0"
                         value={editOrderForm.shippingFee}
                         onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingFee: parseFloat(e.target.value) || 0 })}
-                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
+                        className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>
                   </div>
@@ -5311,7 +5285,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               {/* Customer Contact */}
               <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold flex items-center gap-1.5">
+                <div className="text-[11px] text-stone-600 font-bold flex items-center gap-1.5">
                   <Mail size={13} className="text-[#7A5D33]" />
                   <span>Customer &amp; Patron Information</span>
                 </div>
@@ -5331,7 +5305,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="email"
                       value={editOrderForm.customerEmail}
                       onChange={(e) => setEditOrderForm({ ...editOrderForm, customerEmail: e.target.value })}
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                   <div>
@@ -5340,7 +5314,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       type="tel"
                       value={editOrderForm.customerPhone}
                       onChange={(e) => setEditOrderForm({ ...editOrderForm, customerPhone: e.target.value })}
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                 </div>
@@ -5349,7 +5323,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Model & Custom Pricing */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                  <label className="block text-xs text-stone-800 font-bold mb-1">
                     Total Amount ($)
                   </label>
                   <input
@@ -5357,11 +5331,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     step="any"
                     value={editOrderForm.customPrice}
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, customPrice: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                  <label className="block text-xs text-stone-800 font-bold mb-1">
                     Colorway / Yarn
                   </label>
                   <input
@@ -5396,10 +5370,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     className="bg-[#FAF8F5] p-3.5 rounded-xl border border-stone-200 space-y-2"
                   >
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono uppercase tracking-wider text-stone-600 font-bold text-[11px]">
+                      <span className="text-stone-600 font-bold text-[11px]">
                         Payment &amp; Deposit Ledger
                       </span>
-                      <span className="font-mono text-[11px] font-bold text-[#7A5D33]">
+                      <span className="text-[11px] font-bold text-[#7A5D33]">
                         {liveNorm.paymentStatus === 'paid_in_full'
                           ? 'Paid in full'
                           : liveNorm.paymentStatus === 'deposit_paid'
@@ -5411,7 +5385,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
                         <span className="block text-[10px] text-stone-500">Order Total</span>
-                        <span className="font-mono font-bold text-stone-900">
+                        <span className="font-bold text-stone-900">
                           ${liveNorm.total.toFixed(2)}
                         </span>
                       </div>
@@ -5419,7 +5393,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         <span className="block text-[10px] text-stone-500">Total deposit paid</span>
                         <span
                           data-testid="detail-total-deposit-paid"
-                          className="font-mono font-bold text-emerald-800"
+                          className="font-bold text-emerald-800"
                         >
                           ${liveNorm.amountPaid.toFixed(2)}
                         </span>
@@ -5428,7 +5402,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         <span className="block text-[10px] text-stone-500">Balance due</span>
                         <span
                           data-testid="detail-balance-due"
-                          className="font-mono font-bold text-amber-900"
+                          className="font-bold text-amber-900"
                         >
                           ${liveNorm.balanceDue.toFixed(2)}
                         </span>
@@ -5449,7 +5423,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               {/* Notes */}
               <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-stone-800 font-bold mb-1">
+                <label className="block text-xs text-stone-800 font-bold mb-1">
                   Studio Notes / Instructions
                 </label>
                 <textarea
@@ -5502,7 +5476,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 sm:p-7 shadow-2xl border border-stone-200 animate-fadeIn max-h-[92vh] overflow-y-auto font-sans">
             <div className="flex items-center justify-between pb-3.5 border-b border-stone-100">
               <div className="flex items-center gap-2.5 text-stone-900">
-                <div className="p-2 rounded-xl bg-teal-50 text-[#7A5D33] border border-teal-100">
+                <div className="p-2 rounded-xl bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8]">
                   <ShoppingBag size={18} />
                 </div>
                 <div>
@@ -5553,14 +5527,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </div>
 
             <details className="group">
-              <summary className="cursor-pointer text-xs font-mono uppercase tracking-wider text-stone-500 hover:text-stone-800 py-2 flex items-center justify-between">
+              <summary className="cursor-pointer text-xs text-stone-500 hover:text-stone-800 py-2 flex items-center justify-between">
                 <span>Classic Manual Order Form (Direct Material Inventory Link)</span>
                 <span className="text-[11px] underline">Expand / Collapse</span>
               </summary>
             <form onSubmit={handleCreateManualOrder} className="py-4 space-y-4 text-xs">
               {/* Section 1: Customer Contact */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
+                <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
                   <Mail size={13} className="text-[#7A5D33]" />
                   <span>1. Client Contact Details</span>
                 </div>
@@ -5595,7 +5569,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={manualOrderForm.customerPhone}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, customerPhone: e.target.value })}
                       placeholder="e.g. (214) 555-0142"
-                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-mono focus:outline-none focus:border-[#7A5D33]"
+                      className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
                 </div>
@@ -5603,7 +5577,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               {/* Section 2: Delivery Method */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
+                <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
                   <Truck size={13} className="text-[#7A5D33]" />
                   <span>2. Delivery &amp; Fulfillment</span>
                 </div>
@@ -5634,7 +5608,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               {/* Section 3: Bag Specifications */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
+                <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
                   <Layers size={13} className="text-[#7A5D33]" />
                   <span>3. Bespoke Bag Specifications</span>
                 </div>
@@ -5729,7 +5703,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         yarnMaterials.find(y => (y.name || '').toLowerCase() === (manualOrderForm.yarnColorName || '').toLowerCase());
                       if (!selectedY) return null;
                       return (
-                        <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-stone-500">
+                        <div className="mt-1 flex items-center justify-between text-[11px] text-stone-500">
                           <span>Material ID: #{String(selectedY.id).slice(-6)}</span>
                           <span className={Number(selectedY.stock || 0) > 0 ? 'text-emerald-700 font-bold' : 'text-amber-700 font-medium'}>
                             {Number(selectedY.stock || 0) > 0 ? `✅ In Stock: ${selectedY.stock} ${selectedY.unit || 'skeins'}` : '⚠️ Low / 0 Stock'}
@@ -5774,7 +5748,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     {(() => {
                       if (manualOrderForm.hardwareMaterialId === 'none' || manualOrderForm.hardwareColor === 'None') {
                         return (
-                          <div className="mt-1 text-[11px] font-mono text-stone-500">
+                          <div className="mt-1 text-[11px] text-stone-500">
                             <span>Pure crochet structure (no metal accents)</span>
                           </div>
                         );
@@ -5783,7 +5757,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         hardwareMaterials.find(h => (h.name || '').toLowerCase() === (manualOrderForm.hardwareColor || '').toLowerCase());
                       if (!selectedH) return null;
                       return (
-                        <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-stone-500">
+                        <div className="mt-1 flex items-center justify-between text-[11px] text-stone-500">
                           <span>Material ID: #{String(selectedH.id).slice(-6)}</span>
                           <span className={Number(selectedH.stock || 0) > 0 ? 'text-emerald-700 font-bold' : 'text-amber-700 font-medium'}>
                             {Number(selectedH.stock || 0) > 0 ? `✅ In Stock: ${selectedH.stock}` : '⚠️ Low / 0 Stock'}
@@ -5797,7 +5771,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               {/* Section 4: Financials & Workflow Stage */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
-                <div className="text-[11px] font-mono uppercase tracking-wider text-stone-700 font-bold flex items-center gap-1.5">
+                <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
                   <CreditCard size={13} className="text-[#7A5D33]" />
                   <span>4. Financials &amp; Stage</span>
                 </div>
@@ -5811,7 +5785,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       min="0"
                       value={manualOrderForm.customPrice}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, customPrice: parseFloat(e.target.value) || 0 })}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-bold focus:outline-none focus:border-[#7A5D33]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-bold focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
 
@@ -5824,7 +5798,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       placeholder="0.00 (blank = $0)"
                       value={manualOrderForm.depositAmount}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, depositAmount: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-[#7A5D33]"
+                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
 

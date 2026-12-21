@@ -214,14 +214,14 @@ export const OrderTrackingAndPickupControl: React.FC<
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-stone-700">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-stone-700">
             <MapPin size={12} className="text-[#7A5D33] shrink-0" />
             <span>Dallas Studio Pickup (75219)</span>
           </span>
           {isAlreadyPickedUp ? (
             <span
               data-testid={`order-picked-up-badge-${orderId}`}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-mono font-bold"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold"
             >
               <CheckCircle2 size={12} className="text-emerald-700" />
               <span>Picked Up</span>
@@ -232,7 +232,7 @@ export const OrderTrackingAndPickupControl: React.FC<
               data-testid={`mark-picked-up-btn-${orderId}`}
               onClick={handleMarkPickedUp}
               disabled={isSaving}
-              className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-mono font-semibold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+              className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
             >
               <CheckCircle2 size={13} />
               <span>{isSaving ? 'Saving...' : 'Mark as picked up'}</span>
@@ -240,12 +240,12 @@ export const OrderTrackingAndPickupControl: React.FC<
           )}
         </div>
         {savedNotice && (
-          <p className="text-[11px] font-mono text-emerald-700 font-semibold">
+          <p className="text-[11px] text-emerald-700 font-semibold">
             {savedNotice}
           </p>
         )}
         {errorMsg && (
-          <p className="text-[11px] font-mono text-rose-700 font-semibold">
+          <p className="text-[11px] text-rose-700 font-semibold">
             {errorMsg}
           </p>
         )}
@@ -267,7 +267,7 @@ export const OrderTrackingAndPickupControl: React.FC<
           data-testid={`order-carrier-select-${orderId}`}
           value={carrier}
           onChange={(e) => setCarrier(e.target.value as ShippingCarrier)}
-          className="w-full sm:w-28 min-h-[44px] px-2.5 py-2 bg-white border border-stone-300 rounded-lg text-xs font-mono font-semibold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
+          className="w-full sm:w-28 min-h-[44px] px-2.5 py-2 bg-white border border-stone-300 rounded-lg text-xs font-semibold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
         >
           {SHIPPING_CARRIERS.map((c) => (
             <option key={c} value={c}>
@@ -283,7 +283,7 @@ export const OrderTrackingAndPickupControl: React.FC<
           value={trackingNumber}
           onChange={(e) => setTrackingNumber(e.target.value)}
           placeholder="Tracking number"
-          className="w-full sm:flex-1 min-h-[44px] px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-mono text-stone-900 focus:outline-none focus:border-[#7A5D33]"
+          className="w-full sm:flex-1 min-h-[44px] px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-stone-900 focus:outline-none focus:border-[#7A5D33]"
         />
 
         <button
@@ -291,14 +291,14 @@ export const OrderTrackingAndPickupControl: React.FC<
           data-testid={`save-tracking-btn-${orderId}`}
           onClick={handleSaveTracking}
           disabled={isSaving}
-          className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-mono font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+          className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
         >
           {isSaving ? 'Saving...' : 'Save'}
         </button>
       </div>
 
       {savedTracking && trackingUrl && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] font-mono">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
           <a
             href={trackingUrl}
             target="_blank"
@@ -324,12 +324,12 @@ export const OrderTrackingAndPickupControl: React.FC<
       )}
 
       {savedNotice && (
-        <p className="text-[11px] font-mono text-emerald-700 font-semibold">
+        <p className="text-[11px] text-emerald-700 font-semibold">
           {savedNotice}
         </p>
       )}
       {errorMsg && (
-        <p className="text-[11px] font-mono text-rose-700 font-semibold">
+        <p className="text-[11px] text-rose-700 font-semibold">
           {errorMsg}
         </p>
       )}
@@ -405,7 +405,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
         {isPaidInFull ? (
           <span
             data-testid="paid-in-full-badge"
-            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-2xs"
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-2xs"
           >
             <CheckCircle2 size={12} className="text-emerald-700 shrink-0" />
             <span>Paid in full</span>
@@ -418,7 +418,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
         ) : (
           <span
             data-testid="deposit-balance-summary"
-            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-mono font-bold bg-amber-50 text-amber-950 border border-amber-300"
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-950 border border-amber-300"
           >
             <span>
               Deposit ${amountPaid.toFixed(2)} &middot; Balance due $
@@ -429,7 +429,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
 
         <span
           data-testid="total-deposit-paid"
-          className="text-[10.5px] font-mono font-semibold text-stone-700"
+          className="text-[10.5px] font-semibold text-stone-700"
         >
           Total deposit paid: ${amountPaid.toFixed(2)}
         </span>
@@ -439,7 +439,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       {(order?.confirmationEmailStatus || order?.confirmationEmailSentAt) && (
         <div
           data-testid="order-confirmation-email-status"
-          className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono text-stone-600"
+          className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-stone-600"
         >
           <span className="inline-flex items-center gap-1">
             <Mail size={10} className="text-[#7A5D33] shrink-0" />
@@ -476,7 +476,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       {hasPriceAdjustment && estimatedPrice !== null && (
         <div
           data-testid="order-price-adjusted-badge"
-          className="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-lg bg-amber-50/80 border border-amber-200 text-[10.5px] font-mono text-amber-950"
+          className="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-lg bg-amber-50/80 border border-amber-200 text-[10.5px] text-amber-950"
         >
           <span>
             Estimate <span className="line-through text-stone-500">${estimatedPrice.toFixed(2)}</span>{' '}
@@ -492,7 +492,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       {overpaidAmount > 0 && (
         <div
           data-testid="order-overpaid-badge"
-          className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-mono font-bold"
+          className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-bold"
         >
           <span className="flex items-center gap-1">
             <AlertTriangle size={12} className="text-rose-700 shrink-0" />
@@ -508,7 +508,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       {balanceLinkOutdated && hasExistingBalanceLink && balanceDue > 0 && (
         <div
           data-testid="balance-link-outdated-badge"
-          className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-950 text-[10.5px] font-mono font-semibold"
+          className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-950 text-[10.5px] font-semibold"
         >
           <span>Balance link outdated (new balance: ${balanceDue.toFixed(2)})</span>
           {onOpenBalanceLink && (
@@ -545,7 +545,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       {(dueDate || estimatedHours !== null || actualHours !== null) && (
         <div
           data-testid="order-labor-comparison"
-          className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200/80 text-[10px] font-mono text-stone-700"
+          className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200/80 text-[10px] text-stone-700"
         >
           {dueDate && (
             <span>
@@ -573,7 +573,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       {isUnpaid && total > 0 && (
         <div
           data-testid="unpaid-deposit-owed-row"
-          className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200 text-[10.5px] font-mono text-stone-700"
+          className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200 text-[10.5px] text-stone-700"
         >
           <span>
             Deposit owed:{' '}
@@ -588,7 +588,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 e.stopPropagation();
                 onOpenRecordPayment({ ...order, __editUnpaidDeposit: true });
               }}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold text-[#7A5D33] hover:bg-teal-50 border border-teal-200 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[#7A5D33] hover:bg-teal-50 border border-teal-200 transition-colors cursor-pointer"
               title="Change deposit amount the customer owes"
             >
               <Pencil size={10} />
@@ -630,13 +630,13 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className="font-mono font-bold text-stone-900">
+                    <span className="font-bold text-stone-900">
                       ${Number(p.amount).toFixed(2)}
                     </span>
                     <span className="text-stone-600 capitalize">
                       {p.method} &middot; {p.type}
                     </span>
-                    <span className="text-[9.5px] font-mono text-stone-400">
+                    <span className="text-[9.5px] text-stone-400">
                       ({String(p.date || '').slice(0, 10)})
                     </span>
                   </div>
@@ -649,7 +649,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                     <div
                       data-testid="payment-edited-note"
                       title={editTooltip}
-                      className="text-[9.5px] font-mono text-amber-800 italic mt-0.5"
+                      className="text-[9.5px] text-amber-800 italic mt-0.5"
                     >
                       edited &middot; {lastEdit.changedBy} ($
                       {Number(lastEdit.oldAmount).toFixed(2)} &rarr; $
@@ -663,7 +663,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                   {isSquarePayment ? (
                     <span
                       data-testid="square-readonly-note"
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px] font-mono"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px]"
                       title={`Square Payment ID: ${p.squarePaymentId}`}
                     >
                       <Lock size={9} />
@@ -678,7 +678,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                           e.stopPropagation();
                           onOpenRecordPayment({ ...order, __editPayment: p });
                         }}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold text-stone-700 hover:text-[#7A5D33] hover:bg-teal-50 border border-stone-200 hover:border-teal-200 transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-stone-700 hover:text-[#7A5D33] hover:bg-teal-50 border border-stone-200 hover:border-teal-200 transition-colors cursor-pointer"
                         title="Edit payment"
                       >
                         <Pencil size={10} />
@@ -697,7 +697,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
       {!isPaidInFull && balanceDue > 0 && (
         <div
           data-testid="balance-due-shipping-warning"
-          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-900 text-[10.5px] font-mono font-semibold"
+          className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-900 text-[10.5px] font-semibold"
         >
           <AlertTriangle size={12} className="text-rose-600 shrink-0" />
           <span>Balance due before shipping/pickup</span>
@@ -715,7 +715,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 e.stopPropagation();
                 onOpenEditOrder(order);
               }}
-              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-white hover:bg-stone-100 text-stone-900 border border-stone-300 transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-semibold bg-white hover:bg-stone-100 text-stone-900 border border-stone-300 transition-colors cursor-pointer shadow-2xs"
             >
               <Pencil size={11} />
               <span>Edit order</span>
@@ -732,7 +732,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 delete cleanOrder.__editUnpaidDeposit;
                 onOpenRecordPayment(cleanOrder);
               }}
-              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-stone-900 hover:bg-[#7A5D33] text-white transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-semibold bg-stone-900 hover:bg-[#7A5D33] text-white transition-colors cursor-pointer shadow-2xs"
             >
               <DollarSign size={11} />
               <span>Record payment</span>
@@ -746,7 +746,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 e.stopPropagation();
                 onOpenBalanceLink(order);
               }}
-              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-[#7A5D33] hover:bg-[#006666] text-white transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-semibold bg-[#7A5D33] hover:bg-[#006666] text-white transition-colors cursor-pointer shadow-2xs"
             >
               <Link2 size={11} />
               <span>
@@ -765,7 +765,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 e.stopPropagation();
                 onOpenPrintInvoice(order);
               }}
-              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
             >
               <Printer size={11} />
               <span>Print invoice</span>
@@ -780,7 +780,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 e.stopPropagation();
                 onOpenShippingLabel(order);
               }}
-              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-mono font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 py-2 rounded-lg text-[11px] font-semibold bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 transition-colors cursor-pointer shadow-2xs"
             >
               <Tag size={11} />
               <span>Shipping label</span>
@@ -1067,7 +1067,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   ? 'Edit Payment'
                   : 'Record Payment'}
               </h3>
-              <p className="text-[11px] text-stone-500 font-mono">
+              <p className="text-[11px] text-stone-500">
                 Order #{orderId} &bull; {order.customerName || 'Client'}
               </p>
             </div>
@@ -1085,7 +1085,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         <div className="my-4 p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-1.5 text-xs">
           <div className="flex justify-between">
             <span className="text-stone-600">Order Total:</span>
-            <span className="font-mono font-bold text-stone-900">
+            <span className="font-bold text-stone-900">
               ${normalized.total.toFixed(2)}
             </span>
           </div>
@@ -1093,7 +1093,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             <span className="text-stone-600">Total Deposit Paid:</span>
             <span
               data-testid="modal-total-deposit-paid"
-              className="font-mono font-semibold text-emerald-800"
+              className="font-semibold text-emerald-800"
             >
               ${normalized.amountPaid.toFixed(2)}
             </span>
@@ -1102,7 +1102,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             <div className="flex justify-between items-center">
               <span className="text-stone-600">Deposit Customer Owes:</span>
               <div className="flex items-center gap-1.5">
-                <span className="font-mono font-bold text-[#7A5D33]">
+                <span className="font-bold text-[#7A5D33]">
                   ${normalized.depositOwed.toFixed(2)}
                 </span>
                 {!editingUnpaidDeposit && (
@@ -1113,7 +1113,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       setEditingPayment(null);
                       setAmount(normalized.depositOwed.toFixed(2));
                     }}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold text-[#7A5D33] hover:bg-teal-50 border border-teal-200 cursor-pointer"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[#7A5D33] hover:bg-teal-50 border border-teal-200 cursor-pointer"
                   >
                     <Pencil size={10} />
                     <span>Edit</span>
@@ -1124,7 +1124,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           )}
           <div className="flex justify-between pt-1 border-t border-stone-200/80">
             <span className="font-semibold text-stone-900">Balance Due:</span>
-            <span className="font-mono font-bold text-amber-900">
+            <span className="font-bold text-amber-900">
               ${normalized.balanceDue.toFixed(2)}
             </span>
           </div>
@@ -1134,14 +1134,14 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         {normalized.payments.length > 0 && (
           <div className="mb-4 space-y-1">
             <div className="flex items-center justify-between">
-              <span className="block text-[10px] font-mono uppercase tracking-wider text-stone-500 font-bold">
+              <span className="block text-[10px] text-stone-500 font-bold">
                 Recorded Payments ({normalized.payments.length})
               </span>
               {editingPayment && (
                 <button
                   type="button"
                   onClick={resetToNewPayment}
-                  className="text-[10px] font-mono font-semibold text-[#7A5D33] hover:underline cursor-pointer"
+                  className="text-[10px] font-semibold text-[#7A5D33] hover:underline cursor-pointer"
                 >
                   + Record new payment instead
                 </button>
@@ -1166,13 +1166,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1">
-                        <span className="font-mono font-bold text-stone-900">
+                        <span className="font-bold text-stone-900">
                           ${Number(p.amount).toFixed(2)}
                         </span>{' '}
                         <span className="text-stone-600 capitalize">
                           ({p.method} &bull; {p.type})
                         </span>
-                        <span className="text-[10px] font-mono text-stone-400">
+                        <span className="text-[10px] text-stone-400">
                           {String(p.date || '').slice(0, 10)}
                         </span>
                       </div>
@@ -1182,7 +1182,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         </span>
                       )}
                       {lastEdit && (
-                        <span className="block text-[9.5px] font-mono text-amber-800 italic">
+                        <span className="block text-[9.5px] text-amber-800 italic">
                           edited &middot; {lastEdit.changedBy} ($
                           {Number(lastEdit.oldAmount).toFixed(2)} &rarr; $
                           {Number(lastEdit.newAmount).toFixed(2)} on{' '}
@@ -1194,7 +1194,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     <div className="shrink-0 flex items-center gap-1">
                       {isSquare ? (
                         <span
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px] font-mono"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px]"
                           title={`Square Payment ID: ${p.squarePaymentId}`}
                         >
                           <Lock size={9} />
@@ -1204,7 +1204,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         <button
                           type="button"
                           onClick={() => startEditingPayment(p)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-white hover:bg-teal-50 text-stone-700 hover:text-[#7A5D33] border border-stone-200 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-white hover:bg-teal-50 text-stone-700 hover:text-[#7A5D33] border border-stone-200 transition-colors cursor-pointer"
                           title="Edit this payment"
                         >
                           <Pencil size={10} />
@@ -1234,7 +1234,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
-                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
               />
               <p className="mt-1.5 text-[11px] text-stone-500">
                 This sets the deposit amount on this unpaid order. Clicking
@@ -1244,7 +1244,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               <button
                 type="button"
                 onClick={resetToNewPayment}
-                className="mt-2 text-[11px] font-mono font-semibold text-[#7A5D33] hover:underline cursor-pointer"
+                className="mt-2 text-[11px] font-semibold text-[#7A5D33] hover:underline cursor-pointer"
               >
                 &larr; Switch to recording a received payment
               </button>
@@ -1264,7 +1264,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="0.00"
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
 
@@ -1294,7 +1294,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   required
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-stone-900 focus:outline-none focus:border-[#7A5D33]"
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
@@ -1322,7 +1322,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   data-testid="delete-payment-trigger-btn"
                   onClick={() => setConfirmingDelete(true)}
                   disabled={isSubmitting}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 font-mono text-[11px] font-semibold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-[11px] font-semibold transition-colors cursor-pointer"
                 >
                   <Trash2 size={12} />
                   <span>Delete payment</span>
@@ -1343,7 +1343,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       data-testid="confirm-delete-payment-btn"
                       onClick={handleConfirmDelete}
                       disabled={isSubmitting}
-                      className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-mono text-[11px] font-bold transition-colors cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
                     >
                       Confirm Delete
                     </button>
@@ -1351,7 +1351,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       type="button"
                       onClick={() => setConfirmingDelete(false)}
                       disabled={isSubmitting}
-                      className="px-3 py-1.5 rounded-lg bg-white border border-stone-300 text-stone-700 font-mono text-[11px] font-medium hover:bg-stone-50 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-white border border-stone-300 text-stone-700 text-[11px] font-medium hover:bg-stone-50 transition-colors cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1546,7 +1546,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
               <h3 className="font-serif font-bold text-lg text-stone-900">
                 Square Payment Link
               </h3>
-              <p className="text-[11px] text-stone-500 font-mono">
+              <p className="text-[11px] text-stone-500">
                 Order #{orderId} &bull; {order.customerName || 'Client'}
               </p>
             </div>
@@ -1570,7 +1570,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
             </div>
             <div className="flex justify-between">
               <span className="text-stone-600">Deposit / Paid:</span>
-              <span className="font-mono font-semibold text-emerald-800">
+              <span className="font-semibold text-emerald-800">
                 ${normalized.amountPaid.toFixed(2)}
               </span>
             </div>
@@ -1581,7 +1581,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                   ? 'Deposit Link Amount:'
                   : 'Exact Balance Due:'}
               </span>
-              <span className="font-mono font-bold text-sm text-[#7A5D33]">
+              <span className="font-bold text-sm text-[#7A5D33]">
                 ${displayedLinkAmount.toFixed(2)}
               </span>
             </div>
@@ -1590,7 +1590,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
           {isLoading && (
             <div className="py-8 flex flex-col items-center justify-center gap-2 text-stone-600">
               <RefreshCw size={22} className="animate-spin text-[#7A5D33]" />
-              <span className="font-mono text-xs">
+              <span className="text-xs">
                 Creating live Square checkout link for $
                 {displayedLinkAmount.toFixed(2)}...
               </span>
@@ -1603,7 +1603,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
               <button
                 type="button"
                 onClick={generateBalanceLink}
-                className="px-3 py-1.5 bg-rose-700 text-white rounded-lg font-mono text-[11px] font-semibold cursor-pointer"
+                className="px-3 py-1.5 bg-rose-700 text-white rounded-lg text-[11px] font-semibold cursor-pointer"
               >
                 Retry Square Link Creation
               </button>
@@ -1613,7 +1613,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
           {!isLoading && linkUrl && (
             <div className="space-y-3">
               <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold mb-1">
+                <label className="block text-[11px] text-stone-600 font-bold mb-1">
                   Square Checkout URL (Tagged with Order #{orderId})
                 </label>
                 <div className="flex items-center gap-2">
@@ -1621,7 +1621,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                     type="text"
                     readOnly
                     value={linkUrl}
-                    className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-[11px] text-stone-800 focus:outline-none"
+                    className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-[11px] text-stone-800 focus:outline-none"
                   />
                   <a
                     href={linkUrl}
@@ -1639,7 +1639,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white font-mono text-xs font-semibold transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   {copied ? (
                     <>
@@ -1657,7 +1657,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowQr((prev) => !prev)}
-                  className="flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-900 border border-stone-300 font-mono text-xs font-semibold transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-900 border border-stone-300 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <QrCode size={14} />
                   <span>{showQr ? 'Hide QR Code' : 'QR Code'}</span>
@@ -1671,7 +1671,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                     alt={`Square Balance QR Code for Order ${orderId}`}
                     className="w-44 h-44 rounded-xl border border-stone-200 bg-white p-2"
                   />
-                  <span className="text-[11px] font-mono text-stone-600">
+                  <span className="text-[11px] text-stone-600">
                     Scan to pay ${displayedLinkAmount.toFixed(2)}
                   </span>
                 </div>
@@ -2036,7 +2036,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               <h3 className="font-serif font-bold text-lg text-stone-900">
                 Edit Order &amp; Adjust Final Price
               </h3>
-              <p className="text-[11px] text-stone-500 font-mono">
+              <p className="text-[11px] text-stone-500">
                 Order #{orderId} &bull; {order.customerName || 'Client'}
               </p>
             </div>
@@ -2053,7 +2053,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         <form onSubmit={handleSaveOrder} className="space-y-4 pt-4 text-xs">
           {/* 1. Customer & Fulfillment */}
           <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
-            <h4 className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold">
+            <h4 className="text-[11px] text-stone-600 font-bold">
               1. Customer &amp; Delivery Details
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2119,7 +2119,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
                   data-testid="edit-order-due-date"
-                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg font-mono text-stone-900"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
             </div>
@@ -2142,7 +2142,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
           {/* 2. Bag Style, Colors/Yarn, Add-Ons & Notes */}
           <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
-            <h4 className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold">
+            <h4 className="text-[11px] text-stone-600 font-bold">
               2. Bag Style, Colors &amp; Add-Ons
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2255,10 +2255,10 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           {/* 3. Set Final Price & Recalculated Balance Preview */}
           <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-[11px] font-mono uppercase tracking-wider text-amber-950 font-bold">
+              <h4 className="text-[11px] text-amber-950 font-bold">
                 3. Set Final Price &amp; Balance Adjustment
               </h4>
-              <span className="text-[11px] font-mono text-stone-600">
+              <span className="text-[11px] text-stone-600">
                 Initial Estimate:{' '}
                 <strong data-testid="edit-order-estimate-display" className="text-stone-900">
                   ${estimatedPrice.toFixed(2)}
@@ -2279,7 +2279,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   value={finalPriceInput}
                   onChange={(e) => setFinalPriceInput(e.target.value)}
                   data-testid="edit-order-final-price-input"
-                  className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-mono font-bold text-sm text-stone-900 focus:outline-none focus:border-[#7A5D33]"
+                  className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-bold text-sm text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
               <div>
@@ -2303,7 +2303,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
 
             {/* Live Recalculated Payment Breakdown */}
-            <div className="p-3 rounded-xl bg-white border border-stone-200 space-y-1.5 font-mono text-[11px]">
+            <div className="p-3 rounded-xl bg-white border border-stone-200 space-y-1.5 text-[11px]">
               <div className="flex justify-between">
                 <span className="text-stone-600">
                   Payments Already Made ({normalized.payments.length} preserved):
@@ -2323,7 +2323,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               </div>
               <div className="flex justify-between">
                 <span className="text-stone-600">Updated Payment Status:</span>
-                <span className="font-bold uppercase text-[#7A5D33]">
+                <span className="font-bold text-[#7A5D33]">
                   {previewStatus}
                 </span>
               </div>
@@ -2352,7 +2352,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
           {/* 4. Labor Hours Comparison (Estimated vs Actual Hours & $/hr) & Custom Materials Cost */}
           <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
-            <h4 className="text-[11px] font-mono uppercase tracking-wider text-stone-600 font-bold">
+            <h4 className="text-[11px] text-stone-600 font-bold">
               4. Handwork Hours &amp; Custom Materials Cost
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2368,7 +2368,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   onChange={(e) => setEstimatedHoursInput(e.target.value)}
                   placeholder="e.g. 5"
                   data-testid="edit-order-estimated-hours-input"
-                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg font-mono text-stone-900"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
               <div>
@@ -2383,7 +2383,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   onChange={(e) => setActualHoursInput(e.target.value)}
                   placeholder="e.g. 5.5"
                   data-testid="edit-order-actual-hours-input"
-                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg font-mono text-stone-900"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
               <div>
@@ -2398,14 +2398,14 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   onChange={(e) => setActualMaterialsCostInput(e.target.value)}
                   placeholder={`Blank = 25% ($${defaultEstimatedMaterialsCost.toFixed(2)})`}
                   data-testid="edit-order-materials-cost-input"
-                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg font-mono text-stone-900"
+                  className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
             </div>
 
             <div
               data-testid="edit-order-earnings-per-hour"
-              className="p-2.5 rounded-lg bg-white border border-stone-200 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]"
+              className="p-2.5 rounded-lg bg-white border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-[11px]"
             >
               <span>
                 Estimated: <strong>{parsedEstHours ?? '—'} hrs</strong> &middot; Actual:{' '}
@@ -2427,7 +2427,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           {/* Confirmation Email Audit Status in Order Details */}
           <div
             data-testid="edit-order-confirmation-email-box"
-            className="p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+            className="p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs"
           >
             <div className="flex items-center gap-2">
               <Mail size={14} className="text-[#7A5D33]" />
@@ -2603,7 +2603,7 @@ export const ResendConfirmationEmailModal: React.FC<
               <h3 className="font-serif font-bold text-lg text-[#1C1917]">
                 Resend Confirmation Email
               </h3>
-              <p className="text-[11px] font-mono text-stone-500">
+              <p className="text-[11px] text-stone-500">
                 Order #{orderId}
               </p>
             </div>
@@ -2622,14 +2622,14 @@ export const ResendConfirmationEmailModal: React.FC<
           <p className="text-sm font-medium text-[#1C1917]">
             Send a fresh order confirmation email for{' '}
             <strong>{bagLabel}</strong> to{' '}
-            <span className="font-mono font-semibold text-[#7A5D33]">
+            <span className="font-semibold text-[#7A5D33]">
               {recipientEmail || 'No email on file'}
             </span>
             ?
           </p>
 
           {order.confirmationEmailSentAt && (
-            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-stone-200 font-mono text-[11px] text-stone-600">
+            <div className="p-3 rounded-xl bg-[#FAF8F5] border border-stone-200 text-[11px] text-stone-600">
               <div>
                 Previous status:{' '}
                 <strong className="text-stone-900">
