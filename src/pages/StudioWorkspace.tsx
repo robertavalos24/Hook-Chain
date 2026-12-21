@@ -4507,14 +4507,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
         {/* Tab 6: POS REGISTER (Market & Studio Sales) */}
         {activeTab === 'pos' && (
-          <div className="p-4 sm:p-6 flex-1 flex flex-col min-h-[600px]">
-            <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-xs flex-1 flex flex-col">
-              <MarketsRegisterManager
-                onExit={() => setActiveTab('dashboard')}
-                catalogMaterials={materials}
-                activeReadyMadeBags={activeReadyMadeBags}
-              />
-            </div>
+          <div className="p-3 sm:p-6 flex-1 flex flex-col">
+            <MarketsRegisterManager
+              onExit={() => setActiveTab('dashboard')}
+              catalogMaterials={materials}
+              activeReadyMadeBags={activeReadyMadeBags}
+            />
           </div>
         )}
 
