@@ -1,7 +1,12 @@
 import { stripBagNameArticle } from "./publicMedia";
 
 import { HOME_DESCRIPTION, HOME_TITLE } from "./pageMeta";
+import { bagSearchSummary } from "./bagSearchText";
+import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from "./leatherPieces";
+import { RETURN_POLICY, SHIPPING_DETAILS } from "./productSchema";
 export { HOME_DESCRIPTION, HOME_TITLE };
+
+export type SnapshotLeatherPiece = Pick<LeatherPiece, "id" | "name" | "size" | "colour" | "details" | "price" | "photos" | "status">;
 
 export interface SnapshotBag {
   id?: string;
@@ -42,7 +47,8 @@ export interface SnapshotPage {
 export function renderStorefrontSnapshot(
   bags: SnapshotBag[],
   focus?: SnapshotBag | null,
-  page?: SnapshotPage | null
+  page?: SnapshotPage | null,
+  leather: SnapshotLeatherPiece[] = []
 ): string {
   const listed = bags.filter((bag) => bag && bag.slug && bag.name);
   const items = listed
@@ -56,7 +62,7 @@ export function renderStorefrontSnapshot(
 
   const focusName = focus ? stripLeadingThe(focus.name) : "";
   const focusPrice = focus ? Number(focus.price || 0) : 0;
-  const focusDescription = focus ? stripBagNameArticle(focus.description || "") : "";
+  const focusDescription = focus ? bagSearchSummary(focus) : "";
   const focusBlock = focus
     ? `    <article style="display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start">
       <div style="aspect-ratio:4/5;width:100%;min-height:280px;background:#F5F2EC;border-radius:16px"></div>
@@ -75,10 +81,27 @@ ${(page.intro || []).map((line) => `    <p>${escapeHtml(line)}</p>`).join("\n")}
       : `    <h1>Hook &amp; Chain</h1>
     <p>${escapeHtml(HOME_DESCRIPTION)}</p>`;
 
-  return `<div id="hc-storefront-snapshot">
-${focusBlock}
+  const leatherItems = leather
+    .map((piece) => {
+      const facts = [piece.size, piece.colour].filter(Boolean).join(", ");
+      const line = `${piece.name}${facts ? `, ${facts}` : ""} — ${formatLeatherPrice(piece.price)} — ${LEATHER_STATUS_LABEL[piece.status]}`;
+      return `        <li>${escapeHtml(line)}${piece.details ? `. ${escapeHtml(piece.details)}` : ""}</li>`;
+    })
+    .join("\n");
+  const leatherBlock = leatherItems
+    ? `
     <section>
-      <h2>Ready-to-ship bags</h2>
+      <h2>Leather bags</h2>
+      <ul>
+${leatherItems}
+      </ul>
+    </section>`
+    : "";
+
+  return `<div id="hc-storefront-snapshot">
+${focusBlock}${leatherBlock}
+    <section>
+      <h2>Ready-to-ship crochet bags</h2>
       <ul>
 ${items}
       </ul>
@@ -127,6 +150,7 @@ export function renderProductListJsonLd(bags: SnapshotBag[]): string {
         item: {
           "@type": "Product",
           name: stripLeadingThe(bag.name),
+          description: bagSearchSummary(bag),
           url,
           ...(image ? { image } : {}),
           brand: { "@type": "Brand", name: "Hook & Chain" },
@@ -136,13 +160,59 @@ export function renderProductListJsonLd(bags: SnapshotBag[]): string {
             price: Number(bag.price).toFixed(2),
             priceCurrency: "USD",
             availability: "https://schema.org/InStock",
-            itemCondition: "https://schema.org/NewCondition"
+            itemCondition: "https://schema.org/NewCondition",
+            shippingDetails: SHIPPING_DETAILS,
+            hasMerchantReturnPolicy: RETURN_POLICY
           }
         }
       };
     })
   };
   // "<" is escaped so text in a bag's name can never close the script tag.
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
+const LEATHER_AVAILABILITY: Record<SnapshotLeatherPiece["status"], string> = {
+  available: "https://schema.org/InStock",
+  "on-hold": "https://schema.org/OutOfStock",
+  "made-to-order": "https://schema.org/MadeToOrder",
+  "sold-out": "https://schema.org/SoldOut"
+};
+
+/** schema.org ItemList of the leather bags on /leather, with photos, price and status. */
+export function renderLeatherListJsonLd(pieces: SnapshotLeatherPiece[]): string {
+  if (!pieces.length) return "";
+  const page = `${SITE}/leather`;
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    "@id": `${page}#leather-bags`,
+    name: "Hook & Chain leather bags",
+    numberOfItems: pieces.length,
+    itemListElement: pieces.map((piece, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      item: {
+        "@type": "Product",
+        "@id": `${page}#${encodeURIComponent(piece.id)}`,
+        name: `${piece.name} leather bag`,
+        description: piece.details || `${piece.name}, a leather bag made by hand in Dallas, Texas.`,
+        ...(piece.photos.length ? { image: piece.photos } : {}),
+        ...(piece.colour ? { color: piece.colour } : {}),
+        ...(piece.size ? { size: piece.size } : {}),
+        material: "Leather",
+        brand: { "@type": "Brand", name: "Hook & Chain" },
+        offers: {
+          "@type": "Offer",
+          url: page,
+          price: piece.price.toFixed(2),
+          priceCurrency: "USD",
+          availability: LEATHER_AVAILABILITY[piece.status],
+          itemCondition: "https://schema.org/NewCondition"
+        }
+      }
+    }))
+  };
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
@@ -168,6 +238,8 @@ export function applyStorefrontHtml(
     page?: SnapshotPage | null;
     /** Add the ready-to-ship product list for search engines (home and shop pages). */
     productList?: boolean;
+    /** The leather bags to list, on the leather page only. */
+    leather?: SnapshotLeatherPiece[];
   }
 ): string {
   const title = options.title || HOME_TITLE;
@@ -207,14 +279,22 @@ export function applyStorefrontHtml(
     if (productList) {
       html = html.replace(
         /<\/head>/i,
-        `    <script id="hc-product-list" type="application/ld+json">${productList}</script>\n  </head>`
+        () => `    <script id="hc-product-list" type="application/ld+json">${productList}</script>\n  </head>`
       );
     }
   }
 
-  const snapshot = renderStorefrontSnapshot(options.bags, options.focus || null, options.page || null);
+  const leatherList = options.noIndex ? "" : renderLeatherListJsonLd(options.leather || []);
+  if (leatherList) {
+    html = html.replace(
+      /<\/head>/i,
+      () => `    <script id="hc-leather-list" type="application/ld+json">${leatherList}</script>\n  </head>`
+    );
+  }
+
+  const snapshot = renderStorefrontSnapshot(options.bags, options.focus || null, options.page || null, options.leather);
   if (/<main id="root"[^>]*>[\s\S]*?<\/main>/i.test(html)) {
-    html = html.replace(/<main id="root"[^>]*>[\s\S]*?<\/main>/i, `<main id="root" role="main">${snapshot}</main>`);
+    html = html.replace(/<main id="root"[^>]*>[\s\S]*?<\/main>/i, () => `<main id="root" role="main">${snapshot}</main>`);
   }
   return html;
 }
