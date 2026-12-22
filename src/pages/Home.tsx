@@ -418,7 +418,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
             </picture>
             <div className="mx-cover__scrim absolute inset-0 pointer-events-none" />
 
-            <div className="mx-cover__copy absolute inset-0 text-[#F5F0E8] px-5 sm:px-12 lg:px-16 min-[1440px]:!pl-[calc((100%_-_1440px)/2_+_2.5rem)] pt-[88px] pb-[5svh] md:pb-[9svh] flex flex-col justify-between md:justify-end">
+            <div className="mx-cover__copy absolute inset-0 text-[#F5F0E8] px-5 sm:px-12 lg:px-16 min-[1440px]:!pl-[calc((100%_-_1440px)/2_+_2.5rem)] pt-[148px] md:pt-[88px] pb-[5svh] md:pb-[9svh] flex flex-col justify-between md:justify-end">
               <div className="max-w-[560px]">
                 <h1 className="mx-display !text-[#F5F0E8] text-[38px] sm:text-[72px] lg:text-[92px] tracking-[-0.01em]">
                   <span className="mx-cover__line"><span>Made by hand.</span></span>
