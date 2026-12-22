@@ -148,6 +148,7 @@ import { buildMonthReport, monthKey } from '../lib/studioReports';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
+import ReviewRequestList from '../components/ReviewRequestList';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 import MoreMenu from '../components/MoreMenu';
 
@@ -4383,7 +4384,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
         {/* Tab: REVIEWS (Sales -> Reviews) */}
         {activeTab === 'reviews' && (
-          <div className="p-6 sm:p-8 max-w-7xl">
+          <div className="p-6 sm:p-8 max-w-7xl space-y-6">
+            <ReviewRequestList
+              orders={orders.filter((o) => !isDonationRow(o))}
+              onOpenOrder={(order) => setEditOrderModalTarget(order)}
+              onOrderUpdated={mergeUpdatedOrder}
+            />
             <StudioReviewsManager
               readyMadeBags={readyMadeBags}
               recipes={recipes}
