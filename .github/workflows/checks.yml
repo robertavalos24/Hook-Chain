@@ -42,6 +42,8 @@ jobs:
         run: npm run test:production-board
       - name: Order row and Today rules
         run: npm run test:order-rows
+      - name: Order payment and status email rules
+        run: npm run test:order-save
 
       - name: Shipping label helpers
         run: npm run test:shipping-label
