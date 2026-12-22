@@ -5,7 +5,7 @@
  * Shared by the server (validation) and the admin editor.
  */
 
-export type LeatherStatus = 'available' | 'made-to-order' | 'sold-out';
+export type LeatherStatus = 'available' | 'on-hold' | 'made-to-order' | 'sold-out';
 
 export interface LeatherPiece {
   id: string;
@@ -24,14 +24,18 @@ export interface LeatherPiece {
 
 export const LEATHER_STATUS_LABEL: Record<LeatherStatus, string> = {
   available: 'Available',
+  'on-hold': 'On hold',
   'made-to-order': 'Made to order',
-  'sold-out': 'Sold out'
+  'sold-out': 'Sold'
 };
+
+/** The one-tap statuses on each bag in Admin → Leather bags. */
+export const LEATHER_QUICK_STATUSES: LeatherStatus[] = ['available', 'on-hold', 'sold-out'];
 
 export const LEATHER_MAX_PHOTOS = 8;
 export const LEATHER_MAX_PRICE = 20000;
 
-const STATUSES = new Set<LeatherStatus>(['available', 'made-to-order', 'sold-out']);
+const STATUSES = new Set<LeatherStatus>(['available', 'on-hold', 'made-to-order', 'sold-out']);
 
 const text = (v: unknown, max: number) =>
   String(v ?? '')

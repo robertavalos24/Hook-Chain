@@ -4,7 +4,8 @@ import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { PAGE_META } from '../lib/pageMeta';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
-import { formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
+import { useScrollCover } from '../lib/useScrollCover';
+import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
 
 /**
  * Hook & Chain Leather: the sister store for leather bags.
@@ -12,6 +13,16 @@ import { formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
  * sign-up stays for people who want to hear about new pieces.
  * Only real photos of the bags: no stand-ins or generated images.
  */
+
+// The cover photo: a close-up of the Belgrave 31, cropped from the studio's own photo (IMG_2867), no AI edits.
+// Both crops stay inside the bag, so the screen is all leather, stitching and the turn-lock.
+const COVER_BASE = 'https://res.cloudinary.com/k8ue88kp/image/upload';
+const COVER_ID = 'v1797759923/IMG_2867.jpg';
+const coverCrop = (crop: string, w: number) => `${COVER_BASE}/${crop}/c_limit,w_${w}/q_auto,f_auto/${COVER_ID}`;
+const COVER_TALL = 'c_crop,x_1600,y_2620,w_820,h_1720';
+const COVER_WIDE = 'c_crop,x_480,y_2620,w_2900,h_1950';
+const COVER_TALL_SET = [480, 820].map((w) => `${coverCrop(COVER_TALL, w)} ${w}w`).join(', ');
+const COVER_WIDE_SET = [1200, 1800, 2400, 2900].map((w) => `${coverCrop(COVER_WIDE, w)} ${w}w`).join(', ');
 
 type PublicPiece = Pick<LeatherPiece, 'id' | 'name' | 'size' | 'colour' | 'details' | 'price' | 'photos' | 'status'>;
 
@@ -34,6 +45,7 @@ function PieceCard({ piece }: { piece: PublicPiece }) {
   const [shown, setShown] = useState(0);
   const photos = piece.photos || [];
   const soldOut = piece.status === 'sold-out';
+  const onHold = piece.status === 'on-hold';
   const facts = [piece.size, piece.colour].filter(Boolean).join(', ');
   const about = [piece.name, facts && `(${facts})`].filter(Boolean).join(' ');
   return (
@@ -48,7 +60,11 @@ function PieceCard({ piece }: { piece: PublicPiece }) {
             decoding="async"
           />
         ) : null}
-        {soldOut && <span className="absolute top-4 left-4 bg-[#241812] text-[#F2EBE0] text-[12px] px-3 py-1.5">Sold out</span>}
+        {(soldOut || onHold) && (
+          <span className={`absolute top-4 left-4 text-[12px] px-3 py-1.5 ${soldOut ? 'bg-[#241812] text-[#F2EBE0]' : 'bg-[#F2EBE0] text-[#241812] border border-[#8E663A]'}`} data-testid="leather-tag">
+            {LEATHER_STATUS_LABEL[piece.status]}
+          </span>
+        )}
       </div>
       {/* Side by side, a bag with one photo keeps the thumbnail row's space so the names line up */}
       {photos.length <= 1 && <div className="hidden sm:block mt-3 h-[70px]" aria-hidden="true" />}
@@ -76,10 +92,10 @@ function PieceCard({ piece }: { piece: PublicPiece }) {
       {!facts && piece.status === 'made-to-order' && <p className="mt-3 text-[15px] text-[#6B5646]">Made to order</p>}
       {piece.details && <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">{piece.details}</p>}
       <Link
-        to={`/contact?about=${encodeURIComponent(soldOut ? `a bag like ${about}` : about)}`}
+        to={`/contact?about=${encodeURIComponent(soldOut ? `a bag like ${about}` : onHold ? `being next in line for ${about}` : about)}`}
         className="mt-5 self-start mx-btn mx-btn--ink"
       >
-        {soldOut ? 'Ask about one like it' : 'Ask about this bag'}
+        {soldOut ? 'Ask about one like it' : onHold ? 'Ask to be next in line' : 'Ask about this bag'}
       </Link>
     </article>
   );
@@ -218,36 +234,67 @@ export default function Leather() {
   usePageMeta();
   const pieces = useLeatherPieces();
   const hasPieces = pieces.length > 0;
+  const { coverRef, scrollPastCover } = useScrollCover();
   return (
     <div className="min-h-screen flex flex-col leather-hide text-[#241812]">
       <StudioHeader overlay />
       <main className="flex-1">
-        <section className="leather-hide relative text-[#F2EBE0] overflow-hidden" aria-labelledby="leather-heading">
-          <div className="max-w-[1440px] mx-auto px-6 sm:px-10 pt-36 sm:pt-44 pb-20 sm:pb-28 grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-14 lg:gap-20 items-end">
-            <div>
-              <p className="mx-display text-[20px] text-[#C9A97E]">{hasPieces ? 'The first pieces' : 'Coming soon'}</p>
-              <h1 id="leather-heading" className="leather-deboss mx-display !text-[#F2EBE0] text-[56px] sm:text-[88px] lg:text-[112px] leading-[0.95] mt-5">
-                Hook &amp; Chain Leather
-              </h1>
-              <p className="mt-8 max-w-xl text-[18px] sm:text-[20px] leading-relaxed text-[#E6D3B3]">
-                Leather bags, cut, stitched and finished by hand in our Dallas studio. The same hands as our crochet bags, working in a new material.
-              </p>
+        {/* The cover works like the home page's: full screen at first, then it zooms out and fades
+            as you scroll, with the bags underneath. */}
+        <section ref={coverRef} aria-labelledby="leather-heading" className="mx-cover relative">
+          <div className="mx-cover__stage overflow-hidden leather-hide">
+            <picture className="mx-cover__img block w-full h-full">
+              <source media="(max-width: 767px)" srcSet={COVER_TALL_SET} sizes="100vw" />
+              <img
+                src={coverCrop(COVER_WIDE, 1800)}
+                srcSet={COVER_WIDE_SET}
+                sizes="100vw"
+                alt="Close-up of a brown leather bag by Hook & Chain: saddle stitching and a silver turn-lock"
+                width={2900}
+                height={1950}
+                loading="eager"
+                {...({ fetchpriority: 'high' } as Record<string, string>)}
+                decoding="async"
+                className="mx-cover__photo w-full h-full object-cover"
+                onError={(e) => {
+                  // Without the photo the cover is still the leather texture and the headline.
+                  e.currentTarget.style.visibility = 'hidden';
+                }}
+              />
+            </picture>
+            <div className="mx-cover__scrim absolute inset-0 pointer-events-none" />
+            <div className="mx-cover__copy absolute inset-0 text-[#F2EBE0] px-5 sm:px-12 lg:px-16 min-[1440px]:!pl-[calc((100%_-_1440px)/2_+_2.5rem)] pt-[148px] md:pt-[88px] pb-[5svh] md:pb-[9svh] flex flex-col justify-between md:justify-end">
+              <div className="max-w-[560px]">
+                <h1 id="leather-heading" className="mx-display !text-[#F2EBE0] text-[44px] sm:text-[72px] lg:text-[92px] tracking-[-0.01em]">
+                  <span className="mx-cover__line"><span>Hook &amp; Chain</span></span>
+                  <span className="mx-cover__line"><span>Leather</span></span>
+                </h1>
+              </div>
+              <div className="mx-cover__actions mt-8 md:mt-6 w-full max-w-[560px]">
+                <p className="mb-6 md:mb-9 max-w-[420px] text-[17px] sm:text-[18px] leading-relaxed text-[#F2EBE0]">
+                  Cut, stitched and finished by hand in our Dallas studio.
+                </p>
+                <a href={hasPieces ? '#leather-bags' : '#leather-news'} className="mx-btn mx-btn--solid-light w-full sm:w-auto !px-10">
+                  {hasPieces ? 'See the bags' : 'Hear about it first'}
+                </a>
+              </div>
             </div>
-
-            {/* The sign-up sits on a lighter leather patch, stitched on */}
-            <div className="leather-seam leather-patch relative p-7 sm:p-10">
-              <SignupForm hasPieces={hasPieces} />
-            </div>
+            <button
+              type="button"
+              onClick={scrollPastCover}
+              className="mx-cover__cue absolute bottom-5 left-1/2 -translate-x-1/2 min-h-[44px] min-w-[44px] hidden md:flex flex-col items-center gap-2 text-[#F2EBE0]/85 hover:text-[#F2EBE0]"
+              aria-label="Scroll to see the leather bags"
+            >
+              <span className="mx-label">Scroll</span>
+              <span className="block w-px h-8 bg-current origin-top animate-[mx-cue_2.2s_ease-in-out_infinite]" />
+            </button>
           </div>
-          {/* The hero ends like the edge of a bag: a row of saddle stitches, then the painted edge */}
-          <div className="leather-stitch mx-6 sm:mx-10 mb-4" aria-hidden="true" />
-          <div className="leather-edge" aria-hidden="true" />
         </section>
 
         {hasPieces && (
           <div className="leather-vellum">
-            <section className="max-w-[1440px] mx-auto px-6 sm:px-10 py-20 sm:py-28" aria-labelledby="leather-bags">
-              <h2 id="leather-bags" className="mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">The bags</h2>
+            <section className="max-w-[1440px] mx-auto px-6 sm:px-10 py-14 sm:py-24" aria-labelledby="leather-bags">
+              <h2 id="leather-bags" className="scroll-mt-40 lg:scroll-mt-28 mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">The bags</h2>
               <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-[#4A3A2E]">
                 Each one is cut and stitched by hand in Dallas. Ask about a bag and we’ll reply with how to buy it, shipping or pickup.
               </p>
@@ -295,6 +342,16 @@ export default function Leather() {
                 <a href={STUDIO_INSTAGRAM_URL} className="underline underline-offset-2 text-[#E3C595]">{STUDIO_INSTAGRAM_HANDLE}</a> first.
               </p>
               <Link to="/boutique" className="shrink-0 inline-flex items-center justify-center min-h-[52px] px-8 border border-[#C9A97E]/70 text-[#F2EBE0] text-[12px] uppercase tracking-[0.2em] hover:bg-[#C9A97E] hover:text-[#241812] transition-colors">Shop crochet bags</Link>
+            </div>
+          </div>
+        </section>
+
+        <section id="leather-news" className="leather-hide text-[#F2EBE0] scroll-mt-32 lg:scroll-mt-20" aria-label="Email sign-up">
+          <div className="leather-stitch mx-6 sm:mx-10" aria-hidden="true" />
+          <div className="max-w-[1440px] mx-auto px-6 sm:px-10 py-20 sm:py-28">
+            {/* The sign-up sits on a lighter leather patch, stitched on */}
+            <div className="leather-seam leather-patch relative max-w-2xl mx-auto p-7 sm:p-10">
+              <SignupForm hasPieces={hasPieces} />
             </div>
           </div>
         </section>

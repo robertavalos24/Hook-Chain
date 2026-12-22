@@ -2,7 +2,7 @@
  * Checks leather piece validation and ordering. Run: npm run test:leather
  */
 import assert from "assert";
-import { cleanLeatherPieceInput, parseLeatherPrice, sortLeatherPieces, formatLeatherPrice, whiteBackgroundUrl, hasWhiteBackground, FIRST_LEATHER_BAGS } from "../src/lib/leatherPieces";
+import { cleanLeatherPieceInput, parseLeatherPrice, sortLeatherPieces, formatLeatherPrice, whiteBackgroundUrl, hasWhiteBackground, FIRST_LEATHER_BAGS, LEATHER_QUICK_STATUSES, LEATHER_STATUS_LABEL } from "../src/lib/leatherPieces";
 
 assert.equal(parseLeatherPrice("$1,250"), 1250);
 assert.equal(parseLeatherPrice("450.00"), 450);
@@ -33,12 +33,19 @@ assert.ok(!cleanLeatherPieceInput({ name: "Bag", price: 999999 }).ok);
 const bad = cleanLeatherPieceInput({ name: "Bag", price: 10, status: "weird", visible: false });
 assert.ok(bad.ok && bad.piece.status === "available" && bad.piece.visible === false);
 
+const held = cleanLeatherPieceInput({ name: "Bag", price: 10, status: "on-hold" });
+assert.ok(held.ok && held.piece.status === "on-hold", "a bag on hold stays on hold when saved");
+const soldBag = cleanLeatherPieceInput({ name: "Bag", price: 10, status: "sold-out" });
+assert.ok(soldBag.ok && soldBag.piece.status === "sold-out" && soldBag.piece.visible === true, "a sold bag keeps showing on the page");
+assert.deepEqual(LEATHER_QUICK_STATUSES.map((s) => LEATHER_STATUS_LABEL[s]), ["Available", "On hold", "Sold"]);
+
 const sorted = sortLeatherPieces([
   { id: "a", status: "sold-out" as const, sortOrder: 0, createdAt: "2026-01-03" },
   { id: "b", status: "available" as const, sortOrder: 2, createdAt: "2026-01-01" },
-  { id: "c", status: "made-to-order" as const, sortOrder: 1, createdAt: "2026-01-02" }
+  { id: "c", status: "made-to-order" as const, sortOrder: 1, createdAt: "2026-01-02" },
+  { id: "d", status: "on-hold" as const, sortOrder: 3, createdAt: "2026-01-04" }
 ]);
-assert.deepEqual(sorted.map((p) => p.id), ["c", "b", "a"]);
+assert.deepEqual(sorted.map((p) => p.id), ["c", "b", "d", "a"]);
 
 const raw = "https://res.cloudinary.com/k8ue88kp/image/upload/v123/hook-chain/leather/abc.jpg";
 const white = whiteBackgroundUrl(raw);

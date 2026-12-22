@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X, ShoppingBag, Package, User } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Search, X, ShoppingBag, Package, User, Briefcase } from 'lucide-react';
+import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
 
 type Result =
   | { kind: 'order'; key: string; title: string; detail: string; item: any }
   | { kind: 'bag'; key: string; title: string; detail: string; item: any }
+  | { kind: 'leather'; key: string; title: string; detail: string; item: LeatherPiece }
   | { kind: 'customer'; key: string; title: string; detail: string; name: string };
 
 interface Props {
@@ -11,6 +15,7 @@ interface Props {
   bags: any[];
   onOpenOrder: (order: any) => void;
   onOpenBag: (bag: any) => void;
+  onOpenLeatherBag: (bag: LeatherPiece) => void;
   onFindCustomer: (name: string) => void;
 }
 
@@ -20,11 +25,12 @@ const money = (n: unknown) => {
   return Number.isFinite(v) && v > 0 ? `$${v.toFixed(2)}` : '';
 };
 
-/** One search box for the whole studio: orders, bags and customers. Opens with ⌘K, Ctrl+K or "/". */
-export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onFindCustomer }: Props) {
+/** One search box for the whole studio: orders, bags, leather bags and customers. Opens with ⌘K, Ctrl+K or "/". */
+export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onOpenLeatherBag, onFindCustomer }: Props) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  const [leatherBags, setLeatherBags] = useState<LeatherPiece[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -45,6 +51,11 @@ export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onF
       setQ('');
       setActive(0);
       setTimeout(() => inputRef.current?.focus(), 30);
+      // Loaded on open so a status changed a moment ago is right. If it fails, the rest of the search still works.
+      fetch('/api/leather-pieces', { headers: getAdminAuthHeaders() })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => Array.isArray(j?.data) && setLeatherBags(j.data))
+        .catch((err) => console.warn('Leather bags could not be loaded for search', err));
     }
   }, [open]);
 
@@ -98,8 +109,18 @@ export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onF
         detail: [b.status || (Number(b.stock ?? b.Current_Stock ?? 0) > 0 ? 'In stock' : 'Sold out'), money(b.retailPrice ?? b.price)].filter(Boolean).join(', '),
         item: b
       }));
-    return [...orderHits.slice(0, 6), ...customerHits, ...bagHits];
-  }, [q, orders, bags]);
+    const leatherHits: Result[] = leatherBags
+      .filter((b) => hit(norm(['leather', b.name, b.size, b.colour, LEATHER_STATUS_LABEL[b.status]].join(' '))))
+      .slice(0, 5)
+      .map((b) => ({
+        kind: 'leather',
+        key: `l-${b.id}`,
+        title: b.name,
+        detail: [b.size, b.colour, LEATHER_STATUS_LABEL[b.status], formatLeatherPrice(b.price)].filter(Boolean).join(', '),
+        item: b
+      }));
+    return [...orderHits.slice(0, 6), ...customerHits, ...bagHits, ...leatherHits];
+  }, [q, orders, bags, leatherBags]);
 
   useEffect(() => setActive(0), [q]);
 
@@ -108,11 +129,12 @@ export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onF
     setOpen(false);
     if (r.kind === 'order') onOpenOrder(r.item);
     else if (r.kind === 'bag') onOpenBag(r.item);
+    else if (r.kind === 'leather') onOpenLeatherBag(r.item);
     else onFindCustomer(r.name);
   };
 
-  const icon = { order: ShoppingBag, bag: Package, customer: User } as const;
-  const groupLabel = { order: 'Orders', customer: 'Customers', bag: 'Bags' } as const;
+  const icon = { order: ShoppingBag, bag: Package, leather: Briefcase, customer: User } as const;
+  const groupLabel = { order: 'Orders', customer: 'Customers', bag: 'Bags', leather: 'Leather bags' } as const;
 
   return (
     <>
@@ -128,7 +150,8 @@ export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onF
         <kbd className="hidden lg:inline text-[11px] text-stone-400 border border-stone-200 rounded px-1">⌘K</kbd>
       </button>
 
-      {open && (
+      {/* On the page body, not in the header: on phones the top bar covered the search box */}
+      {open && createPortal(
         <div
           className="fixed inset-0 z-[99990] bg-[#1C1814]/40 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-6 sm:pt-[12vh]"
           onClick={() => setOpen(false)}
@@ -194,7 +217,8 @@ export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onF
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
