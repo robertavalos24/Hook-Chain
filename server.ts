@@ -45,6 +45,8 @@ import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
 import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, newReviewNoticeEmail, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
+import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
+import { customerEmailOnFile, statusEmailAfterSave } from "./src/lib/orderStatusEmail";
 import {
   CHECKOUT_HOLD_MESSAGE,
   checkoutHoldExpiryIso,
@@ -5641,34 +5643,9 @@ async function runStudioOrderPaymentTransaction(
         });
 
         const previousStatus = String(currentOrder.status || "Placed");
-        const currentStatusLow = String(finalOrder.status || "").toLowerCase();
-        const isFulfillmentComplete =
-          currentStatusLow === "shipped" ||
-          currentStatusLow === "picked up" ||
-          currentStatusLow === "delivered" ||
-          currentStatusLow === "completed" ||
-          currentStatusLow === "paid & complete";
-
-        if (!isFulfillmentComplete) {
-          if (finalOrder.paymentStatus === "paid_in_full") {
-            finalOrder.status = "Paid In Full";
-          } else if (finalOrder.paymentStatus === "deposit_paid") {
-            if (
-              currentStatusLow === "placed" ||
-              currentStatusLow === "pending_payment" ||
-              currentStatusLow === "unpaid" ||
-              currentStatusLow === "paid in full" ||
-              currentStatusLow === "deposit paid"
-            ) {
-              finalOrder.status = "Deposit Paid";
-            }
-          } else if (
-            currentStatusLow === "deposit paid" ||
-            currentStatusLow === "paid in full"
-          ) {
-            finalOrder.status = "Placed";
-          }
-        }
+        // While an order is new its status follows the money; once the bag has moved on, a payment changes nothing.
+        const settledStatus = statusAfterPayment(finalOrder.status, finalOrder.paymentStatus);
+        if (settledStatus !== String(finalOrder.status || "")) finalOrder.status = settledStatus;
 
         // If the payment transaction automatically moved the order status, record a status_change entry
         if (
@@ -6072,7 +6049,8 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
   }
 });
 
-// Update an order's status or details with atomic Firestore persistence and immutable activityLog recording (Admin-only, never sends email)
+// Update an order's status or details with atomic Firestore persistence and immutable activityLog recording (Admin-only).
+// The customer is emailed only by the save that marks the order ready for pickup or shipped with a tracking number.
 app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
@@ -6081,9 +6059,11 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ error: "Missing order ID." });
     }
 
+    let orderBefore: any = null;
     const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
       targetId,
       (existingOrder, norm) => {
+        orderBefore = existingOrder;
         const nowIso = new Date().toISOString();
         const incomingUpdates: Record<string, any> = { ...rawIncoming };
 
@@ -6094,7 +6074,7 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
           incomingUpdates.pickedUpAt = nowIso;
         }
 
-        // Normalize carrier & tracking number when provided (no email sent)
+        // Normalize carrier & tracking number when provided (the "on its way" email, if one is due, goes out after the save)
         const orderIsPickup = isPickupOrder({ ...existingOrder, ...incomingUpdates });
         if (incomingUpdates.trackingNumber !== undefined || incomingUpdates.carrier !== undefined || incomingUpdates.saveTracking === true) {
           delete incomingUpdates.saveTracking;
@@ -6206,7 +6186,7 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
       }
     );
 
-    void sendOrderStatusEmailIfNeeded(updatedOrder);
+    void sendOrderStatusEmailIfNeeded(updatedOrder, orderBefore);
 
     return res.json({
       success: true,
@@ -7616,27 +7596,18 @@ async function releaseCustomerEmail(orderId: string, kind: string) {
   if (db) await db.collection("customerEmails").doc(`${orderId}__${kind}`).delete().catch(() => {});
 }
 
-const orderCustomerEmail = (o: any) => {
-  const e = String(o?.customerEmail || (String(o?.customerContact || "").includes("@") ? o.customerContact : "") || "").trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : "";
-};
+const orderCustomerEmail = customerEmailOnFile;
 
 // Shipped / ready-for-pickup emails, after an order is saved in the studio.
-async function sendOrderStatusEmailIfNeeded(order: any): Promise<void> {
+// `before` is the order as it was: only the save that made the email due sends it, so editing a note never emails anyone.
+async function sendOrderStatusEmailIfNeeded(order: any, before?: any): Promise<void> {
   try {
     if (!order) return;
     const to = orderCustomerEmail(order);
     if (!to) return;
     const id = String(order.id || order.orderId || "");
-    const status = String(order.status || "").toLowerCase().trim();
-    const pickup = String(order.deliveryMethod || "").toLowerCase() === "pickup";
     let built: { subject: string; html: string; text: string } | null = null;
-    let kind: "shipped" | "pickup" | null = null;
-    if (!pickup && status === "shipped" && String(order.trackingNumber || "").trim()) {
-      kind = "shipped";
-    } else if (pickup && (status === "pickup" || status === "ready for pickup")) {
-      kind = "pickup";
-    }
+    const kind = statusEmailAfterSave(before, order);
     if (!kind || !id || !(await claimCustomerEmail(id, kind))) return;
     const photo = emailPhotoUrl(await resolveOrderBagPhotoUrl(order));
     built = kind === "shipped"
