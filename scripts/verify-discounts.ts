@@ -27,4 +27,24 @@ assert.strictEqual(evaluateDiscount({ ...pct, expiresOn: "2026-12-20" }, { kind:
 assert.strictEqual(evaluateDiscount({ ...pct, maxUses: 3, uses: 3 }, { kind: "ready", subtotal: 80, today }).ok, false, "used up");
 assert.strictEqual(evaluateDiscount(null, { kind: "ready", subtotal: 80, today }).ok, false, "unknown code");
 
+// A code made for one customer: only their email, once unless a number is set.
+const theirs = cleanDiscountInput({ code: "FORSAM", type: "percent", value: 10, customerEmail: " Sam@Example.com " }) as DiscountCode;
+assert.strictEqual(theirs.customerEmail, "sam@example.com");
+assert.strictEqual(theirs.maxUses, 1, "works once by default");
+assert.strictEqual((cleanDiscountInput({ ...theirs, maxUses: "3" }) as DiscountCode).maxUses, 3, "the studio can allow more");
+assert.strictEqual(pct.maxUses, 0, "codes for everyone still have no limit by default");
+for (const bad of ["sam", "sam@example", "sam@example.com, alex@example.com", "x,sam@example.com", "Sam <sam@example.com>"]) {
+  assert.ok("error" in cleanDiscountInput({ ...theirs, customerEmail: bad }), `refused: ${bad}`);
+}
+const at = (customerEmail?: string) => ({ kind: "ready" as const, subtotal: 80, today, customerEmail });
+assert.strictEqual(evaluateDiscount(theirs, at("SAM@example.com ")).amountOff, 8, "capitals and spaces don't matter");
+const stranger = evaluateDiscount(theirs, at("alex@example.com"));
+assert.strictEqual(stranger.ok, false, "someone else can't use it");
+assert.strictEqual(stranger.amountOff, 0);
+assert.ok(!String(stranger.reason).includes("sam"), "doesn't reveal whose code it is");
+const noEmail = evaluateDiscount(theirs, at());
+assert.ok(!noEmail.ok && noEmail.needsEmail, "asks for the email first");
+assert.strictEqual(evaluateDiscount({ ...theirs, uses: 1 }, at("sam@example.com")).ok, false, "used once already");
+assert.strictEqual(evaluateDiscount(pct, at()).ok, true, "codes for everyone need no email");
+
 console.log("discount checks passed");

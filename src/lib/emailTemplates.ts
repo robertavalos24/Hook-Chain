@@ -281,6 +281,43 @@ export function thankYouEmail(order: EmailOrder, photoUrl?: string, discount?: {
   return { subject: `Thank you for your ${bag}`, html: layout({ preheader: 'From our Dallas studio.', heading: 'Thank you', body, photoUrl }), text };
 }
 
+/** A discount code made for one customer, sent when the studio creates it. */
+export function discountCodeEmail(d: { code: string; label: string; appliesTo?: string; minSubtotal?: number; maxUses?: number; expiresOn?: string }): BuiltEmail {
+  const works = d.appliesTo === 'ready' ? 'Ready-made bags' : d.appliesTo === 'custom' ? 'Custom orders' : 'Ready-made bags and custom orders';
+  const lastDay = d.expiresOn
+    ? new Date(`${d.expiresOn}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+    : '';
+  const details: Array<[string, string]> = [
+    ['Your code', d.code],
+    ['Works on', works],
+  ];
+  if (d.minSubtotal) details.push(['Bag price at least', money(d.minSubtotal)]);
+  if (d.maxUses) details.push(['Can be used', d.maxUses === 1 ? 'Once' : `${d.maxUses} times`]);
+  if (lastDay) details.push(['Last day', lastDay]);
+  const [shopLabel, shopLink] = d.appliesTo === 'custom' ? ['Design your bag', `${SITE}/commission`] : ['Shop the ready-made bags', `${SITE}/boutique`];
+  const howTo = 'Enter it at checkout with this same email address. The code is made for you, so it won’t work with a different one.';
+  const body =
+    p(`Hi there, here’s <strong>${escapeEmailHtml(d.label)}</strong> a Hook &amp; Chain bag, from our Dallas studio to you.`) +
+    rows(details.map(([k, v]) => [k, k === 'Your code' ? `<strong style="letter-spacing:.08em">${escapeEmailHtml(v)}</strong>` : escapeEmailHtml(v)])) +
+    `<div style="height:18px"></div>` +
+    p(howTo) +
+    button(shopLabel, shopLink);
+  const text = [
+    'A code just for you',
+    '',
+    `Hi there, here's ${d.label} a Hook & Chain bag, from our Dallas studio to you.`,
+    '',
+    ...details.map(([k, v]) => `${k}: ${v}`),
+    '',
+    howTo.replace(/’/g, "'"),
+    '',
+    `${shopLabel}: ${shopLink}`,
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `${d.label} a Hook & Chain bag`, html: layout({ preheader: `Use ${d.code} at checkout.`, heading: 'A code just for you', body }), text };
+}
+
 /** How to look after a T-shirt yarn bag. */
 export function careGuideEmail(order: EmailOrder, photoUrl?: string): BuiltEmail {
   const bag = orderBag(order);
