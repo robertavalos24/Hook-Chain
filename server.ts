@@ -39,6 +39,7 @@ import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isV
 import { cleanLeatherPieceInput, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagDetails } from "./src/lib/bagDetails";
+import { bagSearchDescription, bagSearchSummary, bagSearchTitle } from "./src/lib/bagSearchText";
 import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
@@ -763,6 +764,16 @@ app.use(compression({
 app.use((req, res, next) => {
   if (process.env.NODE_ENV === "production" && req.headers["x-forwarded-proto"] === "http") {
     return res.redirect(301, `https://${req.headers.host}${req.url}`);
+  }
+  next();
+});
+
+// One address for the shop: pages opened on www go to hookandchain.co. API calls, sign-in
+// and .well-known files (payment domain checks) keep answering on www.
+app.use((req, res, next) => {
+  const isPageVisit = req.method === "GET" || req.method === "HEAD";
+  if (isPageVisit && req.hostname === "www.hookandchain.co" && !/^\/(api|__|\.well-known)\//.test(req.path)) {
+    return res.redirect(301, `https://hookandchain.co${req.url}`);
   }
   next();
 });
@@ -9293,13 +9304,16 @@ const publicLeatherFields = (p: any) => ({
 // Saving or removing a bag clears it straight away.
 let publicLeatherCache: { at: number; data: any[] } | null = null;
 
+async function loadPublicLeatherPieces(): Promise<any[]> {
+  if (publicLeatherCache && Date.now() - publicLeatherCache.at <= 30000) return publicLeatherCache.data;
+  const fresh = (await listLeatherPieces()).filter((p) => p.visible !== false).map(publicLeatherFields);
+  publicLeatherCache = { at: Date.now(), data: fresh };
+  return fresh;
+}
+
 app.get("/api/public/leather-pieces", async (_req, res) => {
   try {
-    if (!publicLeatherCache || Date.now() - publicLeatherCache.at > 30000) {
-      const fresh = (await listLeatherPieces()).filter((p) => p.visible !== false).map(publicLeatherFields);
-      publicLeatherCache = { at: Date.now(), data: fresh };
-    }
-    const list = publicLeatherCache.data;
+    const list = await loadPublicLeatherPieces();
     res.set("Cache-Control", "public, max-age=60");
     return res.json({ success: true, data: list });
   } catch (err: any) {
@@ -12695,7 +12709,11 @@ app.post(
           imageUrl: String(imageUrl),
           description: stripBagNameArticle(String(b.notes || b.description || `${cleanName} — handmade crochet bag from Hook & Chain in Dallas, TX 75219.`)),
           dimensions: String(b.dimensions || b.specs || ""),
-          material: String(b.material || b.fiber || b.yarnName || b.yarn || b.colorway || "")
+          material: String(b.material || b.fiber || b.yarnName || b.yarn || b.colorway || ""),
+          color: b.color || "",
+          handleStyle: b.handleStyle || "",
+          hardwareColor: b.hardwareColor || "",
+          measurements: b.measurements || null
         };
       })
     );
@@ -13004,11 +13022,8 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
 
   const injectBoutiqueProductSeoHtml = (rawHtml: string, bag: any, bagReviews: any[] = []): string => {
     const bagName = stripBagNameArticle(bag.name);
-    const pageTitle = `${bagName} — $${Number(bag.price || 0).toFixed(2)} | Hook & Chain Boutique • Dallas, TX`;
-    const desc = stripBagNameArticle(
-      bag.description ||
-      `${bagName} ($${Number(bag.price || 0).toFixed(2)}) — handmade crochet bag by Hook & Chain in Dallas, TX 75219. Free shipping or Dallas studio pickup.`
-    );
+    const pageTitle = bagSearchTitle(bag, Number(bag.price || 0));
+    const desc = bagSearchSummary(bag);
     const canonicalUrl = `https://hookandchain.co/boutique/${bag.slug}`;
     const normalizedImage = normalizePublicImageUrl(bag.imageUrl) || "https://hookandchain.co/icon-512.png";
     const imgUrl = normalizedImage.startsWith("http")
@@ -13077,7 +13092,8 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       }));
     }
 
-    const productJsonLd = JSON.stringify(productSchemaObj);
+    // "<" is escaped so text in a review can never close the script tag.
+    const productJsonLd = JSON.stringify(productSchemaObj).replace(/</g, "\\u003c");
 
     let html = rawHtml
       .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlAttr(pageTitle)}</title>`)
@@ -13091,7 +13107,7 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${escapeHtmlAttr(imgUrl)}" />`);
 
     const seoTags = `\n    <script id="ssr-product-jsonld" type="application/ld+json">${productJsonLd}</script>\n  </head>`;
-    html = html.replace(/<\/head>/i, seoTags);
+    html = html.replace(/<\/head>/i, () => seoTags);
     return html;
   };
 
@@ -13106,7 +13122,11 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     description: String(bag.description || ""),
     dimensions: String(bag.dimensions || ""),
     material: String(bag.material || ""),
-    imageUrl: String(bag.imageUrl || "")
+    imageUrl: String(bag.imageUrl || ""),
+    color: bag.color,
+    handleStyle: bag.handleStyle,
+    hardwareColor: bag.hardwareColor,
+    measurements: bag.measurements
   });
 
   const matchBoutiqueBag = (bags: any[], requestedSlug: string) =>
@@ -13118,18 +13138,12 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
   const publicPageCopy = (requestPath: string, bag?: any) => {
     const origin = "https://hookandchain.co";
     if (bag) {
-      const price = Number(bag.price || 0);
-      const priceLabel = price > 0 ? `$${price.toFixed(2)}` : "";
-      const bagName = stripBagNameArticle(bag.name);
-      const title = `${bagName}${priceLabel ? ` — ${priceLabel}` : ""} | Hook & Chain • Dallas 75219`;
-      const detail = stripBagNameArticle(String(bag.description || "")).replace(/\s+/g, " ").trim();
-      const stockLine = bag.onHold ? "On hold." : bag.isBuyable ? "In stock." : "Sold out; we can make you another.";
-      const description = detail
-        ? `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — ${detail.slice(0, 160)} ${stockLine} Free shipping or Dallas studio pickup.`
-        : `${bagName}${priceLabel ? ` (${priceLabel})` : ""} — handmade crochet bag by Hook & Chain in Dallas, TX 75219. ${stockLine} Free shipping or Dallas studio pickup.`;
       return {
-        title,
-        description,
+        title: bagSearchTitle(bag, Number(bag.price || 0)),
+        description: bagSearchDescription(
+          bag,
+          bag.onHold ? "On hold." : bag.isBuyable ? "In stock." : "Sold out; we can make you another."
+        ),
         canonical: `${origin}/boutique/${bag.slug}`,
         image: normalizePublicImageUrl(bag.imageUrl) || "",
         status: 200
@@ -13177,6 +13191,15 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       matchedBag = matchBoutiqueBag(bags, requestedSlug);
     }
 
+    let leather: any[] = [];
+    if (normalizedPath === "/leather") {
+      try {
+        leather = await loadPublicLeatherPieces();
+      } catch (err: any) {
+        console.warn("[Leather Pieces] page notice:", err?.message || err);
+      }
+    }
+
     let html = template;
     if (matchedBag) {
       try {
@@ -13202,7 +13225,8 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
             heading: (copy as { heading?: string }).heading || ((copy as { noIndex?: boolean }).noIndex ? "Page not found" : undefined),
             intro: (copy as { intro?: string[] }).intro || ((copy as { noIndex?: boolean }).noIndex ? [PAGE_META.notFound.description] : undefined)
           },
-      productList: ["/", "/home", "/boutique"].includes(normalizedPath)
+      productList: ["/", "/home", "/boutique"].includes(normalizedPath),
+      leather
     });
     if (isAdminWorkspacePath(normalizedPath)) {
       html = html.replace(

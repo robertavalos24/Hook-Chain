@@ -13,6 +13,7 @@ import { isItemPublished } from '../lib/publishedFilter';
 import { PAGE_META } from '../lib/pageMeta';
 import { fetchPublicCatalog, peekPublicCatalog } from '../lib/publicCatalogFetch';
 import { bagDetails } from '../lib/bagDetails';
+import { bagSearchDescription, bagSearchTitle } from '../lib/bagSearchText';
 import { buildProductSchema, buildShopListSchema } from '../lib/productSchema';
 import {
   availabilityLabel,
@@ -386,7 +387,7 @@ export default function Boutique() {
     });
   }, [matchedProductBag, publicReviews]);
 
-  // Dynamic SEO Head Injection & Schema.org ItemList / Product JSON-LD
+  // Page title, description and link-preview tags. Product data for Google is productSchemaJson, below.
   useEffect(() => {
     const prevTitle = document.title;
 
@@ -425,17 +426,8 @@ export default function Boutique() {
     setMetaTag('name', 'geo.position', '32.8125;-96.8087');
     setMetaTag('name', 'ICBM', '32.8125, -96.8087');
 
-    let scriptEl = document.getElementById('hc-boutique-product-schema') as HTMLScriptElement | null;
-    if (!scriptEl) {
-      scriptEl = document.createElement('script');
-      scriptEl.id = 'hc-boutique-product-schema';
-      scriptEl.type = 'application/ld+json';
-      document.head.appendChild(scriptEl);
-    }
-
     if (normalizedRouteSlug && matchedProductBag) {
       const bagPrice = getBagPrice(matchedProductBag);
-      const isAvail = isBagAvailable(matchedProductBag);
       const bagSlug = getBagSlug(matchedProductBag);
       const canonicalUrl = `https://hookandchain.co/boutique/${bagSlug}`;
       const rawImg =
@@ -447,12 +439,11 @@ export default function Boutique() {
       const formattedBagImg = safeImg.startsWith('http')
         ? safeImg
         : `https://hookandchain.co${safeImg.startsWith('/') ? '' : '/'}${safeImg}`;
-      const displayName = stripBagNameArticle(matchedProductBag.name);
 
-      const prodTitle = `${displayName}${bagPrice > 0 ? ` — $${bagPrice.toFixed(2)}` : ''} | Hook & Chain Boutique • Dallas, TX`;
-      const prodDesc = stripBagNameArticle(
-        matchedProductBag.description ||
-        `${displayName}${bagPrice > 0 ? ` ($${bagPrice.toFixed(2)})` : ''} — handmade crochet bag by Hook & Chain in Dallas, TX 75219. ${availabilityLabel(matchedProductBag)}. Free shipping or Dallas studio pickup.`
+      const prodTitle = bagSearchTitle(matchedProductBag, bagPrice);
+      const prodDesc = bagSearchDescription(
+        matchedProductBag,
+        isBagOnHold(matchedProductBag) ? 'On hold.' : isBagAvailable(matchedProductBag) ? 'In stock.' : 'Sold out; we can make you another.'
       );
 
       document.title = prodTitle;
@@ -468,65 +459,6 @@ export default function Boutique() {
       setMetaTag('name', 'twitter:description', prodDesc);
       setMetaTag('name', 'twitter:image', formattedBagImg);
       canonicalEl.setAttribute('href', canonicalUrl);
-
-      const singleProductSchema: Record<string, any> = {
-        '@context': 'https://schema.org',
-        '@type': 'Product',
-        name: displayName,
-        description: prodDesc,
-        image: [formattedBagImg],
-        sku: `HC-${matchedProductBag.id || bagSlug}`,
-        category: 'Handbags & Clutches',
-        material: 'Premium T-Shirt Yarn',
-        brand: {
-          '@type': 'Brand',
-          name: 'Hook & Chain'
-        },
-        offers: {
-          '@type': 'Offer',
-          url: canonicalUrl,
-          price: bagPrice.toFixed(2),
-          priceCurrency: 'USD',
-          availability: isAvail ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-          itemCondition: 'https://schema.org/NewCondition',
-          seller: {
-            '@type': 'Organization',
-            name: 'Hook & Chain',
-            url: 'https://hookandchain.co'
-          }
-        }
-      };
-
-      if (matchedBagReviews.length > 0) {
-        const avgRating = (
-          matchedBagReviews.reduce((acc, r) => acc + Math.min(5, Math.max(1, Number(r.rating) || 5)), 0) /
-          matchedBagReviews.length
-        ).toFixed(1);
-        singleProductSchema.aggregateRating = {
-          '@type': 'AggregateRating',
-          ratingValue: avgRating,
-          reviewCount: String(matchedBagReviews.length),
-          bestRating: '5',
-          worstRating: '1'
-        };
-        singleProductSchema.review = matchedBagReviews.map((r) => ({
-          '@type': 'Review',
-          author: {
-            '@type': 'Person',
-            name: String(r.customerFirstName || 'Patron')
-          },
-          datePublished: String(r.createdAt || new Date().toISOString()).split('T')[0],
-          reviewBody: String(r.text || ''),
-          reviewRating: {
-            '@type': 'Rating',
-            ratingValue: String(Math.min(5, Math.max(1, Number(r.rating) || 5))),
-            bestRating: '5',
-            worstRating: '1'
-          }
-        }));
-      }
-
-      scriptEl.textContent = JSON.stringify(singleProductSchema, null, 2);
     } else if (normalizedRouteSlug && !matchedProductBag && !isLoading) {
       document.title = 'Bag Not Found | Hook & Chain Boutique • Dallas, TX';
       setMetaTag('name', 'description', 'This ready-made bag could not be found in the Hook & Chain Dallas boutique.');
@@ -557,60 +489,10 @@ export default function Boutique() {
       
       setMetaTag('property', 'og:image', formattedPrimaryImage);
       setMetaTag('name', 'twitter:image', formattedPrimaryImage);
-
-      const productSchema = {
-        '@context': 'https://schema.org',
-        '@type': 'ItemList',
-        name: 'Ready-to-Ship Handcrafted Crochet Purses | Hook & Chain',
-        description: 'Handmade crochet bags, clutches and totes, ready to ship or to pick up at our Dallas studio.',
-        url: 'https://hookandchain.co/boutique',
-        numberOfItems: inStockBags.length,
-        itemListElement: inStockBags.map((bag, index) => {
-          const bagPrice = getBagPrice(bag);
-          const bagSlug = getBagSlug(bag);
-          const safeListImg = normalizePublicImageUrl(bag.imageUrl) || 'https://hookandchain.co/icon-512.png';
-          const bagImage = safeListImg.startsWith('http')
-            ? safeListImg
-            : `https://hookandchain.co${safeListImg.startsWith('/') ? '' : '/'}${safeListImg}`;
-          const listName = stripBagNameArticle(bag.name);
-          return {
-            '@type': 'ListItem',
-            position: index + 1,
-            item: {
-              '@type': 'Product',
-              name: listName,
-              description: stripBagNameArticle(bag.description || `${listName} - Handmade crochet bag by Hook & Chain studio in Dallas, TX (75219).`),
-              image: bagImage,
-              sku: `HC-${bag.id || index + 1}`,
-              brand: {
-                '@type': 'Brand',
-                name: 'Hook & Chain'
-              },
-              offers: {
-                '@type': 'Offer',
-                price: bagPrice.toFixed(2),
-                priceCurrency: 'USD',
-                availability: 'https://schema.org/InStock',
-                itemCondition: 'https://schema.org/NewCondition',
-                url: `https://hookandchain.co/boutique/${bagSlug}`,
-                seller: {
-                  '@type': 'Organization',
-                  name: 'Hook & Chain',
-                  url: 'https://hookandchain.co'
-                }
-              }
-            }
-          };
-        })
-      };
-      scriptEl.textContent = JSON.stringify(productSchema, null, 2);
     }
 
     return () => {
       document.title = prevTitle;
-      if (scriptEl && scriptEl.parentNode) {
-        scriptEl.parentNode.removeChild(scriptEl);
-      }
       createdElements.forEach((el) => {
         if (el && el.parentNode) {
           el.parentNode.removeChild(el);
@@ -631,7 +513,7 @@ export default function Boutique() {
         canonicalEl.setAttribute('href', prevCanonical);
       }
     };
-  }, [bags, normalizedRouteSlug, matchedProductBag, matchedBagReviews, isLoading]);
+  }, [bags, normalizedRouteSlug, matchedProductBag, isLoading]);
 
   // Mount Square Web Payments SDK (Digital Wallets & Card) when selectedBag is active
   useEffect(() => {

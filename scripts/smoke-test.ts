@@ -85,6 +85,11 @@ async function run() {
     check(!sitemapXml.includes(`<lastmod>${today}</lastmod>`) || sitemapXml.split("<lastmod>").length < 4,
       "sitemap stamps every page with today's date");
 
+    const www = await fetch(`${BASE}/boutique?from=ig`, { redirect: "manual", headers: { "x-forwarded-host": "www.hookandchain.co" } });
+    check(www.status === 301 && www.headers.get("location") === "https://hookandchain.co/boutique?from=ig", "www pages do not redirect to the main address");
+    const wwwApi = await fetch(`${BASE}/api/public/catalog`, { redirect: "manual", headers: { "x-forwarded-host": "www.hookandchain.co" } });
+    check(wwwApi.status === 200, `API on www returned ${wwwApi.status}, expected 200`);
+
     const catalog = await fetch(`${BASE}/api/public/catalog`);
     check(catalog.status === 200, `/api/public/catalog returned ${catalog.status}`);
 
