@@ -20,17 +20,17 @@ export interface ReviewReminder {
   daysSince: number;
 }
 
-const CLOSED = /cancel|refund|void|declin|abandon/;
+export const CLOSED = /cancel|refund|void|declin|abandon/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function toDate(value: unknown): Date | null {
+export function toDate(value: unknown): Date | null {
   if (!value) return null;
   const raw: any = value;
   const date = typeof raw?.toDate === "function" ? raw.toDate() : new Date(raw);
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
-function latest(dates: (Date | null)[]): Date | null {
+export function latest(dates: (Date | null)[]): Date | null {
   return dates.reduce<Date | null>((best, d) => (d && (!best || d > best) ? d : best), null);
 }
 
@@ -72,7 +72,7 @@ export function orderFinishedDate(order: any): { date: Date; how: ReviewReminder
   return { date: placed, how: status === "shipped" ? "shipped" : pickup ? "picked up" : "delivered" };
 }
 
-function orderKeys(order: any): string[] {
+export function orderKeys(order: any): string[] {
   return [order?.id, order?.orderId].filter(Boolean).map(String);
 }
 
