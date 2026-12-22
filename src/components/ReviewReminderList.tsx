@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Check, Star } from "lucide-react";
 import { getAdminAuthHeaders } from "./OrderPaymentActions";
-import { REVIEW_REMINDER_WAIT_DAYS, type ReviewReminder } from "../lib/reviewReminders";
+import type { ReviewReminder } from "../lib/reviewReminders";
 
 interface ReviewReminderListProps {
   reminders: ReviewReminder[];
@@ -10,7 +10,7 @@ interface ReviewReminderListProps {
   onHandled: (id: string) => void;
 }
 
-const SHOWN_AT_FIRST = 5;
+const SHOWN_AT_FIRST = 3;
 
 function shortDate(date: Date) {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -83,7 +83,7 @@ export default function ReviewReminderList({ reminders, onOpenOrder, onHandled }
               <button type="button" onClick={() => onOpenOrder(item.order)} className="min-w-0 text-left hover:underline min-h-[44px] sm:min-h-0">
                 <span className="block text-sm font-medium text-stone-900 truncate">{item.customerName}</span>
                 <span className="block text-xs text-stone-500">
-                  {item.bagName} · {item.finishedHow} {shortDate(item.finishedAt)} · {item.daysSince} days ago
+                  {item.bagName}, {item.finishedHow} {shortDate(item.finishedAt)}, {item.daysSince} days ago
                 </span>
                 {errors[item.id] ? <span className="block text-xs text-rose-700 mt-1" role="alert">{errors[item.id]}</span> : null}
               </button>
@@ -125,7 +125,7 @@ export default function ReviewReminderList({ reminders, onOpenOrder, onHandled }
         </button>
       )}
       <p className="px-5 pb-3 text-[11px] text-stone-500">
-        Bags delivered, picked up or shipped {REVIEW_REMINDER_WAIT_DAYS}+ days ago. Nothing is emailed until you press Send. Skip hides a customer without emailing them.
+        Nothing is emailed until you press Send. Skip hides a customer without emailing them.
       </p>
     </div>
   );

@@ -25,7 +25,8 @@
     "test:review-reminders": "tsx scripts/verify-review-reminders.ts",
     "test:yarn-pricing": "tsx scripts/verify-yarn-pricing.ts",
     "test:register-sale": "tsx scripts/verify-register-sale.ts",
-    "test:production-board": "tsx scripts/verify-production-board.ts"
+    "test:production-board": "tsx scripts/verify-production-board.ts",
+    "test:order-rows": "tsx scripts/verify-order-rows.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

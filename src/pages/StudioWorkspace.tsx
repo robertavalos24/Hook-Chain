@@ -24,7 +24,6 @@ import {
   CheckCircle2,
   Clock,
   Truck,
-  MapPin,
   ExternalLink,
   RefreshCw,
   Mail,
@@ -42,7 +41,6 @@ import {
   Printer,
   Link2,
   Calculator,
-  FileText,
   MoreHorizontal,
   Star,
   Menu
@@ -53,7 +51,6 @@ import DiscountCodesManager from '../components/DiscountCodesManager';
 import LeatherSignups from '../components/LeatherSignups';
 import LeatherPiecesManager from '../components/LeatherPiecesManager';
 
-import { OrderStatusDashboard, OrderItem } from '../OrderStatusDashboard';
 import StudioTodayPanel from '../components/StudioTodayPanel';
 import VisitorStatsCard from '../components/VisitorStatsCard';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
@@ -116,7 +113,6 @@ import {
 import {
   OrderPaymentSummary,
   OrderTrackingAndPickupControl,
-  isOrderAtHandoverStep,
   RecordPaymentModal,
   SendBalanceLinkModal,
   EditOrderModal,
@@ -126,7 +122,23 @@ import {
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
 import { ShippingLabelModal } from '../components/ShippingLabelModal';
-import OrderQuickActions from '../components/OrderQuickActions';
+import OrderNextStepButton from '../components/OrderNextStepButton';
+import OrderRowMenu from '../components/OrderRowMenu';
+import EmailCustomerModal from '../components/EmailCustomerModal';
+import { LatestOrders, OrdersInProgress } from '../components/TodayOrdersPanel';
+import {
+  orderStatusBox,
+  orderStatusLabel,
+  orderStatusFilterChoices,
+  statusMatchesFilter,
+  statusAfterDetailsSave,
+  needsTrackingNumber,
+  orderRowDetailLine,
+  orderTrackingLink,
+  orderShippingAddress,
+  type OrderMenuAction,
+} from '../lib/orderRows';
+import { boardBagName } from '../lib/productionBoard';
 import StudioSearch from '../components/StudioSearch';
 import QuickAddBagSheet from '../components/QuickAddBagSheet';
 import SalesReport from '../components/SalesReport';
@@ -945,10 +957,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       const normalizedCarrier = isPickup
         ? ''
         : normalizeShippingCarrier(editOrderForm.carrier) || (trimmedTracking ? 'USPS' : '');
-      const effectiveStatus =
-        !isPickup && trimmedTracking && editOrderForm.status !== 'Shipped'
-          ? 'Shipped'
-          : editOrderForm.status;
+      const effectiveStatus = statusAfterDetailsSave(editOrderForm.status, { pickup: isPickup, trackingNumber: trimmedTracking });
 
       const updates = applyOrderPaymentFields({
         ...latestOrder,
@@ -2152,14 +2161,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             String(o.category || '').toLowerCase() === 'custom' ||
             String(o.source || '') === 'quote_conversion';
           if (!isCust) return false;
-        } else if (sf === 'completed') {
-          if (!isOrderFinished(s)) return false;
-        } else if (sf === 'delayed') {
-          if (!s.includes('delay') && !s.includes('hold')) return false;
         } else if (sf === 'donated') {
           if (!isOrderDonation(o)) return false;
-        } else {
-          if (s !== sf) return false;
+        } else if (!statusMatchesFilter(o.status, ordersStatusFilter)) {
+          return false;
         }
       }
 
@@ -2196,8 +2201,81 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const ORDERS_PAGE_SIZE = 25;
   const [ordersPage, setOrdersPage] = useState(1);
   const [openOrderMenuId, setOpenOrderMenuId] = useState<string | null>(null);
-  // Orders whose pickup / tracking box was opened early from the "..." menu.
+  // Orders whose tracking box is open (from "Ship order", the "..." menu or the missing-number note).
   const [handoverRowOpen, setHandoverRowOpen] = useState<Set<string>>(() => new Set());
+
+  // The Orders page keeps each row short: one next-step button, and everything else in its "..." menu.
+  const [emailOrder, setEmailOrder] = useState<any | null>(null);
+  const emailOrders = useMemo(() => (emailOrder ? [emailOrder] : []), [emailOrder]);
+  const openTrackingBox = (orderId: string) => setHandoverRowOpen((prev) => new Set(prev).add(String(orderId)));
+  const closeTrackingBox = (orderId: string) =>
+    setHandoverRowOpen((prev) => {
+      const next = new Set(prev);
+      next.delete(String(orderId));
+      return next;
+    });
+  // An order that came back from a save (tracking, pickup, payment, email) replaces its row.
+  const mergeUpdatedOrder = (updated: any) => {
+    if (!updated || !updated.id) return;
+    const norm = applyOrderPaymentFields(updated);
+    setOrders((prev) =>
+      prev.map((item) => (String(item.id || item.orderId) === String(norm.id) ? applyOrderPaymentFields({ ...item, ...norm }) : item))
+    );
+  };
+  // A donated bag is told by its status, its type or its notes.
+  const isDonationRow = (o: any) => isOrderDonation(o) || String(o?.notes || '').toLowerCase().includes('tax write-off');
+  const donationValueOf = (o: any) => {
+    const noted = String(o?.notes || '').match(/fmv:\s*\$?([0-9.]+)/i);
+    return Number(o?.retailValue) || (noted ? parseFloat(noted[1]) : 0) || 80;
+  };
+  const isCustomOrderRow = (o: any) => o.orderType === 'Custom' || Boolean(o.isCustomOrder) || o.category === 'Custom' || o.source === 'quote_conversion';
+  const copyOrderAddress = async (o: any) => {
+    const address = orderShippingAddress(o);
+    try {
+      await navigator.clipboard.writeText(`${String(o.customerName || '').trim()}\n${address}`.trim());
+      showToast('Address copied');
+    } catch {
+      showToast("The address couldn't be copied. Open the order to see it.", 'error');
+    }
+  };
+  const handleOrderMenuAction = (action: OrderMenuAction, o: any) => {
+    switch (action) {
+      case 'tracking':
+        return openTrackingBox(o.id);
+      case 'picked-up':
+        return void updateOrderStatus(o.id, 'Picked Up');
+      case 'label':
+        return setShippingLabelOrder(o);
+      case 'copy-address':
+        return void copyOrderAddress(o);
+      case 'email':
+        return setEmailOrder(o);
+      case 'edit':
+        return setEditOrderModalTarget(o);
+      case 'details':
+        return handleOpenEditOrderModal(o);
+      case 'payment':
+        return setRecordPaymentOrder(o);
+      case 'balance-link':
+        return setBalanceLinkOrder(o);
+      case 'invoice':
+        return setPrintInvoiceOrder(o);
+      case 'bookkeeping':
+        return void handleMoveOrderToBookkeeping(o.id);
+      case 'delete':
+        return setOrderToDelete(o);
+    }
+  };
+  // "Order details" keeps the order's own status in its list, so the box never shows one the order does not have.
+  const detailsStatusChoices = (() => {
+    const own = orderStatusBox(editingOrder?.status).choices;
+    return own.some((c) => c.value === editOrderForm.status) ? own : orderStatusBox(editOrderForm.status).choices;
+  })();
+  // The status filter lists the usual steps, then any other status the shop's orders really have.
+  const statusFilterChoices = useMemo(() => orderStatusFilterChoices(orders), [orders]);
+  useEffect(() => {
+    if (!statusFilterChoices.some((c) => c.value === ordersStatusFilter)) setOrdersStatusFilter('all');
+  }, [statusFilterChoices, ordersStatusFilter]);
 
   useEffect(() => {
     setOrdersPage(1);
@@ -2313,6 +2391,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return cleaned;
   }, [resolveOrderModel]);
 
+  // "Chelsea - Beige": the bag's name the way the Production board writes it.
+  const orderBagName = (o: any) => boardBagName(o, resolveOrderModel(o), resolveOrderColor(o));
+
   // Helper to distinguish raw supplies from finished bags
   const isRawMaterial = useCallback((m: any) => {
     if (!m) return false;
@@ -2425,12 +2506,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // ==========================================
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#7A5D33] selection:text-white overflow-x-hidden">
-      {/* Toast Notification */}
+      {/* Message banner. It sits above every pop-up (those are raised to 9999999 by the shared pop-up rule), so a
+          save that fails inside a pop-up can be read; and it lets taps through, so it never covers a button. */}
       {toastMessage && (
         <div
           role={toastIsError ? 'alert' : 'status'}
           data-testid={toastIsError ? 'admin-toast-error' : 'admin-toast'}
-          className={`fixed top-5 right-5 z-[99999] max-w-[calc(100vw-2.5rem)] text-white px-4 py-3 rounded-xl shadow-2xl border border-white/10 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200 ${
+          className={`fixed top-5 right-5 z-[10000000] pointer-events-none max-w-[calc(100vw-2.5rem)] text-white px-4 py-3 rounded-xl shadow-2xl border border-white/10 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200 ${
             toastIsError ? 'bg-[#8F1D38] text-sm' : 'bg-[#1C1917] text-xs'
           }`}
         >
@@ -2638,7 +2720,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         <AdminErrorBoundary key={activeTab} label={activeTab}>
         {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
         {activeTab === 'dashboard' && (
-          <div className="p-3 sm:p-8 space-y-5 sm:space-y-8 max-w-7xl">
+          <div className="p-3 sm:p-8 space-y-5 sm:space-y-6 max-w-7xl">
             {/* ONE row of 4 KPI cards: Active orders, Ready-to-ship, Balance due, Paid this month */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
@@ -2680,49 +2762,28 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </button>
             </div>
 
-            {/* Needs attention today: late or due orders, balances, shortages, reviews */}
-            <StudioTodayPanel
-              orders={orders.filter((o) => !isOrderDonation(o))}
-              lowStockCount={lowStockMaterials.length}
-              onOpenOrder={(order) => setEditOrderModalTarget(order)}
-              onNavigate={(tab) => setActiveTab(tab)}
-            />
-
-
-            {/* Compact Pipeline Strip & 5-Row Recent Orders */}
-            <OrderStatusDashboard
-              orders={orders}
-              onSetStatus={updateOrderStatus}
-              onPrintLabel={(ord) => setShippingLabelOrder(ord)}
-              onNavigate={(tab) => {
-                if (tab === 'materials') setActiveTab('materials');
-                if (tab === 'orders') setActiveTab('orders');
-                if (tab === 'kanban') setActiveTab('kanban');
-              }}
-              onSelectOrder={(orderId) => {
-                const found = orders.find(
-                  (o) => String(o.id || o.orderId) === String(orderId)
-                );
-                if (found) setEditOrderModalTarget(found);
-              }}
-              onDeleteOrder={(ord) => setOrderToDelete(ord)}
-              onOrderPaymentUpdated={(updated) => {
-                if (updated && updated.id) {
-                  const normalizedUpdated = applyOrderPaymentFields(updated);
-                  setOrders((prev) =>
-                    prev.map((o) =>
-                      o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
-                        ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
-                        : o
-                    )
-                  );
-                  fetchStudioState();
-                }
-              }}
-            />
-
-            {/* Anonymous website visitor counts */}
-            <VisitorStatsCard />
+            {/* Where the orders stand and what needs doing, beside the latest orders and website visitors. One column on smaller screens. */}
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-5 sm:gap-6 items-start">
+              <div className="min-w-0 space-y-5 sm:space-y-6">
+                <OrdersInProgress orders={orders.filter((o) => !isDonationRow(o))} onOpenBoard={() => setActiveTab('kanban')} />
+                <StudioTodayPanel
+                  orders={orders.filter((o) => !isOrderDonation(o))}
+                  lowStockCount={lowStockMaterials.length}
+                  onOpenOrder={(order) => setEditOrderModalTarget(order)}
+                  onNavigate={(tab) => setActiveTab(tab)}
+                />
+              </div>
+              <div className="min-w-0 space-y-5 sm:space-y-6">
+                <LatestOrders
+                  orders={orders.filter((o) => !isDonationRow(o))}
+                  bagNameOf={orderBagName}
+                  onOpenOrder={(order) => setEditOrderModalTarget(order)}
+                  onOpenAllOrders={() => setActiveTab('orders')}
+                />
+                {/* Anonymous website visitor counts */}
+                <VisitorStatsCard />
+              </div>
+            </div>
           </div>
         )}
 
@@ -2825,31 +2886,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             {/* Orders Pipeline Bar */}
             <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-xs">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
-                <div className="hidden sm:block">
+                <div className="hidden sm:block min-w-0">
                   <h3 className="font-serif font-bold text-xl">All orders</h3>
-                  <p className="text-xs text-stone-500 mt-1">Custom and ready-made orders, newest first. Use the next-step button on each order to move it along.</p>
+                  <p className="text-xs text-stone-500 mt-1">Newest first. The dark button moves an order to its next step; the &quot;…&quot; button holds everything else.</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
                   <button
                     onClick={handleOpenManualOrderModal}
                     className="shrink-0 min-h-[44px] px-4 py-2 bg-[#1C1814] hover:bg-[#7A5D33] text-[#F5F0E8] rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Plus size={14} />
                     <span>New order</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('quotes')}
-                    className="hidden sm:flex shrink-0 min-h-[44px] px-4 py-2 bg-white hover:bg-stone-100 text-[#1C1917] border border-stone-300 rounded-xl text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Calculator size={14} className="text-[#7A5D33]" />
-                    <span>Quote a price</span>
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('kanban')}
-                    className="hidden sm:flex shrink-0 min-h-[44px] px-4 py-2 bg-white hover:bg-stone-100 text-[#1C1917] border border-stone-300 rounded-xl text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Kanban size={14} className="text-[#7A5D33]" />
-                    <span>Production board</span>
                   </button>
                   <button
                     onClick={fetchStudioState}
@@ -2958,8 +3005,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
 
                 {/* Search + Status Dropdown + Date Range Filter Bar */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 pt-1">
-                  <div className="relative sm:col-span-2 lg:col-span-4">
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[13rem]">
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
                     <input
                       type="text"
@@ -2980,46 +3027,43 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     )}
                   </div>
 
-                  <div className="hidden sm:block lg:col-span-3">
+                  <div className="hidden sm:block w-[11rem]">
                     <select
                       data-testid="orders-status-filter-select"
+                      aria-label="Show orders with this status"
                       value={ordersStatusFilter}
                       onChange={(e) => setOrdersStatusFilter(e.target.value)}
                       className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33] cursor-pointer"
                     >
-                      <option value="all">All Statuses</option>
-                      <option value="Placed">Placed</option>
-                      <option value="Crocheting">Crocheting</option>
-                      <option value="Delayed">Delayed / Hold</option>
-                      <option value="Shipped">Shipped</option>
-                      <option value="Pickup">Ready for Pickup</option>
-                      <option value="Picked Up">Picked Up</option>
-                      <option value="Completed">Completed &amp; Paid</option>
-                      <option value="Donated">Donated (Charity)</option>
-                      <option value="Custom">Custom Orders Only</option>
+                      {statusFilterChoices.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
-                  <div className="hidden sm:flex items-center gap-1.5 lg:col-span-3 xl:col-span-2">
-                    <span className="text-[12px] text-stone-500 shrink-0">From</span>
-                    <input
-                      type="date"
-                      data-testid="orders-date-from-input"
-                      value={ordersDateFrom}
-                      onChange={(e) => setOrdersDateFrom(e.target.value)}
-                      className="w-full min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33]"
-                    />
-                  </div>
-
-                  <div className="hidden sm:flex items-center gap-1.5 lg:col-span-2 xl:col-span-3">
-                    <span className="text-[12px] text-stone-500 shrink-0">To</span>
-                    <input
-                      type="date"
-                      data-testid="orders-date-to-input"
-                      value={ordersDateTo}
-                      onChange={(e) => setOrdersDateTo(e.target.value)}
-                      className="w-full min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33]"
-                    />
+                  <div className="hidden sm:flex items-center gap-2.5">
+                    <label className="flex items-center gap-1.5">
+                      <span className="text-[12px] text-stone-500 shrink-0">From</span>
+                      <input
+                        type="date"
+                        data-testid="orders-date-from-input"
+                        value={ordersDateFrom}
+                        onChange={(e) => setOrdersDateFrom(e.target.value)}
+                        className="w-[8.75rem] min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33]"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <span className="text-[12px] text-stone-500 shrink-0">To</span>
+                      <input
+                        type="date"
+                        data-testid="orders-date-to-input"
+                        value={ordersDateTo}
+                        onChange={(e) => setOrdersDateTo(e.target.value)}
+                        className="w-[8.75rem] min-h-[44px] px-2.5 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-700 focus:outline-none focus:border-[#7A5D33]"
+                      />
+                    </label>
                   </div>
                 </div>
               </div>
@@ -3207,10 +3251,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               ) : (
                 <>
-                  {/* Mobile Stacked Order Cards (< md) */}
+                  {/* Order cards (phones and tablets) */}
                   <div
                     data-testid="mobile-orders-card-list"
-                    className="xl:hidden grid grid-cols-1 md:grid-cols-2 gap-3 items-start"
+                    className="xl:hidden grid grid-cols-1 lg:grid-cols-2 gap-3 items-start"
                   >
                     {filteredOrders.length === 0 ? (
                       <div className="p-6 text-center text-stone-500 font-serif bg-stone-50/60 rounded-2xl border border-stone-200">
@@ -3219,521 +3263,317 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     ) : (
                       paginatedOrders.map((o) => {
                         const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
-                        const baseModel = resolveOrderModel(o);
-                        const paletteColor = resolveOrderColor(o);
-                        const orderDate = formatOrderDate(o);
+                        const donation = isDonationRow(o);
                         const paymentNorm = normalizeOrderPayments(o);
-                        const isOrderDonation =
-                          String(o.status || '').toLowerCase().includes('donat') ||
-                          String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
-                          String(o.notes || '').toLowerCase().includes('donation') ||
-                          String(o.notes || '').toLowerCase().includes('tax write-off') ||
-                          String(o.customerName || '').toLowerCase().includes('(donation)');
+                        const contact = o.customerEmail || o.customerContact || '';
+                        const trackingOpen = !donation && handoverRowOpen.has(String(o.id));
+                        const trackingLink = donation ? null : orderTrackingLink(o);
+                        const statusBox = orderStatusBox(o.status, { withDonated: true });
 
                         return (
                           <div
                             key={o.id}
                             data-testid={`mobile-order-card-${o.id}`}
-                            className="p-4 rounded-2xl border border-stone-200 bg-[#FAF8F5]/70 space-y-3 shadow-2xs"
+                            className={`@container px-4 pt-3.5 ${donation ? 'pb-3.5' : 'pb-1'} rounded-2xl border border-stone-200 bg-[#FAF8F5]/70 space-y-2.5`}
                           >
-                            <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2">
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-bold text-sm text-stone-900">
-                                    #{seqNumber}
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="font-bold text-sm text-stone-900">#{seqNumber}</span>
+                                  <span className="text-[11px] text-stone-500">{formatOrderDate(o)}</span>
+                                  <span
+                                    data-testid={`order-status-text-${o.id}`}
+                                    className={`px-2 py-0.5 rounded-full border text-[11px] font-medium ${
+                                      donation
+                                        ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                        : isOrderFinished(o.status)
+                                        ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                                        : 'bg-white text-stone-800 border-stone-300'
+                                    }`}
+                                  >
+                                    {donation ? 'Donated' : statusBox.choices.find((c) => c.value === statusBox.value)?.label || orderStatusLabel(o.status)}
                                   </span>
-                                  <span className="text-[11px] text-stone-500">
-                                    {orderDate}
-                                  </span>
-                                  {(o.orderType === 'Custom' || o.isCustomOrder || o.category === 'Custom' || o.source === 'quote_conversion') && (
-                                    <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">
-                                      Custom
-                                    </span>
-                                  )}
                                 </div>
-                                <div className="font-semibold text-sm text-stone-900 mt-0.5">
-                                  {o.customerName || 'Anonymous Collector'}
-                                </div>
-                                <div className="text-xs text-stone-500 truncate" title={o.customerEmail || o.customerContact || ''}>
-                                  {o.customerEmail || o.customerContact || 'No contact email'}
+                                <div className="font-semibold text-sm text-stone-900 mt-1 break-words">{o.customerName || 'Customer'}</div>
+                                <div className="text-xs text-stone-500 truncate" title={contact}>
+                                  {contact || 'No email on file'}
                                 </div>
                               </div>
                               <div className="text-right shrink-0">
-                                <span className="font-semibold text-sm text-stone-900 block">
-                                  ${paymentNorm.total.toFixed(2)}
-                                </span>
-                                {!isOrderDonation && paymentNorm.balanceDue > 0.009 ? (
-                                  <span className="block text-[11px] text-rose-700">${paymentNorm.balanceDue.toFixed(2)} due</span>
-                                ) : !isOrderDonation && paymentNorm.total > 0 ? (
-                                  <span className="block text-[11px] text-emerald-700">Paid</span>
-                                ) : null}
-                                <span className="inline-flex items-center gap-1 text-[11px] text-stone-500 mt-0.5">
-                                  {isPickupOrder(o) ? <MapPin size={11} /> : <Truck size={11} />}
-                                  {isPickupOrder(o) ? 'Pickup' : 'Shipping'}
-                                </span>
+                                {donation ? (
+                                  <span className="block text-xs text-stone-600">${donationValueOf(o).toFixed(2)} value</span>
+                                ) : (
+                                  <>
+                                    <span className="font-semibold text-sm text-stone-900 block">${paymentNorm.total.toFixed(2)}</span>
+                                    {paymentNorm.balanceDue > 0.009 ? (
+                                      <span className="block text-[11px] text-rose-700">${paymentNorm.balanceDue.toFixed(2)} due</span>
+                                    ) : paymentNorm.total > 0 ? (
+                                      <span className="block text-[11px] text-emerald-700">Paid</span>
+                                    ) : null}
+                                  </>
+                                )}
                               </div>
-                            </div>
-
-                            <div className="p-2.5 rounded-xl bg-white border border-stone-200/80 text-xs">
-                              <div className="font-semibold text-stone-900">{baseModel}</div>
-                              <div className="text-[11px] text-[#7A5D33] font-medium mt-0.5">
-                                {[paletteColor, o.hardwareColor && o.hardwareColor !== 'None' ? o.hardwareColor : '', o.handleStyle || '']
-                                  .filter(Boolean)
-                                  .join(' • ')}
-                              </div>
-                            </div>
-
-                            {!isOrderDonation && (
-                              <OrderQuickActions
+                              <OrderRowMenu
                                 order={o}
-                                onSetStatus={updateOrderStatus}
-                                onPrintLabel={(ord) => setShippingLabelOrder(ord)}
+                                donation={donation}
+                                trackingOpen={trackingOpen}
+                                label={`More for order ${seqNumber}`}
+                                testId={`mobile-order-more-${o.id}`}
+                                onAction={handleOrderMenuAction}
                               />
-                            )}
+                            </div>
 
-                            {!isOrderDonation && isOrderAtHandoverStep(o) && (
+                            {/* The bag, with the next step beside it when the card is wide enough (a tablet held upright). */}
+                            <div className="flex flex-col gap-3 @min-[400px]:flex-row @min-[400px]:items-center">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                                  <span className="font-semibold text-stone-900 break-words">{orderBagName(o)}</span>
+                                  {isCustomOrderRow(o) && (
+                                    <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">Custom</span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-stone-600 mt-0.5 break-words">{orderRowDetailLine(o)}</div>
+                                {trackingLink && (
+                                  <a
+                                    data-testid={`order-row-tracking-link-${o.id}`}
+                                    href={trackingLink.href}
+                                    title={trackingLink.title}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-block mt-0.5 text-xs text-[#7A5D33] underline underline-offset-2"
+                                  >
+                                    {trackingLink.label}
+                                  </a>
+                                )}
+                                {!donation && !trackingLink && !trackingOpen && needsTrackingNumber(o) && (
+                                  <button
+                                    type="button"
+                                    data-testid={`order-tracking-hint-${o.id}`}
+                                    onClick={() => openTrackingBox(o.id)}
+                                    className="block mt-0.5 text-xs text-amber-800 underline underline-offset-2 cursor-pointer"
+                                  >
+                                    No tracking number yet
+                                  </button>
+                                )}
+                              </div>
+
+                              <OrderNextStepButton
+                                order={o}
+                                donation={donation}
+                                onSetStatus={updateOrderStatus}
+                                onShip={(ord) => openTrackingBox(ord.id)}
+                                className="w-full min-h-[44px] @min-[400px]:w-auto @min-[400px]:shrink-0"
+                              />
+                            </div>
+
+                            {trackingOpen && (
                               <OrderTrackingAndPickupControl
                                 order={o}
                                 compact
-                                onOrderUpdated={(updatedOrd: any) => {
-                                  if (updatedOrd && updatedOrd.id) {
-                                    const norm = applyOrderPaymentFields(updatedOrd);
-                                    setOrders((prev) =>
-                                      prev.map((item) =>
-                                        String(item.id || item.orderId) === String(norm.id)
-                                          ? applyOrderPaymentFields({ ...item, ...norm })
-                                          : item
-                                      )
-                                    );
-                                  }
-                                }}
+                                startOpen
+                                onOrderUpdated={mergeUpdatedOrder}
+                                onPrintLabel={(ord) => setShippingLabelOrder(ord)}
+                                onClose={() => closeTrackingBox(o.id)}
                               />
                             )}
 
-                            <details data-testid={`mobile-order-more-details-${o.id}`} className="group border-t border-stone-200/70 pt-2">
-                              <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[40px] flex items-center justify-between text-[13px] text-stone-600 cursor-pointer select-none">
-                                <span className="group-open:hidden">Payment, status and more</span>
-                                <span className="hidden group-open:inline">Show less</span>
-                                <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
-                              </summary>
-                              <div className="space-y-3 pt-2">
-                            {!isOrderDonation && (
-                              <OrderPaymentSummary
-                                order={o}
-                                hideTrackingControls={isOrderAtHandoverStep(o)}
-                                onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
-                                onOpenBalanceLink={(ord) => setBalanceLinkOrder(ord)}
-                                onOpenPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
-                                onOpenShippingLabel={(ord) => setShippingLabelOrder(ord)}
-                                onOpenEditOrder={(ord) => setEditOrderModalTarget(ord)}
-                                onOrderUpdated={(updatedOrd) => {
-                                  if (updatedOrd && updatedOrd.id) {
-                                    const norm = applyOrderPaymentFields(updatedOrd);
-                                    setOrders((prev) =>
-                                      prev.map((item) =>
-                                        String(item.id || item.orderId) === String(norm.id)
-                                          ? applyOrderPaymentFields({ ...item, ...norm })
-                                          : item
-                                      )
-                                    );
-                                    showToast(`✅ Order #${String(norm.id).slice(-6)} updated (${norm.status || 'Saved'}).`);
-                                  }
-                                }}
-                              />
+                            {!donation && (
+                              <details data-testid={`mobile-order-more-details-${o.id}`} className="group border-t border-stone-200/70">
+                                <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[44px] flex items-center justify-between text-[13px] text-stone-600 cursor-pointer select-none">
+                                  <span className="group-open:hidden">Payment and status</span>
+                                  <span className="hidden group-open:inline">Show less</span>
+                                  <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+                                </summary>
+                                <div className="space-y-3 pb-3">
+                                  <OrderPaymentSummary
+                                    order={o}
+                                    compact
+                                    hideActionButtons
+                                    hideTrackingControls
+                                    onOpenRecordPayment={(ord) => setRecordPaymentOrder(ord)}
+                                    onOrderUpdated={mergeUpdatedOrder}
+                                  />
+                                  <label className="block text-xs text-stone-700">
+                                    <span className="block mb-1 font-medium">Status</span>
+                                    <select
+                                      aria-label={`Order status for ${o.id}`}
+                                      value={statusBox.value}
+                                      onChange={(e) => updateOrderStatus(o.id, e.target.value)}
+                                      className="w-full min-h-[44px] px-3 py-2 border border-stone-200 rounded-xl text-xs font-medium bg-white text-stone-800 focus:outline-none focus:border-[#7A5D33]"
+                                    >
+                                      {statusBox.choices.map((c) => (
+                                        <option key={c.value} value={c.value}>
+                                          {c.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                </div>
+                              </details>
                             )}
-
-                            <div className="grid grid-cols-1 gap-2 pt-1">
-                              {!isOrderDonation && (
-                                <select
-                                  aria-label={`Order status for ${o.id}`}
-                                  value={o.status || 'Placed'}
-                                  onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                  className="w-full min-h-[44px] px-3 py-2 border border-stone-200 rounded-xl text-xs font-medium bg-white text-stone-800 focus:outline-none focus:border-[#7A5D33]"
-                                >
-                                  <option value="Placed">Placed</option>
-                                  <option value="Crocheting">Crocheting</option>
-                                  <option value="Delayed">Delayed / Hold</option>
-                                  <option value="Shipped">Shipped</option>
-                                  <option value="Pickup">Ready for Pickup</option>
-                                  <option value="Picked Up">Picked Up</option>
-                                  <option value="Completed">Completed &amp; Paid</option>
-                                  <option value="Donated">Donated (Charity)</option>
-                                </select>
-                              )}
-
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditOrderModal(o)}
-                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-800 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-                                >
-                                  <FileText size={13} />
-                                  <span>Details</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setResendConfirmationOrder(o)}
-                                  className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-[#7A5D33] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-                                >
-                                  <Mail size={13} />
-                                  <span>Resend Email</span>
-                                </button>
-                                <MoreMenu
-                                  label={`More for order ${seqNumber}`}
-                                  testId={`mobile-order-more-${o.id}`}
-                                  items={[
-                                    {
-                                      label: 'Delete order',
-                                      icon: <Trash2 size={14} className="text-rose-600" />,
-                                      danger: true,
-                                      testId: `mobile-delete-order-btn-${o.id}`,
-                                      onSelect: () => setOrderToDelete(o),
-                                    },
-                                  ]}
-                                />
-                              </div>
-                            </div>
-                              </div>
-                            </details>
                           </div>
                         );
                       })
                     )}
                   </div>
 
-                  {/* Desktop Table (>= md) */}
+                  {/* Orders table (computer screens) */}
                   <div className="hidden xl:block overflow-x-auto rounded-2xl border border-stone-200/70 bg-white">
                     <table data-testid="orders-table" className="w-full min-w-[680px] text-left border-collapse">
                       <thead>
                         <tr className="border-b border-stone-200/70 text-[12px] text-stone-500 font-medium bg-stone-50/40">
-                          <th className="py-3 px-4 w-[96px] whitespace-nowrap font-medium">Order</th>
-                          <th className="py-3 px-4 font-medium">Customer</th>
-                          <th className="py-3 px-4 font-medium">Bag</th>
-                          <th className="py-3 px-4 w-[110px] whitespace-nowrap font-medium">Total</th>
-                          <th className="py-3 px-3 w-[140px] whitespace-nowrap font-medium">Status</th>
-                          <th className="py-3 px-4 text-right whitespace-nowrap font-medium"><span className="sr-only">Next step</span></th>
+                          <th className="py-2.5 pl-4 pr-3 font-medium">Order</th>
+                          <th className="py-2.5 px-3 font-medium">Bag</th>
+                          <th className="py-2.5 px-3 w-px whitespace-nowrap font-medium">Total</th>
+                          <th className="py-2.5 px-3 w-px whitespace-nowrap font-medium">Status</th>
+                          <th className="py-2.5 pl-3 pr-4 w-px text-right whitespace-nowrap font-medium"><span className="sr-only">Next step and more</span></th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-100 text-xs">
                         {filteredOrders.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="py-8 text-center text-stone-500 font-serif">
+                            <td colSpan={5} className="py-8 text-center text-stone-500 font-serif">
                               No orders matching &quot;{ordersFilter}&quot; filter criteria.
                             </td>
                           </tr>
                         ) : (
                           paginatedOrders.map((o) => {
                             const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
-                            const baseModel = resolveOrderModel(o);
-                            const paletteColor = resolveOrderColor(o);
-                            const orderDate = formatOrderDate(o);
-                            const isRowMenuOpen = openOrderMenuId === String(o.id);
+                            const donation = isDonationRow(o);
+                            const paymentNorm = normalizeOrderPayments(o);
+                            const contact = o.customerEmail || o.customerContact || '';
+                            const trackingOpen = !donation && handoverRowOpen.has(String(o.id));
+                            const trackingLink = donation ? null : orderTrackingLink(o);
+                            const statusBox = orderStatusBox(o.status, { withDonated: true });
 
-                            const showHandoverRow =
-                              !isOrderDonation(o) &&
-                              (isOrderAtHandoverStep(o) || handoverRowOpen.has(String(o.id)));
                             return (
                               <React.Fragment key={o.id}>
-                              <tr className={`hover:bg-stone-50/80 transition-colors ${showHandoverRow ? '[&>td]:pb-1.5' : ''}`}>
-                                <td className="py-3.5 px-4 whitespace-nowrap">
-                                  <div className="font-bold text-sm text-stone-900 tracking-tight" title={`ID: ${o.id || o.orderId}`}>
-                                    #{seqNumber}
-                                  </div>
-                                  <div className="text-[11px] text-stone-500 font-sans font-normal mt-0.5">
-                                    {orderDate}
-                                  </div>
-                                </td>
-                                <td className="py-3.5 px-4 max-w-[220px]">
-                                  <div className="font-medium text-stone-900 break-words">{o.customerName || 'Customer'}</div>
-                                  <div className="text-xs text-stone-500 truncate" title={o.customerEmail || o.customerContact || ''}>
-                                    {o.customerEmail || o.customerContact || 'No contact email'}
-                                  </div>
-                                </td>
-                                <td className="py-3.5 px-4 max-w-[240px] break-words">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="font-semibold text-stone-900 break-words">{baseModel}</span>
-                                    {(o.orderType === 'Custom' || o.isCustomOrder || o.category === 'Custom' || o.source === 'quote_conversion') && (
-                                      <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">
-                                        Custom
+                                <tr data-testid={`order-row-${o.id}`} className={`hover:bg-stone-50/80 transition-colors ${trackingOpen ? '[&>td]:pb-1.5' : ''}`}>
+                                  <td className="py-3 pl-4 pr-3 max-w-[14.5rem]">
+                                    <div className="flex items-baseline gap-2">
+                                      <span className="shrink-0 min-w-[2.25rem] text-stone-500 tabular-nums" title={`ID: ${o.id || o.orderId}`}>
+                                        #{seqNumber}
                                       </span>
+                                      <span className="min-w-0 font-semibold text-sm text-stone-900 break-words">{o.customerName || 'Customer'}</span>
+                                    </div>
+                                    <div className="flex gap-2 mt-0.5 pl-[2.75rem] text-[11px] text-stone-500">
+                                      <span className="shrink-0">{formatOrderDate(o)}</span>
+                                      <span className="min-w-0 truncate" title={contact}>
+                                        {contact || 'No email on file'}
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-3">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-semibold text-stone-900 break-words">{orderBagName(o)}</span>
+                                      {isCustomOrderRow(o) && (
+                                        <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">Custom</span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-stone-600 mt-0.5 break-words">{orderRowDetailLine(o)}</div>
+                                    {trackingLink && (
+                                      <a
+                                        data-testid={`order-row-tracking-link-${o.id}`}
+                                        href={trackingLink.href}
+                                        title={trackingLink.title}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-block mt-0.5 text-[11px] text-[#7A5D33] underline underline-offset-2"
+                                      >
+                                        {trackingLink.label}
+                                      </a>
                                     )}
-                                  </div>
-                                  <div className="text-[11px] text-[#7A5D33] font-medium font-sans mt-0.5 break-words">
-                                    {[paletteColor, o.hardwareColor && o.hardwareColor !== 'None' ? o.hardwareColor : '', o.handleStyle || '']
-                                      .filter(Boolean)
-                                      .join(' • ')}
-                                  </div>
-                                  <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-stone-500">
-                                    {isPickupOrder(o) ? <MapPin size={11} /> : <Truck size={11} />}
-                                    <span>{isPickupOrder(o) ? 'Studio pickup' : 'Shipping'}</span>
-                                    {(o.estimatedShipTime || o.estimatedTimeline) && (
-                                      <span>· ships {o.estimatedShipTime || o.estimatedTimeline}</span>
+                                    {!donation && !trackingLink && !trackingOpen && needsTrackingNumber(o) && (
+                                      <button
+                                        type="button"
+                                        data-testid={`order-tracking-hint-${o.id}`}
+                                        onClick={() => openTrackingBox(o.id)}
+                                        className="block mt-0.5 text-[11px] text-amber-800 underline underline-offset-2 cursor-pointer"
+                                      >
+                                        No tracking number yet
+                                      </button>
                                     )}
-                                  </div>
-                                </td>
-                                {/* Order Total / Deposit & Balance Summary / Donation FMV */}
-                                <td className="py-3.5 px-4 text-stone-900">
-                                  {(() => {
-                                    const isOrderDonation =
-                                      String(o.status || '').toLowerCase().includes('donat') ||
-                                      String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
-                                      String(o.notes || '').toLowerCase().includes('donation') ||
-                                      String(o.notes || '').toLowerCase().includes('tax write-off') ||
-                                      String(o.customerName || '').toLowerCase().includes('(donation)');
-
-                                    const fmvMatch = String(o.notes || '').match(/fmv:\s*\$?([0-9.]+)/i);
-                                    const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
-                                    const donationFmv = Number(o.retailValue) || parsedFmv || 80;
-
-                                    if (isOrderDonation) {
-                                      return (
-                                        <div>
-                                          <span className="text-stone-400 text-xs">$0.00</span>
-                                          <span className="block text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5" title="Charitable Tax Deduction Fair Market Value">
-                                            ${donationFmv.toFixed(2)} FMV
-                                          </span>
+                                  </td>
+                                  <td className="py-3 px-3 whitespace-nowrap text-stone-900">
+                                    {donation ? (
+                                      <div>
+                                        <div className="text-stone-500">$0.00</div>
+                                        <div className="text-[11px] text-amber-800" title="Fair market value, for the tax deduction">
+                                          ${donationValueOf(o).toFixed(2)} value
                                         </div>
-                                      );
-                                    }
-                                    const paymentNorm = normalizeOrderPayments(o);
-                                    return (
+                                      </div>
+                                    ) : (
                                       <div data-testid={`order-total-${o.id}`}>
                                         <div className="font-semibold text-stone-900">${paymentNorm.total.toFixed(2)}</div>
                                         {paymentNorm.balanceDue > 0.009 ? (
-                                          <div className="text-[11px] font-sans text-rose-700">${paymentNorm.balanceDue.toFixed(2)} due</div>
+                                          <div className="text-[11px] text-rose-700">${paymentNorm.balanceDue.toFixed(2)} due</div>
                                         ) : paymentNorm.total > 0 ? (
-                                          <div className="text-[11px] font-sans text-emerald-700">Paid</div>
+                                          <div className="text-[11px] text-emerald-700">Paid</div>
                                         ) : null}
                                       </div>
-                                    );
-                                  })()}
-                                </td>
-                                <td className="py-3.5 px-4 whitespace-nowrap">
-                                  {(() => {
-                                    const isOrderDonation =
-                                      String(o.status || '').toLowerCase().includes('donat') ||
-                                      String(o.orderType || o.tenderType || '').toUpperCase() === 'DONATION' ||
-                                      String(o.notes || '').toLowerCase().includes('donation') ||
-                                      String(o.notes || '').toLowerCase().includes('tax write-off') ||
-                                      String(o.customerName || '').toLowerCase().includes('(donation)');
-
-                                    if (isOrderDonation) {
-                                      return (
-                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300">
-                                          <Gift size={11} className="text-amber-700" />
-                                          <span>Donated (Charity)</span>
-                                        </span>
-                                      );
-                                    }
-
-                                    return (
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-3 whitespace-nowrap">
+                                    {donation ? (
+                                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-50 text-amber-900 border border-amber-200">
+                                        Donated
+                                      </span>
+                                    ) : (
                                       <select
-                                        value={o.status || 'Placed'}
+                                        data-testid={`order-status-${o.id}`}
+                                        aria-label={`Status of order ${seqNumber}`}
+                                        value={statusBox.value}
                                         onChange={(e) => updateOrderStatus(o.id, e.target.value)}
-                                        className={`w-[130px] min-h-[38px] px-2 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33] cursor-pointer ${
-                                          o.status === 'Completed' || o.status === 'Paid & Complete' || o.status === 'Picked Up'
-                                            ? 'bg-emerald-50 text-emerald-900 border-emerald-300 font-semibold'
-                                            : 'bg-stone-100 text-stone-800 border-stone-200'
+                                        className={`max-w-[13rem] min-h-[40px] pl-2.5 pr-1.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33] cursor-pointer ${
+                                          isOrderFinished(o.status)
+                                            ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                                            : 'bg-white text-stone-800 border-stone-300'
                                         }`}
                                       >
-                                        <option value="Placed">Placed</option>
-                                        <option value="Crocheting">Crocheting</option>
-                                        <option value="Delayed">Delayed / Hold</option>
-                                        <option value="Shipped">Shipped</option>
-                                        <option value="Pickup">Ready for Pickup</option>
-                                        <option value="Picked Up">Picked Up</option>
-                                        <option value="Completed">Completed &amp; Paid</option>
-                                        <option value="Donated">Donated (Charity)</option>
+                                        {statusBox.choices.map((c) => (
+                                          <option key={c.value} value={c.value}>
+                                            {c.label}
+                                          </option>
+                                        ))}
                                       </select>
-                                    );
-                                  })()}
-                                </td>
-                                <td className="py-3.5 px-4 text-right">
-                                  <div className="relative inline-flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                                    {!isOrderDonation(o) && (
-                                      <OrderQuickActions
+                                    )}
+                                  </td>
+                                  <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                      <OrderNextStepButton
                                         order={o}
+                                        donation={donation}
                                         onSetStatus={updateOrderStatus}
-                                        onPrintLabel={(ord) => setShippingLabelOrder(ord)}
-                                        className="justify-end w-[210px]"
+                                        onShip={(ord) => openTrackingBox(ord.id)}
                                       />
-                                    )}
-                                    <button
-                                      type="button"
-                                      data-testid={`order-row-menu-btn-${o.id}`}
-                                      onClick={() => setOpenOrderMenuId(isRowMenuOpen ? null : String(o.id))}
-                                      className="w-8 h-8 rounded-lg flex items-center justify-center text-stone-400 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
-                                      title="Order actions"
-                                    >
-                                      <MoreHorizontal size={16} />
-                                    </button>
-
-                                    {isRowMenuOpen && (
-                                      <div className="absolute right-0 top-9 w-48 bg-white rounded-xl border border-stone-200/90 shadow-lg py-1 z-30 text-left text-xs">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenOrderMenuId(null);
-                                            setEditOrderModalTarget(o);
-                                          }}
-                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <Edit3 size={13} className="text-stone-500" />
-                                          <span>Edit order</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenOrderMenuId(null);
-                                            setRecordPaymentOrder(o);
-                                          }}
-                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <DollarSign size={13} className="text-[#7A5D33]" />
-                                          <span>Record payment</span>
-                                        </button>
-                                        {normalizeOrderPayments(o).balanceDue > 0 && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenOrderMenuId(null);
-                                              setBalanceLinkOrder(o);
-                                            }}
-                                            className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                          >
-                                            <Link2 size={13} className="text-[#7A5D33]" />
-                                            <span>Send balance link</span>
-                                          </button>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenOrderMenuId(null);
-                                            setPrintInvoiceOrder(o);
-                                          }}
-                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <Printer size={13} className="text-stone-500" />
-                                          <span>Print invoice</span>
-                                        </button>
-                                        {!isPickupOrder(o) && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenOrderMenuId(null);
-                                              setShippingLabelOrder(o);
-                                            }}
-                                            data-testid={`order-row-label-btn-${o.id}`}
-                                            className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                          >
-                                            <Truck size={13} className="text-stone-500" />
-                                            <span>Shipping label</span>
-                                          </button>
-                                        )}
-                                        {!isOrderDonation(o) && !showHandoverRow && (
-                                          <button
-                                            type="button"
-                                            data-testid={`order-row-open-handover-${o.id}`}
-                                            onClick={() => {
-                                              setOpenOrderMenuId(null);
-                                              setHandoverRowOpen((prev) => new Set(prev).add(String(o.id)));
-                                            }}
-                                            className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                          >
-                                            {isPickupOrder(o) ? <MapPin size={13} className="text-stone-500" /> : <Truck size={13} className="text-stone-500" />}
-                                            <span>{isPickupOrder(o) ? 'Mark picked up' : 'Add tracking'}</span>
-                                          </button>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenOrderMenuId(null);
-                                            handleOpenEditOrderModal(o);
-                                          }}
-                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <FileText size={13} className="text-stone-500" />
-                                          <span>Order details</span>
-                                        </button>
-                                        {(o.status === 'Completed' || o.status === 'Paid & Complete') && !o.archivedToBookkeeping && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenOrderMenuId(null);
-                                              handleMoveOrderToBookkeeping(o.id);
-                                            }}
-                                            className="w-full px-3.5 py-2 text-left text-emerald-800 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
-                                          >
-                                            <Receipt size={13} className="text-emerald-600" />
-                                            <span>Move to Ledger</span>
-                                          </button>
-                                        )}
-                                        <button
-                                          type="button"
-                                          data-testid={`order-row-resend-confirmation-btn-${o.id}`}
-                                          onClick={() => {
-                                            setOpenOrderMenuId(null);
-                                            setResendConfirmationOrder(o);
-                                          }}
-                                          className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <Mail size={13} className="text-[#7A5D33]" />
-                                          <span>Resend confirmation</span>
-                                        </button>
-                                        {o.customerEmail && (
-                                          <a
-                                            href={`mailto:${o.customerEmail}?subject=Hook %26 Chain Order Update (${o.id})`}
-                                            onClick={() => setOpenOrderMenuId(null)}
-                                            className="w-full px-3.5 py-2 text-left text-stone-700 hover:bg-[#FAF8F5] flex items-center gap-2 cursor-pointer"
-                                          >
-                                            <Mail size={13} className="text-stone-500" />
-                                            <span>Email customer</span>
-                                          </a>
-                                        )}
-                                        <div className="my-1 border-t border-stone-100" />
-                                        <button
-                                          type="button"
-                                          data-testid={`order-menu-delete-btn-${o.id}`}
-                                          onClick={() => {
-                                            setOpenOrderMenuId(null);
-                                            setOrderToDelete(o);
-                                          }}
-                                          className="w-full px-3.5 py-2 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
-                                        >
-                                          <Trash2 size={13} className="text-rose-600" />
-                                          <span>Delete order</span>
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                              {showHandoverRow && (
-                                <tr data-testid={`order-handover-row-${o.id}`}>
-                                  <td />
-                                  <td colSpan={5} className="px-4 pb-3.5 pt-0">
-                                    <div className="max-w-[560px]">
-                                      <OrderTrackingAndPickupControl
+                                      <OrderRowMenu
                                         order={o}
-                                        compact
-                                        startOpen
-                                        onOrderUpdated={(updatedOrd: any) => {
-                                          if (updatedOrd && updatedOrd.id) {
-                                            const norm = applyOrderPaymentFields(updatedOrd);
-                                            setOrders((prev) =>
-                                              prev.map((item) =>
-                                                String(item.id || item.orderId) === String(norm.id)
-                                                  ? applyOrderPaymentFields({ ...item, ...norm })
-                                                  : item
-                                              )
-                                            );
-                                          }
-                                        }}
+                                        donation={donation}
+                                        trackingOpen={trackingOpen}
+                                        label={`More for order ${seqNumber}`}
+                                        testId={`order-row-menu-btn-${o.id}`}
+                                        direction="down"
+                                        onAction={handleOrderMenuAction}
                                       />
                                     </div>
                                   </td>
                                 </tr>
-                              )}
+                                {trackingOpen && (
+                                  <tr data-testid={`order-handover-row-${o.id}`}>
+                                    <td colSpan={5} className="pl-[3.75rem] pr-4 pb-3.5 pt-0">
+                                      <div className="max-w-[560px]">
+                                        <OrderTrackingAndPickupControl
+                                          order={o}
+                                          compact
+                                          startOpen
+                                          onOrderUpdated={mergeUpdatedOrder}
+                                          onPrintLabel={(ord) => setShippingLabelOrder(ord)}
+                                          onClose={() => closeTrackingBox(o.id)}
+                                        />
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
                               </React.Fragment>
                             );
                           })
@@ -5187,7 +5027,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         </div>
       )}
 
-      {/* Order Editing Minimal Modal */}
+      {/* "Order details": status, delivery, tracking and the customer. ("Edit order" is the other pop-up, for the bag and its price.) */}
       {isEditOrderModalOpen && editingOrder && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn max-h-[90vh] overflow-y-auto font-sans">
@@ -5195,7 +5035,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="flex items-center gap-2 text-stone-900">
                 <Edit3 size={18} className="text-[#7A5D33]" />
                 <h3 className="font-serif font-bold text-lg">
-                  Edit order #{orderNumberMap.get(String(editingOrder.id || editingOrder.orderId)) ?? (editingOrder.id || editingOrder.orderId)}
+                  Order #{orderNumberMap.get(String(editingOrder.id || editingOrder.orderId)) ?? (editingOrder.id || editingOrder.orderId)} details
                 </h3>
               </div>
               <button
@@ -5222,13 +5062,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, status: e.target.value })}
                     className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
-                    <option value="Placed">Placed</option>
-                    <option value="Crocheting">Crocheting</option>
-                    <option value="Delayed">Delayed / Hold</option>
-                    <option value="Shipped">Shipped</option>
-                    <option value="Pickup">Ready for Pickup</option>
-                    <option value="Picked Up">Picked Up</option>
-                    <option value="Completed">Completed &amp; Paid</option>
+                    {detailsStatusChoices.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -5973,6 +5811,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         order={printInvoiceOrder}
         onClose={() => setPrintInvoiceOrder(null)}
       />
+
+      {/* Email the customer: pick the email, see it, send it */}
+      {emailOrder && (
+        <EmailCustomerModal
+          orders={emailOrders}
+          customerName={emailOrder.customerName}
+          onClose={() => setEmailOrder(null)}
+          onSent={mergeUpdatedOrder}
+        />
+      )}
 
       {/* Printable Shipping (Address) Label */}
       <ShippingLabelModal
