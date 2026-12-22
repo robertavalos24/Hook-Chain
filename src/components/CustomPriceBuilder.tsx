@@ -8,9 +8,7 @@ import {
   Sparkles,
   Tag,
   Trash2,
-  ArrowRight,
   AlertCircle,
-  ExternalLink,
   CheckCircle2,
   Layers,
   DollarSign,
@@ -29,6 +27,7 @@ import {
   formatQuoteShareText,
 } from '../lib/priceBuilder';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { readAnswer } from '../lib/studioSave';
 import { auth, db, onAuthStateChanged } from '../lib/firebase';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 
@@ -54,6 +53,21 @@ const DEFAULT_YARN_COLORS = [
   'Dusty Rose',
   'Olive Moss',
 ];
+
+/** "1 hour", "3 hours". */
+const hoursText = (hours: unknown) => {
+  const n = Number(hours) || 0;
+  return `${n} ${n === 1 ? 'hour' : 'hours'}`;
+};
+
+/** A stored make-time line, shown as two short sentences instead of one joined by a dot. */
+const plainMakeTime = (label?: string | null) => String(label || '').replace(/\s*\u00B7\s*/g, '. ');
+
+/** The customer's name on a quote, or nothing when the quote was saved without one (the shop stores a stand-in then). */
+const quoteCustomerName = (name?: string | null) => {
+  const typed = String(name || '').trim();
+  return !typed || typed === 'Atelier Patron' ? '' : typed;
+};
 
 export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
   mode = 'standalone',
@@ -414,15 +428,15 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
   const validateBuilder = (requireCustomerName: boolean): boolean => {
     setErrorMsg(null);
     if (requireCustomerName && !customerName.trim()) {
-      setErrorMsg('Please enter the patron name before creating an order.');
+      setErrorMsg("Add the customer's name before you create the order.");
       return false;
     }
     if (hasOverridePrice && !overrideReason.trim()) {
-      setErrorMsg('A reason is required whenever you override the final price.');
+      setErrorMsg('Add a reason for the new final price.');
       return false;
     }
     if (breakdown.finalTotal <= 0) {
-      setErrorMsg('Final price must be greater than $0.00 (set a base price or override).');
+      setErrorMsg('The total is $0.00. Pick a bag style that has a price, or type a final price.');
       return false;
     }
     return true;
@@ -454,7 +468,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   initialPaidAmount >= breakdown.finalTotal - 0.009
                     ? ('balance' as const)
                     : ('deposit' as const),
-                note: 'Initial payment recorded in Custom Price Builder',
+                note: 'Paid when the order was created',
               },
             ]
           : [];
@@ -529,26 +543,28 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         createdAt: nowIso,
       };
 
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(orderPayload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Failed to create order');
+      const answer = await readAnswer(
+        fetch('/api/orders', {
+          method: 'POST',
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(orderPayload),
+        })
+      );
+      if (!answer.ok) {
+        setErrorMsg("The order wasn't created. Check your connection and try again.");
+        return;
       }
 
-      const savedOrder = data.order || orderPayload;
+      const savedOrder = answer.body.order || orderPayload;
       setToastMsg(
-        `Custom Order #${String(savedOrder.id).slice(-6)} created ($${breakdown.finalTotal.toFixed(2)} total · Est. ship time: ${estimatedShipTime || '1-2 weeks'})`
+        `Order #${String(savedOrder.id).slice(-6)} created for ${orderPayload.customerName}. Total $${breakdown.finalTotal.toFixed(2)}, estimated ship time ${estimatedShipTime || '1-2 weeks'}.`
       );
       if (onOrderCreated) onOrderCreated(savedOrder);
       if (onCloseModal) {
         setTimeout(() => onCloseModal(), 400);
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Could not create order.');
+      setErrorMsg("The order wasn't created. Check your connection and try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -561,7 +577,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
     try {
       const quotePayload = {
         orderType: 'Custom' as const,
-        customerName: customerName.trim() || 'Atelier Patron',
+        customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
         status: quoteInitialStatus,
@@ -585,24 +601,27 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         breakdown,
       };
 
-      const res = await fetch('/api/quotes', {
-        method: 'POST',
-        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(quotePayload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Failed to save quote');
+      const answer = await readAnswer(
+        fetch('/api/quotes', {
+          method: 'POST',
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(quotePayload),
+        })
+      );
+      const savedQuote = answer.ok ? answer.body.quote : null;
+      if (!savedQuote) {
+        setErrorMsg("The quote wasn't saved. Check your connection and try again.");
+        return;
       }
 
       setToastMsg(
-        `Saved Custom Quote #${String(data.quote?.id || '').slice(-6)} (${quoteInitialStatus.toUpperCase()}) for ${quotePayload.customerName} ($${breakdown.finalTotal.toFixed(2)})`
+        `Quote #${String(savedQuote.id || '').slice(-6)} saved as ${quoteInitialStatus}${
+          quotePayload.customerName ? ` for ${quotePayload.customerName}` : ''
+        }. Total $${breakdown.finalTotal.toFixed(2)}.`
       );
-      if (onQuoteSaved && data.quote) {
-        onQuoteSaved(data.quote);
-      }
+      if (onQuoteSaved) onQuoteSaved(savedQuote);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Could not save quote.');
+      setErrorMsg("The quote wasn't saved. Check your connection and try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -625,38 +644,15 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 text-xs text-[#7A5D33] bg-white px-3 py-1.5 rounded-lg border border-[#E7E5E4]">
             <Clock size={13} />
-            <span>Est. Ship Time: 1–2 weeks</span>
+            <span>Ships in 1–2 weeks</span>
           </div>
           <div className="flex items-center gap-2 text-xs text-[#57534E] bg-white px-3 py-1.5 rounded-lg border border-[#E7E5E4]">
             <Sparkles size={14} className="text-[#7A5D33]" />
-            <span>Default Deposit: </span>
+            <span>Usual deposit: </span>
             <strong className="text-[#1C1917]">{liveDepositPercent}%</strong>
           </div>
         </div>
       </div>
-
-      {errorMsg && (
-        <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">
-          <AlertCircle size={16} className="shrink-0 text-red-600" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      {toastMsg && (
-        <div className="mb-4 p-3.5 rounded-xl bg-[#F0FDF4] border border-emerald-300 text-emerald-900 text-xs flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-            <span>{toastMsg}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToastMsg(null)}
-            className="text-[11px] underline text-emerald-800"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Style, Add-Ons, Yarn, Labor, Fees, Patron Details */}
@@ -664,7 +660,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           {/* 1. Bag Style Picker */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
             <label className="block text-[11px] font-bold text-[#57534E] mb-2.5">
-              1. Base Style (Stored Studio Prices)
+              1. Bag style
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {config.bagStyles.map((style) => {
@@ -687,7 +683,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                       <span className="text-sm block truncate">{style.name}</span>
                       {style.estimatedHours !== null && style.estimatedHours !== undefined && (
                         <span className="text-[10px] text-[#78716C]">
-                          ~{style.estimatedHours} hrs handwork
+                          About {hoursText(style.estimatedHours)} to make
                         </span>
                       )}
                     </div>
@@ -706,7 +702,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
             <div className="flex items-center justify-between">
               <label className="block text-[11px] font-bold text-[#57534E]">
-                2. Yarn / Color, Hardware &amp; Handle Type
+                2. Yarn colour, hardware and handle
               </label>
               <span
                 className="text-xs px-2.5 py-0.5 rounded bg-[#FAF8F5] border border-[#E7E5E4] text-[#7A5D33]"
@@ -719,7 +715,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Select or Type Yarn Color
+                  Yarn colour (pick one or type it)
                 </label>
                 <input
                   type="text"
@@ -748,11 +744,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   />
                   <div className="text-xs">
                     <span className="font-semibold text-[#1C1917] block">
-                      Premium Yarn Fiber
+                      Premium yarn
                     </span>
                     <span className="text-[11px] text-[#78716C]">
-                      Formats as &ldquo;
-                      {formatBuilderYarnLabel(yarnColorName || 'Color', true)}&rdquo;
+                      Shows as &ldquo;
+                      {formatBuilderYarnLabel(yarnColorName || 'Colour', true)}&rdquo;
                     </span>
                   </div>
                 </label>
@@ -762,7 +758,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Hardware Option
+                  Hardware
                 </label>
                 <select
                   value={hardwareOption}
@@ -786,7 +782,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Handle Type
+                  Handle
                 </label>
                 <select
                   value={handleOption}
@@ -818,7 +814,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           {/* 3. Bespoke Add-Ons Checklist (Hard Bottom, Fringe, Strap, etc.) */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
             <label className="block text-[11px] font-bold text-[#57534E] mb-2.5">
-              3. Custom Options &amp; Add-Ons (Hard Bottom, Fringe, Strap, Handle, Hardware)
+              3. Add-ons
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {config.addOns.map((addOn) => {
@@ -829,14 +825,14 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   Number.isFinite(Number(addOn.price));
                 const priceTag = hasPrice
                   ? addOn.type === 'percent'
-                    ? `+${Number(addOn.price)}% of base`
+                    ? `+${Number(addOn.price)}% of the bag price`
                     : `+$${Number(addOn.price).toFixed(2)}`
-                  : 'Price blank ($0)';
+                  : 'No price set';
                 const hrsTag =
                   addOn.estimatedHours !== null &&
                   addOn.estimatedHours !== undefined &&
                   Number(addOn.estimatedHours) > 0
-                    ? ` · +${addOn.estimatedHours}h`
+                    ? `, +${hoursText(addOn.estimatedHours)}`
                     : '';
 
                 return (
@@ -879,10 +875,10 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <label className="block text-[11px] font-bold text-[#57534E]">
-                  4. Labor Time &amp; Make Time Estimate
+                  4. Labor
                 </label>
                 <span className="text-[11px] text-[#78716C]">
-                  Prefilled from style ({breakdown.styleEstimatedHours} hrs) + checked add-ons ({breakdown.addOnsEstimatedHours} hrs).
+                  Filled in from the bag style ({hoursText(breakdown.styleEstimatedHours)}) and the add-ons you ticked ({hoursText(breakdown.addOnsEstimatedHours)}).
                 </span>
               </div>
               {isHoursManuallyEdited && (
@@ -894,7 +890,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   }}
                   className="text-[11px] text-[#7A5D33] underline cursor-pointer"
                 >
-                  Reset to default ({breakdown.defaultEstimatedHours} hrs)
+                  Reset to {hoursText(breakdown.defaultEstimatedHours)}
                 </button>
               )}
             </div>
@@ -902,7 +898,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Estimated hours
+                  Hours to make
                 </label>
                 <input
                   type="number"
@@ -921,7 +917,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Hourly rate ($/hr)
+                  Hourly rate ($)
                 </label>
                 <input
                   type="number"
@@ -932,7 +928,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     setCustomHourlyRateInput(e.target.value);
                     setIsHourlyRateManuallyEdited(true);
                   }}
-                  placeholder="Set in Pricing Settings"
+                  placeholder="Set in Settings"
                   data-testid="builder-hourly-rate-input"
                   className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
@@ -948,7 +944,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     className="w-4 h-4 accent-[#7A5D33] rounded"
                   />
                   <span className="text-xs font-semibold text-[#1C1917]">
-                    Include labor in price
+                    Include labor in the price
                   </span>
                 </label>
               </div>
@@ -959,11 +955,11 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 className="font-medium text-[#7A5D33]"
                 data-testid="builder-make-time-label"
               >
-                {breakdown.estimatedMakeTimeLabel}
+                {plainMakeTime(breakdown.estimatedMakeTimeLabel)}
               </span>
               <span className="text-[#1C1917] font-semibold">
-                Labor: {breakdown.estimatedHours} hrs &times; ${breakdown.hourlyRate.toFixed(2)}/hr = ${breakdown.laborCost.toFixed(2)}
-                {!breakdown.includeLaborInPrice ? ' (shown separately)' : ''}
+                Labor: {hoursText(breakdown.estimatedHours)} &times; ${breakdown.hourlyRate.toFixed(2)} an hour = ${breakdown.laborCost.toFixed(2)}
+                {!breakdown.includeLaborInPrice ? ' (not added to the price)' : ''}
               </span>
             </div>
           </div>
@@ -971,7 +967,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           {/* 5. Optional Rush & Custom-Design Fees */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4]">
             <label className="block text-[11px] font-bold text-[#57534E] mb-2.5">
-              5. Optional Studio Fees
+              5. Extra fees
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] cursor-pointer min-h-[44px]">
@@ -983,12 +979,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     data-testid="builder-rush-fee-checkbox"
                     className="w-4 h-4 accent-[#7A5D33] rounded"
                   />
-                  <span className="text-xs font-medium text-[#1C1917]">Rush Turnaround Fee</span>
+                  <span className="text-xs font-medium text-[#1C1917]">Rush fee</span>
                 </div>
                 <span className="text-xs text-[#92400E] font-semibold">
                   {config.rushFee !== null && config.rushFee !== undefined
                     ? `+$${Number(config.rushFee).toFixed(2)}`
-                    : '$0.00 (Not set)'}
+                    : 'Not set'}
                 </span>
               </label>
 
@@ -1001,12 +997,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     data-testid="builder-custom-design-fee-checkbox"
                     className="w-4 h-4 accent-[#7A5D33] rounded"
                   />
-                  <span className="text-xs font-medium text-[#1C1917]">Custom-Design Fee</span>
+                  <span className="text-xs font-medium text-[#1C1917]">Custom design fee</span>
                 </div>
                 <span className="text-xs text-[#92400E] font-semibold">
                   {config.customDesignFee !== null && config.customDesignFee !== undefined
                     ? `+$${Number(config.customDesignFee).toFixed(2)}`
-                    : '$0.00 (Not set)'}
+                    : 'Not set'}
                 </span>
               </label>
             </div>
@@ -1015,12 +1011,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
           {/* 6. Customer Details, Quote Status, Ship Time & Notes */}
           <div className="bg-white p-4 rounded-xl border border-[#E7E5E4] space-y-3">
             <label className="block text-[11px] font-bold text-[#57534E]">
-              6. Customer Details, Timeline &amp; Notes
+              6. Customer, timing and notes
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Customer Name {mode === 'manual-order' ? '*' : ''}
+                  Customer name (needed to create an order)
                 </label>
                 <input
                   type="text"
@@ -1032,18 +1028,18 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[#78716C] mb-1">Customer Email</label>
+                <label className="block text-[11px] text-[#78716C] mb-1">Customer email</label>
                 <input
                   type="email"
                   value={customerEmail}
                   onChange={(e) => setCustomerEmail(e.target.value)}
-                  placeholder="patron@example.com"
+                  placeholder="name@example.com"
                   data-testid="builder-customer-email"
                   className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[#78716C] mb-1">Customer Phone</label>
+                <label className="block text-[11px] text-[#78716C] mb-1">Customer phone</label>
                 <input
                   type="tel"
                   value={customerPhone}
@@ -1058,7 +1054,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Estimated Ship Time
+                  Estimated ship time
                 </label>
                 <input
                   type="text"
@@ -1071,7 +1067,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Quote Status
+                  Quote status
                 </label>
                 <select
                   value={quoteInitialStatus}
@@ -1087,14 +1083,14 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
               </div>
 
               <div>
-                <label className="block text-[11px] text-[#78716C] mb-1">Fulfillment</label>
+                <label className="block text-[11px] text-[#78716C] mb-1">Shipping or pickup</label>
                 <select
                   value={deliveryMethod}
                   onChange={(e) => setDeliveryMethod(e.target.value as 'shipping' | 'pickup')}
                   className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                 >
-                  <option value="shipping">Free Shipping ($0.00)</option>
-                  <option value="pickup">Dallas Studio Pickup (75219) ($0.00)</option>
+                  <option value="shipping">Free shipping</option>
+                  <option value="pickup">Pickup at the Dallas studio (75219)</option>
                 </select>
               </div>
             </div>
@@ -1102,7 +1098,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             {mode === 'manual-order' && (
               <div>
                 <label className="block text-[11px] text-[#78716C] mb-1">
-                  Initial Deposit Paid Today ($) (Blank = $0 Paid)
+                  Paid today, in dollars (leave empty if nothing was paid)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -1111,7 +1107,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     min="0"
                     value={initialPaymentPaidInput}
                     onChange={(e) => setInitialPaymentPaidInput(e.target.value)}
-                    placeholder="0.00 (Unpaid)"
+                    placeholder="0.00"
                     data-testid="builder-initial-paid-input"
                     className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
                   />
@@ -1131,13 +1127,13 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
             <div>
               <label className="block text-[11px] text-[#78716C] mb-1">
-                Custom Order Notes &amp; Specifications
+                Notes for this order
               </label>
               <textarea
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Hardware placement, handle length, lining notes..."
+                placeholder="e.g. hardware placement, handle length, lining"
                 data-testid="builder-notes-input"
                 className="w-full px-3 py-2 text-sm bg-[#FAF8F5] border border-[#D6D3D1] rounded-lg focus:outline-none focus:border-[#7A5D33]"
               />
@@ -1163,7 +1159,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
             {/* Line Items */}
             <div className="space-y-2 text-xs">
               <div className="flex items-center justify-between py-1">
-                <span className="text-[#44403C]">Base Style ({breakdown.styleName})</span>
+                <span className="text-[#44403C]">Bag style ({breakdown.styleName})</span>
                 <span className="font-semibold text-[#1C1917]" data-testid="builder-base-price">
                   ${breakdown.basePrice.toFixed(2)}
                 </span>
@@ -1171,12 +1167,12 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
               <div className="flex items-center justify-between py-0.5 text-[#57534E]">
                 <span>Hardware: {hardwareOption}</span>
-                <span className="text-[11px] text-[#78716C]">Included / see add-ons</span>
+                <span className="text-[11px] text-[#78716C]">Included, or priced under add-ons</span>
               </div>
 
               <div className="flex items-center justify-between py-0.5 text-[#57534E]">
-                <span>Handle Type: {handleOption}</span>
-                <span className="text-[11px] text-[#78716C]">Included / see add-ons</span>
+                <span>Handle: {handleOption}</span>
+                <span className="text-[11px] text-[#78716C]">Included, or priced under add-ons</span>
               </div>
 
               {breakdown.addOns.length > 0 ? (
@@ -1187,7 +1183,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   >
                     <span>
                       + {addon.name}
-                      {addon.type === 'percent' ? ` (${addon.rate}% of base)` : ''}
+                      {addon.type === 'percent' ? ` (${addon.rate}% of the bag price)` : ''}
                     </span>
                     <span className="font-medium text-[#7A5D33]">
                       +${addon.amount.toFixed(2)}
@@ -1196,7 +1192,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 ))
               ) : (
                 <div className="text-[11px] italic text-[#A8A29E] py-0.5">
-                  No extra add-ons checked
+                  No add-ons ticked
                 </div>
               )}
 
@@ -1206,8 +1202,8 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 data-testid="builder-labor-line"
               >
                 <span>
-                  + Labor ({breakdown.estimatedHours} hrs &times; ${breakdown.hourlyRate.toFixed(2)}/hr)
-                  {!breakdown.includeLaborInPrice ? ' (separate)' : ''}
+                  + Labor ({hoursText(breakdown.estimatedHours)} &times; ${breakdown.hourlyRate.toFixed(2)} an hour)
+                  {!breakdown.includeLaborInPrice ? ' (not added)' : ''}
                 </span>
                 <span
                   className={`font-medium ${
@@ -1217,7 +1213,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 >
                   {breakdown.includeLaborInPrice
                     ? `+$${breakdown.laborCost.toFixed(2)}`
-                    : `$${breakdown.laborCost.toFixed(2)} (excluded)`}
+                    : `$${breakdown.laborCost.toFixed(2)} (not added)`}
                 </span>
               </div>
 
@@ -1226,7 +1222,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   key={fee.id}
                   className="flex items-center justify-between py-1 text-[#92400E]"
                 >
-                  <span>+ {fee.name}</span>
+                  <span>+ {fee.id === 'rush_fee' ? 'Rush fee' : fee.id === 'custom_design_fee' ? 'Custom design fee' : fee.name}</span>
                   <span className="font-medium">+${fee.amount.toFixed(2)}</span>
                 </div>
               ))}
@@ -1244,7 +1240,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
               {breakdown.overridePrice !== null && (
                 <div className="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[#92400E]">
                   <div className="pr-2">
-                    <span className="font-semibold block">Final Price Override Active</span>
+                    <span className="font-semibold block">Final price changed by hand</span>
                     {breakdown.overrideReason && (
                       <span className="text-[11px] block">
                         Reason: {breakdown.overrideReason}
@@ -1299,7 +1295,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[10px] text-[#78716C] mb-1">
-                    Override Amount ($)
+                    New final price ($)
                   </label>
                   <input
                     type="number"
@@ -1314,13 +1310,13 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 </div>
                 <div>
                   <label className="block text-[10px] text-[#78716C] mb-1">
-                    Override Reason {hasOverridePrice ? '* (Required)' : ''}
+                    Reason for the change{hasOverridePrice ? ' (needed)' : ''}
                   </label>
                   <input
                     type="text"
                     value={overrideReason}
                     onChange={(e) => setOverrideReason(e.target.value)}
-                    placeholder="e.g., VIP returning patron discount"
+                    placeholder="e.g. returning customer discount"
                     data-testid="builder-override-reason-input"
                     className={`w-full px-3 py-1.5 text-xs bg-white border rounded-lg focus:outline-none ${
                       hasOverridePrice && !overrideReason.trim()
@@ -1337,7 +1333,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-[11px] font-bold text-emerald-950 block">
-                    Deposit Due ({liveDepositPercent}% Default)
+                    Deposit due (usually {liveDepositPercent}%)
                   </span>
                   <span className="text-[11px] text-emerald-800">
                     Remaining balance after deposit: ${breakdown.balanceAfterDeposit.toFixed(2)}
@@ -1373,6 +1369,37 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
             {/* Action Buttons */}
             <div className="sticky bottom-0 z-20 bg-white/95 backdrop-blur-xs pt-3 pb-2 border-t border-[#E7E5E4] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {errorMsg && (
+                <div
+                  role="alert"
+                  data-testid="builder-error"
+                  className="sm:col-span-2 p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2"
+                >
+                  <AlertCircle size={16} className="shrink-0 text-red-600" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              {toastMsg && (
+                <div
+                  role="status"
+                  data-testid="builder-message"
+                  className="sm:col-span-2 p-3 rounded-xl bg-[#F0FDF4] border border-emerald-300 text-emerald-900 text-xs flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+                    <span>{toastMsg}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setToastMsg(null)}
+                    className="text-[11px] underline text-emerald-800 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 disabled={isSubmitting}
@@ -1420,10 +1447,13 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<{
+    tone: 'ok' | 'error';
     message: string;
     depositLinkUrl?: string;
     orderId?: string;
   } | null>(null);
+  const [deleteAskId, setDeleteAskId] = useState<string | null>(null);
+  const [depositLinkCopy, setDepositLinkCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const QUOTES_PAGE_SIZE = 25;
 
@@ -1536,109 +1566,135 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 
   const hasActiveQuoteFilters = statusFilter !== 'all' || searchQuery.trim() !== '';
 
+  const NOT_SAVED_HINT = 'Check your connection and try again.';
+  const sayProblem = (message: string) => setFeedbackBanner({ tone: 'error', message });
+  const clearProblem = () => setFeedbackBanner((shown) => (shown?.tone === 'error' ? null : shown));
+
   const handleStatusChange = async (quote: StudioQuote, nextStatus: QuoteStatus) => {
-    try {
-      const res = await fetch(`/api/quotes/${encodeURIComponent(quote.id)}`, {
+    const answer = await readAnswer(
+      fetch(`/api/quotes/${encodeURIComponent(quote.id)}`, {
         method: 'PUT',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ status: nextStatus }),
-      });
-      const data = await res.json();
-      if (res.ok && data?.quote) {
-        setQuotes((prev) => prev.map((q) => (q.id === quote.id ? data.quote : q)));
-        if (onRefreshQuotes) onRefreshQuotes();
-      }
-    } catch (_) {}
+      })
+    );
+    const saved = answer.ok ? answer.body.quote : null;
+    if (!saved) {
+      sayProblem(`The status wasn't saved. ${NOT_SAVED_HINT}`);
+      return;
+    }
+    clearProblem();
+    setQuotes((prev) => prev.map((q) => (q.id === quote.id ? saved : q)));
+    if (onRefreshQuotes) onRefreshQuotes();
   };
 
-  const handleCopyQuote = async (quote: StudioQuote, mode: 'text' | 'link' = 'text') => {
-    const origin = window.location.origin;
-    const shareLink = `${origin}/?quote=${encodeURIComponent(quote.id)}`;
-    const textToCopy =
-      mode === 'link' ? shareLink : formatQuoteShareText(quote, origin);
+  const handleCopyQuote = async (quote: StudioQuote) => {
     try {
-      await navigator.clipboard.writeText(textToCopy);
-    } catch (_) {}
-    setCopiedId(`${quote.id}_${mode}`);
+      await navigator.clipboard.writeText(formatQuoteShareText(quote));
+    } catch (_) {
+      sayProblem("The quote couldn't be copied. Try again, or open the admin in another browser.");
+      return;
+    }
+    clearProblem();
+    setCopiedId(quote.id);
     setTimeout(() => setCopiedId(null), 2500);
 
-    try {
-      const res = await fetch(
-        `/api/quotes/${encodeURIComponent(quote.id)}/messages`,
-        {
-          method: 'POST',
-          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            type: 'quote',
-            recipient:
-              quote.customerEmail || quote.customerName || 'Atelier Patron',
-            subject: `Custom Commission Quote (${quote.styleName || 'Bespoke Piece'} - $${Number(quote.breakdown?.finalTotal || 0).toFixed(2)})`,
-            status: 'copied by admin',
-          }),
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.quote) {
-        setQuotes((prev) =>
-          prev.map((q) => (q.id === quote.id ? data.quote : q))
-        );
-      }
-    } catch (_) {}
+    // Keep a note on the quote that its text was copied for the customer.
+    const answer = await readAnswer(
+      fetch(`/api/quotes/${encodeURIComponent(quote.id)}/messages`, {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          type: 'quote',
+          recipient: quote.customerEmail || quoteCustomerName(quote.customerName) || 'Customer',
+          subject: `Custom order quote (${quote.styleName || 'Custom bag'}, $${Number(
+            quote.breakdown?.finalTotal || 0
+          ).toFixed(2)})`,
+          status: 'copied by admin',
+        }),
+      })
+    );
+    if (answer.ok && answer.body.quote) {
+      setQuotes((prev) => prev.map((q) => (q.id === quote.id ? answer.body.quote : q)));
+    }
   };
 
   const handleConvertToOrder = async (quote: StudioQuote) => {
     setConvertingId(quote.id);
     setFeedbackBanner(null);
-    try {
-      const res = await fetch(
-        `/api/quotes/${encodeURIComponent(quote.id)}/convert-to-order`,
-        {
-          method: 'POST',
-          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            depositDue: quote.breakdown?.depositDue,
-            orderType: 'Custom',
-            estimatedShipTime: quote.estimatedShipTime || '1-2 weeks',
-          }),
-        }
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'Failed to convert quote to order');
-      }
-      if (data.quote) {
-        setQuotes((prev) => prev.map((q) => (q.id === quote.id ? data.quote : q)));
-      }
-      setFeedbackBanner({
-        message: `Converted Custom Quote #${quote.id.slice(-6)} into Custom Order #${String(
-          data.order?.id || ''
-        ).slice(-6)} (Timeline: 1–2 weeks). Deposit link is ready to send manually.`,
-        depositLinkUrl: data.depositLinkUrl,
-        orderId: data.order?.id,
-      });
-      if (onOrderConverted && data.order) {
-        onOrderConverted(data.order);
-      }
-      if (onRefreshQuotes) onRefreshQuotes();
-    } catch (err: any) {
-      setFeedbackBanner({
-        message: err.message || 'Could not convert quote.',
-      });
-    } finally {
-      setConvertingId(null);
+    setDepositLinkCopy('idle');
+    const answer = await readAnswer(
+      fetch(`/api/quotes/${encodeURIComponent(quote.id)}/convert-to-order`, {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          depositDue: quote.breakdown?.depositDue,
+          orderType: 'Custom',
+          estimatedShipTime: quote.estimatedShipTime || '1-2 weeks',
+        }),
+      })
+    );
+    setConvertingId(null);
+    const order = answer.ok ? answer.body.order : null;
+    if (!order) {
+      sayProblem(`The quote wasn't turned into an order. ${NOT_SAVED_HINT}`);
+      return;
     }
+    if (answer.body.quote) {
+      setQuotes((prev) => prev.map((q) => (q.id === quote.id ? answer.body.quote : q)));
+    }
+    const depositLinkUrl = answer.body.depositLinkUrl;
+    setFeedbackBanner({
+      tone: 'ok',
+      message: `Quote #${quote.id.slice(-6).toUpperCase()} turned into order #${String(order.id).slice(-6)}.${
+        depositLinkUrl ? ' Send the deposit link below to your customer. No email was sent.' : ''
+      }`,
+      depositLinkUrl,
+      orderId: order.id,
+    });
+    if (onOrderConverted) onOrderConverted(order);
+    if (onRefreshQuotes) onRefreshQuotes();
   };
 
   const handleDeleteQuote = async (quoteId: string) => {
-    try {
-      const res = await fetch(`/api/quotes/${encodeURIComponent(quoteId)}`, {
+    const answer = await readAnswer(
+      fetch(`/api/quotes/${encodeURIComponent(quoteId)}`, {
         method: 'DELETE',
         headers: getAdminAuthHeaders(),
-      });
-      if (res.ok) {
-        setQuotes((prev) => prev.filter((q) => q.id !== quoteId));
-      }
-    } catch (_) {}
+      })
+    );
+    setDeleteAskId(null);
+    if (!answer.ok) {
+      sayProblem(`The quote wasn't deleted. ${NOT_SAVED_HINT}`);
+      return;
+    }
+    clearProblem();
+    setQuotes((prev) => prev.filter((q) => q.id !== quoteId));
+  };
+
+  const handleCopyDepositLink = async () => {
+    if (!feedbackBanner?.depositLinkUrl) return;
+    try {
+      await navigator.clipboard.writeText(feedbackBanner.depositLinkUrl);
+    } catch (_) {
+      setDepositLinkCopy('failed');
+      return;
+    }
+    setDepositLinkCopy('copied');
+    if (!feedbackBanner.orderId) return;
+    // Keep a note on the order that the deposit link was copied for the customer.
+    await readAnswer(
+      fetch(`/api/orders/${encodeURIComponent(feedbackBanner.orderId)}/messages`, {
+        method: 'POST',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          type: 'balance_link',
+          recipient: 'Customer',
+          subject: 'Deposit payment link',
+          status: 'copied by admin',
+        }),
+      })
+    );
   };
 
   const statusBadgeStyle = (status: QuoteStatus) => {
@@ -1662,11 +1718,9 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#E7E5E4]">
         <div>
-          <span className="text-[10px] font-bold text-[#7A5D33] block">
-            Saved Custom Order Estimates
-          </span>
           <h3 className="font-serif text-xl text-[#1C1917]">
-            Custom Quotes ({filteredQuotes.length} of {quotes.length})
+            Saved quotes (
+            {hasActiveQuoteFilters ? `${filteredQuotes.length} of ${quotes.length}` : quotes.length})
           </h3>
         </div>
 
@@ -1677,7 +1731,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search customer, style, ID..."
+              placeholder="Search by customer, style or number"
               data-testid="quotes-search-input"
               className="w-full pl-8 pr-7 py-1.5 bg-[#FAF8F5] border border-[#E7E5E4] rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
             />
@@ -1685,6 +1739,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
+                aria-label="Clear the search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-[#78716C] hover:text-[#1C1917]"
               >
                 &times;
@@ -1729,63 +1784,53 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 
       {feedbackBanner && (
         <div
-          className="p-4 rounded-xl bg-[#F0FDF4] border border-emerald-300 text-emerald-950 text-xs space-y-2"
-          data-testid="quote-converted-banner"
+          role={feedbackBanner.tone === 'error' ? 'alert' : 'status'}
+          data-testid="quotes-message"
+          data-tone={feedbackBanner.tone}
+          className={`p-4 rounded-xl border text-xs space-y-2 ${
+            feedbackBanner.tone === 'error'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-[#F0FDF4] border-emerald-300 text-emerald-950'
+          }`}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <span className="font-semibold">{feedbackBanner.message}</span>
             <button
               type="button"
               onClick={() => setFeedbackBanner(null)}
-              className="text-[11px] underline"
+              className="text-[11px] underline shrink-0 cursor-pointer"
             >
               Close
             </button>
           </div>
           {feedbackBanner.depositLinkUrl && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <code className="px-2.5 py-1 bg-white rounded border border-emerald-200 text-[11px] text-[#7A5D33] break-all">
+              <span className="px-2.5 py-1 bg-white rounded border border-emerald-200 text-[11px] text-[#7A5D33] break-all select-all">
                 {feedbackBanner.depositLinkUrl}
-              </code>
+              </span>
               <button
                 type="button"
-                onClick={async () => {
-                  navigator.clipboard
-                    .writeText(feedbackBanner.depositLinkUrl || '')
-                    .catch(() => {});
-                  if (feedbackBanner.orderId) {
-                    try {
-                      await fetch(
-                        `/api/orders/${encodeURIComponent(feedbackBanner.orderId)}/messages`,
-                        {
-                          method: 'POST',
-                          headers: getAdminAuthHeaders({
-                            'Content-Type': 'application/json',
-                          }),
-                          body: JSON.stringify({
-                            type: 'balance_link',
-                            recipient: 'Atelier Patron',
-                            subject: 'Deposit Payment Link',
-                            status: 'copied by admin',
-                          }),
-                        }
-                      );
-                    } catch (_) {}
-                  }
-                }}
-                className="px-3 py-1 rounded-lg bg-[#7A5D33] text-white font-semibold text-[11px] flex items-center gap-1"
+                onClick={handleCopyDepositLink}
+                className="px-3 py-2 rounded-lg bg-[#7A5D33] text-white font-semibold text-[11px] flex items-center gap-1 min-h-[44px] cursor-pointer"
               >
                 <Copy size={12} />
-                <span>Copy Deposit Link</span>
+                <span>{depositLinkCopy === 'copied' ? 'Deposit link copied' : 'Copy deposit link'}</span>
               </button>
+              {depositLinkCopy === 'failed' && (
+                <span className="text-red-800 font-medium">
+                  The link couldn't be copied. Press and hold the link to copy it yourself.
+                </span>
+              )}
             </div>
           )}
         </div>
       )}
 
       {filteredQuotes.length === 0 ? (
-        <div className="py-10 text-center text-sm text-[#78716C] bg-[#FAF8F5] rounded-xl border border-dashed border-[#D6D3D1]">
-          No custom quotes match this view. Use &ldquo;Save custom quote&rdquo; above to create one.
+        <div className="py-10 px-4 text-center text-sm text-[#78716C] bg-[#FAF8F5] rounded-xl border border-dashed border-[#D6D3D1]">
+          {quotes.length === 0
+            ? 'No saved quotes yet. Price a bag above, then press “Save custom quote”.'
+            : 'No quotes match. Clear the search or pick another status.'}
         </div>
       ) : (
         <div className="space-y-3">
@@ -1796,17 +1841,19 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                 ? bd.addOns
                     .map((a) => `${a.name} (+$${Number(a.amount).toFixed(2)})`)
                     .join(', ')
-                : 'No extra add-ons';
+                : 'none';
             const estHours = Number(bd?.estimatedHours ?? quote.estimatedHours ?? 0);
             const hrRate = Number(bd?.hourlyRate ?? quote.hourlyRate ?? 0);
             const laborAmt = Number(bd?.laborCost ?? quote.laborCost ?? 0);
             const shipTimeline = quote.estimatedShipTime || '1–2 weeks';
-            const makeTimeText =
+            const makeTimeText = plainMakeTime(
               bd?.estimatedMakeTimeLabel ||
-              quote.estimatedMakeTimeLabel ||
-              (estHours > 0
-                ? `About ${estHours} ${estHours === 1 ? 'hour' : 'hours'} of handwork · Estimated ship time: ${shipTimeline}`
-                : `Estimated ship time: ${shipTimeline}`);
+                quote.estimatedMakeTimeLabel ||
+                (estHours > 0
+                  ? `About ${hoursText(estHours)} of handwork. Estimated ship time: ${shipTimeline}`
+                  : `Estimated ship time: ${shipTimeline}`)
+            );
+            const customer = quoteCustomerName(quote.customerName);
             const displayStatus: QuoteStatus =
               quote.status === 'expired' ? 'declined' : quote.status;
 
@@ -1821,15 +1868,12 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     <span className="text-xs font-bold text-[#7A5D33]">
                       #{quote.id.slice(-6).toUpperCase()}
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#7A5D33]/10 text-[#7A5D33]">
-                      Custom
-                    </span>
-                    <span className="font-semibold text-sm text-[#1C1917]">
-                      {quote.customerName || 'Customer'}
+                    <span className={`text-sm ${customer ? 'font-semibold text-[#1C1917]' : 'text-[#78716C]'}`}>
+                      {customer || 'No name'}
                     </span>
                     {(quote.customerEmail || quote.customerPhone) && (
                       <span className="text-xs text-[#78716C]">
-                        ({[quote.customerEmail, quote.customerPhone].filter(Boolean).join(' · ')})
+                        ({[quote.customerEmail, quote.customerPhone].filter(Boolean).join(', ')})
                       </span>
                     )}
                     <select
@@ -1849,24 +1893,24 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     </select>
                     {quote.convertedOrderId && (
                       <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
-                        Custom Order #{quote.convertedOrderId.slice(-6)}
+                        Order #{quote.convertedOrderId.slice(-6)}
                       </span>
                     )}
                   </div>
 
                   <p className="text-xs text-[#44403C]">
                     <strong>{quote.styleName}</strong> ($
-                    {Number(bd?.basePrice || 0).toFixed(2)}) ·{' '}
+                    {Number(bd?.basePrice || 0).toFixed(2)}),{' '}
                     <span className="text-[#7A5D33] font-medium">
                       {quote.yarnDisplayLabel || quote.yarnColorName}
                     </span>
-                    {quote.hardwareOption ? ` · ${quote.hardwareOption}` : ''}
-                    {quote.handleOption ? ` · ${quote.handleOption}` : ''} · Add-ons: {addOnsText}
+                    {quote.hardwareOption ? `, ${quote.hardwareOption}` : ''}
+                    {quote.handleOption ? `, ${quote.handleOption}` : ''}. Add-ons: {addOnsText}.
                     {estHours > 0 && (
                       <>
                         {' '}
-                        · Labor: {estHours} hrs
-                        {hrRate > 0 ? ` × $${hrRate.toFixed(2)}/hr = $${laborAmt.toFixed(2)}` : ''}
+                        Labor: {hoursText(estHours)}
+                        {hrRate > 0 ? ` × $${hrRate.toFixed(2)} an hour = $${laborAmt.toFixed(2)}` : ''}.
                       </>
                     )}
                   </p>
@@ -1888,8 +1932,8 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 
                   {bd?.overridePrice !== null && bd?.overridePrice !== undefined && (
                     <p className="text-[11px] text-[#92400E]">
-                      Override: ${Number(bd.overridePrice).toFixed(2)} (Reason:{' '}
-                      {bd.overrideReason || 'Studio adjustment'})
+                      Final price changed to ${Number(bd.overridePrice).toFixed(2)}
+                      {bd.overrideReason ? ` (${bd.overrideReason})` : ''}
                     </p>
                   )}
 
@@ -1901,13 +1945,13 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       </strong>
                     </span>
                     <span>
-                      Deposit Due:{' '}
+                      Deposit due:{' '}
                       <strong className="text-[#7A5D33]">
                         ${Number(bd?.depositDue || 0).toFixed(2)}
                       </strong>
                     </span>
                     <span>
-                      Balance After Deposit:{' '}
+                      Balance after deposit:{' '}
                       <strong>${Number(bd?.balanceAfterDeposit || 0).toFixed(2)}</strong>
                     </span>
                   </div>
@@ -1916,25 +1960,13 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleCopyQuote(quote, 'text')}
+                    onClick={() => handleCopyQuote(quote)}
                     data-testid={`copy-quote-btn-${quote.id}`}
                     className="px-3 py-2 rounded-lg bg-white border border-[#D6D3D1] hover:border-[#1C1917] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 min-h-[44px] cursor-pointer"
                   >
                     <Copy size={13} />
                     <span>
-                      {copiedId === `${quote.id}_text` ? 'Copied Quote!' : 'Copy quote'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleCopyQuote(quote, 'link')}
-                    className="px-2.5 py-2 rounded-lg bg-white border border-[#D6D3D1] hover:border-[#1C1917] text-xs text-[#57534E] flex items-center gap-1 min-h-[44px] cursor-pointer"
-                    title="Copy shareable quote link"
-                  >
-                    <ExternalLink size={13} />
-                    <span>
-                      {copiedId === `${quote.id}_link` ? 'Link Copied!' : 'Copy link'}
+                      {copiedId === quote.id ? 'Quote copied' : 'Copy quote'}
                     </span>
                   </button>
 
@@ -1946,9 +1978,8 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       data-testid={`convert-quote-btn-${quote.id}`}
                       className="px-3.5 py-2 rounded-lg bg-[#1C1814] hover:bg-[#7A5D33] text-white text-xs font-semibold flex items-center gap-1.5 min-h-[44px] disabled:opacity-50 cursor-pointer"
                     >
-                      <ArrowRight size={13} />
                       <span>
-                        {convertingId === quote.id ? 'Converting...' : 'Convert to Order'}
+                        {convertingId === quote.id ? 'Creating the order…' : 'Turn into an order'}
                       </span>
                     </button>
                   ) : (
@@ -1957,21 +1988,45 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       onClick={() => handleStatusChange(quote, 'accepted')}
                       data-testid={`accept-quote-btn-${quote.id}`}
                       className="px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-medium flex items-center gap-1.5 min-h-[44px] cursor-pointer"
-                      title="Mark quote as Accepted to enable Convert to Order"
+                      title="Mark this quote as accepted. You can then turn it into an order."
                     >
                       <Check size={13} />
-                      <span>Mark Accepted</span>
+                      <span>Mark as accepted</span>
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteQuote(quote.id)}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-[#78716C] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                    title="Delete quote"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {deleteAskId === quote.id ? (
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Delete this quote?">
+                      <span className="text-xs font-medium text-[#1C1917]">Delete this quote?</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteQuote(quote.id)}
+                        data-testid={`confirm-delete-quote-${quote.id}`}
+                        className="px-3 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-semibold min-h-[44px] cursor-pointer"
+                      >
+                        Delete quote
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteAskId(null)}
+                        data-testid={`keep-quote-${quote.id}`}
+                        className="px-3 py-2 rounded-lg bg-white border border-[#D6D3D1] hover:border-[#1C1917] text-xs font-medium text-[#1C1917] min-h-[44px] cursor-pointer"
+                      >
+                        Keep
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteAskId(quote.id)}
+                      data-testid={`delete-quote-btn-${quote.id}`}
+                      aria-label="Delete quote"
+                      title="Delete quote"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-lg text-[#78716C] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
             );

@@ -44,6 +44,16 @@ jobs:
         run: npm run test:order-rows
       - name: Order payment and status email rules
         run: npm run test:order-save
+      - name: Admin wording (plain words, honest messages)
+        run: npm run test:admin-wording
+      - name: Admin save rules
+        run: npm run test:studio-save
+      - name: Markets list rules
+        run: npm run test:studio-markets
+      - name: Bag shape and handle names
+        run: npm run test:bag-shape
+      - name: Yarn cost per bag
+        run: npm run test:yarn-bag-cost
 
       - name: Shipping label helpers
         run: npm run test:shipping-label

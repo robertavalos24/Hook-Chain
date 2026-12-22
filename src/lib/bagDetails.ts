@@ -58,7 +58,10 @@ export function bagDetails(bag: any) {
     .split(/\s*,\s*/)
     .filter((a) => a && !INTERNAL_VALUES.test(a));
   const handle = clean(bag?.handleStyle);
-  if (handle && !INTERNAL_VALUES.test(handle)) additions.push(/handle/i.test(handle) ? handle : `${handle} handle`);
+  // A strap is not called a handle: neither the saved "shoulder" nor a strap the owner typed.
+  if (/^shoulder$/i.test(handle)) {
+    if (!additions.some((a) => /strap/i.test(a))) additions.push('Shoulder strap');
+  } else if (handle && !INTERNAL_VALUES.test(handle)) additions.push(/handle|strap/i.test(handle) ? handle : `${handle} handle`);
   else if (/^top$/i.test(handle) && !additions.some((a) => /handle/i.test(a))) additions.push('Top handle');
   const hardware = clean(bag?.hardwareColor);
   if (hardware && !INTERNAL_VALUES.test(hardware) && !additions.some((a) => /hardware/i.test(a))) {

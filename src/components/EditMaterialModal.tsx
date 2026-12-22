@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Sparkles, ExternalLink } from 'lucide-react';
+import { NOT_SAVED } from '../lib/studioSave';
+import { savedSurcharge, surchargeFields } from '../lib/yarnPricing';
 
 export interface EditMaterialModalProps {
   isOpen: boolean;
@@ -37,7 +39,8 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
         unit: material.unit || (material.category === 'Yarn' ? 'skein' : 'pcs'),
         stock: Number(material.stock ?? material.Current_Stock ?? 0),
         unitCost: Number(material.unitCost || material.cost || 0),
-        retailSurcharge: Number(material.retailSurcharge || material.premiumSurcharge || 0),
+        // Read the way the shop reads it, so the box shows what customers really pay.
+        retailSurcharge: savedSurcharge(material),
         brand: material.brand || '',
         color: material.color || '',
         hex: material.hex || '#008080',
@@ -52,7 +55,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name.trim()) {
-      setError('Material name is required');
+      setError("Add the material's name.");
       return;
     }
 
@@ -68,8 +71,8 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
         stock: Math.max(0, Number(formData.stock) || 0),
         unitCost: Math.max(0, Number(formData.unitCost) || 0),
         cost: Math.max(0, Number(formData.unitCost) || 0),
-        retailSurcharge: Math.max(0, Number(formData.retailSurcharge) || 0),
-        premiumSurcharge: Math.max(0, Number(formData.retailSurcharge) || 0),
+        // Saved under every name the shop reads it by, so the amount typed is the amount customers pay.
+        ...surchargeFields(formData.retailSurcharge),
         brand: formData.brand.trim(),
         color: formData.color.trim() || formData.name.trim(),
         hex: formData.hex,
@@ -80,7 +83,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
       await onSave(updated);
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Failed to update material');
+      setError(err?.message || NOT_SAVED);
     } finally {
       setIsSubmitting(false);
     }
@@ -95,29 +98,19 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
         aria-labelledby="edit-material-title"
       >
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-          <div>
-            <h3 id="edit-material-title" className="font-serif font-bold text-lg text-stone-900">
-              Edit supply
-            </h3>
-            <p className="text-[11px] text-stone-500">
-              ID: #{String(material.id).slice(-8)} &bull; {material.category || 'Supply'}
-            </p>
-          </div>
+          <h3 id="edit-material-title" className="font-serif font-bold text-lg text-stone-900">
+            Edit material
+          </h3>
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors"
-            title="Close modal"
+            title="Close"
+            aria-label="Close"
           >
             <X size={18} />
           </button>
         </div>
-
-        {error && (
-          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
-            {error}
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div>
@@ -227,7 +220,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
           </div>
 
           {/* Pricing & Stock Grid */}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-3 items-end">
             <div>
               <label className="block text-stone-700 mb-1 font-semibold">
                 Stock ({formData.unit || 'pcs'})
@@ -279,7 +272,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                 type="url"
                 value={formData.link}
                 onChange={e => setFormData({ ...formData, link: e.target.value })}
-                placeholder="https://amazon.com/dp/... or supplier shop"
+                placeholder="https://"
                 className="w-full pl-3 pr-8 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
               />
               {formData.link && (
@@ -288,7 +281,8 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-800"
-                  title="Open supplier link"
+                  title="Open the reorder link"
+                  aria-label="Open the reorder link"
                 >
                   <ExternalLink size={13} />
                 </a>
@@ -296,22 +290,29 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
             </div>
           </div>
 
-          <div className="sticky bottom-0 z-20 bg-white flex items-center justify-end gap-2.5 pt-3 pb-1 border-t border-stone-100">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="min-h-[44px] px-4 py-2 border border-stone-200 hover:bg-stone-100 text-stone-700 rounded-xl text-xs transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              {isSubmitting ? 'Saving...' : 'Save'}
-            </button>
+          <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 space-y-2.5">
+            {error && (
+              <p role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
+                {error}
+              </p>
+            )}
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isSubmitting}
+                className="min-h-[44px] px-4 py-2 border border-stone-200 hover:bg-stone-100 text-stone-700 rounded-xl text-xs transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {isSubmitting ? 'Saving…' : 'Save material'}
+              </button>
+            </div>
           </div>
         </form>
       </div>

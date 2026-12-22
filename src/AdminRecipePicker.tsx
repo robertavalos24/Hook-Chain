@@ -224,7 +224,7 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
           </label>
           <input
             type="text"
-            placeholder="Search by name, e.g. Clutch, Ella..."
+            placeholder="Search by name, e.g. Clutch"
             value={searchTerm}
             onChange={(e: any) => {
               setSearchTerm(e.target.value);

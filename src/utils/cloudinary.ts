@@ -70,13 +70,13 @@ export interface ImageValidationResult {
 export function validateDirectImageUrl(input: string, allowEmpty = true): ImageValidationResult {
   if (!input || !input.trim()) {
     if (allowEmpty) return { isValid: true, sanitizedUrl: '' };
-    return { isValid: false, errorMessage: 'Image URL is required.' };
+    return { isValid: false, errorMessage: 'Add a photo link.' };
   }
   const clean = input.trim();
   if (clean.startsWith('data:image/') || clean.includes(';base64,')) {
     return {
       isValid: false,
-      errorMessage: 'Base64 image data is prohibited. Please paste a direct http://, https://, or Cloudinary image link to prevent storage crashes.'
+      errorMessage: "That is a photo pasted as data, which the shop can't use. Paste a link to the photo instead (it starts with https://)."
     };
   }
   if (clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('/')) {
@@ -94,7 +94,7 @@ export function validateDirectImageUrl(input: string, allowEmpty = true): ImageV
   }
   return {
     isValid: false,
-    errorMessage: 'Invalid image format. Must be an http://, https://, or Cloudinary URL.'
+    errorMessage: "That doesn't look like a photo link. It should start with https://."
   };
 }
 

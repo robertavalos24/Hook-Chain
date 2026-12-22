@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Pencil, Trash2, Eye, EyeOff, Sparkles, X } from 'lucide-react';
+import { NOT_SAVED, readReply, whyNotSaved } from '../lib/studioSave';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { shrinkPhoto } from '../lib/shrinkPhoto';
 import {
@@ -57,11 +58,16 @@ export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: 
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const load = () =>
-    fetch('/api/leather-pieces', { headers: getAdminAuthHeaders() })
-      .then((r) => (r.ok ? r.json() : { data: [] }))
-      .then((j) => setList(Array.isArray(j?.data) ? j.data : []))
-      .catch(() => setList([]));
+  // Set when the list could not be read, so the screen never calls that "no leather bags yet".
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = async () => {
+    const answer = await readReply(fetch('/api/leather-pieces', { headers: getAdminAuthHeaders() }));
+    const found = answer.ok && Array.isArray(answer.body?.data) ? (answer.body.data as LeatherPiece[]) : null;
+    setLoadFailed(!found);
+    // A list that could not be read again keeps what is already on screen.
+    setList((shown) => found || shown || []);
+  };
 
   useEffect(() => {
     load();
@@ -160,41 +166,44 @@ export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: 
     if (!draft) return;
     setSaving(true);
     setError('');
-    try {
-      const res = await fetch('/api/leather-pieces', {
+    const answer = await readReply(
+      fetch('/api/leather-pieces', {
         method: 'POST',
         headers: getAdminAuthHeaders(),
         body: JSON.stringify({ ...draft, sortOrder: Number(draft.sortOrder) || 0 })
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok || !j?.success) throw new Error(j?.error || 'Couldn’t save the bag. Please try again.');
+      })
+    );
+    if (answer.ok) {
       setDraft(null);
       showToast?.(draft.id ? 'Leather bag updated' : 'Leather bag added');
-      load();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
+      void load();
+    } else {
+      setError(whyNotSaved(answer, 'The leather bag wasn’t saved. Check your connection and try again.'));
     }
+    setSaving(false);
   };
 
   const remove = async (p: LeatherPiece) => {
     if (!window.confirm(`Remove “${p.name}” from the leather page? This can’t be undone.`)) return;
-    const res = await fetch(`/api/leather-pieces/${encodeURIComponent(p.id)}`, { method: 'DELETE', headers: getAdminAuthHeaders() });
-    if (res.ok) {
+    const answer = await readReply(
+      fetch(`/api/leather-pieces/${encodeURIComponent(p.id)}`, { method: 'DELETE', headers: getAdminAuthHeaders() })
+    );
+    if (answer.ok) {
       showToast?.('Leather bag removed');
-      load();
-    } else showToast?.('Couldn’t remove it. Please try again.', 'error');
+      void load();
+    } else showToast?.('The leather bag wasn’t removed. Check your connection and try again.', 'error');
   };
 
   const toggleVisible = async (p: LeatherPiece) => {
-    const res = await fetch('/api/leather-pieces', {
-      method: 'POST',
-      headers: getAdminAuthHeaders(),
-      body: JSON.stringify({ ...p, visible: p.visible === false })
-    });
-    if (res.ok) load();
-    else showToast?.('Couldn’t change that. Please try again.', 'error');
+    const answer = await readReply(
+      fetch('/api/leather-pieces', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ ...p, visible: p.visible === false })
+      })
+    );
+    if (answer.ok) void load();
+    else showToast?.(NOT_SAVED, 'error');
   };
 
   return (
@@ -314,10 +323,20 @@ export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: 
         </form>
       )}
 
+      {list !== null && loadFailed && (
+        <div className="px-5 sm:px-6 py-5 flex flex-wrap items-center gap-3" role="alert">
+          <p className="text-[14px] text-red-700">Your leather bags couldn’t be loaded. Check your connection and try again.</p>
+          <button type="button" onClick={() => void load()} className="min-h-[40px] px-3 rounded-lg border border-stone-300 bg-white text-[14px] hover:bg-stone-50">
+            Try again
+          </button>
+        </div>
+      )}
       {list === null ? (
         <p className="px-6 py-8 text-[14px] text-stone-500">Loading…</p>
       ) : list.length === 0 ? (
-        <p className="px-6 py-8 text-[14px] text-stone-500">No leather bags yet. Add one with a price and photos and it shows on the leather page straight away.</p>
+        loadFailed ? null : (
+          <p className="px-6 py-8 text-[14px] text-stone-500">No leather bags yet. Add one with a price and photos and it shows on the leather page straight away.</p>
+        )
       ) : (
         <ul className="divide-y divide-stone-100">
           {list.map((p) => (

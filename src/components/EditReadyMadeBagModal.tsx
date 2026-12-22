@@ -3,6 +3,8 @@ import { formatMeasurements } from '../lib/bagDetails';
 import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
+import { NOT_SAVED } from '../lib/studioSave';
+import { bagHandle, bagShape, handleChoices, shapeChoices } from '../lib/bagShape';
 
 export interface EditReadyMadeBagModalProps {
   isOpen: boolean;
@@ -36,8 +38,8 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     name: '',
     retailPrice: '',
     stock: 1,
-    baseModel: 'Sam Clutch',
-    handleStyle: 'Standard',
+    baseModel: '',
+    handleStyle: '',
     colorway: '',
     photoUrl: '',
     notes: '',
@@ -59,8 +61,9 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         name: bag.name || '',
         retailPrice: typeof numPrice === 'number' && !isNaN(numPrice) && numPrice > 0 ? numPrice : '',
         stock: Number(bag.stock ?? bag.Current_Stock ?? 1),
-        baseModel: bag.baseModel || (bag.name?.includes('Chelsea') ? 'Chelsea' : 'Sam Clutch'),
-        handleStyle: bag.handleStyle || 'Standard',
+        // What was saved for this bag, or else what its own name says. Never a guess.
+        baseModel: bagShape(bag),
+        handleStyle: bagHandle(bag),
         colorway: bag.colorway || bag.color || '',
         photoUrl: bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || bag.galleryImages?.[0] || '',
         notes: bag.notes || bag.description || '',
@@ -80,7 +83,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name.trim()) {
-      setError('Bag name is required');
+      setError("Add the bag's name.");
       return;
     }
 
@@ -134,7 +137,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
       await onSave(updated);
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Failed to update ready-made bag');
+      setError(err?.message || NOT_SAVED);
     } finally {
       setIsSubmitting(false);
     }
@@ -149,29 +152,19 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         aria-labelledby="edit-bag-title"
       >
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-          <div>
-            <h3 id="edit-bag-title" className="font-serif font-bold text-lg text-stone-900">
-              Edit bag
-            </h3>
-            <p className="text-[11px] text-stone-500">
-              ID: #{String(bag.id).slice(-8)} &bull; Ready-made bags
-            </p>
-          </div>
+          <h3 id="edit-bag-title" className="font-serif font-bold text-lg text-stone-900">
+            Edit bag
+          </h3>
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors"
-            title="Close modal"
+            title="Close"
+            aria-label="Close"
           >
             <X size={18} />
           </button>
         </div>
-
-        {error && (
-          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
-            {error}
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {/* Photo Preview & URL */}
@@ -203,7 +196,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 type="url"
                 value={formData.photoUrl}
                 onChange={e => setFormData({ ...formData, photoUrl: e.target.value })}
-                placeholder="https://... direct image URL"
+                placeholder="https://"
                 className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
               />
               <span className="text-[10px] text-stone-400">
@@ -237,10 +230,9 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                 onChange={e => setFormData({ ...formData, baseModel: e.target.value })}
                 className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-medium"
               >
-                <option value="Sam Clutch">Sam Clutch</option>
-                <option value="Chelsea">Chelsea</option>
-                <option value="Chelsea Double">Chelsea Double</option>
-                <option value="Custom Silhouette">Custom Silhouette</option>
+                {shapeChoices(bagShape(bag)).map((choice) => (
+                  <option key={choice.value} value={choice.value}>{choice.label}</option>
+                ))}
               </select>
             </div>
 
@@ -248,13 +240,15 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               <label className="block text-stone-700 mb-1 font-semibold">
                 Handle
               </label>
-              <input
-                type="text"
+              <select
                 value={formData.handleStyle}
                 onChange={e => setFormData({ ...formData, handleStyle: e.target.value })}
-                placeholder="Standard, With Handle, Long Strap"
                 className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33] font-medium"
-              />
+              >
+                {handleChoices(bagHandle(bag)).map((choice) => (
+                  <option key={choice.value} value={choice.value}>{choice.label}</option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -368,33 +362,41 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
 
           <div>
             <label className="block text-stone-700 mb-1 font-semibold">
-              Notes
+              Description
             </label>
             <textarea
               rows={2}
               value={formData.notes}
               onChange={e => setFormData({ ...formData, notes: e.target.value })}
-              placeholder="e.g. Handcrafted with 1.8 skeins T-shirt yarn and bronze clasp"
+              placeholder="e.g. T-shirt yarn with a bronze clasp"
               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
             />
+            <p className="mt-1 text-[11px] text-stone-500">Shoppers read this on the bag's page, under "About this bag".</p>
           </div>
 
-          <div className="sticky bottom-0 z-20 bg-white flex items-center justify-end gap-2.5 pt-3 pb-1 border-t border-stone-100">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="min-h-[44px] px-4 py-2 border border-stone-200 hover:bg-stone-100 text-stone-700 rounded-xl text-xs transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              {isSubmitting ? 'Saving...' : 'Save bag'}
-            </button>
+          <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 space-y-2.5">
+            {error && (
+              <p role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
+                {error}
+              </p>
+            )}
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isSubmitting}
+                className="min-h-[44px] px-4 py-2 border border-stone-200 hover:bg-stone-100 text-stone-700 rounded-xl text-xs transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {isSubmitting ? 'Saving…' : 'Save bag'}
+              </button>
+            </div>
           </div>
         </form>
       </div>

@@ -49,6 +49,21 @@ export function getAdminAuthHeaders(
   };
 }
 
+/**
+ * The line a pop-up shows when the shop's records did not take a change. The technical reason goes to the browser's
+ * console for whoever looks after the site; it is never shown on screen.
+ */
+function notDone(what: string, reason?: unknown): string {
+  if (reason !== undefined) console.error(what, reason);
+  return `${what} Check your connection and try again.`;
+}
+
+/** "Order #123 for Ana Ruiz", or just "Order #123" when the order has no name. */
+function orderLine(orderId: string, customerName?: string): string {
+  const name = String(customerName || '').trim();
+  return name ? `Order #${orderId} for ${name}` : `Order #${orderId}`;
+}
+
 export interface OrderTrackingAndPickupControlProps {
   order: any;
   onOrderUpdated?: (updatedOrder: any) => void;
@@ -130,7 +145,7 @@ export const OrderTrackingAndPickupControl: React.FC<
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(data.error || `Failed to save tracking (${res.status})`);
+        throw new Error(data.error || `status ${res.status}`);
       }
       const updated = applyOrderPaymentFields(data.order);
       if (onOrderUpdated) {
@@ -139,10 +154,10 @@ export const OrderTrackingAndPickupControl: React.FC<
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('hc-admin-data-refresh'));
       }
-      setSavedNotice(cleanTracking ? 'Saved · Shipped' : 'Saved');
+      setSavedNotice(cleanTracking ? 'Saved. Order marked as shipped.' : 'Saved');
       setTimeout(() => setSavedNotice(null), 2500);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not save tracking.');
+      setErrorMsg(notDone("The tracking number wasn't saved.", err));
     } finally {
       setIsSaving(false);
     }
@@ -165,7 +180,7 @@ export const OrderTrackingAndPickupControl: React.FC<
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(data.error || `Failed to mark picked up (${res.status})`);
+        throw new Error(data.error || `status ${res.status}`);
       }
       const updated = applyOrderPaymentFields(data.order);
       if (onOrderUpdated) {
@@ -177,7 +192,7 @@ export const OrderTrackingAndPickupControl: React.FC<
       setSavedNotice('Marked as picked up');
       setTimeout(() => setSavedNotice(null), 2500);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not update pickup status.');
+      setErrorMsg(notDone("The order wasn't marked as picked up.", err));
     } finally {
       setIsSaving(false);
     }
@@ -225,7 +240,7 @@ export const OrderTrackingAndPickupControl: React.FC<
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-stone-700">
             <MapPin size={12} className="text-[#7A5D33] shrink-0" />
-            <span>Dallas Studio Pickup (75219)</span>
+            <span>Dallas studio pickup (75219)</span>
           </span>
           {isAlreadyPickedUp ? (
             <span
@@ -233,7 +248,7 @@ export const OrderTrackingAndPickupControl: React.FC<
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold"
             >
               <CheckCircle2 size={12} className="text-emerald-700" />
-              <span>Picked Up</span>
+              <span>Picked up</span>
             </span>
           ) : (
             <button
@@ -244,7 +259,7 @@ export const OrderTrackingAndPickupControl: React.FC<
               className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
             >
               <CheckCircle2 size={13} />
-              <span>{isSaving ? 'Saving...' : 'Mark as picked up'}</span>
+              <span>{isSaving ? 'Saving…' : 'Mark as picked up'}</span>
             </button>
           )}
         </div>
@@ -309,7 +324,7 @@ export const OrderTrackingAndPickupControl: React.FC<
           disabled={isSaving}
           className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shrink-0"
         >
-          {isSaving ? 'Saving...' : 'Save'}
+          {isSaving ? 'Saving…' : 'Save'}
         </button>
       </div>
 
@@ -469,8 +484,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
             className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-950 border border-amber-300"
           >
             <span>
-              Deposit ${amountPaid.toFixed(2)} &middot; Balance due $
-              {balanceDue.toFixed(2)}
+              Deposit ${amountPaid.toFixed(2)}, balance due ${balanceDue.toFixed(2)}
             </span>
           </span>
         )}
@@ -479,7 +493,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
           data-testid="total-deposit-paid"
           className="text-[10.5px] font-semibold text-stone-700"
         >
-          Total deposit paid: ${amountPaid.toFixed(2)}
+          Paid so far: ${amountPaid.toFixed(2)}
         </span>
       </div>
 
@@ -505,10 +519,12 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 {order.confirmationEmailStatus === 'sent'
                   ? 'Sent'
                   : order.confirmationEmailStatus === 'failed'
-                  ? 'Failed'
+                  ? 'Not sent (it failed)'
                   : order.confirmationEmailStatus === 'sending'
                   ? 'Sending'
-                  : 'Logged'}
+                  : order.confirmationEmailSentAt
+                  ? 'Sent'
+                  : 'Not sent yet'}
               </strong>
             </span>
           </span>
@@ -527,8 +543,8 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
           className="flex flex-wrap items-center justify-between gap-1 px-2 py-1 rounded-lg bg-amber-50/80 border border-amber-200 text-[10.5px] text-amber-950"
         >
           <span>
-            Estimate <span className="line-through text-stone-500">${estimatedPrice.toFixed(2)}</span>{' '}
-            &rarr; <strong>Final ${total.toFixed(2)}</strong>
+            Estimate <span className="line-through text-stone-500">${estimatedPrice.toFixed(2)}</span>,{' '}
+            <strong>final price ${total.toFixed(2)}</strong>
           </span>
           {finalPriceReason && (
             <span className="italic text-amber-900">({finalPriceReason})</span>
@@ -547,7 +563,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
             <span>Overpaid by ${overpaidAmount.toFixed(2)}</span>
           </span>
           <span className="text-[10px] font-normal text-rose-800">
-            Refund in Square manually
+            Refund the extra yourself in Square
           </span>
         </div>
       )}
@@ -558,7 +574,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
           data-testid="balance-link-outdated-badge"
           className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-amber-100/90 border border-amber-300 text-amber-950 text-[10.5px] font-semibold"
         >
-          <span>Balance link outdated (new balance: ${balanceDue.toFixed(2)})</span>
+          <span>The balance link is out of date. The balance is now ${balanceDue.toFixed(2)}.</span>
           {onOpenBalanceLink && (
             <button
               type="button"
@@ -568,7 +584,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
               }}
               className="underline font-bold text-[#7A5D33] hover:text-[#006666] cursor-pointer"
             >
-              Make new link
+              Make a new link
             </button>
           )}
         </div>
@@ -602,11 +618,10 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
           )}
           {(estimatedHours !== null || actualHours !== null) && (
             <span>
-              {estimatedHours !== null ? `Est. ${estimatedHours}h` : 'Est. —'}
+              {estimatedHours !== null ? `Estimated ${estimatedHours} h` : 'No estimate'}
               {actualHours !== null && actualHours > 0 ? (
                 <>
-                  {' '}
-                  &middot; Actual <strong>{actualHours}h</strong> &middot;{' '}
+                  , took <strong>{actualHours} h</strong>,{' '}
                   <strong className="text-[#7A5D33]">
                     ${(total / actualHours).toFixed(2)}/hr
                   </strong>
@@ -637,7 +652,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 onOpenRecordPayment({ ...order, __editUnpaidDeposit: true });
               }}
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[#7A5D33] hover:bg-teal-50 border border-teal-200 transition-colors cursor-pointer"
-              title="Change deposit amount the customer owes"
+              title="Change the deposit the customer owes"
             >
               <Pencil size={10} />
               <span>Edit deposit</span>
@@ -663,7 +678,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                 ? p.editHistory
                     .map(
                       (h) =>
-                        `${h.changedBy}: $${Number(h.oldAmount).toFixed(2)} → $${Number(
+                        `${h.changedBy} changed $${Number(h.oldAmount).toFixed(2)} to $${Number(
                           h.newAmount
                         ).toFixed(2)} (${String(h.changedAt || '').slice(0, 16).replace('T', ' ')})`
                     )
@@ -682,7 +697,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                       ${Number(p.amount).toFixed(2)}
                     </span>
                     <span className="text-stone-600 capitalize">
-                      {p.method} &middot; {p.type}
+                      {p.method}, {p.type}
                     </span>
                     <span className="text-[9.5px] text-stone-400">
                       ({String(p.date || '').slice(0, 10)})
@@ -699,10 +714,9 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                       title={editTooltip}
                       className="text-[9.5px] text-amber-800 italic mt-0.5"
                     >
-                      edited &middot; {lastEdit.changedBy} ($
-                      {Number(lastEdit.oldAmount).toFixed(2)} &rarr; $
-                      {Number(lastEdit.newAmount).toFixed(2)} on{' '}
-                      {String(lastEdit.changedAt || '').slice(0, 10)})
+                      Changed from ${Number(lastEdit.oldAmount).toFixed(2)} to $
+                      {Number(lastEdit.newAmount).toFixed(2)} by {lastEdit.changedBy} on{' '}
+                      {String(lastEdit.changedAt || '').slice(0, 10)}
                     </div>
                   )}
                 </div>
@@ -712,7 +726,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                     <span
                       data-testid="square-readonly-note"
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px]"
-                      title={`Square Payment ID: ${p.squarePaymentId}`}
+                      title={`Square's number for this payment: ${p.squarePaymentId}`}
                     >
                       <Lock size={9} />
                       <span>Change this in Square</span>
@@ -748,7 +762,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
           className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-900 text-[10.5px] font-semibold"
         >
           <AlertTriangle size={12} className="text-rose-600 shrink-0" />
-          <span>Balance due before shipping/pickup</span>
+          <span>Balance due before shipping or pickup</span>
         </div>
       )}
 
@@ -955,14 +969,17 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     e.preventDefault();
     const numericAmount = roundCurrency(parseFloat(amount));
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setError('Please enter a valid amount greater than $0.00.');
+      setError('Type an amount above $0.');
       return;
     }
 
     setIsSubmitting(true);
     setError(null);
+    // What to say if the shop's records refuse it.
+    let notSaved = "The payment wasn't saved.";
     try {
       if (editingUnpaidDeposit) {
+        notSaved = "The deposit amount wasn't saved.";
         const res = await fetch(
           `/api/orders/${encodeURIComponent(orderId)}`,
           {
@@ -975,11 +992,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         );
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) {
-          throw new Error(
-            data.error ||
-              data.message ||
-              `Failed to update deposit owed (${res.status})`
-          );
+          throw new Error(data.error || data.message || `status ${res.status}`);
         }
         onPaymentRecorded(applyOrderPaymentFields(data.order));
         onClose();
@@ -987,6 +1000,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       }
 
       if (editingPayment && editingPayment.id) {
+        notSaved = "The payment wasn't changed.";
         const res = await fetch(
           `/api/orders/${encodeURIComponent(orderId)}/payments/${encodeURIComponent(
             String(editingPayment.id)
@@ -1007,11 +1021,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         );
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) {
-          throw new Error(
-            data.error ||
-              data.message ||
-              `Failed to update payment (${res.status})`
-          );
+          throw new Error(data.error || data.message || `status ${res.status}`);
         }
         onPaymentRecorded(applyOrderPaymentFields(data.order));
         onClose();
@@ -1035,16 +1045,12 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(
-          data.error ||
-            data.message ||
-            `Failed to record payment (${res.status})`
-        );
+        throw new Error(data.error || data.message || `status ${res.status}`);
       }
       onPaymentRecorded(applyOrderPaymentFields(data.order));
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Unable to save payment. Verify admin login.');
+      setError(notDone(notSaved, err));
     } finally {
       setIsSubmitting(false);
     }
@@ -1066,11 +1072,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        const errObj: any = new Error(
-          data.error ||
-            data.message ||
-            `Failed to delete payment (${res.status})`
-        );
+        const errObj: any = new Error(data.error || data.message || `status ${res.status}`);
         if (data.stack) {
           errObj.ServerStack = data.stack;
         }
@@ -1079,11 +1081,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       onPaymentRecorded(applyOrderPaymentFields(data.order));
       onClose();
     } catch (err: any) {
-      console.error(
-        'Error deleting payment:',
-        err?.ServerStack || err?.stack || err
-      );
-      setError(err?.message || 'Unable to delete payment.');
+      setError(notDone("The payment wasn't deleted.", err?.ServerStack || err));
     } finally {
       setIsSubmitting(false);
     }
@@ -1110,13 +1108,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             <div>
               <h3 className="font-serif font-bold text-lg text-stone-900">
                 {editingUnpaidDeposit
-                  ? 'Edit Deposit Amount Owed'
+                  ? 'Edit deposit'
                   : editingPayment
-                  ? 'Edit Payment'
-                  : 'Record Payment'}
+                  ? 'Edit payment'
+                  : 'Record payment'}
               </h3>
               <p className="text-[11px] text-stone-500">
-                Order #{orderId} &bull; {order.customerName || 'Client'}
+                {orderLine(orderId, order.customerName)}
               </p>
             </div>
           </div>
@@ -1132,13 +1130,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         {/* Current Payment Breakdown */}
         <div className="my-4 p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-1.5 text-xs">
           <div className="flex justify-between">
-            <span className="text-stone-600">Order Total:</span>
+            <span className="text-stone-600">Order total</span>
             <span className="font-bold text-stone-900">
               ${normalized.total.toFixed(2)}
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-stone-600">Total Deposit Paid:</span>
+            <span className="text-stone-600">Paid so far</span>
             <span
               data-testid="modal-total-deposit-paid"
               className="font-semibold text-emerald-800"
@@ -1148,7 +1146,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           </div>
           {isUnpaidOrder && (
             <div className="flex justify-between items-center">
-              <span className="text-stone-600">Deposit Customer Owes:</span>
+              <span className="text-stone-600">Deposit the customer owes</span>
               <div className="flex items-center gap-1.5">
                 <span className="font-bold text-[#7A5D33]">
                   ${normalized.depositOwed.toFixed(2)}
@@ -1171,7 +1169,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             </div>
           )}
           <div className="flex justify-between pt-1 border-t border-stone-200/80">
-            <span className="font-semibold text-stone-900">Balance Due:</span>
+            <span className="font-semibold text-stone-900">Balance due</span>
             <span className="font-bold text-amber-900">
               ${normalized.balanceDue.toFixed(2)}
             </span>
@@ -1183,7 +1181,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           <div className="mb-4 space-y-1">
             <div className="flex items-center justify-between">
               <span className="block text-[10px] text-stone-500 font-bold">
-                Recorded Payments ({normalized.payments.length})
+                Payments so far ({normalized.payments.length})
               </span>
               {editingPayment && (
                 <button
@@ -1191,7 +1189,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   onClick={resetToNewPayment}
                   className="text-[10px] font-semibold text-[#7A5D33] hover:underline cursor-pointer"
                 >
-                  + Record new payment instead
+                  Record a new payment instead
                 </button>
               )}
             </div>
@@ -1218,7 +1216,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                           ${Number(p.amount).toFixed(2)}
                         </span>{' '}
                         <span className="text-stone-600 capitalize">
-                          ({p.method} &bull; {p.type})
+                          ({p.method}, {p.type})
                         </span>
                         <span className="text-[10px] text-stone-400">
                           {String(p.date || '').slice(0, 10)}
@@ -1231,9 +1229,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       )}
                       {lastEdit && (
                         <span className="block text-[9.5px] text-amber-800 italic">
-                          edited &middot; {lastEdit.changedBy} ($
-                          {Number(lastEdit.oldAmount).toFixed(2)} &rarr; $
-                          {Number(lastEdit.newAmount).toFixed(2)} on{' '}
+                          Changed from ${Number(lastEdit.oldAmount).toFixed(2)} to $
+                          {Number(lastEdit.newAmount).toFixed(2)} by {lastEdit.changedBy} on{' '}
                           {String(lastEdit.changedAt || '').slice(0, 10)})
                         </span>
                       )}
@@ -1243,7 +1240,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       {isSquare ? (
                         <span
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px]"
-                          title={`Square Payment ID: ${p.squarePaymentId}`}
+                          title={`Square's number for this payment: ${p.squarePaymentId}`}
                         >
                           <Lock size={9} />
                           <span>Change this in Square</span>
@@ -1271,7 +1268,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
           {editingUnpaidDeposit ? (
             <div>
               <label className="block text-stone-800 font-semibold mb-1">
-                Deposit Amount Customer Owes ($) *
+                Deposit the customer owes ($)
               </label>
               <input
                 type="number"
@@ -1285,16 +1282,16 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
               />
               <p className="mt-1.5 text-[11px] text-stone-500">
-                This sets the deposit amount on this unpaid order. Clicking
-                &ldquo;Send balance link&rdquo; will create a Square link for
-                this new amount.
+                This sets the deposit for this unpaid order. &ldquo;Send
+                balance link&rdquo; then makes a Square link for this
+                amount.
               </p>
               <button
                 type="button"
                 onClick={resetToNewPayment}
                 className="mt-2 text-[11px] font-semibold text-[#7A5D33] hover:underline cursor-pointer"
               >
-                &larr; Switch to recording a received payment
+                Record a payment you received instead
               </button>
             </div>
           ) : (
@@ -1302,7 +1299,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-stone-800 font-semibold mb-1">
-                    Amount ($) *
+                    Amount ($)
                   </label>
                   <input
                     type="number"
@@ -1318,7 +1315,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
                 <div>
                   <label className="block text-stone-800 font-semibold mb-1">
-                    Method *
+                    How they paid
                   </label>
                   <select
                     value={method}
@@ -1335,7 +1332,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
               <div>
                 <label className="block text-stone-800 font-semibold mb-1">
-                  Payment Date *
+                  Payment date
                 </label>
                 <input
                   type="date"
@@ -1348,13 +1345,13 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 
               <div>
                 <label className="block text-stone-800 font-semibold mb-1">
-                  Note (Optional)
+                  Note (optional)
                 </label>
                 <input
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="e.g. Paid balance at Dallas studio pickup"
+                  placeholder="For example: paid the balance at pickup"
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
@@ -1382,8 +1379,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 >
                   <p className="text-[11px] font-medium text-rose-950">
                     Delete this ${Number(editingPayment.amount).toFixed(2)}{' '}
-                    {editingPayment.method} payment? The order&apos;s balance due
-                    and payment status will update immediately.
+                    {editingPayment.method} payment? The order&apos;s balance
+                    and payment status change straight away.
                   </p>
                   <div className="flex items-center gap-2">
                     <button
@@ -1393,7 +1390,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                       disabled={isSubmitting}
                       className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
                     >
-                      Confirm Delete
+                      Delete payment
                     </button>
                     <button
                       type="button"
@@ -1409,13 +1406,14 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             </div>
           )}
 
+          {/* The button bar stays in view while the form scrolls, and so does anything that went wrong. */}
+          <div className="sticky -bottom-6 -mb-6 z-20 bg-white pt-3 pb-5 border-t border-stone-200 space-y-2.5">
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
               {error}
             </div>
           )}
-
-          <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-200 flex items-center justify-end gap-2.5">
+          <div className="flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
@@ -1432,18 +1430,19 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
               {isSubmitting ? (
                 <>
                   <RefreshCw size={13} className="animate-spin" />
-                  <span>Saving...</span>
+                  <span>Saving…</span>
                 </>
               ) : (
                 <span>
                   {editingUnpaidDeposit
-                    ? 'Save Deposit Amount'
+                    ? 'Save deposit'
                     : editingPayment
-                    ? 'Save Changes'
-                    : 'Save Payment'}
+                    ? 'Save changes'
+                    : 'Save payment'}
                 </span>
               )}
             </button>
+          </div>
           </div>
         </form>
       </div>
@@ -1494,11 +1493,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success || !data.url) {
-        throw new Error(
-          data.error ||
-            data.message ||
-            `Failed to create Square balance link (${res.status})`
-        );
+        throw new Error(data.error || data.message || `status ${res.status}`);
       }
       setLinkUrl(data.url);
       setQrDataUrl(data.qrCode || '');
@@ -1509,9 +1504,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
         onLinkCreated(data.order);
       }
     } catch (err: any) {
-      setError(
-        err?.message || 'Could not generate Square balance payment link.'
-      );
+      setError(notDone("The payment link wasn't made.", err));
     } finally {
       setIsLoading(false);
     }
@@ -1592,10 +1585,10 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
             </div>
             <div>
               <h3 className="font-serif font-bold text-lg text-stone-900">
-                Square Payment Link
+                Square payment link
               </h3>
               <p className="text-[11px] text-stone-500">
-                Order #{orderId} &bull; {order.customerName || 'Client'}
+                {orderLine(orderId, order.customerName)}
               </p>
             </div>
           </div>
@@ -1611,13 +1604,13 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
         <div className="py-4 space-y-4 text-xs">
           <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-1.5">
             <div className="flex justify-between">
-              <span className="text-stone-600">Piece / Model:</span>
+              <span className="text-stone-600">Bag</span>
               <span className="font-semibold text-stone-900">
-                {order.recipeName || order.bagName || 'Custom Commission'}
+                {order.recipeName || order.bagName || 'Custom order'}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-stone-600">Deposit / Paid:</span>
+              <span className="text-stone-600">Paid so far</span>
               <span className="font-semibold text-emerald-800">
                 ${normalized.amountPaid.toFixed(2)}
               </span>
@@ -1626,8 +1619,8 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
               <span className="font-semibold text-stone-900">
                 {normalized.amountPaid === 0 &&
                 displayedLinkAmount < normalized.total
-                  ? 'Deposit Link Amount:'
-                  : 'Exact Balance Due:'}
+                  ? 'This link asks for a deposit of'
+                  : 'This link asks for the balance of'}
               </span>
               <span className="font-bold text-sm text-[#7A5D33]">
                 ${displayedLinkAmount.toFixed(2)}
@@ -1639,8 +1632,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
             <div className="py-8 flex flex-col items-center justify-center gap-2 text-stone-600">
               <RefreshCw size={22} className="animate-spin text-[#7A5D33]" />
               <span className="text-xs">
-                Creating live Square checkout link for $
-                {displayedLinkAmount.toFixed(2)}...
+                Making a Square link for ${displayedLinkAmount.toFixed(2)}
               </span>
             </div>
           )}
@@ -1653,7 +1645,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                 onClick={generateBalanceLink}
                 className="px-3 py-1.5 bg-rose-700 text-white rounded-lg text-[11px] font-semibold cursor-pointer"
               >
-                Retry Square Link Creation
+                Try again
               </button>
             </div>
           )}
@@ -1662,7 +1654,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="block text-[11px] text-stone-600 font-bold mb-1">
-                  Square Checkout URL (Tagged with Order #{orderId})
+                  Payment link for order #{orderId}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -1676,7 +1668,8 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-2 border border-stone-200 rounded-xl text-stone-600 hover:text-stone-900 hover:bg-stone-100 transition-colors"
-                    title="Open Square Link in new tab"
+                    title="Open the link in a new tab"
+                    aria-label="Open the link in a new tab"
                   >
                     <ExternalLink size={15} />
                   </a>
@@ -1692,12 +1685,12 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                   {copied ? (
                     <>
                       <Check size={14} className="text-emerald-300" />
-                      <span>Copied Link!</span>
+                      <span>Link copied</span>
                     </>
                   ) : (
                     <>
                       <Copy size={14} />
-                      <span>Copy Link</span>
+                      <span>Copy link</span>
                     </>
                   )}
                 </button>
@@ -1708,7 +1701,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                   className="flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-900 border border-stone-300 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <QrCode size={14} />
-                  <span>{showQr ? 'Hide QR Code' : 'QR Code'}</span>
+                  <span>{showQr ? 'Hide QR code' : 'Show QR code'}</span>
                 </button>
               </div>
 
@@ -1716,7 +1709,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                 <div className="p-4 bg-[#FAF8F5] border border-stone-200 rounded-2xl flex flex-col items-center justify-center space-y-2 animate-fadeIn">
                   <img
                     src={qrDataUrl}
-                    alt={`Square Balance QR Code for Order ${orderId}`}
+                    alt={`QR code to pay for order ${orderId}`}
                     className="w-44 h-44 rounded-xl border border-stone-200 bg-white p-2"
                   />
                   <span className="text-[11px] text-stone-600">
@@ -1726,10 +1719,9 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
               )}
 
               <p className="text-[11px] text-stone-500 leading-relaxed">
-                Share this link or QR code directly with your client via text,
-                DM, or email. No automatic email was sent. When paid, the
-                Square webhook automatically records the payment and updates
-                this order.
+                Send this link or QR code to your customer yourself, by text,
+                DM or email. Nothing was emailed for you. Once they pay, the
+                payment is added to this order by itself.
               </p>
             </div>
           )}
@@ -1977,16 +1969,16 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     setError(null);
 
     if (!customerName.trim()) {
-      setError('Customer name is required.');
+      setError("Add the customer's name.");
       return;
     }
     if (!Number.isFinite(parsedFinalPrice) || parsedFinalPrice <= 0) {
-      setError('Please enter a valid final order price greater than $0.00.');
+      setError('Type a final price above $0.');
       return;
     }
     if (requiresPriceReason && !finalPriceReason.trim()) {
       setError(
-        'Please enter a reason for adjusting the final price (for example "extra yarn" or "design change").'
+        'Say why the price changed, for example "extra yarn" or "design change".'
       );
       return;
     }
@@ -2051,15 +2043,13 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(
-          data.error || data.message || `Failed to update order (${res.status})`
-        );
+        throw new Error(data.error || data.message || `status ${res.status}`);
       }
 
       onOrderUpdated(applyOrderPaymentFields(data.order));
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Unable to save order changes.');
+      setError(notDone("The order wasn't saved.", err));
     } finally {
       setIsSubmitting(false);
     }
@@ -2082,10 +2072,10 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
             <div>
               <h3 className="font-serif font-bold text-lg text-stone-900">
-                Edit Order &amp; Adjust Final Price
+                Edit order
               </h3>
               <p className="text-[11px] text-stone-500">
-                Order #{orderId} &bull; {order.customerName || 'Client'}
+                {orderLine(orderId, order.customerName)}
               </p>
             </div>
           </div>
@@ -2102,12 +2092,12 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           {/* 1. Customer & Fulfillment */}
           <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
             <h4 className="text-[11px] text-stone-600 font-bold">
-              1. Customer &amp; Delivery Details
+              Customer and delivery
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Customer Name *
+                  Customer name
                 </label>
                 <input
                   type="text"
@@ -2145,7 +2135,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Fulfillment
+                  Shipping or pickup
                 </label>
                 <select
                   value={deliveryMethod}
@@ -2154,13 +2144,13 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   }
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 >
-                  <option value="shipping">Free Shipping</option>
-                  <option value="pickup">Dallas Studio Pickup (75219)</option>
+                  <option value="shipping">Free shipping</option>
+                  <option value="pickup">Dallas studio pickup (75219)</option>
                 </select>
               </div>
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Due Date
+                  Due date
                 </label>
                 <input
                   type="date"
@@ -2175,28 +2165,28 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             {deliveryMethod === 'shipping' && (
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Shipping Address
+                  Shipping address
                 </label>
                 <input
                   type="text"
                   value={shippingAddress}
                   onChange={(e) => setShippingAddress(e.target.value)}
-                  placeholder="Street, City, State, ZIP"
+                  placeholder="Street, city, state and ZIP"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
             )}
           </div>
 
-          {/* 2. Bag Style, Colors/Yarn, Add-Ons & Notes */}
+          {/* Bag style, colours and yarn, add-ons and notes */}
           <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
             <h4 className="text-[11px] text-stone-600 font-bold">
-              2. Bag Style, Colors &amp; Add-Ons
+              Bag, colours and add-ons
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Bag Style
+                  Bag style
                 </label>
                 <input
                   type="text"
@@ -2214,7 +2204,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               </div>
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Colors &amp; Yarn
+                  Colours and yarn
                 </label>
                 <input
                   type="text"
@@ -2244,7 +2234,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
             <div>
               <label className="block text-stone-700 font-semibold mb-1.5">
-                Add-Ons
+                Add-ons
               </label>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {Array.from(new Set([...availableAddOns, ...selectedAddOns])).map(
@@ -2273,7 +2263,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   type="text"
                   value={customAddOnInput}
                   onChange={(e) => setCustomAddOnInput(e.target.value)}
-                  placeholder="Add custom add-on..."
+                  placeholder="Type another add-on"
                   className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
                 <button
@@ -2288,7 +2278,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 
             <div>
               <label className="block text-stone-700 font-semibold mb-1">
-                Studio Notes
+                Studio notes
               </label>
               <textarea
                 rows={2}
@@ -2304,10 +2294,10 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-[11px] text-amber-950 font-bold">
-                3. Set Final Price &amp; Balance Adjustment
+                Final price
               </h4>
               <span className="text-[11px] text-stone-600">
-                Initial Estimate:{' '}
+                First estimate:{' '}
                 <strong data-testid="edit-order-estimate-display" className="text-stone-900">
                   ${estimatedPrice.toFixed(2)}
                 </strong>
@@ -2317,7 +2307,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-stone-800 font-semibold mb-1">
-                  Set final price ($) * (Estimate: ${estimatedPrice.toFixed(2)})
+                  Final price ($). The estimate was ${estimatedPrice.toFixed(2)}.
                 </label>
                 <input
                   type="number"
@@ -2332,14 +2322,14 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               </div>
               <div>
                 <label className="block text-stone-800 font-semibold mb-1">
-                  Reason for price change {requiresPriceReason ? '* (Required)' : '(Optional)'}
+                  Why the price changed{requiresPriceReason ? '' : ' (optional)'}
                 </label>
                 <input
                   type="text"
                   required={requiresPriceReason}
                   value={finalPriceReason}
                   onChange={(e) => setFinalPriceReason(e.target.value)}
-                  placeholder='e.g. "extra yarn" or "design change"'
+                  placeholder='For example "extra yarn" or "design change"'
                   data-testid="edit-order-price-reason-input"
                   className={`w-full px-3 py-2 bg-white border rounded-lg text-stone-900 focus:outline-none ${
                     requiresPriceReason && !finalPriceReason.trim()
@@ -2354,14 +2344,14 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             <div className="p-3 rounded-xl bg-white border border-stone-200 space-y-1.5 text-[11px]">
               <div className="flex justify-between">
                 <span className="text-stone-600">
-                  Payments Already Made ({normalized.payments.length} preserved):
+                  Paid so far ({normalized.payments.length} {normalized.payments.length === 1 ? 'payment' : 'payments'}, all kept)
                 </span>
                 <span className="font-bold text-emerald-800">
                   ${previewAmountPaid.toFixed(2)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-stone-600">Updated Balance Due:</span>
+                <span className="text-stone-600">New balance due</span>
                 <span
                   data-testid="edit-order-preview-balance"
                   className="font-bold text-amber-900"
@@ -2370,7 +2360,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-stone-600">Updated Payment Status:</span>
+                <span className="text-stone-600">New payment status</span>
                 <span className="font-bold text-[#7A5D33]">
                   {previewStatus}
                 </span>
@@ -2383,15 +2373,15 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 >
                   <span>Overpaid by ${previewOverpaid.toFixed(2)}</span>
                   <span className="text-[10px] font-normal">
-                    Refund manually in Square (no automatic refund)
+                    Refund the extra yourself in Square. Nothing is refunded for you.
                   </span>
                 </div>
               )}
 
               {isPriceChangedFromCurrent && hasExistingBalanceLink && (
                 <div className="mt-1.5 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 text-[10.5px]">
-                  Note: Existing Square balance link will be marked{' '}
-                  <strong>outdated</strong> so you can generate a new one for $
+                  The Square balance link already made will be marked{' '}
+                  <strong>out of date</strong>, so you can make a new one for $
                   {previewBalanceDue.toFixed(2)}.
                 </div>
               )}
@@ -2401,12 +2391,12 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
           {/* 4. Labor Hours Comparison (Estimated vs Actual Hours & $/hr) & Custom Materials Cost */}
           <div className="p-4 rounded-xl bg-[#FAF8F5] border border-stone-200 space-y-3">
             <h4 className="text-[11px] text-stone-600 font-bold">
-              4. Handwork Hours &amp; Custom Materials Cost
+              Hours and materials
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Estimated Hours
+                  Estimated hours
                 </label>
                 <input
                   type="number"
@@ -2414,14 +2404,14 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   min="0"
                   value={estimatedHoursInput}
                   onChange={(e) => setEstimatedHoursInput(e.target.value)}
-                  placeholder="e.g. 5"
+                  placeholder="For example 5"
                   data-testid="edit-order-estimated-hours-input"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Actual Hours (After bag is done)
+                  Hours it took (once the bag is done)
                 </label>
                 <input
                   type="number"
@@ -2429,14 +2419,14 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   min="0"
                   value={actualHoursInput}
                   onChange={(e) => setActualHoursInput(e.target.value)}
-                  placeholder="e.g. 5.5"
+                  placeholder="For example 5.5"
                   data-testid="edit-order-actual-hours-input"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
-                  Real Materials Cost ($)
+                  What the materials cost ($)
                 </label>
                 <input
                   type="number"
@@ -2444,7 +2434,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   min="0"
                   value={actualMaterialsCostInput}
                   onChange={(e) => setActualMaterialsCostInput(e.target.value)}
-                  placeholder={`Blank = 25% ($${defaultEstimatedMaterialsCost.toFixed(2)})`}
+                  placeholder={`Leave empty to use 25% ($${defaultEstimatedMaterialsCost.toFixed(2)})`}
                   data-testid="edit-order-materials-cost-input"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
@@ -2456,17 +2446,17 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               className="p-2.5 rounded-lg bg-white border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-[11px]"
             >
               <span>
-                Estimated: <strong>{parsedEstHours ?? '—'} hrs</strong> &middot; Actual:{' '}
-                <strong>{parsedActualHours ?? '—'} hrs</strong> &middot; Materials:{' '}
+                Estimated <strong>{parsedEstHours !== null && parsedEstHours !== undefined ? `${parsedEstHours} h` : 'not set'}</strong>, took{' '}
+                <strong>{parsedActualHours !== null && parsedActualHours !== undefined ? `${parsedActualHours} h` : 'not set'}</strong>, materials{' '}
                 <strong>
                   {parsedMaterialsCost !== null
-                    ? `$${parsedMaterialsCost.toFixed(2)} (real)`
-                    : `$${defaultEstimatedMaterialsCost.toFixed(2)} (25% default)`}
+                    ? `$${parsedMaterialsCost.toFixed(2)}`
+                    : `$${defaultEstimatedMaterialsCost.toFixed(2)} (25% of the price)`}
                 </strong>
               </span>
               {effectiveHourlyEarnings !== null && (
                 <span className="text-[#7A5D33] font-bold">
-                  Actual Earnings: ${effectiveHourlyEarnings.toFixed(2)}/hr
+                  You earned ${effectiveHourlyEarnings.toFixed(2)} an hour
                 </span>
               )}
             </div>
@@ -2480,7 +2470,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             <div className="flex items-center gap-2">
               <Mail size={14} className="text-[#7A5D33]" />
               <span className="text-stone-700">
-                Confirmation Email:{' '}
+                Confirmation email:{' '}
                 <strong
                   className={
                     order.confirmationEmailStatus === 'sent'
@@ -2493,7 +2483,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   {order.confirmationEmailStatus === 'sent'
                     ? 'Sent'
                     : order.confirmationEmailStatus === 'failed'
-                    ? 'Failed (manual resend available in ··· menu)'
+                    ? 'Not sent (it failed). You can send it again from the order’s menu.'
                     : order.confirmationEmailStatus === 'sending'
                     ? 'Sending'
                     : order.confirmationEmailSentAt
@@ -2504,7 +2494,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             </div>
             {order.confirmationEmailSentAt && (
               <span className="text-[11px] text-stone-500">
-                Sent at {String(order.confirmationEmailSentAt).slice(0, 19).replace('T', ' ')} UTC
+                Sent {String(order.confirmationEmailSentAt).slice(0, 16).replace('T', ' at ')} (UTC)
               </span>
             )}
           </div>
@@ -2515,13 +2505,14 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
             <OrderMessagesTimeline order={order} />
           </div>
 
+          {/* The button bar stays in view while the form scrolls, and so does anything that went wrong. */}
+          <div className="sticky -bottom-6 -mb-6 z-20 bg-white pt-3 pb-5 border-t border-stone-200 space-y-2.5">
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
               {error}
             </div>
           )}
-
-          <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-200 flex items-center justify-end gap-2.5">
+          <div className="flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
@@ -2539,12 +2530,13 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               {isSubmitting ? (
                 <>
                   <RefreshCw size={13} className="animate-spin" />
-                  <span>Saving...</span>
+                  <span>Saving…</span>
                 </>
               ) : (
-                <span>Save Order Changes</span>
+                <span>Save order</span>
               )}
             </button>
+          </div>
           </div>
         </form>
       </div>
@@ -2579,13 +2571,13 @@ export const ResendConfirmationEmailModal: React.FC<
         : '')
   ).trim();
   const bagLabel = String(
-    order.bagName || order.recipeName || order.model || 'Handcrafted Piece'
+    order.bagName || order.recipeName || order.model || 'this order'
   );
 
   const handleConfirmResend = async () => {
     if (!orderId) return;
     if (!recipientEmail || !recipientEmail.includes('@')) {
-      setError('This order does not have a valid customer email address.');
+      setError("This order has no email address for the customer. Add one under Edit order first.");
       return;
     }
 
@@ -2602,11 +2594,7 @@ export const ResendConfirmationEmailModal: React.FC<
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        throw new Error(
-          data.error ||
-            data.reason ||
-            `Failed to resend confirmation email (${res.status})`
-        );
+        throw new Error(data.error || data.reason || `status ${res.status}`);
       }
 
       const updatedOrder = data.order
@@ -2621,12 +2609,12 @@ export const ResendConfirmationEmailModal: React.FC<
       if (onResent) {
         onResent(
           updatedOrder,
-          `Confirmation email resent to ${recipientEmail}`
+          `Confirmation email sent again to ${recipientEmail}.`
         );
       }
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'Could not resend confirmation email.');
+      setError(notDone("The confirmation email wasn't sent.", err));
     } finally {
       setIsSending(false);
     }
@@ -2649,10 +2637,10 @@ export const ResendConfirmationEmailModal: React.FC<
             </div>
             <div>
               <h3 className="font-serif font-bold text-lg text-[#1C1917]">
-                Resend Confirmation Email
+                Resend confirmation
               </h3>
               <p className="text-[11px] text-stone-500">
-                Order #{orderId}
+                {orderLine(orderId, order.customerName)}
               </p>
             </div>
           </div>
@@ -2668,39 +2656,44 @@ export const ResendConfirmationEmailModal: React.FC<
 
         <div className="py-4 space-y-3 text-xs text-stone-700">
           <p className="text-sm font-medium text-[#1C1917]">
-            Send a fresh order confirmation email for{' '}
-            <strong>{bagLabel}</strong> to{' '}
-            <span className="font-semibold text-[#7A5D33]">
-              {recipientEmail || 'No email on file'}
-            </span>
-            ?
+            {recipientEmail ? (
+              <>
+                Send the order confirmation for <strong>{bagLabel}</strong> again to{' '}
+                <span className="font-semibold text-[#7A5D33]">{recipientEmail}</span>?
+              </>
+            ) : (
+              <>This order has no email address for the customer. Add one under Edit order first.</>
+            )}
           </p>
 
           {order.confirmationEmailSentAt && (
             <div className="p-3 rounded-xl bg-[#FAF8F5] border border-stone-200 text-[11px] text-stone-600">
               <div>
-                Previous status:{' '}
+                Last time:{' '}
                 <strong className="text-stone-900">
-                  {order.confirmationEmailStatus || 'sent'}
+                  {order.confirmationEmailStatus === 'failed'
+                    ? 'not sent (it failed)'
+                    : order.confirmationEmailStatus === 'sending'
+                    ? 'sending'
+                    : 'sent'}
                 </strong>
               </div>
               <div>
-                Last sent:{' '}
                 {String(order.confirmationEmailSentAt)
-                  .slice(0, 19)
-                  .replace('T', ' ')}{' '}
-                UTC
+                  .slice(0, 16)
+                  .replace('T', ' at ')}{' '}
+                (UTC)
               </div>
             </div>
           )}
 
           <p className="text-stone-500">
-            This manual resend will be logged in the order&apos;s activity log
-            with timestamp and recipient.
+            It is added to the order&apos;s activity list, with the time and
+            who it went to.
           </p>
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
               {error}
             </div>
           )}
@@ -2725,12 +2718,12 @@ export const ResendConfirmationEmailModal: React.FC<
             {isSending ? (
               <>
                 <RefreshCw size={13} className="animate-spin" />
-                <span>Sending...</span>
+                <span>Sending…</span>
               </>
             ) : (
               <>
                 <Mail size={13} />
-                <span>Resend Confirmation</span>
+                <span>Resend confirmation</span>
               </>
             )}
           </button>

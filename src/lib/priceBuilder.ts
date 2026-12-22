@@ -642,16 +642,10 @@ export function calculatePriceBuilderBreakdown(
   };
 }
 
-export function formatQuoteShareText(
-  quote: Partial<StudioQuote>,
-  originUrl = 'https://hookandchain.co'
-): string {
+export function formatQuoteShareText(quote: Partial<StudioQuote>): string {
   const b = quote.breakdown || quote.itemizedBreakdown;
   const quoteId = String(quote.id || 'HC-QUOTE');
   const customer = String(quote.customerName || 'Valued Patron').trim();
-  const shareUrl = `${originUrl.replace(/\/$/, '')}/?quote=${encodeURIComponent(
-    quoteId
-  )}`;
 
   const styleName = b?.styleName || b?.bagStyleName || quote.styleName || 'Custom Bag';
   const basePrice = Number(b?.basePrice ?? 0);
@@ -750,7 +744,6 @@ export function formatQuoteShareText(
   lines.push(
     makeTimeLabel || `Handcrafted custom order · Estimated ship time: ${shipTimeline}`
   );
-  lines.push(`Quote Reference Link: ${shareUrl}`);
 
   return lines.join('\n');
 }
