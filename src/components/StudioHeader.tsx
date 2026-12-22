@@ -100,10 +100,16 @@ const LEFT_NAV = [
 export type StudioStore = 'crochet' | 'leather';
 export const storeForPath = (path: string): StudioStore => (path.startsWith('/leather') ? 'leather' : 'crochet');
 
+// Each store opens on its full-screen landing photo, not on its list of bags.
 const STORES: Array<{ id: StudioStore; label: string; path: string }> = [
-  { id: 'crochet', label: 'Crochet', path: '/boutique' },
+  { id: 'crochet', label: 'Crochet', path: '/' },
   { id: 'leather', label: 'Leather', path: '/leather' },
 ];
+
+/** Start at the top of the landing page. The animated page change already does this (and prevents the click's default). */
+const openAtTop = (e: React.MouseEvent) => {
+  if (!e.defaultPrevented) window.scrollTo(0, 0);
+};
 
 /** Switch between the two Hook & Chain stores: crochet bags and Hook & Chain Leather. */
 export function StoreSwitch({
@@ -129,6 +135,7 @@ export function StoreSwitch({
             <Link
               key={st.id}
               to={st.path}
+              onClick={openAtTop}
               aria-current={on ? 'true' : undefined}
               data-store={st.id}
               className={`flex-1 min-h-[44px] inline-flex items-center justify-center mx-label !text-[11px] transition-colors ${
@@ -162,7 +169,10 @@ export function StoreSwitch({
           <Link
             key={st.id}
             to={st.path}
-            onClick={onPick}
+            onClick={(e) => {
+              openAtTop(e);
+              onPick?.();
+            }}
             aria-current={on ? 'true' : undefined}
             data-store={st.id}
             className={`${large ? 'flex-1 min-h-[52px] text-[15px]' : 'min-h-[36px] px-3.5 mx-label !text-[11px]'} inline-flex items-center justify-center transition-colors ${
@@ -213,8 +223,8 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({ overlay = false }) =
   }, [mobileMenuOpen]);
 
   const isActive = (path: string) => location.pathname.startsWith(path);
-  // Phones and tablets: on the two shop pages, keep the store choice in view under the header.
-  const showStoreBar = location.pathname.startsWith('/boutique') || location.pathname.startsWith('/leather');
+  // Phones and tablets: on both landing pages and the shop, keep the store choice in view under the header.
+  const showStoreBar = location.pathname === '/' || location.pathname === '/home' || location.pathname.startsWith('/boutique') || location.pathname.startsWith('/leather');
   const clear = overlay && !scrolled && !mobileMenuOpen;
   const ink = clear ? 'text-[#F5F0E8]' : 'text-[#1C1814]';
 

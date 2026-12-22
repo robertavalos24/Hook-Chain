@@ -93,12 +93,12 @@ export const PAGE_META = {
   },
   leather: {
     title: "Hook & Chain Leather | Handmade Leather Bags • Dallas 75219",
-    description: "Hook & Chain Leather: leather bags cut, stitched and finished by hand in Dallas, Texas. Coming soon. Sign up to hear when the first bags are ready.",
+    description: "Hook & Chain Leather: leather bags cut, stitched and finished by hand in Dallas, Texas. See the bags for sale, with free shipping or Dallas pickup.",
     canonical: `${SITE_ORIGIN}/leather`,
     heading: "Hook & Chain Leather",
     intro: [
-      "Leather bags, cut, stitched and finished by hand in our Dallas studio. Coming soon.",
-      "Sign up to hear when the first ready-made and made-to-order leather bags are ready."
+      "Leather bags, cut, stitched and finished by hand in our Dallas studio. See the bags for sale, with free shipping or pickup in Dallas.",
+      "Choose a ready-made bag, ask about one made to order, or sign up to hear when new pieces are ready."
     ]
   },
   markets: {
