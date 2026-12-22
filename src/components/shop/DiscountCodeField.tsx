@@ -4,6 +4,8 @@ export interface AppliedDiscount {
   code: string;
   amountOff: number;
   label: string;
+  /** The email it was checked with (some codes belong to one customer) */
+  email?: string;
 }
 
 interface Props {
@@ -12,15 +14,19 @@ interface Props {
   subtotal: number;
   applied: AppliedDiscount | null;
   onChange: (d: AppliedDiscount | null) => void;
+  /** The checkout's email, shared with the form so the customer types it once */
+  email: string;
+  onEmailChange: (email: string) => void;
   className?: string;
 }
 
 /** "Have a code?" link that opens a small field; the server checks the code. */
-export default function DiscountCodeField({ kind, subtotal, applied, onChange, className = '' }: Props) {
+export default function DiscountCodeField({ kind, subtotal, applied, onChange, email, onEmailChange, className = '' }: Props) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [askEmail, setAskEmail] = useState(false);
 
   const apply = async () => {
     const clean = code.trim();
@@ -31,14 +37,16 @@ export default function DiscountCodeField({ kind, subtotal, applied, onChange, c
       const res = await fetch('/api/discounts/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: clean, kind, subtotal })
+        body: JSON.stringify({ code: clean, kind, subtotal, customerEmail: email.trim() })
       });
       const data = await res.json().catch(() => ({}));
       if (!data?.ok) {
+        if (data?.needsEmail) setAskEmail(true);
         setError(data?.reason || 'That code can’t be used.');
         onChange(null);
       } else {
-        onChange({ code: data.code, amountOff: Number(data.amountOff) || 0, label: data.label });
+        onChange({ code: data.code, amountOff: Number(data.amountOff) || 0, label: data.label, email: email.trim() });
+        setAskEmail(false);
         setCode('');
         setOpen(false);
       }
@@ -100,6 +108,26 @@ export default function DiscountCodeField({ kind, subtotal, applied, onChange, c
           {busy ? 'Checking…' : 'Apply'}
         </button>
       </div>
+      {askEmail && (
+        <div>
+          <label htmlFor={`discount-email-${kind}`} className="block text-[13px] font-medium text-[#1C1814] mb-1">Email the code was sent to</label>
+          <input
+            id={`discount-email-${kind}`}
+            data-testid="discount-email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => onEmailChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void apply();
+              }
+            }}
+            className="w-full min-h-[44px] px-3.5 py-2.5 text-xs bg-white border border-stone-200 rounded-lg focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]"
+          />
+        </div>
+      )}
       {error && <p className="text-[13px] text-red-800" role="alert">{error}</p>}
     </div>
   );

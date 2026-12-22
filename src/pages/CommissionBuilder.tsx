@@ -1644,7 +1644,9 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         yarnSurcharge: localYarnSurcharge,
         selectedBreakdown,
         payFull,
-        discountCode: discount?.code || ''
+        discountCode: discount?.code || '',
+        // The email it was applied with; checkout checks the one in the form before charging.
+        customerEmail: discount?.email || ''
       })
     })
       .then((res) => res.json())
@@ -3773,6 +3775,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         kind="custom"
                         subtotal={serverTotals?.fullPieceTotal ?? localFullTotal}
                         applied={discount}
+                        email={customerInfo.email}
+                        onEmailChange={(email) => setCustomerInfo((prev) => ({ ...prev, email }))}
                         onChange={(d) => {
                           setDiscount(d);
                           setDiscountNotice('');

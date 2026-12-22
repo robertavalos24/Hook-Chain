@@ -2226,6 +2226,8 @@ export default function Boutique() {
                       subtotal={getBagPrice(selectedBag)}
                       applied={discount}
                       onChange={setDiscount}
+                      email={customerEmail}
+                      onEmailChange={setCustomerEmail}
                       className="pt-1"
                     />
                     <div className="pt-2 border-t border-stone-200 flex justify-between font-bold text-sm text-[#1C1814]">

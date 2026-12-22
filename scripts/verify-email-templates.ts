@@ -6,6 +6,7 @@ import {
   newReviewNoticeEmail,
   thankYouEmail,
   addPersonalNote,
+  discountCodeEmail,
   displayOrderNumber,
   orderConfirmationEmail,
   pickupReadyEmail,
@@ -64,5 +65,13 @@ assert.ok(notice.subject.includes("★★★★★") && notice.html.includes("/a
 assert.ok(!notice.html.includes("Jess <b>"), "names are escaped");
 const thanks = addPersonalNote(thankYouEmail({ id: "b_1", bagName: "Chelsea" }, undefined, { code: "THANKS10", label: "10% off" }), "Thank you!");
 assert.ok(thanks.html.includes("THANKS10") && thanks.html.includes("Thank you!"), "thank-you code and note");
+
+const personal = discountCodeEmail({ code: "FORSAM", label: "10% off", appliesTo: "all", maxUses: 1, minSubtotal: 50, expiresOn: "2027-01-31" });
+for (const part of ["FORSAM", "10% off", "January 31, 2027", "$50.00", "Once", "https://hookandchain.co/boutique"]) {
+  assert.ok(personal.html.includes(part) && personal.text.includes(part), `code email shows ${part}`);
+}
+assert.ok(/same email address/.test(personal.html), "says which email to check out with");
+const customOnly = discountCodeEmail({ code: "FORSAM", label: "$10 off", appliesTo: "custom" });
+assert.ok(customOnly.html.includes("https://hookandchain.co/commission") && !customOnly.html.includes("Last day"), "custom codes link to the builder");
 
 console.log("email template checks passed");
