@@ -93,8 +93,8 @@ export default function VisitorStatsCard() {
   const yTop = maxVisits <= 5 ? 5 : Math.ceil(maxVisits / 5) * 5;
 
   return (
-    <section aria-labelledby="visitor-stats-heading" data-testid="visitor-stats-card" className="bg-white rounded-2xl border border-stone-200/70 overflow-hidden">
-      <div className="px-5 sm:px-6 py-4 border-b border-stone-100 flex items-center justify-between gap-3">
+    <section aria-labelledby="visitor-stats-heading" data-testid="visitor-stats-card" className="@container bg-white rounded-2xl border border-stone-200/70 overflow-hidden">
+      <div className="px-5 sm:px-6 py-4 border-b border-stone-100 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 id="visitor-stats-heading" className="font-serif font-bold text-base text-[#1C1917] flex items-center gap-2">
           <BarChart3 size={18} className="text-[#7A5D33]" />
           Website visitors
@@ -120,7 +120,7 @@ export default function VisitorStatsCard() {
         <p className="px-6 py-6 text-sm text-stone-500">Loading visitor numbers…</p>
       ) : (
         <div className="p-5 sm:p-6 space-y-6">
-          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <dl className="grid grid-cols-2 @min-[32rem]:grid-cols-4 gap-4">
             {[
               { label: "Visits", value: totals.visits },
               { label: "Bag page views", value: totals.productViews },
@@ -136,7 +136,7 @@ export default function VisitorStatsCard() {
 
           <div>
             <p className="text-xs text-stone-500 mb-2">Visits per day</p>
-            <div className="relative h-32 flex items-stretch gap-2">
+            <div className="relative h-28 flex items-stretch gap-2">
               <div className="flex flex-col justify-between text-[11px] text-stone-400 tabular-nums w-6 text-right shrink-0">
                 <span>{yTop}</span>
                 <span>0</span>
@@ -185,7 +185,7 @@ export default function VisitorStatsCard() {
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 @min-[27rem]:grid-cols-2 gap-6">
             <div>
               <h3 className="text-xs text-stone-500 mb-2">Where visitors came from</h3>
               {totals.sourceList.length === 0 ? (

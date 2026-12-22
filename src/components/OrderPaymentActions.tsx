@@ -55,6 +55,10 @@ export interface OrderTrackingAndPickupControlProps {
   compact?: boolean;
   /** Show the full box straight away, even before the order reaches that step. */
   startOpen?: boolean;
+  /** Adds a "Print address label" link to the tracking box. */
+  onPrintLabel?: (order: any) => void;
+  /** Adds a "Close" link, for a box the studio opened by hand. */
+  onClose?: () => void;
 }
 
 /**
@@ -74,7 +78,7 @@ export function isOrderAtHandoverStep(order: any): boolean {
 
 export const OrderTrackingAndPickupControl: React.FC<
   OrderTrackingAndPickupControlProps
-> = ({ order, onOrderUpdated, compact = false, startOpen = false }) => {
+> = ({ order, onOrderUpdated, compact = false, startOpen = false, onPrintLabel, onClose }) => {
   const orderId = String(order?.id || order?.orderId || '');
   const pickup = isPickupOrder(order);
   const [carrier, setCarrier] = useState<ShippingCarrier>(() =>
@@ -187,6 +191,11 @@ export const OrderTrackingAndPickupControl: React.FC<
   const isAlreadyPickedUp =
     String(order?.status || '').trim().toLowerCase() === 'picked up';
   const showFullControl = startOpen || isOpenedEarly || isOrderAtHandoverStep(order);
+  // The same test the server uses before it sends the "shipped" email.
+  const contactEmail = String(order?.customerEmail || (String(order?.customerContact || '').includes('@') ? order.customerContact : '') || '').trim();
+  const hasCustomerEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contactEmail);
+  const boxLinkClass =
+    'min-h-[40px] inline-flex items-center text-[12px] text-stone-600 hover:text-stone-900 underline underline-offset-2 cursor-pointer';
 
   if (!showFullControl) {
     return (
@@ -248,6 +257,13 @@ export const OrderTrackingAndPickupControl: React.FC<
           <p className="text-[11px] text-rose-700 font-semibold">
             {errorMsg}
           </p>
+        )}
+        {onClose && (
+          <div className="flex justify-end">
+            <button type="button" data-testid={`order-handover-close-${orderId}`} onClick={onClose} className={boxLinkClass}>
+              Close
+            </button>
+          </div>
         )}
       </div>
     );
@@ -332,6 +348,38 @@ export const OrderTrackingAndPickupControl: React.FC<
         <p className="text-[11px] text-rose-700 font-semibold">
           {errorMsg}
         </p>
+      )}
+
+      {(!savedTracking || onPrintLabel || onClose) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          {!savedTracking && (
+            <p className="text-[11px] text-stone-500 max-w-[52ch]">
+              {hasCustomerEmail
+                ? 'Saving a tracking number marks this order shipped and emails the customer their tracking link.'
+                : 'Saving a tracking number marks this order shipped. No email is on file, so the customer is not emailed.'}
+            </p>
+          )}
+          {(onPrintLabel || onClose) && (
+            <div className="flex items-center gap-4 ml-auto">
+              {onPrintLabel && (
+                <button
+                  type="button"
+                  data-testid={`order-tracking-print-label-${orderId}`}
+                  onClick={() => onPrintLabel(order)}
+                  className={`${boxLinkClass} gap-1.5`}
+                >
+                  <Printer size={12} />
+                  <span>Print address label</span>
+                </button>
+              )}
+              {onClose && (
+                <button type="button" data-testid={`order-handover-close-${orderId}`} onClick={onClose} className={boxLinkClass}>
+                  Close
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

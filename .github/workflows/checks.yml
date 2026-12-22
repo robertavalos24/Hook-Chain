@@ -40,6 +40,8 @@ jobs:
         run: npm run test:register-sale
       - name: Production board rules
         run: npm run test:production-board
+      - name: Order row and Today rules
+        run: npm run test:order-rows
 
       - name: Shipping label helpers
         run: npm run test:shipping-label

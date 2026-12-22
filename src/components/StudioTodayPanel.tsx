@@ -3,6 +3,7 @@ import { AlertCircle, CalendarClock, CheckCircle2, DollarSign, Package, Star } f
 import { buildDueOrders, buildOwedOrders, describeDue, type DueOrder } from "../lib/studioTodo";
 import { buildReviewReminders, REVIEW_REMINDER_WAIT_DAYS } from "../lib/reviewReminders";
 import ReviewReminderList from "./ReviewReminderList";
+import { orderStatusLabel } from "../lib/orderRows";
 
 type StudioTab = "orders" | "kanban" | "materials" | "reviews" | "money";
 
@@ -118,7 +119,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                       <span className="min-w-0">
                         <span className="block text-sm font-medium text-stone-900 truncate">{item.customerName}</span>
                         <span className="block text-xs text-stone-500">
-                          {item.status} · {item.isReadyMade ? "ship by" : "finish by"} {formatShortDate(item.dueDate)}
+                          {orderStatusLabel(item.status)}, {item.isReadyMade ? "ship by" : "finish by"} {formatShortDate(item.dueDate)}
                           {item.dueDateIsSet ? "" : item.neededBy && item.neededBy.getTime() === item.dueDate.getTime() ? " (customer's date)" : " (est.)"}
                         </span>
                       </span>
@@ -131,7 +132,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
               </ul>
               {urgent.length > 6 && (
                 <button type="button" onClick={() => onNavigate("kanban")} className="px-5 pb-3 min-h-[44px] text-xs text-[#7A5D33] hover:underline">
-                  See all {urgent.length} on the Kanban &rarr;
+                  See all {urgent.length} on the Production board
                 </button>
               )}
             </div>
@@ -141,7 +142,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
           {owed.length > 0 && (
             <div>
               <div className="px-5 pt-4 pb-2 text-xs text-stone-500 flex items-center gap-2">
-                <DollarSign size={14} /> Balances to collect · ${owedTotal.toFixed(2)}
+                <DollarSign size={14} /> Balances to collect (${owedTotal.toFixed(2)})
               </div>
               <ul>
                 {owed.slice(0, 4).map((item) => (
@@ -155,7 +156,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
               </ul>
               {owed.length > 4 && (
                 <button type="button" onClick={() => onNavigate("money")} className="px-5 pb-3 min-h-[44px] text-xs text-[#7A5D33] hover:underline">
-                  See all {owed.length} in the Money Dashboard &rarr;
+                  See all {owed.length} in Money
                 </button>
               )}
             </div>
@@ -168,7 +169,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 <AlertCircle size={15} className="text-amber-600" />
                 {lowStockCount} material{lowStockCount === 1 ? " is" : "s are"} short for open orders
               </span>
-              <span className="text-xs text-[#7A5D33]">Materials &rarr;</span>
+              <span className="text-xs text-[#7A5D33]">Open Materials</span>
             </button>
           )}
 
@@ -184,15 +185,19 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 <Star size={15} className="text-amber-500" />
                 {pendingReviews} review{pendingReviews === 1 ? "" : "s"} waiting for approval
               </span>
-              <span className="text-xs text-[#7A5D33]">Reviews &rarr;</span>
+              <span className="text-xs text-[#7A5D33]">Open Reviews</span>
             </button>
           ) : null}
         </div>
       )}
 
-      <p className="px-5 py-3 border-t border-stone-100 text-[11px] text-stone-500">
-        Days are business days. Uses each order's Due Date when set; "est." dates count 7 business days from the order for commissions, 5 to ship a ready-made bag. Review reminders show {REVIEW_REMINDER_WAIT_DAYS} days after a bag is delivered, picked up or shipped, and nothing is emailed until you press Send.
-      </p>
+      <details className="border-t border-stone-100 text-[11px] text-stone-500">
+        <summary className="px-5 min-h-[40px] flex items-center cursor-pointer select-none hover:text-stone-700">How these dates are worked out</summary>
+        <p className="px-5 pb-3">
+          Days are business days. An order's own due date is used when it has one. Dates marked "est." count 7 business days from the order for a custom bag, and 5 to ship a ready-made
+          one. Review reminders show {REVIEW_REMINDER_WAIT_DAYS} days after a bag is delivered, picked up or shipped, and nothing is emailed until you press Send.
+        </p>
+      </details>
     </section>
   );
 }
