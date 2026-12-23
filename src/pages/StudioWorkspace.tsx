@@ -46,6 +46,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Ticket, Briefcase } from 'lucide-react';
 import DiscountCodesManager from '../components/DiscountCodesManager';
 import LeatherSignups from '../components/LeatherSignups';
+import CrochetSignups from '../components/CrochetSignups';
 import LeatherPiecesManager from '../components/LeatherPiecesManager';
 import PreorderDesk from '../components/PreorderDesk';
 
@@ -2835,6 +2836,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 setActiveTab('orders');
               }}
             />
+            <CrochetSignups />
           </div>
         )}
 
