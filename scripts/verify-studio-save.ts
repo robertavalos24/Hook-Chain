@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { NOT_SAVED, createChangeQueue, readAnswer, readReply, savedAnyWay, whyNotSaved, whyNotSent } from "../src/lib/studioSave";
+import { joinWaitlist } from "../src/lib/waitlist";
 
 const calls: string[] = [];
 const way = (name: string, result: unknown) => async () => {
@@ -205,6 +206,23 @@ async function main() {
   assert.equal(whyNotSent({ status: 500, body: { error: "FirebaseError: 14 UNAVAILABLE: deadline exceeded" } }, NOT_SENT), NOT_SENT, "the server's own fault is never shown as it is");
   assert.equal(whyNotSent({ status: 0, body: null }, NOT_SENT), NOT_SENT, "a request that never arrived gets the screen's sentence");
   assert.equal(whyNotSent({ status: 502, body: null }, NOT_SENT), NOT_SENT, "a 502 from in front of the shop carries no sentence of the shop's");
+
+  // A customer reads "you're on the list" only when the studio has their email, and otherwise why not.
+  const sent: any[] = [];
+  const join = async (answer: () => Promise<Response>) => {
+    globalThis.fetch = async (at, request) => {
+      sent.push([at, request?.method, JSON.parse(String(request?.body))]);
+      return answer();
+    };
+    return joinWaitlist({ variationName: "Beige (Chelsea)", customerEmail: "ana@example.com", stepId: "colour", optionId: "beige" }).then(() => "on the list", (err) => err.message);
+  };
+  const says = (status: number, body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body), { status }));
+  const LATER = "Could not join waitlist. Please try again.";
+  assert.equal(await join(says(200, { success: true, data: { id: "w1" } })), "on the list");
+  assert.deepEqual(sent, [["/api/waitlists", "POST", { variationName: "Beige (Chelsea)", customerEmail: "ana@example.com", stepId: "colour", optionId: "beige" }]]);
+  assert.equal(await join(says(400, { error: "Please check the email address." })), "Please check the email address.");
+  assert.equal(await join(says(500, { error: "14 UNAVAILABLE" })), LATER, "not saved, so not on the list");
+  assert.equal(await join(() => Promise.reject(new TypeError("Failed to fetch"))), LATER, "no connection, so not on the list");
 
   // The line shown when nothing was saved says what to do, without code words.
   assert.match(NOT_SAVED, /wasn't saved/);

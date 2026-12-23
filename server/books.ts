@@ -36,6 +36,15 @@ export async function readBooks(db: Db): Promise<Books> {
   return { bookkeeping: entriesOf("bookkeeping"), expenses: entriesOf("expenses"), donations: entriesOf("donations") };
 }
 
+/** Puts an entry down, a donation in both of its places at once. Answers the names of the books it went into. */
+export async function addEntry(db: Db, entry: any): Promise<string[]> {
+  const books = String(entry.category || entry.type || "").toLowerCase().includes("donation") ? ["bookkeeping", "donations"] : ["bookkeeping"];
+  const batch = db.batch();
+  books.forEach((book) => batch.set(db.collection(book).doc(String(entry.id)), entry, { merge: true }));
+  await batch.commit();
+  return books;
+}
+
 /** Saves a change to an entry wherever it is kept, all at once. False when it isn't in the books any more. */
 export async function changeEntry(db: Db, id: string, updates: Record<string, unknown>): Promise<boolean> {
   const records = (await readRecords(db, BOOKS)).filter(({ entry }) => String(entry.id) === id);

@@ -6,11 +6,13 @@ import { StudioFooter } from '../components/StudioFooter';
 import { shrinkPhoto } from '../lib/shrinkPhoto';
 
 type Eligibility = { eligible: boolean; alreadyReviewed: boolean; bagName: string; firstName: string };
-type Phase = 'loading' | 'form' | 'sent' | 'done-before' | 'not-yet' | 'missing';
+/** "away": the order can't be looked up right now, which says nothing about the order. */
+type Phase = 'loading' | 'form' | 'sent' | 'done-before' | 'not-yet' | 'missing' | 'away';
 
 export default function LeaveReview() {
   const { orderId = '' } = useParams<{ orderId: string }>();
   const [phase, setPhase] = useState<Phase>('loading');
+  const [tries, setTries] = useState(0);
   const [bagName, setBagName] = useState('');
   const [rating, setRating] = useState(0);
   const [hover, setHover] = useState(0);
@@ -59,19 +61,20 @@ export default function LeaveReview() {
   useEffect(() => {
     document.title = 'Review your bag | Hook & Chain';
     let active = true;
+    setPhase('loading');
     fetch(`/api/public/review-eligibility/${encodeURIComponent(orderId)}`)
       .then(async (res) => ({ ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) }))
       .then(({ ok, status, body }) => {
         if (!active) return;
-        if (!ok) return setPhase(status === 404 ? 'missing' : 'not-yet');
+        if (!ok) return setPhase(status === 404 ? 'missing' : 'away');
         const e = body as Eligibility;
         setBagName(e.bagName || '');
         setFirstName(e.firstName || '');
         setPhase(e.alreadyReviewed ? 'done-before' : e.eligible ? 'form' : 'not-yet');
       })
-      .catch(() => active && setPhase('not-yet'));
+      .catch(() => active && setPhase('away'));
     return () => { active = false; };
-  }, [orderId]);
+  }, [orderId, tries]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,6 +220,7 @@ export default function LeaveReview() {
                 {phase === 'done-before' && 'Already reviewed'}
                 {phase === 'not-yet' && 'Not quite yet'}
                 {phase === 'missing' && 'Order not found'}
+                {phase === 'away' && 'We can’t look up your order right now'}
               </span>
             </h1>
             <p className="mt-4 text-[15px] leading-relaxed text-[#4A4037] max-w-md mx-auto">
@@ -224,9 +228,14 @@ export default function LeaveReview() {
               {phase === 'done-before' && 'A review has already been left for this order. Thank you for taking the time.'}
               {phase === 'not-yet' && 'Reviews open once your order has been paid. Please try again after your bag arrives.'}
               {phase === 'missing' && 'Check the link in your email, or contact us and we’ll help.'}
+              {phase === 'away' && 'Your order isn’t affected. Please try again in a moment.'}
             </p>
             <div className="mt-8 flex justify-center gap-3">
-              <Link to="/boutique" className="mx-btn mx-btn--ink">See the shop</Link>
+              {phase === 'away' ? (
+                <button type="button" onClick={() => setTries((n) => n + 1)} className="mx-btn mx-btn--ink">Try again</button>
+              ) : (
+                <Link to="/boutique" className="mx-btn mx-btn--ink">See the shop</Link>
+              )}
               {phase === 'missing' && <Link to="/contact" className="mx-btn">Contact us</Link>}
             </div>
           </div>

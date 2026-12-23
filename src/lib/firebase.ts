@@ -572,34 +572,6 @@ export interface WaitlistRecord {
   optionId?: string;
 }
 
-export async function addWaitlistEntry(entry: {
-  variationName: string;
-  customerEmail: string;
-  stepId?: string;
-  optionId?: string;
-}): Promise<boolean> {
-  const timestamp = new Date().toISOString();
-  const payload: WaitlistRecord = {
-    variationName: entry.variationName.trim(),
-    customerEmail: entry.customerEmail.trim().toLowerCase(),
-    timestamp,
-    stepId: entry.stepId,
-    optionId: entry.optionId
-  };
-
-  try {
-    await fetch('/api/waitlists', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-  } catch (apiErr) {
-    console.warn('[Waitlist Server API Notice]:', apiErr);
-  }
-
-  return true;
-}
-
 export function subscribeToWaitlists(
   onUpdate: (waitlists: WaitlistRecord[]) => void,
   onError?: (err: Error) => void

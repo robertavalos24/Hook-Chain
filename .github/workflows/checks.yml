@@ -73,6 +73,9 @@ jobs:
       - name: Register sales, pay links and Square's notices of a payment
         run: npm run test:square-payments
 
+      - name: Honest saves (the studio says "saved" only when the shop's records took it)
+        run: npm run test:honest-saves
+
       - name: Shipping label helpers
         run: npm run test:shipping-label
 

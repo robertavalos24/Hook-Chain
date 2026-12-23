@@ -38,20 +38,26 @@ export default function CustomerOrderPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const [orderData, setOrderData] = useState<PublicOrderStatus | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [notFound, setNotFound] = useState<boolean>(false);
+  // "missing": there is no such order. "away": it can't be looked up right now, which says nothing about the order.
+  const [problem, setProblem] = useState<'' | 'missing' | 'away'>('');
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       if (!orderId) {
-        setNotFound(true);
+        setProblem('missing');
         setLoading(false);
         return;
       }
       setLoading(true);
-      setNotFound(false);
+      setProblem('');
       try {
         const res = await fetch(`/api/public/orders/${encodeURIComponent(orderId)}`);
+        if (res.status === 400 || res.status === 404) {
+          if (active) setProblem('missing');
+          return;
+        }
         if (!res.ok) throw new Error(String(res.status));
         const json = await res.json();
         if (!active) return;
@@ -76,7 +82,7 @@ export default function CustomerOrderPage() {
           neededBy: String(json.neededBy || '')
         });
       } catch (_) {
-        if (active) setNotFound(true);
+        if (active) setProblem('away');
       } finally {
         if (active) setLoading(false);
       }
@@ -85,7 +91,7 @@ export default function CustomerOrderPage() {
     return () => {
       active = false;
     };
-  }, [orderId]);
+  }, [orderId, tries]);
 
   const isPickup = orderData?.deliveryMethod === 'pickup';
   const bag = orderData?.bagName || 'your bag';
@@ -118,7 +124,13 @@ export default function CustomerOrderPage() {
             <div className="w-7 h-7 border-2 border-[#7A5D33] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
             <p className="text-[15px] text-[#4A4037]">Finding your order…</p>
           </div>
-        ) : notFound || !orderData || !progress ? (
+        ) : problem === 'away' ? (
+          <div className="max-w-lg py-10" role="alert">
+            <h1 className="mx-display text-[40px] sm:text-[52px] leading-[1.05]">We can’t look up your order right now</h1>
+            <p className="mt-5 text-[16px] leading-relaxed text-[#4A4037]">Your order isn’t affected. Please try again in a moment.</p>
+            <button type="button" onClick={() => setTries((n) => n + 1)} className="mt-8 mx-btn mx-btn--ink">Try again</button>
+          </div>
+        ) : problem || !orderData || !progress ? (
           <div className="max-w-lg py-10">
             <h1 className="mx-display text-[40px] sm:text-[52px] leading-[1.05]">We couldn’t find that order</h1>
             <p className="mt-5 text-[16px] leading-relaxed text-[#4A4037]">
