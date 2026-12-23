@@ -18,12 +18,15 @@ function hasMovedOn(status: string): boolean {
   return status === 'delayed' || status === 'on hold' || boardColumnFor({ status }) !== 'pending';
 }
 
-/** The status an order should have once its payments add up to `paid`. */
-export function statusAfterPayment(status: unknown, paid: PaymentState | string): string {
+/**
+ * The status an order should have once its payments add up to `paid`.
+ * `customerHasIt`: sold over the counter, so paying was all that was left to do.
+ */
+export function statusAfterPayment(status: unknown, paid: PaymentState | string, customerHasIt = false): string {
   const current = String(status || '');
   const low = current.toLowerCase().trim();
   if (hasMovedOn(low)) return current;
-  if (paid === 'paid_in_full') return 'Paid In Full';
+  if (paid === 'paid_in_full') return customerHasIt ? 'Paid & Complete' : 'Paid In Full';
   if (paid === 'deposit_paid') return NEW_WITH_DEPOSIT.has(low) ? 'Deposit Paid' : current;
   return low === 'deposit paid' || low === 'paid in full' ? 'Placed' : current;
 }

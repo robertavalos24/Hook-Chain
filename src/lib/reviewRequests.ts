@@ -2,6 +2,7 @@
  * Review requests for the Reviews page: who has been asked for a review, who
  * hasn't, and when. One entry per buyer, with each of their bags underneath.
  */
+import { customerLabel, customerRealName } from './customerName';
 import { isOrderFinished } from './orderStatus';
 import { CLOSED, latest, orderEmail, orderFinishedDate, orderKeys, toDate, type ReviewReminder } from './reviewReminders';
 import { customerKey, isDonationOrder, orderBagName } from './studioReports';
@@ -64,7 +65,7 @@ function bagRequest(order: any, reviewedOrderIds: Set<string>): ReviewRequestBag
   return {
     order,
     id: String(order.id || order.orderId),
-    bagName: orderBagName(order),
+    bagName: orderBagName(order, 'bag'),
     email,
     status,
     sentAt: sent ? latest([toDate(order.reviewRequestDispatchedAt), ...emails.map((entry) => toDate(entry.at))]) : null,
@@ -108,10 +109,10 @@ export function buildReviewRequests(orders: any[], reviewedOrderIds: Set<string>
 
   const buyers = Array.from(groups, ([key, unsorted]): ReviewRequestBuyer => {
     const bags = [...unsorted].sort((a, b) => time(b.finishedAt) - time(a.finishedAt));
-    const named = bags.find((bag) => String(bag.order.customerName || bag.order.buyerName || bag.order.name || '').trim());
+    const named = bags.find((bag) => customerRealName(bag.order)) || bags[0];
     return {
       key,
-      name: String(named?.order.customerName || named?.order.buyerName || named?.order.name || 'Customer').trim(),
+      name: customerLabel(named.order),
       email: bags.find((bag) => bag.email)?.email || '',
       status: BUYER_STATUS_ORDER.find((status) => bags.some((bag) => bag.status === status))!,
       sentAt: latest(bags.map((bag) => bag.sentAt)),

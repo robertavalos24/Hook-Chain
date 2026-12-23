@@ -15,7 +15,7 @@ import {
   boardPreviousStep,
   statusForColumn,
   sortBoardColumn,
-  matchesBoardSearch,
+  matchesOrderSearch,
   shownInDone,
   DONE_SHOWN
 } from "../src/lib/productionBoard";
@@ -84,7 +84,7 @@ assert.strictEqual(boardWho(order()), "Ana Ruiz, shipping");
 assert.strictEqual(boardWho(order({ deliveryMethod: "pickup" })), "Ana Ruiz, pickup");
 assert.strictEqual(boardWho(order({ deliveryMethod: "", shippingAddress: "Dallas Studio Pickup" })), "Ana Ruiz, pickup");
 assert.strictEqual(boardWho(order({ deliveryMethod: "" })), "Ana Ruiz, shipping", "no delivery choice counts as shipping, as everywhere else");
-assert.strictEqual(boardWho(order({ customerName: "  " })), "Customer, shipping");
+assert.strictEqual(boardWho(order({ customerName: "  " })), "No name, shipping", "the same words as on the Orders page");
 assert.strictEqual(boardWho(order({ isGift: true })), "Ana Ruiz, shipping, gift");
 
 assert.strictEqual(boardPrice(order()), "$100");
@@ -234,13 +234,13 @@ assert.strictEqual(shownInDone(manyDone, false, "   ").length, DONE_SHOWN, "spac
 
 // ---- Search ------------------------------------------------------------------------
 const findMe = order({ id: "comm_7781", customerEmail: "ana@example.com", recipeName: "Chelsea", yarnColorName: "Butter Yellow" });
-assert.strictEqual(matchesBoardSearch(findMe, "", "Chelsea - Butter Yellow"), true, "no search shows everything");
-assert.strictEqual(matchesBoardSearch(findMe, "  RUIZ ", "Chelsea - Butter Yellow"), true);
-assert.strictEqual(matchesBoardSearch(findMe, "butter", "Chelsea - Butter Yellow"), true);
-assert.strictEqual(matchesBoardSearch(findMe, "ana@example", "Chelsea - Butter Yellow"), true);
-assert.strictEqual(matchesBoardSearch(findMe, "7781", "Chelsea - Butter Yellow"), true);
-assert.strictEqual(matchesBoardSearch(findMe, "ella", "Chelsea - Butter Yellow"), false);
-assert.strictEqual(matchesBoardSearch({ id: "x" }, "sam clutch", "Sam Clutch - Black"), true, "the name shown on the card can be searched");
-assert.strictEqual(matchesBoardSearch(findMe, "butter", "Chelsea"), true, "the yarn colour is searched even when the card's name does not say it");
+assert.strictEqual(matchesOrderSearch(findMe, "", "Chelsea - Butter Yellow"), true, "no search shows everything");
+assert.strictEqual(matchesOrderSearch(findMe, "  RUIZ ", "Chelsea - Butter Yellow"), true);
+assert.strictEqual(matchesOrderSearch(findMe, "butter", "Chelsea - Butter Yellow"), true);
+assert.strictEqual(matchesOrderSearch(findMe, "ana@example", "Chelsea - Butter Yellow"), true);
+assert.strictEqual(matchesOrderSearch(findMe, "7781", "Chelsea - Butter Yellow"), true);
+assert.strictEqual(matchesOrderSearch(findMe, "ella", "Chelsea - Butter Yellow"), false);
+assert.strictEqual(matchesOrderSearch({ id: "x" }, "sam clutch", "Sam Clutch - Black"), true, "the name shown on the card can be searched");
+assert.strictEqual(matchesOrderSearch(findMe, "butter", "Chelsea"), true, "the yarn colour is searched even when the card's name does not say it");
 
 console.log("production board checks passed");

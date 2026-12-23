@@ -4,7 +4,8 @@
  */
 import { isOrderFinished } from './orderStatus';
 import { getCarrierTrackingUrl, isPickupOrder, normalizeOrderPayments, normalizeShippingCarrier } from './orderPayments';
-import { BOARD_COLUMN_TITLES, boardColumnFor, boardNextStep, isOnBoard, isReadyMadeLeather, type BoardColumnId } from './productionBoard';
+import { BOARD_COLUMN_TITLES, boardColumnFor, boardNextStep, isAlreadyMade, isOnBoard, type BoardColumnId } from './productionBoard';
+import { howSold, orderDelivery } from './salePlace';
 
 export interface StatusChoice {
   value: string;
@@ -127,7 +128,7 @@ interface RowOptions {
 }
 
 const isDonation = (order: any, opts: RowOptions) => opts.donation ?? !isOnBoard(order);
-const isBeingMadeToShip = (order: any) => (boardColumnFor(order) === 'in_production' || isReadyMadeLeather(order)) && !isPickupOrder(order);
+const isBeingMadeToShip = (order: any) => (boardColumnFor(order) === 'in_production' || isAlreadyMade(order)) && orderDelivery(order) !== 'pickup';
 
 export function orderRowNextStep(order: any, opts: RowOptions = {}): RowStep {
   if (isDonation(order, opts)) return null;
@@ -142,13 +143,15 @@ const trackingNumberOf = (order: any) => String(order?.trackingNumber || '').tri
 
 /** Shipped, but the customer has no tracking link yet (the "shipped" email goes out with the number). */
 export function needsTrackingNumber(order: any): boolean {
-  return isOnBoard(order) && boardColumnFor(order) === 'ready_fulfillment' && !isPickupOrder(order) && !trackingNumberOf(order);
+  return isOnBoard(order) && boardColumnFor(order) === 'ready_fulfillment' && orderDelivery(order) !== 'pickup' && !trackingNumberOf(order);
 }
 
-/** The line under the bag's name: how it leaves the studio, then anything special about it. */
+/** The line under the bag's name: how it was sold or how it leaves the studio, then anything special about it. */
 export function orderRowDetailLine(order: any): string {
-  const pickup = isPickupOrder(order);
-  const facts = [pickup ? 'Studio pickup' : 'Shipping'];
+  const delivery = orderDelivery(order);
+  const leaves = delivery === 'pickup' ? 'Studio pickup' : delivery === 'shipping' ? 'Shipping' : '';
+  const how = howSold(order);
+  const facts = how ? [how, leaves.toLowerCase()].filter(Boolean) : [leaves];
   if (order?.preorder === true) facts.unshift('Preorder');
   if (order?.isGift) facts.push('gift');
   const hardware = clean(order?.hardwareColor);
@@ -158,7 +161,7 @@ export function orderRowDetailLine(order: any): string {
   // The time estimate only matters until the bag is on its way.
   const estimate = clean(order?.estimatedShipTime || order?.estimatedTimeline);
   const column = boardColumnFor(order);
-  if (estimate && (column === 'pending' || column === 'in_production')) facts.push(`${pickup ? 'ready' : 'ships'} in ${estimate}`);
+  if (estimate && (column === 'pending' || column === 'in_production')) facts.push(`${delivery === 'shipping' ? 'ships' : 'ready'} in ${estimate}`);
   return facts.join(', ');
 }
 
@@ -236,12 +239,12 @@ export function orderMenuEntries(order: any, opts: RowOptions & { trackingOpen?:
     return entries;
   }
 
-  const pickup = isPickupOrder(order);
+  const delivery = orderDelivery(order);
   const column = boardColumnFor(order);
-  if (pickup) {
+  if (delivery === 'pickup') {
     // Once it is ready for pickup the row's own button says this.
     if (column === 'pending' || column === 'in_production') add('picked-up', 'Mark picked up', 'handover');
-  } else {
+  } else if (delivery !== 'in-person') {
     // While the bag is being made the row's own button opens the tracking box. A delivered order is
     // closed: saving tracking on it again would mark it shipped.
     if (!opts.trackingOpen && !isBeingMadeToShip(order) && (column === 'pending' || column === 'ready_fulfillment')) {

@@ -1,5 +1,7 @@
-import { normalizeOrderPayments } from './orderPayments';
-import { leatherShare, matchesMaterial, materialPart, orderLines, orderMaterial, type MaterialFilter, type OrderMaterial, type SaleMaterial } from './saleMaterial';
+import { customerLabel, customerRealName } from './customerName';
+import { normalizeOrderPayments, paymentMethodInWords, paymentPurpose } from './orderPayments';
+import { bagNameFrom, cleanBagName, leatherShare, matchesMaterial, materialPart, orderLines, orderMaterial, ownBagName, type MaterialFilter, type OrderMaterial, type SaleMaterial } from './saleMaterial';
+import { readyMadePayLink, soldInPerson, unnamedBag, unpaidPayLink } from './salePlace';
 
 /** Pure helpers behind the studio's sales report and customer list. */
 
@@ -9,7 +11,9 @@ export const isDonationOrder = (o: any) =>
   o?.isDonation === true || /donat/i.test(String(o?.status || '')) || /donat/i.test(String(o?.source || ''));
 
 export function orderChannel(o: any): SaleChannel {
-  // Register sales say where they were made in `origin`.
+  if (soldInPerson(o)) return 'In person';
+  // A pay link that was sent: for a bag from the shop, or for one that still has to be made.
+  if (o?.origin === 'Remote_Invoice') return readyMadePayLink(o) ? 'Ready-made online' : 'Custom orders';
   if (/pos|in_person/i.test(String(o?.origin || ''))) return 'In person';
   const src = String(o?.source || '').toLowerCase();
   if (src.includes('pos') || src.includes('market') || src.includes('in_person') || src.includes('register')) return 'In person';
@@ -17,28 +21,34 @@ export function orderChannel(o: any): SaleChannel {
   return 'Custom orders';
 }
 
-export function orderBagName(o: any): string {
-  const raw = String(o?.bagName || o?.recipeName || o?.model || o?.baseModel || '').replace(/^The\s+/i, '').trim();
-  if (raw && !/^(r|m)\d+|^recipe-|^mat_/.test(raw)) return raw;
-  // A register sale names its bags line by line.
-  return orderLines(o).map((line) => line.name).filter(Boolean).join(', ') || 'Custom bag';
+const NAME_FIELDS = ['bagName', 'recipeName', 'model', 'baseModel'];
+
+export function orderBagName(o: any, otherwise = unnamedBag(o)): string {
+  return bagNameFrom(o, NAME_FIELDS, otherwise);
 }
 
-/** The bags behind an order's total. A sale of several bags is shared out by their prices. */
-function bagsSold(o: any, only: MaterialFilter, total: number): Array<{ name: string; value: number }> {
-  const lines = orderLines(o).filter((line) => only === 'all' || line.leather === (only === 'leather'));
+/** The bags behind an order's total, and how many of each. A sale of several bags is shared out by their prices. */
+function bagsSold(o: any, only: MaterialFilter, total: number): Array<{ name: string; count: number; value: number }> {
+  const listed = orderLines(o).filter((line) => line.name);
+  if (listed.length < 2) {
+    return [{ name: ownBagName(o, NAME_FIELDS) || listed[0]?.name || unnamedBag(o), count: listed[0]?.quantity ?? 1, value: total }];
+  }
+  const lines = orderLines(o, only).filter((line) => line.name);
   const worth = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
-  if (orderLines(o).length < 2 || worth <= 0 || lines.some((line) => !line.name)) return [{ name: orderBagName(o), value: total }];
-  const byName = new Map<string, number>();
-  for (const line of lines) byName.set(line.name, (byName.get(line.name) || 0) + (total * line.price * line.quantity) / worth);
-  return [...byName].map(([name, value]) => ({ name, value }));
+  const pieces = lines.reduce((sum, line) => sum + line.quantity, 0);
+  return lines.map(({ name, price, quantity }) => ({
+    name,
+    count: quantity,
+    value: total * (worth > 0 ? (price * quantity) / worth : quantity / pieces)
+  }));
 }
 
+/** Tells returning customers from new ones. "" for a sale without a name or an email: those aren't all one customer. */
 export function customerKey(o: any): string {
   const email = String(o?.customerEmail || (String(o?.customerContact || '').includes('@') ? o.customerContact : '') || '').trim().toLowerCase();
   if (email) return email;
-  const name = String(o?.customerName || '').trim().toLowerCase();
-  return name && !/^(boutique patron|anonymous collector|square (online )?customer|valued patron|walk-?in)/.test(name) ? `name:${name}` : '';
+  const name = customerRealName(o).toLowerCase();
+  return name ? `name:${name}` : '';
 }
 
 const orderTime = (o: any) => {
@@ -80,7 +90,8 @@ export interface MonthReport {
  * split by the price of its bags.
  */
 export function buildMonthReport(orders: any[], key: string, only: MaterialFilter = 'all'): MonthReport {
-  const everything = orders.filter((o) => !isDonationOrder(o));
+  // A pay link is a sale once it's paid.
+  const everything = orders.filter((o) => !isDonationOrder(o) && !unpaidPayLink(o));
   const live = everything.filter((o) => matchesMaterial(orderMaterial(o), only));
   const totalOf = (o: any) => materialPart(normalizeOrderPayments(o).total, leatherShare(o), only);
   const firstOrderByCustomer = new Map<string, number>();
@@ -111,17 +122,16 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
       } else byMaterial[only] += amount;
       const channel = orderChannel(o);
       byChannel[channel] += amount;
-      const rawMethod = String(p.method || 'other').replace(/_/g, ' ').trim();
-      const method = rawMethod.charAt(0).toUpperCase() + rawMethod.slice(1);
+      const method = paymentMethodInWords(p.method);
       byMethod[method] = (byMethod[method] || 0) + amount;
       rows.push({
         date: new Date(t).toISOString().slice(0, 10),
-        customer: String(o.customerName || ''),
+        customer: customerLabel(o),
         bag: orderBagName(o),
         material: only === 'all' ? orderMaterial(o) : only,
         channel,
         method,
-        type: String(p.type || ''),
+        type: paymentPurpose(o, p),
         amount,
         orderId: String(o.id || o.orderId || '')
       });
@@ -136,9 +146,9 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
   let returningCustomers = 0;
   for (const o of placed) {
     for (const bag of bagsSold(o, only, totalOf(o))) {
-      const name = bag.name.split(/\s+[-–—·]\s+/)[0];
+      const name = cleanBagName(bag.name).split(/\s+[-–—·]\s+/)[0];
       const b = bagMap.get(name) || { name, count: 0, value: 0 };
-      b.count += 1;
+      b.count += bag.count;
       b.value += bag.value;
       bagMap.set(name, b);
     }
@@ -161,7 +171,10 @@ export function buildMonthReport(orders: any[], key: string, only: MaterialFilte
     byChannel,
     byMaterial,
     byMethod,
-    topBags: [...bagMap.values()].sort((a, b) => b.count - a.count || b.value - a.value).slice(0, 5),
+    topBags: [...bagMap.values()]
+      .map((bag) => ({ ...bag, value: Math.round(bag.value * 100) / 100 }))
+      .sort((a, b) => b.count - a.count || b.value - a.value)
+      .slice(0, 5),
     newCustomers,
     returningCustomers,
     rows
@@ -205,7 +218,7 @@ export function buildCustomers(orders: any[]): CustomerSummary[] {
     const norm = normalizeOrderPayments(o);
     const c =
       map.get(k) ||
-      { key: k, name: String(o.customerName || '').trim(), email: k.startsWith('name:') ? '' : k, phone: '', orders: 0, spent: 0, owed: 0, firstOrder: '', lastOrder: '', bags: [], _first: Infinity, _last: 0 };
+      { key: k, name: customerRealName(o), email: k.startsWith('name:') ? '' : k, phone: '', orders: 0, spent: 0, owed: 0, firstOrder: '', lastOrder: '', bags: [], _first: Infinity, _last: 0 };
     c.orders += 1;
     c.spent += norm.amountPaid;
     c.owed += norm.balanceDue;
@@ -213,7 +226,7 @@ export function buildCustomers(orders: any[]): CustomerSummary[] {
     if (t && t < c._first) c._first = t;
     if (t && t >= c._last) {
       c._last = t;
-      if (o.customerName) c.name = String(o.customerName).trim();
+      c.name = customerRealName(o) || c.name;
     }
     const bag = orderBagName(o);
     if (!c.bags.includes(bag)) c.bags.push(bag);

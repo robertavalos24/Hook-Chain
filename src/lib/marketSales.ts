@@ -1,5 +1,5 @@
 import { normalizeOrderPayments } from "./orderPayments";
-import { salePlace, type SalePlace } from "./salePlace";
+import { salePlace, unpaidPayLink, type SalePlace } from "./salePlace";
 import { isDonationOrder } from "./studioReports";
 
 /** Where the studio's sales were made, for the "Markets & pop-ups" screen. Pure rules. */
@@ -40,8 +40,8 @@ function bagCount(order: any): number {
 }
 
 /**
- * Adds up what was sold at markets, at the studio and everywhere else. A bag that was
- * given away is not a sale. `markets` is only used to name a market whose sales stored its id alone.
+ * Adds up what was sold at markets, at the studio and everywhere else. A bag that was given
+ * away is not a sale, and a pay link is one once it's paid. `markets` is only used to name a market whose sales stored its id alone.
  */
 export function summarizeSalesByPlace(orders: any[], markets: any[] = []): SalesByPlace {
   const totals: Record<SalePlace, PlaceTotals> = {
@@ -55,7 +55,7 @@ export function summarizeSalesByPlace(orders: any[], markets: any[] = []): Sales
   const marketList = Array.isArray(markets) ? markets : [];
 
   for (const order of Array.isArray(orders) ? orders : []) {
-    if (!order || isDonationOrder(order)) continue;
+    if (!order || isDonationOrder(order) || unpaidPayLink(order)) continue;
     const place = salePlace(order);
     const revenue = normalizeOrderPayments(order).total;
     const bags = bagCount(order);

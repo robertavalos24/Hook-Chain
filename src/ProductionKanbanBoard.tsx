@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, MoreHorizontal, X } from 'lucide-react';
 import EmailCustomerModal from './components/EmailCustomerModal';
 import { FirestoreOrderRecord, updateOrderFirestoreStatus } from './lib/firebase';
-import { applyOrderPaymentFields, isPickupOrder } from './lib/orderPayments';
+import { applyOrderPaymentFields } from './lib/orderPayments';
+import { orderStatusLabel } from './lib/orderRows';
 import { useBodyScrollLock } from './lib/useBodyScrollLock';
 import {
   BOARD_COLUMN_TITLES,
@@ -11,13 +12,14 @@ import {
   BoardStep,
   boardBagName,
   boardColumnFor,
+  boardDelivery,
   boardFlags,
   boardNextStep,
   boardPreviousStep,
   boardPrice,
   boardWho,
   isOnBoard,
-  matchesBoardSearch,
+  matchesOrderSearch,
   shownInDone,
   sortBoardColumn,
   statusForColumn,
@@ -105,7 +107,7 @@ export function ProductionKanbanBoard({
     const grouped: Record<BoardColumnId, any[]> = { pending: [], in_production: [], ready_fulfillment: [], completed: [] };
     let count = 0;
     for (const order of boardOrders) {
-      if (!matchesBoardSearch(order, filterQuery, bagNameOf(order))) continue;
+      if (!matchesOrderSearch(order, filterQuery, bagNameOf(order))) continue;
       grouped[boardColumnFor(order)].push(order);
       count++;
     }
@@ -378,7 +380,7 @@ export function ProductionKanbanBoard({
       <ShippingLabelModal order={shippingLabelOrder} onClose={() => setShippingLabelOrder(null)} />
       <PrintableOrderInvoiceModal order={printInvoiceOrder} onClose={() => setPrintInvoiceOrder(null)} />
       <EditOrderModal order={editOrderTarget} onClose={() => setEditOrderTarget(null)} onOrderUpdated={applyUpdatedOrder} />
-      {emailOrder && <EmailCustomerModal orders={[emailOrder]} customerName={emailOrder.customerName} onClose={() => setEmailOrder(null)} />}
+      {emailOrder && <EmailCustomerModal orders={[emailOrder]} onClose={() => setEmailOrder(null)} />}
     </div>
   );
 }
@@ -431,16 +433,14 @@ function BoardOrderDetails({
     return () => document.removeEventListener('keydown', onKey);
   }, [canCloseWithEscape, onClose]);
 
-  const pickup = isPickupOrder(order);
   const next = boardNextStep(order);
   const previous = boardPreviousStep(order);
   const email = String(order.customerEmail || (String(order.customerContact || '').includes('@') ? order.customerContact : '') || '').trim();
   const contact = email || String(order.customerContact || order.customerPhone || '').trim();
-  const address = String(order.shippingAddress || '').trim();
   const hardware = order.hardwareColor && order.hardwareColor !== 'None' ? String(order.hardwareColor) : '';
   const facts: [string, React.ReactNode][] = [
-    ['Status', String(order.status || 'Placed')],
-    ['Delivery', pickup ? 'Pickup at the studio' : address ? `Shipping to ${address}` : 'Shipping'],
+    ['Status', orderStatusLabel(order.status)],
+    ['Delivery', boardDelivery(order)],
   ];
   if (hardware) facts.push(['Hardware', hardware]);
   if (order.isGift) facts.push(['Gift', order.giftNote ? `Gift wrap, with this note: “${String(order.giftNote)}”` : 'Gift wrap and a note']);

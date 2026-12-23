@@ -1,4 +1,5 @@
 import React from 'react';
+import { customerLabel } from '../lib/customerName';
 import { latestOrders, orderStatusLabel, todayPipeline } from '../lib/orderRows';
 import { boardBagName, boardPrice } from '../lib/productionBoard';
 
@@ -77,7 +78,7 @@ export function LatestOrders({ orders, bagNameOf, onOpenOrder, onOpenAllOrders }
                   className="w-full min-h-[44px] px-5 sm:px-6 py-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 text-left hover:bg-stone-50 transition-colors cursor-pointer"
                 >
                   <span className="min-w-0">
-                    <span className="block text-sm font-medium text-stone-900 truncate">{String(order.customerName || '').trim() || 'Customer'}</span>
+                    <span className="block text-sm font-medium text-stone-900 truncate">{customerLabel(order)}</span>
                     <span className="block text-xs text-stone-500 truncate">{nameOf(order)}</span>
                   </span>
                   <span className="text-right">

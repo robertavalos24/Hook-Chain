@@ -3,12 +3,14 @@
  * Follows how an order moves through the studio:
  * new → crocheting → ready for pickup or shipped → picked up or delivered.
  */
-import { isOrderFinished } from './orderStatus';
-import { isPickupOrder, normalizeOrderPayments } from './orderPayments';
+import { isDonatedBag, isOrderFinished } from './orderStatus';
+import { normalizeOrderPayments } from './orderPayments';
 import { buildDueOrders, describeDue } from './studioTodo';
 import { orderFinishedDate } from './reviewReminders';
 import { shortDollars } from './money';
-import { orderMaterial } from './saleMaterial';
+import { bagColour, bagNameFrom, cleanBagName, orderMaterial } from './saleMaterial';
+import { howSold, orderDelivery, readyMadePayLink, tookItHome, unnamedBag, unpaidPayLink } from './salePlace';
+import { customerLabel } from './customerName';
 
 export type BoardColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
 
@@ -52,19 +54,7 @@ export function boardColumnFor(order: any): BoardColumnId {
 
 /** Donated bags are kept with the orders for the books, but there is nothing to make or hand over. */
 export function isOnBoard(order: any): boolean {
-  if (!order || typeof order !== 'object') return false;
-  if (order.isDonation === true || statusOf(order).includes('donat')) return false;
-  return String(order.orderType || order.tenderType || '').toUpperCase() !== 'DONATION';
-}
-
-const INTERNAL_CODE = /^(r|m)\d+|^recipe-|^mat_|^id_|^test-/;
-
-function cleanBagName(raw: unknown): string {
-  const name = String(raw || '')
-    .replace(/^Custom Commission:\s*/i, '')
-    .replace(/^The\s+/i, '')
-    .trim();
-  return INTERNAL_CODE.test(name) ? '' : name;
+  return Boolean(order) && typeof order === 'object' && !isDonatedBag(order);
 }
 
 /**
@@ -72,17 +62,32 @@ function cleanBagName(raw: unknown): string {
  * (it knows older orders' recipe codes), so both screens call a bag the same thing.
  */
 export function boardBagName(order: any, model?: string, colour?: string): string {
-  const name =
-    cleanBagName(model) ||
-    [order?.recipeName, order?.model, order?.bagName, order?.bagTitle, order?.baseModel].map(cleanBagName).find(Boolean) ||
-    'Custom bag';
-  const shade = String(colour ?? (order?.yarnColorName || order?.selectedColor || order?.color || '')).trim();
+  const name = cleanBagName(model) || bagNameFrom(order, ['recipeName', 'model', 'bagName', 'bagTitle', 'baseModel'], unnamedBag(order));
+  const shade = String(colour ?? bagColour(order)).trim();
   return shade && !name.toLowerCase().includes(shade.toLowerCase()) ? `${name} - ${shade}` : name;
 }
 
+const isForPickup = (order: any) => orderDelivery(order) === 'pickup';
+
+/** "Ana Ruiz, pickup". A sale from the register or a pay link says how it was sold, and its delivery once that's chosen. */
 export function boardWho(order: any): string {
-  const name = String(order?.customerName || '').trim() || 'Customer';
-  return [name, isPickupOrder(order) ? 'pickup' : 'shipping', order?.isGift ? 'gift' : ''].filter(Boolean).join(', ');
+  const delivery = orderDelivery(order);
+  return [customerLabel(order), lowerFirst(howSold(order)), delivery === 'in-person' ? '' : delivery, order?.isGift ? 'gift' : ''].filter(Boolean).join(', ');
+}
+
+/** "Delivery" in the order's window. */
+export function boardDelivery(order: any): string {
+  const address = String(order?.shippingAddress || '').trim();
+  switch (orderDelivery(order)) {
+    case 'in-person':
+      return 'The customer took it home';
+    case 'pickup':
+      return 'Pickup at the studio';
+    case 'shipping':
+      return address ? `Shipping to ${address}` : 'Shipping';
+    default:
+      return 'Not chosen yet';
+  }
 }
 
 export function boardPrice(order: any): string {
@@ -115,7 +120,7 @@ function timingFlag(order: any, today: Date): BoardFlag | null {
 export function boardFlags(order: any, today: Date = new Date()): BoardFlag[] {
   const flags: BoardFlag[] = [];
   const column = boardColumnFor(order);
-  const pickup = isPickupOrder(order);
+  const pickup = isForPickup(order);
   const pay = normalizeOrderPayments(order);
 
   if (pay.overpaidAmount > 0.009) {
@@ -139,17 +144,20 @@ export function boardFlags(order: any, today: Date = new Date()): BoardFlag[] {
   return flags;
 }
 
-/** A leather bag is sold ready-made, so its order goes straight to shipping or pickup. */
-export function isReadyMadeLeather(order: any): boolean {
-  return boardColumnFor(order) === 'pending' && !isOnHold(order) && orderMaterial(order) === 'leather';
+/** A leather bag, and a bag from the shop paid by pay link, is made already, so its order goes straight to shipping or pickup. */
+export function isAlreadyMade(order: any): boolean {
+  if (boardColumnFor(order) !== 'pending' || isOnHold(order) || unpaidPayLink(order)) return false;
+  return orderMaterial(order) === 'leather' || readyMadePayLink(order);
 }
 
-/** The card's one button. It moves the card to the next column; a ready-made leather bag skips the making. */
+/** The card's one button. It moves the card to the next column; a bag that is made already skips the making. */
 export function boardNextStep(order: any): BoardStep | null {
-  const pickup = isPickupOrder(order);
-  switch (isReadyMadeLeather(order) ? 'in_production' : boardColumnFor(order)) {
+  const pickup = isForPickup(order);
+  switch (isAlreadyMade(order) ? 'in_production' : boardColumnFor(order)) {
     case 'pending':
-      return { label: isOnHold(order) ? 'Back to crocheting' : 'Start crocheting', status: 'Crocheting' };
+      if (isOnHold(order)) return { label: 'Back to crocheting', status: 'Crocheting' };
+      // Nothing is sold until a pay link is paid.
+      return unpaidPayLink(order) ? null : { label: 'Start crocheting', status: 'Crocheting' };
     case 'in_production':
       return pickup ? { label: 'Ready for pickup', status: 'Pickup' } : { label: 'Mark shipped', status: 'Shipped' };
     case 'ready_fulfillment':
@@ -168,7 +176,9 @@ export function boardPreviousStep(order: any): BoardStep | null {
     case 'ready_fulfillment':
       return { label: `Move back to ${BOARD_COLUMN_TITLES.in_production}`, status: 'Crocheting' };
     case 'completed':
-      return { label: `Move back to ${BOARD_COLUMN_TITLES.ready_fulfillment}`, status: isPickupOrder(order) ? 'Pickup' : 'Shipped' };
+      // A sale over the counter was never on its way.
+      if (tookItHome(order)) return { label: `Move back to ${BOARD_COLUMN_TITLES.pending}`, status: 'Placed' };
+      return { label: `Move back to ${BOARD_COLUMN_TITLES.ready_fulfillment}`, status: isForPickup(order) ? 'Pickup' : 'Shipped' };
     default:
       return null;
   }
@@ -177,7 +187,7 @@ export function boardPreviousStep(order: any): BoardStep | null {
 /** The status a dragged card takes in its new column, or null when it is already there. */
 export function statusForColumn(order: any, column: BoardColumnId): string | null {
   if (boardColumnFor(order) === column) return null;
-  const pickup = isPickupOrder(order);
+  const pickup = isForPickup(order);
   if (column === 'pending') return 'Placed';
   if (column === 'in_production') return 'Crocheting';
   if (column === 'ready_fulfillment') return pickup ? 'Pickup' : 'Shipped';
@@ -215,9 +225,14 @@ export function shownInDone<T>(orders: T[], showAll: boolean, query: string): T[
   return showAll || String(query || '').trim() ? orders : orders.slice(0, DONE_SHOWN);
 }
 
-export function matchesBoardSearch(order: any, query: string, bagName: string): boolean {
+/** Orders and the board find an order by the same things: its number, the customer, the bag, and how it was sold. */
+export function matchesOrderSearch(order: any, query: string, bagName: string): boolean {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return true;
-  return [order?.id, order?.orderId, order?.customerName, order?.customerEmail, order?.recipeName, order?.model, order?.bagName, order?.yarnColorName, bagName]
-    .some((value) => String(value || '').toLowerCase().includes(q));
+  return [
+    order?.id, order?.orderId,
+    order?.customerName, customerLabel(order), order?.customerEmail, order?.customerContact,
+    bagName, order?.recipeName, order?.model, order?.bagName, order?.yarnColorName,
+    howSold(order)
+  ].some((value) => String(value || '').toLowerCase().includes(q));
 }

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Mail, MessageSquare, Search, Users } from 'lucide-react';
-import { buildCustomers, downloadCsv, toCsv } from '../lib/studioReports';
+import { buildCustomers, customerKey, downloadCsv, isDonationOrder, toCsv } from '../lib/studioReports';
 import EmailCustomerModal from './EmailCustomerModal';
 
 const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -16,18 +16,11 @@ export default function CustomerList({ orders, onShowOrders }: { orders: any[]; 
   const [filter, setFilter] = useState<Filter>('all');
   const [emailing, setEmailing] = useState<{ name: string; orders: any[] } | null>(null);
 
-  // That customer's orders, newest first (matched by email, or by name when there's no email)
-  const ordersFor = (c: { email: string; name: string }) => {
-    const email = String(c.email || '').toLowerCase().trim();
-    const name = String(c.name || '').toLowerCase().trim();
-    return orders
-      .filter((o) => {
-        const oe = String(o?.customerEmail || '').toLowerCase().trim();
-        const on = String(o?.customerName || '').toLowerCase().trim();
-        return email ? oe === email : Boolean(name) && on === name;
-      })
+  // The orders counted for that customer, newest first.
+  const ordersFor = (key: string) =>
+    orders
+      .filter((o) => !isDonationOrder(o) && customerKey(o) === key)
       .sort((a, b) => String(b?.createdAt || '').localeCompare(String(a?.createdAt || '')));
-  };
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -112,7 +105,7 @@ export default function CustomerList({ orders, onShowOrders }: { orders: any[]; 
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {c.email && (
-                  <button type="button" onClick={() => setEmailing({ name: c.name || c.email, orders: ordersFor(c) })} data-testid="customer-email-btn" className="min-h-[40px] min-w-[40px] px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border border-stone-200 text-xs text-stone-700 hover:bg-stone-50 cursor-pointer" aria-label={`Email ${c.name || c.email}`}>
+                  <button type="button" onClick={() => setEmailing({ name: c.name || c.email, orders: ordersFor(c.key) })} data-testid="customer-email-btn" className="min-h-[40px] min-w-[40px] px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border border-stone-200 text-xs text-stone-700 hover:bg-stone-50 cursor-pointer" aria-label={`Email ${c.name || c.email}`}>
                     <Mail size={14} /> <span className="hidden sm:inline">Email</span>
                   </button>
                 )}
