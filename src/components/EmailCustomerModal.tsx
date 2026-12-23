@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, Send } from 'lucide-react';
+import CloseOnEscape from './CloseOnEscape';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { STUDIO_EMAIL_KINDS, type StudioEmailKind } from '../lib/emailTemplates';
 import { isOrderFinished } from '../lib/orderStatus';
@@ -109,7 +110,7 @@ export default function EmailCustomerModal({ orders, customerName, onClose, onSe
   };
 
   const sentBefore = (k: StudioEmailKind) =>
-    (Array.isArray(order?.emailsSent) ? order.emailsSent : []).filter((e: any) => e?.kind === k).map((e: any) => e.at).pop() ||
+    (Array.isArray(order?.emailsSent) ? order.emailsSent : []).filter((e: any) => e?.kind === k && !e.failed).map((e: any) => e.at).pop() ||
     (k === 'review' ? order?.reviewRequestDispatchedAt : '');
 
   if (!order) return null;
@@ -117,6 +118,7 @@ export default function EmailCustomerModal({ orders, customerName, onClose, onSe
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="email-modal-title" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <CloseOnEscape close={onClose} busy={sending} />
       <div className="bg-[#FCFAF6] w-full max-w-5xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden" data-testid="email-modal">
         <div className="px-5 sm:px-6 py-4 border-b border-stone-200 flex items-center justify-between gap-3">
           <div className="min-w-0">

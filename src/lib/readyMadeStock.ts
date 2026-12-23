@@ -2,6 +2,7 @@
  * Stock and lifecycle checks shared by the studio desk and the register.
  * A zero Current_Stock placeholder must not hide a positive `stock` count.
  */
+import { isItemPublished } from "./publishedFilter";
 
 function numericStock(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
@@ -72,8 +73,24 @@ export function saleFields({ count, hidden, donated = false }: { count: number; 
   };
 }
 
+export type BagState = "donated" | "hidden" | "sold-out" | "for-sale";
+
+/**
+ * The one group a bag belongs to: its badge, its menu and the list's filters all go by this.
+ * "For sale" is what the shop sells, so a hidden bag has a group of its own.
+ */
+export function bagState(bag: any, donated: boolean): BagState {
+  if (donated) return "donated";
+  if (!isItemPublished(bag)) return "hidden";
+  return isSoldOut(bag) ? "sold-out" : "for-sale";
+}
+
 /** What the page says once a new count is saved. */
-export function countMessage(name: string, { before, count, hidden }: { before: number; count: number; hidden: boolean }): string {
+export function countMessage(
+  name: string,
+  { before, count, hidden, donated = false }: { before: number; count: number; hidden: boolean; donated?: boolean }
+): string {
+  if (donated) return `"${name}" now has ${count || "none"} ready to sell. It's marked as donated, so the shop doesn't show it.`;
   if (hidden) return `"${name}" now has ${count || "none"} ready to sell. It's still hidden from the shop.`;
   if (count === 0) return `"${name}" now shows as sold out.`;
   return `"${name}" ${before === 0 ? "is back on sale with" : "now has"} ${count} ready to sell.`;

@@ -44,6 +44,12 @@ export function statusEmailNotice(kind: unknown, order: any): string {
   return kind === 'pickup' ? `${who} is being emailed that it's ready.` : `${who} is being emailed the tracking number.`;
 }
 
+/** The page's own words about a save, followed by who it emailed, when it emailed anyone. */
+export function withEmailNotice(saved: string, kind: unknown, order: any): string {
+  const told = statusEmailNotice(kind, order);
+  return told ? `${saved} ${told}` : saved;
+}
+
 /** How that email is kept on the order: one entry in `emailsSent` and one line in its activity. */
 export function statusEmailRecord(kind: StatusEmailKind, to: string, sent: boolean, at: string) {
   return {

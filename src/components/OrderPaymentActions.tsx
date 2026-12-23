@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { formatNeededBy, isNeededByTight } from '../lib/neededBy';
 import { orderPlacedDate } from '../lib/studioTodo';
 import { dollars } from '../lib/money';
+import { withEmailNotice } from '../lib/orderStatusEmail';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -22,6 +23,7 @@ import {
   MapPin,
   Tag,
 } from 'lucide-react';
+import CloseOnEscape from './CloseOnEscape';
 import {
   applyOrderPaymentFields,
   normalizeOrderPayments,
@@ -155,8 +157,9 @@ export const OrderTrackingAndPickupControl: React.FC<
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('hc-admin-data-refresh'));
       }
-      setSavedNotice(cleanTracking ? 'Saved. Order marked as shipped.' : 'Saved');
-      setTimeout(() => setSavedNotice(null), 2500);
+      const notice = withEmailNotice(cleanTracking ? 'Saved. Order marked as shipped.' : 'Saved', data.emailing, updated);
+      setSavedNotice(notice);
+      setTimeout(() => setSavedNotice(null), Math.max(2500, notice.length * 80));
     } catch (err: any) {
       setErrorMsg(notDone("The tracking number wasn't saved.", err));
     } finally {
@@ -1090,6 +1093,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
       className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
+      <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div
         className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
         onClick={(e) => e.stopPropagation()}
@@ -1571,6 +1575,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
       className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
+      <CloseOnEscape close={onClose} busy={isLoading} />
       <div
         className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
         onClick={(e) => e.stopPropagation()}
@@ -1741,7 +1746,8 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
 interface EditOrderModalProps {
   order: any | null;
   onClose: () => void;
-  onOrderUpdated: (updatedOrder: any) => void;
+  /** `emailing` is the email this save sends the customer, if it sends one. */
+  onOrderUpdated: (updatedOrder: any, emailing?: unknown) => void;
 }
 
 const DEFAULT_EDIT_BAG_STYLES = [
@@ -2043,7 +2049,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
         throw new Error(data.error || data.message || `status ${res.status}`);
       }
 
-      onOrderUpdated(applyOrderPaymentFields(data.order));
+      onOrderUpdated(applyOrderPaymentFields(data.order), data.emailing);
       onClose();
     } catch (err: any) {
       setError(notDone("The order wasn't saved.", err));
@@ -2057,6 +2063,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
       onClick={onClose}
     >
+      <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div
         data-testid="edit-order-modal"
         className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans my-6 max-h-[92vh] overflow-y-auto"
@@ -2621,6 +2628,7 @@ export const ResendConfirmationEmailModal: React.FC<
       className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
       onClick={onClose}
     >
+      <CloseOnEscape close={onClose} busy={isSending} />
       <div
         data-testid="resend-confirmation-modal"
         className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"

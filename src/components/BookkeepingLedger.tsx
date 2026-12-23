@@ -34,6 +34,7 @@ import {
   isReadyMadeBag
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
+import { isOrderFinished } from '../lib/orderStatus';
 import { dollars } from '../lib/money';
 import { MATERIAL_LABEL, leatherShare, matchesMaterial, materialPart, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
 import MaterialSwitch from './MaterialSwitch';
@@ -77,6 +78,10 @@ interface BookkeepingLedgerProps {
   onRefresh?: () => void;
   showToast: (msg: string, tone?: 'success' | 'error') => void;
 }
+
+/** A finished order can go back to Orders from here. One that is still being made is there already. */
+const canWorkOnAgain = (entry: UnifiedLedgerItem) =>
+  entry.sourceType === 'order' && entry.category !== 'donation' && isOrderFinished(entry.receiptStatus);
 
 // Dallas Atelier Production COGS calculation engine
 export function calculateOrderProductionCogs(order: any, recipes: any[] = []): { cogs: number; breakdown: string } {
@@ -1116,8 +1121,8 @@ export function BookkeepingLedger({
               <p className="text-xs text-stone-500">Other expenses aren’t split by type, so they only show under All.</p>
             )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
-            <div className="relative sm:col-span-2 lg:col-span-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.1fr)] gap-2.5">
+            <div className="relative sm:col-span-2 lg:col-span-1">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
               <input
                 type="text"
@@ -1125,7 +1130,7 @@ export function BookkeepingLedger({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search name, bag or note"
-                className="w-full pl-9 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
+                className={`w-full pl-9 ${searchQuery ? 'pr-7' : 'pr-3'} py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]`}
               />
               {searchQuery && (
                 <button
@@ -1138,7 +1143,7 @@ export function BookkeepingLedger({
               )}
             </div>
 
-            <div className="lg:col-span-3">
+            <div>
               <select
                 data-testid="bookkeeping-type-filter-select"
                 value={typeFilter}
@@ -1151,7 +1156,7 @@ export function BookkeepingLedger({
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 lg:col-span-3">
+            <div className="flex items-center gap-1.5">
               <span className="text-[12px] text-stone-500 shrink-0">From</span>
               <input
                 type="date"
@@ -1162,7 +1167,7 @@ export function BookkeepingLedger({
               />
             </div>
 
-            <div className="flex items-center gap-1.5 lg:col-span-3">
+            <div className="flex items-center gap-1.5">
               <span className="text-[12px] text-stone-500 shrink-0">To</span>
               <input
                 type="date"
@@ -1254,6 +1259,16 @@ export function BookkeepingLedger({
                       >
                         <Edit2 size={13} />
                         <span>Edit</span>
+                      </button>
+                    )}
+                    {onReopenOrder && canWorkOnAgain(entry) && (
+                      <button
+                        type="button"
+                        onClick={() => onReopenOrder(entry.id)}
+                        className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-700 text-xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw size={13} />
+                        <span>Work on it again</span>
                       </button>
                     )}
                     <button
@@ -1431,8 +1446,8 @@ export function BookkeepingLedger({
                             data-testid={`bookkeeping-row-menu-${entry.id}`}
                             onClick={() => setOpenActionMenuKey(isRowMenuOpen ? null : rowKey)}
                             className="w-10 h-10 rounded-lg flex items-center justify-center text-stone-500 hover:text-[#1C1917] hover:bg-stone-100 transition-colors cursor-pointer"
-                            title="Row actions"
-                            aria-label="More for this record"
+                            title="More"
+                            aria-label="More for this entry"
                           >
                             <MoreHorizontal size={16} />
                           </button>
@@ -1452,7 +1467,7 @@ export function BookkeepingLedger({
                                   <span>Edit entry</span>
                                 </button>
                               )}
-                              {entry.sourceType === 'order' && onReopenOrder && (
+                              {onReopenOrder && canWorkOnAgain(entry) && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1462,7 +1477,7 @@ export function BookkeepingLedger({
                                   className="w-full px-3.5 py-2 text-left text-amber-900 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
                                 >
                                   <RotateCcw size={13} className="text-amber-700" />
-                                  <span>Work on Again</span>
+                                  <span>Work on it again</span>
                                 </button>
                               )}
                               <button

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Gift, Heart, Sparkles, Building2, Check, AlertCircle } from 'lucide-react';
+import CloseOnEscape from "./components/CloseOnEscape";
 import { bagSummary } from './lib/bagShape';
 import { dollars } from './lib/money';
 import { readReply } from './lib/studioSave';
@@ -127,6 +128,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
       aria-labelledby="donate-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn"
     >
+      <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div 
         className="w-full max-w-xl bg-[#FAF8F5] text-[#1C1917] rounded-3xl border border-stone-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}

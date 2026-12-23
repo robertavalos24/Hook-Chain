@@ -7,11 +7,11 @@
  */
 import assert from "assert";
 import { dollars, shortDollars } from "../src/lib/money";
-import { countMessage, isSoldOut, readyCount, saleFields } from "../src/lib/readyMadeStock";
+import { bagState, countMessage, isSoldOut, readyCount, saleFields } from "../src/lib/readyMadeStock";
 import { isItemPublished, normalizePublishFields } from "../src/lib/publishedFilter";
 import { isBagAvailable, isBagDonated } from "../src/lib/shopBag";
-import { createEscapeStack } from "../src/lib/closeOnEscape";
-import { statusEmailNotice, statusEmailRecord, unsentStatusEmail } from "../src/lib/orderStatusEmail";
+import { createEscapeStack, isTypedField } from "../src/lib/closeOnEscape";
+import { statusEmailNotice, statusEmailRecord, unsentStatusEmail, withEmailNotice } from "../src/lib/orderStatusEmail";
 import { adminPageFor, htmlStatusForPath } from "../src/lib/publicRoutes";
 
 // ---- Amounts: a comma from a thousand up, always two decimals ----
@@ -86,6 +86,15 @@ for (const count of [0, 2]) {
   assert.strictEqual(kept.stock, count);
 }
 
+// ---- Each bag is in one group: what its badge says, and where the list's own filters put it ----
+for (const bag of BAGS) {
+  assert.strictEqual(bagState(bag, false) === "for-sale", isBagAvailable(bag as any), `"For sale" means the shop sells it: ${JSON.stringify(bag)}`);
+  assert.strictEqual(bagState({ ...bag, status: "Draft", isDraft: true, isProductionReady: false }, false), "hidden", "hidden comes before sold out: the shop shows neither");
+  assert.strictEqual(bagState(bag, true), "donated");
+}
+assert.strictEqual(bagState({ stock: 0, status: "Phased Out", phasedOut: true }, false), "sold-out");
+assert.strictEqual(bagState({ stock: 1, status: "Draft", isDraft: true }, true), "donated", "donated comes before hidden");
+
 // ---- And what the page says about it ----
 const rust = "Sam Clutch in Rust";
 assert.strictEqual(countMessage(rust, { before: 1, count: 2, hidden: false }), "\"Sam Clutch in Rust\" now has 2 ready to sell.");
@@ -95,19 +104,26 @@ assert.strictEqual(countMessage(rust, { before: 1, count: 2, hidden: true }), "\
 assert.strictEqual(countMessage(rust, { before: 0, count: 1, hidden: true }), "\"Sam Clutch in Rust\" now has 1 ready to sell. It's still hidden from the shop.");
 assert.strictEqual(countMessage(rust, { before: 1, count: 0, hidden: true }), "\"Sam Clutch in Rust\" now has none ready to sell. It's still hidden from the shop.");
 
+// The rest of a bag that was given away is kept off sale until the donation is undone, so it never says "back on sale".
+assert.strictEqual(countMessage(rust, { before: 0, count: 1, hidden: false, donated: true }), "\"Sam Clutch in Rust\" now has 1 ready to sell. It's marked as donated, so the shop doesn't show it.");
+assert.strictEqual(countMessage(rust, { before: 1, count: 0, hidden: true, donated: true }), "\"Sam Clutch in Rust\" now has none ready to sell. It's marked as donated, so the shop doesn't show it.");
+
 // ---- Escape closes the pop-up on top, one at a time ----
 {
   const closed: string[] = [];
   const stack = createEscapeStack();
   assert.strictEqual(stack.press(), false, "nothing is open: the key is left alone");
+  assert.strictEqual(stack.any(), false);
   const leaveDetails = stack.open(() => closed.push("details"));
   const leavePayment = stack.open(() => closed.push("payment"));
   assert.strictEqual(stack.press(), true);
   assert.deepStrictEqual(closed, ["payment"], "only the one on top closes");
   leavePayment();
+  assert.strictEqual(stack.any(), true);
   stack.press();
   assert.deepStrictEqual(closed, ["payment", "details"], "then the one under it");
   leaveDetails();
+  assert.strictEqual(stack.any(), false);
   assert.strictEqual(stack.press(), false);
   assert.deepStrictEqual(closed, ["payment", "details"]);
 }
@@ -123,6 +139,18 @@ assert.strictEqual(countMessage(rust, { before: 1, count: 0, hidden: true }), "\
   assert.deepStrictEqual(closed, ["top"]);
 }
 
+// While something is being typed the first press only leaves the field, so a slip never loses it. A tick or a choice is not typing.
+for (const type of ["text", "number", "email", "url", "tel", "date", "search", "password", ""]) {
+  assert.strictEqual(isTypedField({ tagName: "INPUT", type }), true, `a ${type || "plain"} field`);
+}
+for (const type of ["checkbox", "radio", "file", "button", "submit", "range", "color"]) {
+  assert.strictEqual(isTypedField({ tagName: "INPUT", type }), false, `a ${type}`);
+}
+assert.strictEqual(isTypedField({ tagName: "TEXTAREA" }), true);
+assert.strictEqual(isTypedField({ tagName: "SELECT" }), true, "Escape there puts its own list away");
+assert.strictEqual(isTypedField({ tagName: "DIV", isContentEditable: true }), true);
+for (const other of [null, undefined, { tagName: "BUTTON" }, { tagName: "BODY" }, { tagName: "A" }]) assert.strictEqual(isTypedField(other), false);
+
 // ---- A save that also emails the customer says so ----
 const ana = { id: "ord_1", customerName: "Ana Ruiz", customerEmail: "ana@example.com", deliveryMethod: "pickup", status: "Pickup" };
 assert.strictEqual(statusEmailNotice("pickup", ana), "Ana is being emailed that it's ready.");
@@ -133,6 +161,11 @@ for (const nobody of [null, undefined, "", "review", true, {}]) {
 for (const customerName of ["", undefined, "Guest", "Walk-up Patron", "walk-up customer", "Customer", "Client", "Patron"]) {
   assert.strictEqual(statusEmailNotice("pickup", { ...ana, customerName }), "The customer is being emailed that it's ready.", `no real name: "${customerName}"`);
 }
+
+// It follows whatever the page says about the save, and adds nothing when nobody was emailed.
+assert.strictEqual(withEmailNotice('Order is now "Ready for pickup".', "pickup", ana), 'Order is now "Ready for pickup". Ana is being emailed that it\'s ready.');
+assert.strictEqual(withEmailNotice("Saved. Order marked as shipped.", "shipped", ana), "Saved. Order marked as shipped. Ana is being emailed the tracking number.");
+for (const nobody of [null, undefined, "", "review", 12]) assert.strictEqual(withEmailNotice("Saved.", nobody, ana), "Saved.");
 
 // ---- And the order keeps a record of it, sent or not ----
 const at = "2026-12-23T18:00:00.000Z";

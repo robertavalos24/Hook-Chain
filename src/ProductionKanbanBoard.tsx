@@ -53,7 +53,8 @@ const PRIMARY_BUTTON =
 export interface ProductionKanbanBoardProps {
   orders: FirestoreOrderRecord[];
   onOrderUpdated?: (orderId: string, newStatus: string) => void;
-  onOrderPaymentUpdated?: (updatedOrder: any) => void;
+  /** `emailing` is the email this save sends the customer, if it sends one. */
+  onOrderPaymentUpdated?: (updatedOrder: any, emailing?: unknown) => void;
   /** The Orders page's own names for a bag and its colour, so both screens say the same thing. */
   resolveModel?: (order: any) => string;
   resolveColor?: (order: any) => string;
@@ -151,11 +152,11 @@ export function ProductionKanbanBoard({
   };
 
   /** A payment, price, tracking or pickup change made in one of the pop-ups. */
-  const applyUpdatedOrder = (updatedOrder: any) => {
+  const applyUpdatedOrder = (updatedOrder: any, emailing?: unknown) => {
     if (updatedOrder && updatedOrder.id) {
       setLocalOrderOverrides((prev) => ({ ...prev, [updatedOrder.id]: updatedOrder }));
     }
-    if (onOrderPaymentUpdated) onOrderPaymentUpdated(updatedOrder);
+    if (onOrderPaymentUpdated) onOrderPaymentUpdated(updatedOrder, emailing);
   };
 
   const handleDrop = async (e: React.DragEvent, colId: BoardColumnId) => {

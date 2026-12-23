@@ -1,5 +1,6 @@
 import React from 'react';
 import { Printer, Download, X, CheckCircle2, AlertTriangle } from 'lucide-react';
+import CloseOnEscape from './CloseOnEscape';
 import {
   normalizeOrderPayments,
   roundCurrency,
@@ -483,6 +484,7 @@ export const PrintableOrderInvoiceModal: React.FC<
       className="fixed inset-0 z-50 bg-stone-900/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0"
       onClick={onClose}
     >
+      <CloseOnEscape close={onClose} />
       <div
         className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-auto animate-fadeIn print:shadow-none print:border-none print:max-w-none print:rounded-none"
         onClick={(e) => e.stopPropagation()}

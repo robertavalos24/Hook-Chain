@@ -13,6 +13,7 @@ export function createEscapeStack() {
         if (at >= 0) open.splice(at, 1);
       };
     },
+    any: () => open.length > 0,
     /** Closes the pop-up on top. False when none is open. */
     press(): boolean {
       const top = open[open.length - 1];
@@ -23,18 +24,24 @@ export function createEscapeStack() {
   };
 }
 
+const NOT_TYPED = ['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'image', 'range', 'color'];
+
+/** A field someone types in, or a list that Escape puts away by itself. A tick or a choice is not one. */
+export function isTypedField(el: { tagName?: string; type?: string; isContentEditable?: boolean } | null | undefined): boolean {
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  return el.tagName === 'INPUT' && !NOT_TYPED.includes(String(el.type || ''));
+}
+
 const stack = createEscapeStack();
 let listening = false;
 
-const isTyping = (el: Element | null): el is HTMLElement =>
-  el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
-
 function onKeyDown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !stack.any()) return;
   // While someone is typing, the first press only leaves the field, so a slip never loses what was typed.
-  const field = document.activeElement;
-  if (isTyping(field)) {
-    field.blur();
+  const field = document.activeElement as HTMLElement | null;
+  if (isTypedField(field)) {
+    field?.blur();
     return;
   }
   if (stack.press()) event.preventDefault();

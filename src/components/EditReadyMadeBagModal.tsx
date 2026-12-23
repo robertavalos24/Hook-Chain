@@ -4,12 +4,16 @@ import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-rea
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
 import { NOT_SAVED } from '../lib/studioSave';
+import { isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields } from '../lib/readyMadeStock';
+import CloseOnEscape from './CloseOnEscape';
 import { bagHandle, bagShape, handleChoices, shapeChoices } from '../lib/bagShape';
 
 export interface EditReadyMadeBagModalProps {
   isOpen: boolean;
   onClose: () => void;
   bag: any | null;
+  /** Given away: it stays "Donated", so there is no "Sold out" to tick. */
+  donated?: boolean;
   onSave: (updatedBag: any) => Promise<void> | void;
 }
 
@@ -17,18 +21,18 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
   isOpen,
   onClose,
   bag,
+  donated = false,
   onSave
 }) => {
   const [formData, setFormData] = useState<{
     name: string;
     retailPrice: number | '';
-    stock: number;
+    stock: number | '';
     baseModel: string;
     handleStyle: string;
     colorway: string;
     photoUrl: string;
     notes: string;
-    isPhasedOut: boolean;
     isDraft: boolean;
     width: string;
     height: string;
@@ -43,7 +47,6 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     colorway: '',
     photoUrl: '',
     notes: '',
-    isPhasedOut: false,
     isDraft: false,
     width: '',
     height: '',
@@ -60,14 +63,13 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
       setFormData({
         name: bag.name || '',
         retailPrice: typeof numPrice === 'number' && !isNaN(numPrice) && numPrice > 0 ? numPrice : '',
-        stock: Number(bag.stock ?? bag.Current_Stock ?? 1),
+        stock: readyCount(bag, isSoldOut(bag)),
         // What was saved for this bag, or else what its own name says. Never a guess.
         baseModel: bagShape(bag),
         handleStyle: bagHandle(bag),
         colorway: bag.colorway || bag.color || '',
         photoUrl: bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || bag.galleryImages?.[0] || '',
         notes: bag.notes || bag.description || '',
-        isPhasedOut: Boolean(bag.isPhasedOut || bag.status === 'phased-out' || bag.status === 'archived'),
         isDraft: !isItemPublished(bag),
         width: String(bag.measurements?.width ?? ''),
         height: String(bag.measurements?.height ?? ''),
@@ -97,15 +99,12 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
       setError(null);
 
       const safePrice = Math.max(0, Number(formData.retailPrice) || 0);
-      const safeStock = Math.max(0, Number(formData.stock) || 0);
 
       const updated = {
         ...bag,
         name: formData.name.trim(),
         retailPrice: safePrice,
         price: safePrice,
-        stock: safeStock,
-        Current_Stock: safeStock,
         baseModel: formData.baseModel,
         handleStyle: formData.handleStyle,
         colorway: formData.colorway.trim(),
@@ -123,11 +122,10 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         dimensions: formatMeasurements({
           width: formData.width, height: formData.height, depth: formData.depth, handleDrop: formData.handleDrop
         }) || bag.dimensions || '',
-        isPhasedOut: formData.isPhasedOut,
+        ...saleFields({ count: Number(formData.stock), hidden: formData.isDraft, donated: isDonatedReadyMadePiece(bag) }),
         isProductionReady: !formData.isDraft,
         isDraft: formData.isDraft,
         isHidden: false,
-        status: formData.isDraft ? 'Draft' : (formData.isPhasedOut ? 'phased-out' : 'active'),
         category: bag.category || 'Ready-Made Items',
         isReadyMade: true,
         type: 'ready-made',
@@ -144,6 +142,18 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
     }
   };
 
+  // "Sold out" is the number being 0, so the tick and the number can't say different things.
+  const soldOut = formData.stock === 0;
+  const saleNote = donated
+    ? "Donated, so it isn't for sale"
+    : formData.isDraft
+    ? 'Hidden, so not for sale yet'
+    : formData.stock === ''
+    ? 'Enter 0 if none are left'
+    : soldOut
+    ? 'Shows as sold out'
+    : 'For sale';
+
   return (
     <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div 
@@ -152,6 +162,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
         aria-modal="true"
         aria-labelledby="edit-bag-title"
       >
+        <CloseOnEscape close={onClose} busy={isSubmitting} />
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
           <h3 id="edit-bag-title" className="font-serif font-bold text-lg text-stone-900">
             Edit bag
@@ -279,17 +290,19 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
                   Hidden from shop
                 </span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={formData.isPhasedOut}
-                  onChange={e => setFormData({ ...formData, isPhasedOut: e.target.checked })}
-                  className="w-4 h-4 rounded border-stone-300 text-[#7A5D33] focus:ring-[#7A5D33]"
-                />
-                <span className="text-xs text-stone-700 font-medium">
-                  Sold out
-                </span>
-              </label>
+              {!donated && (
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={soldOut}
+                    onChange={e => setFormData({ ...formData, stock: e.target.checked ? 0 : 1 })}
+                    className="w-4 h-4 rounded border-stone-300 text-[#7A5D33] focus:ring-[#7A5D33]"
+                  />
+                  <span className="text-xs text-stone-700 font-medium">
+                    Sold out
+                  </span>
+                </label>
+              )}
             </div>
           </div>
 
@@ -323,13 +336,14 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
               <input
                 type="number"
                 min={0}
+                step={1}
                 required
                 value={formData.stock}
-                onChange={e => setFormData({ ...formData, stock: Number(e.target.value) })}
+                onChange={e => setFormData({ ...formData, stock: e.target.value === '' ? '' : Math.max(0, Math.floor(Number(e.target.value))) })}
                 className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-sm font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
               />
               <span className="text-[10px] text-stone-500 mt-0.5 block">
-                {formData.stock > 0 ? 'For sale' : 'Shows as sold out at 0'}
+                {saleNote}
               </span>
             </div>
           </div>
