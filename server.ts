@@ -41,10 +41,13 @@ import {
   LEATHER_ORDER_PREFIX,
   leatherRegisterProblem,
   lockLeatherForRegister,
+  lockOrderLeather,
   markOrderLeatherSold,
   readLeatherCheckout,
   sellLeatherOnline
 } from "./server/leatherSales";
+import { endHold, holdWithDeposit, markHoldEmailed, readHold, saveHoldDeposit, withHoldDeposits, type HoldRecord } from "./server/leatherHolds";
+import { HOLD_ORDER_PREFIX, isHeldOwing, readHoldRequest } from "./src/lib/heldBags";
 import {
   bagAfterUndo,
   deleteOrder,
@@ -83,7 +86,7 @@ import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
-import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, newReviewNoticeEmail, whyEmailDoesntFit, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
+import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, holdDepositEmail, newReviewNoticeEmail, whyEmailDoesntFit, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
 import { customerEmailOnFile, statusEmailAfterSave, statusEmailRecord, type StatusEmailKind } from "./src/lib/orderStatusEmail";
@@ -2228,7 +2231,7 @@ function classifyPage(pathname: unknown): string {
   if (p.startsWith("/contact")) return "contact";
   if (p.startsWith("/find-us")) return "markets";
   if (p.startsWith("/leather")) return "leather";
-  if (p.startsWith("/policies")) return "policies";
+  if (p.startsWith("/policies") || p.startsWith("/terms")) return "policies";
   return "other";
 }
 
@@ -4669,12 +4672,15 @@ async function runStudioOrderPaymentTransaction(
         ];
       }
 
+      // However the rest was paid, by link or in cash, the held bag is sold now.
+      const markSold = isHeldOwing(currentOrder) ? await lockOrderLeather(db, tx, finalOrder) : null;
       tx.set(orderDocRef, orderForRecords(finalOrder), { merge: true });
-      return { order: finalOrder, extra: extra || {} };
+      return { order: finalOrder, extra: extra || {}, soldLeather: markSold ? markSold() : [] };
     });
 
+    await followLeatherSale(txResult.soldLeather);
     await syncStudioOrderLocalCache(txResult.order);
-    return txResult;
+    return { order: txResult.order, extra: txResult.extra };
   }
 
   const norm = normalizeOrderPayments(fallbackOrder);
@@ -5226,6 +5232,7 @@ app.get("/api/public/orders/:id", orderStatusLimiter, async (req, res) => {
       colour: bagColour(order),
       isMadeToOrder: isCustomCommissionOrder(order),
       isPreorder: order.preorder === true,
+      isHeld: isHeldOwing(order),
       placedAt,
       dueDate: String(order.dueDate || "").trim(),
       neededBy: parseNeededBy(order.neededBy) ? String(order.neededBy).trim() : ""
@@ -6490,7 +6497,7 @@ function escapeNoticeHtml(v: unknown) {
 
 export async function notifyStudioOfNewOrder(order: {
   id: string;
-  kind: "Ready-made" | "Leather" | "Leather, check the payment in Square" | "Leather preorder" | "Leather preorder, check the payment in Square" | "Custom order" | "Made again" | "Pickup hold";
+  kind: "Ready-made" | "Leather" | "Leather, check the payment in Square" | "Leather preorder" | "Leather preorder, check the payment in Square" | "Deposit for a held bag" | "Custom order" | "Made again" | "Pickup hold";
   bagName?: string;
   neededBy?: string;
   discountCode?: string;
@@ -8121,6 +8128,12 @@ app.delete("/api/leather-waitlist/:id", requireAdminAuth, async (req, res) => {
 // Saving or removing a bag clears it straight away.
 let publicLeatherCache: { at: number; data: any[] } | null = null;
 
+/** Once leather bags are marked sold, the server's own copy follows, and shoppers see it straight away. */
+async function followLeatherSale(ids: string[]): Promise<void> {
+  for (const id of ids) await followSave("leatherPieces", id, { status: "sold-out" }, false);
+  if (ids.length) publicLeatherCache = null;
+}
+
 async function loadPublicLeatherPieces(): Promise<any[]> {
   if (publicLeatherCache && Date.now() - publicLeatherCache.at <= 30000) return publicLeatherCache.data;
   const forVisitors = (pieces: any[]) => sortLeatherPieces(pieces).filter((p) => p.visible !== false).map(publicLeatherFields);
@@ -8146,9 +8159,76 @@ app.get("/api/public/leather-pieces", async (_req, res) => {
 
 app.get("/api/leather-pieces", requireAdminAuth, async (_req, res) => {
   try {
-    return res.json({ success: true, data: sortLeatherPieces(await readRecords("leatherPieces")) });
+    const list = sortLeatherPieces(await readRecords("leatherPieces"));
+    const db = getFirestoreInstance();
+    return res.json({ success: true, data: db ? await withHoldDeposits(db, list) : list });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "Couldn’t load the leather bags." });
+  }
+});
+
+// ── Holding a bag for a deposit (server/leatherHolds.ts) ──
+
+/** Ends the hold a bag is under. Answers with why it couldn't, or an empty string. */
+async function endLeatherHold(holdId: unknown): Promise<string> {
+  const db = getFirestoreInstance();
+  if (!holdId || !db) return "";
+  const config = await getSquareConfig();
+  const square = { baseUrl: config.baseUrl, accessToken: config.accessToken || "", locationId: config.locationId || "" };
+  return (await endHold(String(holdId), { db, square, fetch }))
+    ? ""
+    : "The customer’s deposit link couldn’t be cancelled, so nothing was changed. Try again in a minute.";
+}
+
+/** Emails the link to the customer. False when it didn't go out. */
+async function emailHoldLink(db: FirebaseFirestore.Firestore, hold: HoldRecord): Promise<boolean> {
+  const sent = await sendStudioMail({ to: hold.customerEmail, ...holdDepositEmail(hold, emailPhotoUrl(hold.bagPhoto)) }).catch(() => false);
+  if (sent) await markHoldEmailed(db, hold.id).catch((err: any) => console.warn("[Leather Hold] The email was not noted:", err?.message || err));
+  return sent;
+}
+
+app.post("/api/leather-pieces/:id/hold", requireAdminAuth, async (req, res) => {
+  try {
+    const asked = readHoldRequest(req.body);
+    if (asked.ok === false) return res.status(400).json({ success: false, error: (asked as { error: string }).error });
+    const config = await getSquareConfig();
+    const db = getFirestoreInstance();
+    if (!db || !config.isConfigured || !config.accessToken || !config.locationId) {
+      return res.status(409).json({ success: false, error: "Square isn’t connected right now, so there is no link to send. The bag wasn’t put on hold." });
+    }
+    const { name, email } = asked as { name: string; email: string };
+    const bagId = String(req.params.id || "");
+    const square = { baseUrl: config.baseUrl, accessToken: config.accessToken, locationId: config.locationId };
+    const result = await holdWithDeposit({ bagId, name, email }, { db, square, fetch });
+    publicLeatherCache = null;
+    if (result.ok === false) {
+      const failed = result as { status: number; error: string };
+      return res.status(failed.status).json({ success: false, error: failed.error });
+    }
+
+    // The link works from here on, so nothing below may turn this into an error.
+    const { hold } = result as { hold: HoldRecord };
+    await followSave("leatherPieces", bagId, { status: "on-hold", holdId: hold.id }, false);
+    const emailed = hold.customerEmail ? await emailHoldLink(db, hold) : false;
+    return res.json({ success: true, url: hold.url, emailed });
+  } catch (err: any) {
+    console.error("[Leather Hold] error:", err);
+    return res.status(500).json({ success: false, error: "The bag wasn’t put on hold. Please try again." });
+  }
+});
+
+app.post("/api/leather-pieces/:id/hold/email", requireAdminAuth, async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    const bag = await readRecord("leatherPieces", req.params.id);
+    const hold = db && bag?.status === "on-hold" && bag.holdId ? await readHold(db, bag.holdId) : null;
+    if (!db || !hold || hold.status !== "sent") return res.status(409).json({ success: false, error: "This bag has no unpaid deposit link. Refresh the page." });
+    if (!hold.customerEmail) return res.status(400).json({ success: false, error: `There is no email address for ${hold.customerName}. Copy the link instead.` });
+    if (!(await emailHoldLink(db, hold))) return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Leather Hold] email error:", err);
+    return res.status(500).json({ success: false, error: "The email didn’t send. Please try again." });
   }
 });
 
@@ -8170,6 +8250,7 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
         if (isCheckoutHoldActive(existing)) piece.checkoutHold = existing.checkoutHold;
         if (existing.soldOrderId) piece.soldOrderId = existing.soldOrderId;
         if (existing.soldAt) piece.soldAt = existing.soldAt;
+        if (existing.holdId && piece.status === "on-hold") piece.holdId = existing.holdId;
         // A page opened before these boxes existed doesn't send them, and must not clear them.
         if (piece.preorder === undefined && existing.preorder !== undefined) {
           piece.preorder = existing.preorder;
@@ -8180,6 +8261,10 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
       }
       return sanitizeForFirestore(piece);
     };
+    // A bag that goes off hold: the link for its deposit has to stop working first
+    const onFile = await readRecord("leatherPieces", id);
+    const problem = withFile(onFile).status === "on-hold" ? "" : await endLeatherHold(onFile?.holdId);
+    if (problem) return res.status(409).json({ success: false, error: problem });
     // Read and saved in one step, so that a sale in between is never undone
     const db = getFirestoreInstance();
     const piece = db
@@ -8202,6 +8287,8 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
 app.delete("/api/leather-pieces/:id", requireAdminAuth, async (req, res) => {
   try {
     const id = String(req.params.id || "");
+    const problem = await endLeatherHold((await readRecord("leatherPieces", id))?.holdId);
+    if (problem) return res.status(409).json({ success: false, error: problem });
     const db = getFirestoreInstance();
     if (db) await db.collection("leatherPieces").doc(id).delete();
     await followSave("leatherPieces", id, null);
@@ -8901,6 +8988,39 @@ app.post('/api/square/webhook', async (req, res) => {
       }
     }
 
+    // The deposit for a held leather bag: its order is made now. The rest of its price is added to that order below.
+    if (linkedStudioOrderId.startsWith(HOLD_ORDER_PREFIX) && event.type.startsWith('payment.')) {
+      if (paymentStatus !== 'COMPLETED') return res.json({ success: true, processed: false, message: 'Not paid yet' });
+      const holdDb = getFirestoreInstance();
+      if (!holdDb) return res.status(503).json({ error: 'The deposit could not be saved yet' });
+      const payment = event.data?.object?.payment || event.data?.object;
+      const saved = await saveHoldDeposit(holdDb, linkedStudioOrderId, {
+        id: transactionId,
+        amount: parsedAmount,
+        buyerEmail,
+        receiptUrl: String(payment?.receipt_url || '')
+      });
+      if (saved) {
+        const { order } = saved;
+        if (order) {
+          publicLeatherCache = null;
+          await syncStudioOrderLocalCache(order);
+          const mailed = await sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: transactionId, trigger: 'auto', fallbackOrderData: order });
+          if (mailed.reason === 'transaction_error') throw new Error(mailed.error);
+          void notifyStudioOfNewOrder({
+            id: order.id,
+            kind: 'Deposit for a held bag',
+            bagName: order.bagName,
+            customerName: order.customerName,
+            customerEmail: order.customerEmail,
+            amountPaid: order.amountPaid,
+            total: order.total
+          });
+        }
+        return res.json({ success: true, processed: Boolean(order), orderId: linkedStudioOrderId });
+      }
+    }
+
     // If linkedStudioOrderId is still not resolved, check if any studio order has balanceSquareOrderId === orderId
     let matchedStudioOrder: any = null;
     if (linkedStudioOrderId) {
@@ -9029,10 +9149,7 @@ app.post('/api/square/webhook', async (req, res) => {
       updatedStudioOrder = txOrder;
       // A register pay link with a leather bag in it: the bag is sold once the link is paid.
       const leatherDb = orderMaterial(txOrder) === "crochet" ? null : getFirestoreInstance();
-      if (leatherDb) {
-        await markOrderLeatherSold(leatherDb, txOrder);
-        publicLeatherCache = null;
-      }
+      if (leatherDb) await followLeatherSale(await markOrderLeatherSold(leatherDb, txOrder));
       console.log(
         `[Square Webhook] Updated order ${updatedStudioOrder.id}: amountPaid=$${updatedStudioOrder.amountPaid}, balanceDue=$${updatedStudioOrder.balanceDue}, paymentStatus=${updatedStudioOrder.paymentStatus}`
       );
@@ -11159,7 +11276,6 @@ app.post(
   // Legal & Studio Policies child page routes - /policies is served by React SPA with shared nav
   app.get("/policies.html", (req, res) => res.redirect(301, "/policies"));
   app.get("/legal", (req, res) => res.redirect(301, "/policies"));
-  app.get("/terms", (req, res) => res.redirect("/policies#terms"));
   app.get("/refund", (req, res) => res.redirect(301, "/policies#refund"));
   app.get(["/privacy", "/privacy-policy"], (req, res) => res.redirect("/policies#privacy"));
   app.get("/refund-policy", (req, res) => res.redirect("/policies#refund"));
@@ -11466,6 +11582,11 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     <loc>https://hookandchain.co/policies</loc>
     <changefreq>monthly</changefreq>
     <priority>0.50</priority>
+  </url>
+  <url>
+    <loc>https://hookandchain.co/terms</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.40</priority>
   </url>
 </urlset>`;
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import TermsNotice from './TermsNotice';
 import { Info, ShieldCheck, X } from 'lucide-react';
 import { initializeSquarePayments } from '../../utils/squarePayment';
 import { GIFT_FEE, GIFT_FEE_LABEL } from '../../lib/gift';
@@ -385,6 +386,7 @@ export default function LeatherCheckout({ bag, preorder, onClose, onSold }: { ba
                   {preorder ? 'Your bag is made just for you, so the deposit can’t be refunded.' : 'Each bag is made by hand, so all sales are final.'}{' '}
                   <Link to="/policies#refund" className="underline underline-offset-2 hover:text-[#7A5D33]">Read the policy</Link>
                 </p>
+                <TermsNotice />
               </dl>
             </div>
 

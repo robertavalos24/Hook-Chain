@@ -11,6 +11,7 @@ import { shortDollars } from './money';
 import { bagColour, bagNameFrom, cleanBagName, orderMaterial } from './saleMaterial';
 import { howSold, orderDelivery, readyMadePayLink, tookItHome, unnamedBag, unpaidPayLink } from './salePlace';
 import { customerLabel } from './customerName';
+import { isHeldOwing } from './heldBags';
 
 export type BoardColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
 
@@ -146,7 +147,7 @@ export function boardFlags(order: any, today: Date = new Date()): BoardFlag[] {
 
 /** A leather bag, and a bag from the shop paid by pay link, is made already, so its order goes straight to shipping or pickup. */
 export function isAlreadyMade(order: any): boolean {
-  if (boardColumnFor(order) !== 'pending' || isOnHold(order) || unpaidPayLink(order)) return false;
+  if (boardColumnFor(order) !== 'pending' || isOnHold(order) || unpaidPayLink(order) || isHeldOwing(order)) return false;
   return orderMaterial(order) === 'leather' || readyMadePayLink(order);
 }
 
@@ -156,8 +157,8 @@ export function boardNextStep(order: any): BoardStep | null {
   switch (isAlreadyMade(order) ? 'in_production' : boardColumnFor(order)) {
     case 'pending':
       if (isOnHold(order)) return { label: 'Back to crocheting', status: 'Crocheting' };
-      // Nothing is sold until a pay link is paid.
-      return unpaidPayLink(order) ? null : { label: 'Start crocheting', status: 'Crocheting' };
+      // Nothing is sold until a pay link is paid, and a held bag waits for the rest of its price.
+      return unpaidPayLink(order) || isHeldOwing(order) ? null : { label: 'Start crocheting', status: 'Crocheting' };
     case 'in_production':
       return pickup ? { label: 'Ready for pickup', status: 'Pickup' } : { label: 'Mark shipped', status: 'Shipped' };
     case 'ready_fulfillment':

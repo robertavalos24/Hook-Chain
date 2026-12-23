@@ -8,6 +8,7 @@ import {
 } from "../src/lib/checkoutHold";
 import { GIFT_FEE } from "../src/lib/gift";
 import { leatherBagName, retouchedPhoto } from "../src/lib/leatherPieces";
+import { isHeldOwing } from "../src/lib/heldBags";
 import { orderLines } from "../src/lib/saleMaterial";
 
 /**
@@ -286,20 +287,28 @@ export async function lockLeatherForRegister(
     });
 }
 
-/** Marks an order's leather bags sold, after a register pay link has been paid. Safe to run twice. */
-export async function markOrderLeatherSold(db: Db, order: any): Promise<string[]> {
-  const ids = leatherBagIds(Array.isArray(order?.items) ? order.items : []);
+/**
+ * Reads an order's leather bags inside a transaction (before any writes) and returns the step that marks them sold.
+ * A held bag is sold once the rest is paid too. Safe to run twice.
+ */
+export async function lockOrderLeather(db: Db, transaction: FirebaseFirestore.Transaction, order: any): Promise<() => string[]> {
+  if (isHeldOwing(order)) return () => [];
   const orderId = String(order?.id || order?.orderId || "");
-  const marked: string[] = [];
-  for (const id of ids) {
+  const unsold: Array<{ ref: FirebaseFirestore.DocumentReference; id: string }> = [];
+  for (const id of leatherBagIds(Array.isArray(order?.items) ? order.items : [])) {
     const ref = db.collection(LEATHER_COLLECTION).doc(id);
-    const changed = await db.runTransaction(async (transaction) => {
-      const snap = await transaction.get(ref);
-      if (!snap.exists || (snap.data() as any).status === "sold-out" || (snap.data() as any).soldOrderId === orderId) return false;
-      transaction.update(ref, soldFields(orderId, new Date().toISOString()));
-      return true;
-    });
-    if (changed) marked.push(id);
+    const snap = await transaction.get(ref);
+    const piece: any = snap.exists ? snap.data() : null;
+    if (piece && piece.status !== "sold-out" && piece.soldOrderId !== orderId) unsold.push({ ref, id });
   }
-  return marked;
+  return () =>
+    unsold.map(({ ref, id }) => {
+      transaction.update(ref, soldFields(orderId, new Date().toISOString()));
+      return id;
+    });
+}
+
+/** Marks an order's leather bags sold, after a pay link has been paid. */
+export function markOrderLeatherSold(db: Db, order: any): Promise<string[]> {
+  return db.runTransaction(async (transaction) => (await lockOrderLeather(db, transaction, order))());
 }

@@ -3,6 +3,7 @@
  * Shared by the box that deletes an order and the server, so both speak of the same bags.
  */
 import { isOrderFinished } from "./orderStatus";
+import { isHeldOwing } from "./heldBags";
 import { countMessage, fieldsAfterReturn, readyCount } from "./readyMadeStock";
 import { orderLines } from "./saleMaterial";
 
@@ -34,8 +35,8 @@ export const donatedQuantity = (entry: any): number => Number(entry.takenFromSto
 
 /** `entries` are the books: they say how many a donation took. */
 export function bagsTaken(order: any, entries: any[] = []): TakenBag[] {
-  // A leather preorder is made for its customer.
-  if (!order || order.preorder === true) return [];
+  // A leather preorder is made for its customer, and a held bag isn't sold until the rest is paid.
+  if (!order || order.preorder === true || isHeldOwing(order)) return [];
 
   if (isDonationOrder(order)) {
     // "Undo donation" on the bag puts them back and removes the entry, so without one there are none left to put back.

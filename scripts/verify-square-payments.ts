@@ -313,9 +313,19 @@ async function run() {
 
   // ---- Square sends a notice again until the shop says that it has it, so the shop only says so once everything is saved ----
   const LEATHER = { id: "lp-belgrave", name: "Belgrave 25", price: 300, material: "leather" };
-  const STOCKED = { ...SHOP, "leatherPieces/lp-belgrave": { id: "lp-belgrave", name: "Belgrave 25", status: "available", price: 300, photos: [PHOTO], visible: true } };
+  const BELGRAVE = { name: "Belgrave 25", price: 300, photos: [PHOTO], visible: true };
+  const STOCKED = {
+    ...SHOP,
+    "leatherPieces/lp-belgrave": { ...BELGRAVE, id: "lp-belgrave", status: "available" },
+    "leatherPieces/lp-other": { ...BELGRAVE, id: "lp-other", status: "available" },
+    "leatherPieces/lp-held": { ...BELGRAVE, id: "lp-held", status: "on-hold", holdId: "hold_1" },
+    "orders/hold_1": {
+      id: "hold_1", heldBag: true, material: "leather", bagName: "Belgrave 25", total: 300, status: "Deposit Paid", customerEmail: ANA,
+      items: [{ item: { ...LEATHER, id: "lp-held" }, quantity: 1 }], payments: [{ id: "p2", amount: 150, method: "square", type: "deposit" }]
+    }
+  };
   const CUSTOM = { id: "comm_1", bagName: "Chelsea", total: 200, payments: [{ id: "p1", amount: 100, method: "square", type: "deposit" }], status: "Ready", customerEmail: ANA };
-  const PAID: Array<[what: string, sell: () => Promise<any>]> = [
+  const PAID: Array<[what: string, sell: () => Promise<any>, leatherSold?: string[]]> = [
     ["a bag paid for on Square's page", async () => {
       await askAsCustomer("POST", "/api/ready-made/checkout-session", { bagId: "navy", ...BUYER });
       const call = await asked();
@@ -325,10 +335,18 @@ async function run() {
       await link({ inPerson: true, marketId: "m1", marketName: "Oak Cliff Market" });
       return { order_id: (await asked()).made, amount_money: { amount: 18500 } };
     }],
-    ["a pay link with a leather bag", async () => {
-      await link({ cartItems: [{ item: LEATHER, quantity: 1 }], totalAmount: 300 });
-      return { order_id: (await asked()).made, amount_money: { amount: 30000 } };
+    ["a pay link with two leather bags", async () => {
+      await link({ cartItems: [{ item: LEATHER, quantity: 1 }, { item: { ...LEATHER, id: "lp-other" }, quantity: 1 }], totalAmount: 600 });
+      return { order_id: (await asked()).made, amount_money: { amount: 60000 } };
+    }, ["belgrave", "other"]],
+    ["the deposit for a leather bag on hold", async () => {
+      await ask("POST", "/api/leather-pieces/lp-belgrave/hold", { name: "Ana Ruiz", email: ANA });
+      return { order_id: (await asked()).made, amount_money: { amount: 15000 } };
     }],
+    ["the rest for a leather bag on hold", async () => {
+      await ask("POST", "/api/orders/hold_1/balance-link", {});
+      return { order_id: (await asked()).made, amount_money: { amount: 15000 } };
+    }, ["held"]],
     ["the rest of a custom order", async () => ({ order_id: "order_rest2", amount_money: { amount: 10000 }, note: "Hook & Chain Balance Payment (#comm_1)", reference_id: "comm_1" })],
     ["a sale in the Square app alone", async () => {
       await tell({ squareOrder: { id: "order_alone", line_items: [{ name: NAVY.name, quantity: "1" }] } });
@@ -340,14 +358,16 @@ async function run() {
     const orders: any[] = (await ask("GET", "/api/orders")).body.orders;
     const kept = orders.map(({ status, payments, confirmationEmailRecipient }) => [status, payments.map((p: any) => p.amount), confirmationEmailRecipient]);
     const { left, mails } = await shop();
-    return { orders: kept, left, leather: (await saved("leatherPieces/lp-belgrave")).status, mails: mails.map((mail) => mail.replace(/#.*/, "#")).sort() };
+    return { orders: kept, left, leather: await Promise.all(["belgrave", "other", "held"].map(async (id) => `${id} ${(await saved(`leatherPieces/lp-${id}`)).status}`)), mails: mails.map((mail) => mail.replace(/#.*/, "#")).sort() };
   };
   let paidFor = 0;
-  for (const [what, sell] of PAID) {
+  for (const [what, sell, leatherSold = []] of PAID) {
     /** Sells it, breaks something, and sends the notice of its payment. */
     const pay = async (trouble: Record<string, unknown> = {}) => {
       await tell({ seed: { ...STOCKED, "orders/comm_1": CUSTOM } });
       await ask("GET", "/api/db/state");
+      await ask("DELETE", "/api/leather-pieces/none"); // shoppers get no list from an earlier shop
+      await ask("GET", "/api/leather-pieces");
       const payment = { ...(await sell()), id: `kept${++paidFor}`, status: "COMPLETED", source_type: "CARD" };
       await tell({ refuseSaves: false, refuseReads: false, ...trouble });
       return { payment, taken: await sendNotice(payment) };
@@ -356,6 +376,12 @@ async function run() {
     assert.ok(good.taken, what);
     const [count, looks, whole] = [await tell({ taken: true }), await tell({ looks: true }), await leftBehind()];
     assert.ok(whole.mails.length && count > 1, `${what}: ${JSON.stringify(whole)}`);
+    assert.deepStrictEqual(whole.leather.filter((bag) => / sold-out$/.test(bag)), leatherSold.map((bag) => `${bag} sold-out`), `${what}: the leather bags it sells`);
+    for (const refuseReads of [true, false]) {
+      await tell({ refuseReads });
+      const seen: any[] = (await askAsCustomer("GET", "/api/public/leather-pieces")).body.data;
+      assert.deepStrictEqual(seen.map((bag) => `${bag.id.slice(3)} ${bag.status}`).sort(), [...whole.leather].sort(), `${what}: what shoppers see${refuseReads ? " while the records can't be read" : ""}`);
+    }
     const troubles: Array<[string, Record<string, unknown>]> = [["nothing can be read", { refuseReads: true }]];
     for (let n = 1; n <= count; n++) troubles.push([`save ${n} of ${count} is refused`, { refuseSaves: n }], [`every save from number ${n} is refused`, { refuseSaves: true, afterTaking: n - 1 }]);
     for (let n = 1; n <= looks; n++) troubles.push([`look ${n} of ${looks} fails`, { refuseReads: n }]);

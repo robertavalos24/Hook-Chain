@@ -10,6 +10,7 @@ export const loadCommission = () => import('../pages/CommissionBuilder');
 export const loadBoutique = () => import('../pages/Boutique');
 export const loadArchive = () => import('../pages/Archive');
 export const loadPolicies = () => import('../pages/Policies');
+export const loadTerms = () => import('../pages/Terms');
 export const loadAbout = () => import('../pages/About');
 export const loadContact = () => import('../pages/Contact');
 export const loadCustomerOrder = () => import('../pages/CustomerOrderPage');
@@ -26,6 +27,7 @@ export function preloadRoute(pathname: string): Promise<unknown> {
   else if (/^\/commission(\/|$)/.test(pathname)) jobs.push(loadCommission());
   else if (/^\/archive(\/|$)/.test(pathname)) jobs.push(loadArchive());
   else if (/^\/policies(\/|$)/.test(pathname)) jobs.push(loadPolicies());
+  else if (/^\/terms(\/|$)/.test(pathname)) jobs.push(loadTerms());
   else if (/^\/(about|our-story|story)(\/|$)/.test(pathname)) jobs.push(loadAbout());
   else if (/^\/contact(\/|$)/.test(pathname)) jobs.push(loadContact());
   else if (/^\/orders?\//.test(pathname)) jobs.push(loadCustomerOrder());

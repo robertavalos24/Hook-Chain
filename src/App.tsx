@@ -8,6 +8,7 @@ const StudioWorkspace = lazy(() => import('./pages/StudioWorkspace'));
 const Boutique = lazy(loadBoutique);
 const Archive = lazy(loadArchive);
 const Policies = lazy(loadPolicies);
+const Terms = lazy(loadTerms);
 const About = lazy(loadAbout);
 const Contact = lazy(loadContact);
 const CustomerOrderPage = lazy(loadCustomerOrder);
@@ -17,7 +18,7 @@ const Leather = lazy(loadLeather);
 
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
 import { useMaisonReveal } from './lib/useMaisonReveal';
-import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder, loadLeaveReview, loadMarkets, loadLeather } from './lib/routeChunks';
+import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadTerms, loadAbout, loadContact, loadCustomerOrder, loadLeaveReview, loadMarkets, loadLeather } from './lib/routeChunks';
 import { canAnimatePageChange, isAdminPath, isPageChanging, playPageChange } from './lib/pageChange';
 import { fetchPublicCatalog } from './lib/publicCatalogFetch';
 import { trackSiteEvent } from './lib/siteStats';
@@ -185,6 +186,7 @@ export default function App() {
           <Route path="/review/:orderId" element={<LeaveReview />} />
           <Route path="/archive" element={<Archive />} />
           <Route path="/policies" element={<Policies />} />
+          <Route path="/terms" element={<Terms />} />
           <Route path="/about" element={<About />} />
           <Route path="/our-story" element={<About />} />
           <Route path="/story" element={<About />} />

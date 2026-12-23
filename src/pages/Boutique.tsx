@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link, useSearchParams, useNavigate, useParams } from 'react-router-dom';
+import TermsNotice from '../components/shop/TermsNotice';
 import { ShoppingBag, Archive, ShieldCheck, Truck, CheckCircle2, ArrowLeft, X, Info } from 'lucide-react';
 import { ReadyMadeBag } from '../lib/firebase';
 import { initializeSquarePayments } from '../utils/squarePayment';
@@ -2121,6 +2122,7 @@ export default function Boutique() {
                       Each bag is made by hand, so all sales are final.{' '}
                       <Link to="/policies#refund" className="underline underline-offset-2 hover:text-[#7A5D33]">Read the policy</Link>
                     </p>
+                    <TermsNotice />
                   </div>
                 </div>
 

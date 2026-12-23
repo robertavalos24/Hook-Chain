@@ -84,6 +84,16 @@ const SHOP: Record<string, unknown> = {
   },
   "leatherPieces/lp-soon": { id: "lp-soon", name: "Belgrave 31", colour: "Black", status: "available", price: 350, photos: [PHOTO], visible: true, preorder: true, preorderReady: "2099-02-01", createdAt: THEN },
   "leatherPieces/lp-hidden": { id: "lp-hidden", name: "Belgrave 20", colour: "Tan", status: "available", price: 280, photos: [PHOTO], visible: false, createdAt: THEN },
+  "leatherPieces/lp-held": { id: "lp-held", name: "Belgrave 25", colour: "Olive", status: "on-hold", holdId: "hold_1", price: 300, photos: [PHOTO], visible: true, createdAt: THEN },
+  "leatherHolds/hold_1": {
+    id: "hold_1", bagId: "lp-held", bagName: "Belgrave 25 - Olive", customerName: "Gia", customerEmail: "gia@example.com", total: 300, deposit: 150, balance: 150,
+    url: "https://square.example/u/1", linkId: "link1", squareOrderId: "sqorder1", status: "paid", paymentId: "sqpay1", paidAt: THEN, createdAt: THEN
+  },
+  "orders/hold_1": {
+    id: "hold_1", orderId: "hold_1", heldBag: true, material: "leather", customerName: "Gia", bagName: "Belgrave 25 - Olive", status: "Deposit Paid", total: 300, createdAt: "2026-11-30T10:00:00.000Z",
+    items: [{ item: { id: "lp-held", name: "Belgrave 25 - Olive", material: "leather", price: 300 }, quantity: 1 }],
+    payments: [{ id: "p2", type: "deposit", method: "square", amount: 150, date: THEN, note: "" }]
+  },
   "leatherPreorders/places": { limit: 2, held: { someone: { until: NEVER } } },
   [`leatherWaitlist/${WAITING}`]: { id: WAITING, name: "Eli", email: "eli@example.com", bagId: "lp-soon", bagName: "Belgrave 31 in Black", status: "waiting", joinedAt: THEN },
   "waitlists/t1": { variationName: "Gold chain", customerEmail: "dee@example.com", timestamp: THEN },
@@ -113,6 +123,7 @@ const SAVES: Save[] = [
   ["change a payment", "PUT", "/api/orders/o1/payments/p1", { amount: 60, method: "cash", date: "2026-12-02", note: "" }, "orders/o1"],
   ["delete a payment", "DELETE", "/api/orders/o1/payments/p1", undefined, "orders/o1"],
   ["make a link for the balance", "POST", "/api/orders/o1/balance-link", {}, "orders/o1"],
+  ["add the rest for a leather bag on hold", "POST", "/api/orders/hold_1/payments", { amount: 150, method: "cash" }, "leatherPieces/lp-held orders/hold_1"],
   ["add a message to an order", "POST", "/api/orders/o1/messages", { type: "quote", recipient: "Ana", subject: "Hi" }, "orders/o1"],
   ["skip a review reminder", "POST", "/api/orders/o1/review-reminder-skip", {}, "orders/o1"],
   ["delete an order", "DELETE", "/api/orders/o1", undefined, "orders/o1"],
@@ -176,7 +187,9 @@ const SAVES: Save[] = [
   ["edit a variation", "PUT", "/api/variations/w1", { surcharge: 8 }, "commissionVariations/w1"],
   ["delete a variation", "DELETE", "/api/variations/w1", undefined, "commissionVariations/w1"],
   ["save a leather bag", "POST", "/api/leather-pieces", { id: "lp-belgrave", name: "Belgrave 25", colour: "Orange", status: "sold-out", statusSeen: "sold-out", price: 310, photos: [PHOTO], visible: true }, "leatherPieces/lp-belgrave"],
+  ["save a leather bag that is on hold", "POST", "/api/leather-pieces", { id: "lp-held", name: "Belgrave 25", colour: "Olive", status: "on-hold", statusSeen: "on-hold", price: 310, photos: [PHOTO], visible: true }, "leatherPieces/lp-held"],
   ["delete a leather bag", "DELETE", "/api/leather-pieces/lp-belgrave", undefined, "leatherPieces/lp-belgrave"],
+  ["delete a leather bag that is on hold", "DELETE", "/api/leather-pieces/lp-held", undefined, "leatherPieces/lp-held"],
   ["places for preorders", "POST", "/api/leather-preorders/limit", { limit: 5 }, "leatherPreorders/places"],
   ["take someone off the leather waitlist", "DELETE", `/api/leather-waitlist/${WAITING}`, undefined, `leatherPreorders/places leatherWaitlist/${WAITING}`],
   ["add a discount code", "POST", "/api/discount-codes", { code: "WINTER", type: "percent", value: 15 }, "discountCodes/WINTER"],
@@ -378,13 +391,13 @@ async function run() {
   // ---- Each list shows what is in the records, in its order and nothing twice ----
   await readsLast(SHOP);
   const LISTED: Record<string, string> = {
-    "/api/orders": "o1 o8 o7 doc9 d1 d2", "/api/bookkeeping": "e10 x1 e2 e1 e11 e9 e8", "/api/donations": "e2 e11 e9 e8",
+    "/api/orders": "o1 o8 o7 doc9 d1 d2 hold_1", "/api/bookkeeping": "e10 x1 e2 e1 e11 e9 e8", "/api/donations": "e2 e11 e9 e8",
     "/api/materials": "navy older-bag sand yarn red sage plum teal", "/api/bags": "navy older-bag sand red sage plum teal", "/api/recipes": "r1 R1 r5", "/api/markets": "m1",
     "/api/reviews": "v2 v1 v0", "/api/admin/reviewed-order-ids": "o8 o7", "/api/quotes": "q1 q0", "/api/commission-steps": "s1 s2", "/api/variations": "w1",
-    "/api/waitlists": "t1", "/api/leather-pieces": "lp-soon lp-hidden lp-belgrave", "/api/leather-signups": "n1", "/api/crochet-signups": "n2", "/api/discount-codes": "HELLO OLD"
+    "/api/waitlists": "t1", "/api/leather-pieces": "lp-soon lp-hidden lp-held lp-belgrave", "/api/leather-signups": "n1", "/api/crochet-signups": "n2", "/api/discount-codes": "HELLO OLD"
   };
   const PUBLISHED: Record<string, string> = {
-    "/api/public/reviews": "v2 v0", "/api/public/markets": "m1", "/api/public/leather-pieces": "lp-soon lp-belgrave", "/api/commission-steps": "s1 s2"
+    "/api/public/reviews": "v2 v0", "/api/public/markets": "m1", "/api/public/leather-pieces": "lp-soon lp-held lp-belgrave", "/api/commission-steps": "s1 s2"
   };
   for (const [listed, who] of [[LISTED, ask], [PUBLISHED, askAsCustomer]] as const) {
     for (const [at, ids] of Object.entries(listed)) {

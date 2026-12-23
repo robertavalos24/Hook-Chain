@@ -5,6 +5,7 @@ const PUBLIC_PAGE_PATHS = new Set([
   "/boutique",
   "/archive",
   "/policies",
+  "/terms",
   "/about",
   "/our-story",
   "/story",

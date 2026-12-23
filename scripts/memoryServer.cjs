@@ -6,7 +6,7 @@
  * the next look at a record), { refusals }, { taken }, { looks }, { saved }, { paths }, { everything }. With
  * { later } its clock is so many seconds ahead, because the server keeps some answers for a while.
  * Nothing leaves the server either: an email lands in a list ({ mails }), and Square is played by
- * pretendSquare.cjs ({ squareAsked }, { squareOrder }). Any other address is out of reach.
+ * pretendSquare.cjs ({ squareAsked }, { squareOrder }, { squareRefuses }, { linksCancelled }). Any other address is out of reach.
  */
 const Module = require("module");
 const { memoryDb } = require("./memoryDb.ts");
@@ -48,7 +48,7 @@ Module._load = function (name, ...rest) {
 process.on("disconnect", () => process.exit());
 
 process.on("message", (message) => {
-  const { id, seed, failNextSaves, refuseSaves, afterTaking, refuseReads, meanwhile, later, squareOrder } = message;
+  const { id, seed, failNextSaves, refuseSaves, afterTaking, refuseReads, meanwhile, later, squareOrder, squareRefuses } = message;
   // A new shop starts with an empty mailbox, and a Square that was never asked anything.
   if (seed) {
     (memory = memoryDb(seed)).db.settings(settings);
@@ -56,6 +56,7 @@ process.on("message", (message) => {
     square = pretendSquare();
   }
   if (squareOrder) square.keep(squareOrder);
+  if (squareRefuses !== undefined) square.refuse(squareRefuses);
   if (failNextSaves) memory.failNextSaves(failNextSaves);
   if (refuseSaves !== undefined) memory.refuseSaves(refuseSaves, afterTaking);
   if (refuseReads !== undefined) memory.refuseReads(refuseReads);
@@ -69,7 +70,8 @@ process.on("message", (message) => {
     taken: () => memory.taken(),
     looks: () => memory.looks(),
     mails: () => mails,
-    squareAsked: () => square.asked
+    squareAsked: () => square.asked,
+    linksCancelled: () => square.cancelled
   };
   const asked = Object.keys(answers).find((question) => message[question]);
   process.send({ id, answer: asked ? answers[asked]() : true });
