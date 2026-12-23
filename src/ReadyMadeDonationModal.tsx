@@ -3,6 +3,7 @@ import { X, Gift, Heart, Sparkles, Building2, Check, AlertCircle } from 'lucide-
 import CloseOnEscape from "./components/CloseOnEscape";
 import { bagSummary } from './lib/bagShape';
 import { dollars } from './lib/money';
+import { fieldsAfterTaking, readyCount } from './lib/readyMadeStock';
 import { readReply } from './lib/studioSave';
 
 /** Shown when the donation did not reach the shop's records. Nothing was changed. */
@@ -27,7 +28,8 @@ interface ReadyMadeDonationModalProps {
   isOpen: boolean;
   onClose: () => void;
   bag: ReadyMadeBagItem | null;
-  onDonated: (bagId: string, quantity: number, eventName: string) => void;
+  /** `saved` is what the donation changed on the bag. */
+  onDonated: (bag: ReadyMadeBagItem, quantity: number, eventName: string, saved: Record<string, any>) => void;
 }
 
 const CHARITY_PRESETS = [
@@ -51,9 +53,10 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const onHandStock = Number(bag?.stock ?? bag?.Current_Stock ?? 0);
+  const onHandStock = readyCount(bag);
   const isOutOfStock = onHandStock <= 0;
-  const maxAvailable = isOutOfStock ? 99 : Math.max(1, onHandStock);
+  const maxAvailable = isOutOfStock ? 99 : onHandStock;
+  const left = onHandStock - quantity;
   const retailUnitPrice = Number(bag?.retailPrice ?? bag?.price ?? bag?.salePrice ?? 0);
   const totalDonationValue = retailUnitPrice * quantity;
 
@@ -114,7 +117,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
       setErrorMessage(DONATION_NOT_SAVED);
       return;
     }
-    onDonated(bag.id, quantity, currentEventTitle);
+    onDonated(bag, quantity, currentEventTitle, { ...fieldsAfterTaking(bag, quantity, 'Donated'), ...reply.body.bag });
     onClose();
   };
 
@@ -182,17 +185,17 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
             <div className="flex-1 min-w-0">
               <h4 className="font-serif font-bold text-stone-900 truncate text-base">{bag.name}</h4>
               {summary && <p className="text-xs text-stone-500">{summary}</p>}
-              <div className="flex items-center gap-2 mt-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
                 {isOutOfStock ? (
-                  <span className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                  <span className="whitespace-nowrap text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
                     None in stock
                   </span>
                 ) : (
-                  <span className="text-xs font-medium text-stone-600 bg-stone-100 px-2 py-0.5 rounded">
+                  <span className="whitespace-nowrap text-xs font-medium text-stone-600 bg-stone-100 px-2 py-0.5 rounded">
                     Ready to sell: {onHandStock}
                   </span>
                 )}
-                <span className="text-xs text-stone-500">
+                <span className="whitespace-nowrap text-xs text-stone-500">
                   Value: <strong className="text-stone-900">{dollars(retailUnitPrice)}</strong>
                 </span>
               </div>
@@ -282,10 +285,16 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                 </button>
               </div>
 
-              {onHandStock === 1 && (
-                <div className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200/80 px-3 py-2 rounded-xl flex items-center gap-2">
+              {!isOutOfStock && (
+                <div data-testid="donation-leaves" className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200/80 px-3 py-2 rounded-xl flex items-center gap-2">
                   <Sparkles size={14} className="text-amber-600 shrink-0" />
-                  <span>This bag will be marked as Donated.</span>
+                  <span>
+                    {left === 0
+                      ? 'This bag will be marked as donated.'
+                      : left === 1
+                        ? 'The other one stays ready to sell.'
+                        : `The other ${left} stay ready to sell.`}
+                  </span>
                 </div>
               )}
               {isOutOfStock && (

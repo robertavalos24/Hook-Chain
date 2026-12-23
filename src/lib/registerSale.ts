@@ -369,8 +369,8 @@ export function payLinkReason(reply: { status: number; body: any }): string {
 }
 
 /**
- * With a typed card, the site charges the card first and checks the bag is still in stock second.
- * True for the reasons that can only come after the charge, so the seller is told to check Square.
+ * With a typed card, the site checks the bags, charges the card, then takes the bags off. True for the
+ * reasons that can only come after the charge (a bag sold in between), so the seller is told to check Square.
  */
 export function mayHaveChargedCard(message: string): boolean {
   const raw = String(message || "");

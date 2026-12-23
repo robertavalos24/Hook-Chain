@@ -4,7 +4,7 @@ import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-rea
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished } from '../lib/publishedFilter';
 import { NOT_SAVED } from '../lib/studioSave';
-import { isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields } from '../lib/readyMadeStock';
+import { isDonatedReadyMadePiece, readyCount, saleFields } from '../lib/readyMadeStock';
 import CloseOnEscape from './CloseOnEscape';
 import { bagHandle, bagShape, handleChoices, shapeChoices } from '../lib/bagShape';
 
@@ -63,7 +63,7 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
       setFormData({
         name: bag.name || '',
         retailPrice: typeof numPrice === 'number' && !isNaN(numPrice) && numPrice > 0 ? numPrice : '',
-        stock: readyCount(bag, isSoldOut(bag)),
+        stock: readyCount(bag),
         // What was saved for this bag, or else what its own name says. Never a guess.
         baseModel: bagShape(bag),
         handleStyle: bagHandle(bag),

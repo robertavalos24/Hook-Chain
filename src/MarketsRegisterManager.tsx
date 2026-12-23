@@ -38,8 +38,8 @@ import {
 } from "./lib/firebase";
 import {
   isDonatedReadyMadePiece,
-  isPhasedOutReadyMadePiece,
-  readyMadePieceStock
+  isSoldOut,
+  readyCount
 } from "./lib/readyMadeStock";
 import { useBodyScrollLock } from "./lib/useBodyScrollLock";
 import { dollars, shortDollars } from "./lib/money";
@@ -168,8 +168,8 @@ export const mapFirestoreBagToItem = (b: any): BagItem => {
     parsedPrice = !isNaN(cleanNum) ? cleanNum : 0;
   }
 
-  // Same count the desk uses: a positive `stock` wins over a zero Current_Stock placeholder.
-  const parsedStock = readyMadePieceStock(b);
+  // The same count its card in the studio shows, and the one the site checks a sale against.
+  const parsedStock = readyCount(b);
 
   return {
     id: String(b.id || `bag_${Math.random().toString(36).substring(2, 9)}`),
@@ -287,7 +287,7 @@ function sellableRegisterBags(list: any[]): any[] {
   return (list || []).filter((item) =>
     isReadyMadeBag(item) &&
     !isDonatedReadyMadePiece(item) &&
-    !isPhasedOutReadyMadePiece(item)
+    !isSoldOut(item)
   );
 }
 
@@ -296,7 +296,7 @@ function soldOutRegisterBags(list: any[]): any[] {
   return (list || []).filter((item) =>
     isReadyMadeBag(item) &&
     !isDonatedReadyMadePiece(item) &&
-    isPhasedOutReadyMadePiece(item)
+    isSoldOut(item)
   );
 }
 

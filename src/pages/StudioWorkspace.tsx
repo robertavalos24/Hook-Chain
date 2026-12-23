@@ -59,7 +59,9 @@ import { EditMaterialModal } from '../components/EditMaterialModal';
 import { EditReadyMadeBagModal } from '../components/EditReadyMadeBagModal';
 import ReadyMadeBagCard from '../components/ReadyMadeBagCard';
 import CloseOnEscape from '../components/CloseOnEscape';
-import { bagState, countMessage, isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields, type BagState } from '../lib/readyMadeStock';
+import { bagState, countMessage, donationMessage, fieldsAfterTaking, isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields, type BagState } from '../lib/readyMadeStock';
+import { putBackOffer, putBackResult } from '../lib/orderBags';
+import { entryIdsOfOrder } from '../lib/orderEntries';
 import { MarketsRegisterManager } from '../MarketsRegisterManager';
 import { StudioSettingsHub } from '../StudioSettingsHub';
 import { ProductionKanbanBoard } from '../ProductionKanbanBoard';
@@ -68,7 +70,6 @@ import { StudioMarketsHub } from '../components/StudioMarketsHub';
 import { 
   db,
   doc,
-  deleteDoc,
   updateDoc,
   setDoc,
   collection,
@@ -120,7 +121,7 @@ import {
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { dollars, shortDollars } from '../lib/money';
-import { NOT_SAVED, createChangeQueue, savedAnyWay } from '../lib/studioSave';
+import { NOT_SAVED, createChangeQueue, readReply, savedAnyWay } from '../lib/studioSave';
 import { withEmailNotice } from '../lib/orderStatusEmail';
 import { savedSurcharge, surchargeFields, yarnSurchargeFor } from '../lib/yarnPricing';
 import { yarnBagCosts } from '../lib/yarnBagCost';
@@ -312,7 +313,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [ordersSearch, setOrdersSearch] = useState('');
   const [orderToDelete, setOrderToDelete] = useState<any | null>(null);
   const [isDeletingOrder, setIsDeletingOrder] = useState(false);
-  const [restoreInventoryOnDelete, setRestoreInventoryOnDelete] = useState(true);
+  const [putBagsBack, setPutBagsBack] = useState(false);
 
   // In-DOM Deletion & Undo Donation Modal States (Replaces iframe-blocked window.confirm)
   const [pieceToDelete, setPieceToDelete] = useState<{ id: string; name: string } | null>(null);
@@ -878,102 +879,58 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Open Delete Confirmation Modal for Order
   const handleDeleteOrder = (orderId: string, customerName?: string) => {
     const found = orders.find(o => String(o.id) === String(orderId) || String(o.orderId) === String(orderId));
-    if (found) {
-      setOrderToDelete(found);
-    } else {
-      setOrderToDelete({ id: orderId, orderId, customerName: customerName || 'No name' });
-    }
+    openDeleteOrder(found ?? { id: orderId, orderId, customerName: customerName || 'No name' });
   };
 
-  // Confirmed Permanent Order Deletion (Firestore + Server + Matching Bookkeeping Entry — Never refunds Square or sends email)
+  // Its tick starts afresh each time: on while the order's bag is still here, off once the customer has it.
+  const openDeleteOrder = (order: any) => {
+    setOrderToDelete(order);
+    setPutBagsBack(Boolean(putBackOffer(order, readyMadeBags, bookkeepingRecords)?.ticked));
+  };
+
+  // Deletes the order for good. It never refunds a payment or sends an email.
   const handleConfirmDeleteOrder = async () => {
     if (!orderToDelete) return;
     const orderId = String(orderToDelete.id || orderToDelete.orderId);
-    const linkedBkId = orderToDelete.bookkeepingId ? String(orderToDelete.bookkeepingId) : '';
+    const offer = putBackOffer(orderToDelete, readyMadeBags, bookkeepingRecords);
+    const asked = offer && putBagsBack ? offer.lines : [];
+    const notDeleted = `Order #${orderId} wasn't deleted. Check your connection and try again.`;
     setIsDeletingOrder(true);
     try {
-      // 1. Authenticated server DELETE /api/orders/:id (removes order + matching bookkeeping/tax entries via Admin SDK)
-      const serverDeleted = await fetch(`/api/orders/${encodeURIComponent(orderId)}?restoreInventory=${restoreInventoryOnDelete ? 'true' : 'false'}`, {
+      // The server deletes the order with its entries in the books and puts its bags back: all of it, or nothing.
+      const reply = await readReply(fetch(`/api/orders/${encodeURIComponent(orderId)}?restoreInventory=${asked.length > 0}`, {
         method: 'DELETE',
-        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ restoreInventory: restoreInventoryOnDelete })
-      }).then((res) => res.ok, () => false);
-
-      // 2. Direct deleteDoc against Firestore order & matching bookkeeping collections
-      const candidateBkIds = Array.from(
-        new Set(
-          [
-            orderId,
-            linkedBkId,
-            `order_sale_${orderId}`,
-            `order_cogs_${orderId}`,
-            `cogs_${orderId}`,
-            ...bookkeepingRecords
-              .filter(
-                (r: any) =>
-                  String(r.id) === orderId ||
-                  String(r.orderId || '') === orderId ||
-                  (linkedBkId && String(r.id) === linkedBkId) ||
-                  String(r.description || '').includes(`Order #${orderId}`) ||
-                  String(r.notes || '').includes(`Order #${orderId}`)
-              )
-              .map((r) => String(r.id)),
-          ].filter(Boolean)
-        )
-      );
-
-      const directDeletes = await Promise.allSettled([
-        deleteDoc(doc(db, 'orders', orderId)),
-        ...candidateBkIds.flatMap((bkId) => [
-          deleteDoc(doc(db, 'bookkeeping', bkId)),
-          deleteDoc(doc(db, 'Bookkeeping', bkId)),
-          deleteDoc(doc(db, 'donations', bkId)),
-          deleteDoc(doc(db, 'Donations', bkId)),
-          deleteDoc(doc(db, 'expenses', bkId)),
-          deleteDoc(doc(db, 'Expenses', bkId)),
-        ]),
-      ]);
-
-      // Neither way removed the order: leave everything on screen as it is, and say so.
-      if (!serverDeleted && directDeletes[0].status !== 'fulfilled') {
-        showToast(`Order #${orderId} wasn't deleted. Check your connection and try again.`, 'error');
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' })
+      }));
+      if (!reply.ok) {
+        showToast(notDeleted, 'error');
         return;
       }
 
-      // 3. Record deleted bookkeeping IDs locally so derived rows in BookkeepingLedger are suppressed immediately
+      // Its rows leave the bookkeeping page at once: the entries the server deleted, and the ones the page makes from an order
+      const goneIds: string[] = [...entryIdsOfOrder(orderId), ...(reply.body.deletedBookkeepingIds ?? [])];
       try {
         const rawDeleted = localStorage.getItem('hc_deleted_bookkeeping_ids');
         const existingSet = new Set<string>(rawDeleted ? JSON.parse(rawDeleted) : []);
-        candidateBkIds.forEach((id) => existingSet.add(id));
+        goneIds.forEach((id) => existingSet.add(id));
         localStorage.setItem('hc_deleted_bookkeeping_ids', JSON.stringify(Array.from(existingSet)));
       } catch (_) {}
 
-      // 4. Restore inventory if selected and associated item exists
-      if (restoreInventoryOnDelete && (orderToDelete.bagId || orderToDelete.materialId)) {
-        const targetMaterialId = orderToDelete.bagId || orderToDelete.materialId;
-        setMaterials(prev => prev.map(m => {
-          if (m.id === targetMaterialId || String(m.id) === String(targetMaterialId)) {
-            const newStock = Math.max(1, (Number(m.inStock) || 0) + 1);
-            return { ...m, inStock: newStock, status: 'In Stock' };
-          }
-          return m;
-        }));
-      }
+      // The bags that came back, as the server saved them
+      const returned = Array.isArray(reply.body.returned) ? reply.body.returned : [];
+      setMaterials(prev => prev.map(m => {
+        const back = returned.find((r: any) => !r.leather && String(r.id) === String(m.id));
+        return back ? { ...m, ...back.fields } : m;
+      }));
 
-      // 5. Update client state immediately (both orders and bookkeepingRecords)
       setOrders(prev => prev.filter(o => String(o.id) !== orderId && String(o.orderId) !== orderId));
-      setBookkeepingRecords(prev =>
-        prev.filter(
-          (r: any) =>
-            !candidateBkIds.includes(String(r.id)) &&
-            String(r.orderId || '') !== orderId
-        )
-      );
-      showToast(`Order #${orderId} deleted, along with its bookkeeping entry.`);
+      setBookkeepingRecords(prev => prev.filter((r) => !goneIds.includes(String(r.id))));
+      const bags = putBackResult(asked, returned);
+      showToast(`Order #${orderId} deleted, along with its bookkeeping entry. ${bags.text}`.trim(), bags.ok ? 'success' : 'error');
       setOrderToDelete(null);
     } catch (err: any) {
       console.error('Error deleting order:', err);
-      showToast(`Order #${orderId} wasn't deleted. Check your connection and try again.`, 'error');
+      showToast(notDeleted, 'error');
     } finally {
       setIsDeletingOrder(false);
     }
@@ -1345,9 +1302,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   };
 
-  const handleInitiateDeleteOrder = (order: any) => {
-    setOrderToDelete(order);
-  };
 
   // Materials
   const handleCreateMaterial = async (e: React.FormEvent) => {
@@ -1478,7 +1432,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Show a bag in the shop, or hide it.
   const handleToggleDraftReadyMade = async (bag: any) => {
     const nextPublished = !isItemPublished(bag);
-    const { status } = saleFields({ count: readyCount(bag, isSoldOut(bag)), hidden: !nextPublished });
+    const { status } = saleFields({ count: readyCount(bag), hidden: !nextPublished });
     const updates = normalizePublishFields({
       isProductionReady: nextPublished,
       isDraft: !nextPublished,
@@ -1545,50 +1499,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
     setIsUndoingDonation(true);
     try {
-      const res = await fetch(`/api/ready-made/${encodeURIComponent(targetId)}/undo-donation`, {
+      const { ok, body } = await readReply(fetch(`/api/ready-made/${encodeURIComponent(targetId)}/undo-donation`, {
         method: 'POST',
         headers: getAdminAuthHeaders()
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || 'Failed to undo donation');
-      }
+      }));
+      // The bag as the server saved it: without its donation, and with the bags that came back
+      const undone = body?.bag;
+      if (!ok || !undone) throw new Error('not undone');
 
       const removedIds = new Set<string>(
-        Array.isArray(data?.removedDonationEntryIds) ? data.removedDonationEntryIds.map(String) : []
+        Array.isArray(body.removedDonationEntryIds) ? body.removedDonationEntryIds.map(String) : []
       );
-
-      // Update only this bag in local state, preserving stock, prices, photos, and all other bags
-      setMaterials(prev =>
-        prev.map(m => {
-          if (String(m.id).trim() !== targetId) return m;
-          const updated: Record<string, any> = {
-            ...m,
-            ...(data?.bag || {}),
-            status: 'Active',
-            phasedOut: false,
-            isPhasedOut: false,
-            donationCleared: true,
-            updatedAt: new Date().toISOString()
-          };
-          [
-            'isDonated',
-            'donated',
-            'donatedAt',
-            'donatedDate',
-            'donatedTo',
-            'donationEvent',
-            'donationAmount',
-            'taxWriteOff',
-            'writeOff',
-            'writeOffAmount',
-            'donationNotes',
-            'donationId',
-            'donationRecordId'
-          ].forEach(k => delete updated[k]);
-          return updated;
-        })
-      );
+      setMaterials(prev => prev.map(m => (String(m.id).trim() === targetId ? undone : m)));
 
       // Remove matching donation entry from bookkeepingRecords ONLY if linked to this exact bag ID
       setBookkeepingRecords(prev =>
@@ -1605,8 +1527,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         })
       );
 
-      const count = readyCount(targetBag, false);
-      const hidden = !isItemPublished(targetBag);
+      const count = readyCount(undone);
+      const hidden = !isItemPublished(undone);
       showToast(
         count > 0 || hidden
           ? `Donation undone. ${countMessage(targetBag.name, { before: 0, count, hidden })}`
@@ -1623,7 +1545,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // How many of a bag are ready to sell. The count never shows or hides the bag: a hidden one stays hidden.
   const saveBagCount = async (bag: any, count: number) => {
-    const before = readyCount(bag, isSoldOut(bag));
+    const before = readyCount(bag);
     const hidden = !isItemPublished(bag);
     const donated = isBagDonated(bag);
     const updates = { ...saleFields({ count, hidden, donated: isDonatedReadyMadePiece(bag) }), updatedAt: new Date().toISOString() };
@@ -1651,6 +1573,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     const id = entry.id || `bk_${Date.now()}`;
     const isDonation = String(entry.category || entry.type || '').toLowerCase().includes('donation');
     const selectedBagId = entry.selectedBagId;
+    const givenBag = isDonation && selectedBagId ? materials.find(m => m.id === selectedBagId) : null;
+    const donationOrderId = givenBag ? `ord_don_${Date.now()}` : undefined;
 
     const payload: BookkeepingRecord = {
       id,
@@ -1667,7 +1591,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       description: entry.description || 'Bookkeeping entry',
       receiptStatus: entry.receiptStatus || 'Completed',
       notes: entry.notes || '',
-      selectedBagId: selectedBagId || undefined
+      selectedBagId: selectedBagId || undefined,
+      ...(givenBag ? { orderId: donationOrderId, takenFromStock: Math.min(readyCount(givenBag), Number(entry.quantity) || 1) } : {})
     };
 
     // 1. Save the entry. If nothing saved it, this fails on purpose: the form on the bookkeeping page
@@ -1687,8 +1612,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     );
     if (!saved) throw new Error(NOT_SAVED);
 
-    // 2. For a donated bag: one fewer ready to sell, and a note of it among the orders
+    // 2. For a donated bag: fewer ready to sell, and a note of it among the orders
     let bagCountSaved = true;
+    let left = 0;
 
     if (isDonation) {
       await syncServerEntity('donations', id, payload).catch(() => {});
@@ -1701,36 +1627,26 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         body: JSON.stringify(payload)
       }).catch(() => {});
 
-      // Atomically decrement ready-made bag inventory if a catalog piece was selected
-      if (selectedBagId) {
-        const qtyToDeduct = Number(payload.quantity) || 1;
-        const targetBag = materials.find(m => m.id === selectedBagId);
-        const currentStock = targetBag ? Number(targetBag.stock ?? targetBag.Current_Stock ?? 0) : 0;
-        const newStock = Math.max(0, currentStock - qtyToDeduct);
-
-        // Save the new count, and show it only once it is saved
-        const updatedBag = targetBag
-          ? { ...targetBag, stock: newStock, Current_Stock: newStock, updatedAt: new Date().toISOString() }
-          : null;
+      if (givenBag) {
+        const fields = {
+          ...fieldsAfterTaking(givenBag, payload.quantity, 'Donated'),
+          updatedAt: new Date().toISOString()
+        };
+        left = fields.stock;
+        // The new count shows only once it is saved
         bagCountSaved = await savedAnyWay(
-          () => updateFirestoreMaterialStock(selectedBagId, newStock),
-          () => (updatedBag ? syncServerEntity('materials', selectedBagId, updatedBag) : Promise.resolve(false))
+          () => updateFirestoreMaterial(givenBag.id, fields),
+          () => syncServerEntity('materials', givenBag.id, fields)
         );
-        if (bagCountSaved) {
-          setMaterials(prev => prev.map(m => {
-            if (m.id === selectedBagId) {
-              return { ...m, stock: newStock, Current_Stock: newStock, updatedAt: new Date().toISOString() };
-            }
-            return m;
-          }));
-        }
+        if (bagCountSaved) setMaterials(prev => prev.map(m => (m.id === givenBag.id ? { ...m, ...fields } : m)));
 
         // Record a zero-revenue order with status 'Donated' in Orders ledger for audit trail
         const donationOrder = {
-          id: `ord_don_${Date.now()}`,
+          id: donationOrderId,
+          bookkeepingId: id,
           status: 'Donated',
           orderType: 'DONATION',
-          items: [{ id: selectedBagId, name: payload.itemName, quantity: qtyToDeduct }],
+          items: [{ id: givenBag.id, name: payload.itemName, quantity: payload.quantity }],
           recipeId: payload.itemName,
           yarnColorName: 'Donation',
           totalPrice: 0,
@@ -1742,7 +1658,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           customerContact: 'Donation',
           deliveryMethod: 'pickup',
           eventName: payload.eventName || 'Charitable Donation',
-          notes: `Charitable Bag Donation:\nPiece: ${payload.itemName} (x${qtyToDeduct})\nBeneficiary: ${payload.eventName}\nFair Market Value: $${(Number(payload.retailValue) || 0).toFixed(2)}`
+          notes: `Charitable Bag Donation:\nPiece: ${payload.itemName} (x${payload.quantity})\nBeneficiary: ${payload.eventName}\nFair Market Value: $${(Number(payload.retailValue) || 0).toFixed(2)}`
         };
         await persistOrderToFirestore(donationOrder as any).catch(() => {});
         await syncServerEntity('orders', donationOrder.id, donationOrder).catch(() => {});
@@ -1760,6 +1676,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
     if (!bagCountSaved) {
       showToast(`Donation of "${payload.itemName}" added to your books, but the bag's "Ready to sell" count wasn't changed. Change it on the bag under Ready-made bags.`, 'error');
+      return;
+    }
+    if (givenBag) {
+      showToast(donationMessage(givenBag.name, { quantity: payload.quantity, to: payload.eventName, left }));
       return;
     }
     showToast(
@@ -1916,6 +1836,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return groups;
   }, [readyMadeBags, isBagDonated]);
   const filteredReadyMadeBags = readyMadeFilter === 'all' ? readyMadeBags : readyMadeGroups[readyMadeFilter];
+  // What the box that deletes an order says about its bags
+  const putBack = orderToDelete ? putBackOffer(orderToDelete, readyMadeBags, bookkeepingRecords) : null;
 
   // Dedicated helper to identify donation orders
   const isOrderDonation = useCallback((o: any): boolean => {
@@ -2268,7 +2190,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       case 'bookkeeping':
         return void handleMoveOrderToBookkeeping(o.id);
       case 'delete':
-        return setOrderToDelete(o);
+        return openDeleteOrder(o);
     }
   };
   // "Order details" keeps the order's own status in its list, so the box never shows one the order does not have.
@@ -3230,7 +3152,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         data-testid={`owed-row-delete-order-btn-${o.id}`}
                                         onClick={() => {
                                           setOpenOrderMenuId(null);
-                                          setOrderToDelete(o);
+                                          openDeleteOrder(o);
                                         }}
                                         className="w-full px-3.5 py-2 text-left text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
                                       >
@@ -4029,9 +3951,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       state={bagState(bag, isBagDonated(bag))}
                       donation={getBagDonationInfo(bag)}
                       onEdit={() => handleOpenEditReadyMadeBag(bag)}
-                      onChangeCount={(by) => saveBagCount(bag, Math.max(0, readyCount(bag, isSoldOut(bag)) + by))}
+                      onChangeCount={(by) => saveBagCount(bag, Math.max(0, readyCount(bag) + by))}
                       onShowOrHide={() => handleToggleDraftReadyMade(bag)}
-                      onSoldOutOrBack={() => saveBagCount(bag, readyCount(bag, isSoldOut(bag)) === 0 ? 1 : 0)}
+                      onSoldOutOrBack={() => saveBagCount(bag, readyCount(bag) === 0 ? 1 : 0)}
                       onDonate={() => handleOpenDonateModal(bag)}
                       onUndoDonation={() => setBagToUndoDonation(bag)}
                       onDelete={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
@@ -4059,22 +3981,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 setDonateBag(null);
               }}
               bag={donateBag}
-              onDonated={(bagId, qty, eventName) => {
-                setMaterials(prev => prev.map(m => {
-                  if (m.id === bagId) {
-                    const newStock = Math.max(0, (Number(m.stock ?? m.Current_Stock ?? 1)) - qty);
-                    return {
-                      ...m,
-                      stock: newStock,
-                      Current_Stock: newStock,
-                      isDonated: true,
-                      status: 'Donated',
-                      donationCleared: false
-                    };
-                  }
-                  return m;
-                }));
-                showToast(`Donated ${qty} ${qty === 1 ? 'bag' : 'bags'} to ${eventName}. It's now in your books.`);
+              onDonated={(bag, quantity, to, saved) => {
+                setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...saved } : m)));
+                showToast(donationMessage(bag.name, { quantity, to, left: readyCount({ ...bag, ...saved }) }));
                 fetchStudioState();
               }}
             />
@@ -4474,25 +4383,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 ({orderToDelete.customerName || 'No name'}, {orderToDelete.recipeName || orderToDelete.bagName || 'bag'})
               </p>
 
-              {(orderToDelete.bagId || orderToDelete.materialId || orderToDelete.tenderType === 'STUDIO_RESERVATION') && (
-                <div className="mt-3 p-3 bg-stone-50 border border-stone-200 rounded-xl">
-                  <label className="flex items-start gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={restoreInventoryOnDelete}
-                      onChange={(e) => setRestoreInventoryOnDelete(e.target.checked)}
-                      className="mt-0.5 rounded text-[#7A5D33] focus:ring-[#7A5D33]"
-                    />
-                    <div>
-                      <span className="font-semibold text-stone-800 block">
-                        Put the bag back on sale
-                      </span>
-                      <span className="text-[11px] text-stone-500 block mt-0.5">
-                        {orderToDelete.bagName || 'The bag'} shows in the shop again, with its stock set to 1. If you have more than one, correct the count under Ready-made bags afterwards.
-                      </span>
-                    </div>
-                  </label>
-                </div>
+              {putBack && (
+                <label data-testid="put-bags-back" className="mt-3 p-3 bg-stone-50 border border-stone-200 rounded-xl flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={putBagsBack}
+                    onChange={(e) => setPutBagsBack(e.target.checked)}
+                    disabled={isDeletingOrder}
+                    className="mt-0.5 rounded text-[#7A5D33] focus:ring-[#7A5D33]"
+                  />
+                  <span>
+                    <span className="font-semibold text-stone-800 block">{putBack.label}</span>
+                    <span className="text-stone-600 block mt-0.5">{putBack.hint}</span>
+                  </span>
+                </label>
               )}
             </div>
 
@@ -4618,7 +4522,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 ?
               </p>
               <p className="text-stone-500">
-                The bag goes back on sale, and shows in the shop if any are ready to sell.
+                The bags this donation took out of stock are ready to sell again.
               </p>
               <p className="text-stone-500">
                 Its donation entry in your books is removed too. Orders, prices, photos and other bags stay as they are.

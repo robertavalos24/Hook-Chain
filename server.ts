@@ -31,7 +31,7 @@ import {
   stripBagNameArticle
 } from "./src/lib/publicMedia";
 import { adminPageFor, htmlStatusForPath, isAdminWorkspacePath, isCustomerPrivatePath } from "./src/lib/publicRoutes";
-import { readyMadePieceStock } from "./src/lib/readyMadeStock";
+import { fieldsAfterTaking, readyCount, readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from "./src/lib/neededBy";
 import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
@@ -45,6 +45,18 @@ import {
   readLeatherCheckout,
   sellLeatherOnline
 } from "./server/leatherSales";
+import {
+  bagAfterUndo,
+  deleteOrder,
+  isDonationOfBag,
+  isOrder,
+  lockBagsForRegister,
+  registerBagProblem,
+  returnedBag,
+  takenByCopies,
+  undoDonation
+} from "./server/bagCounts";
+import { isEntryOfOrder } from "./src/lib/orderEntries";
 import {
   inviteFromWaitlist,
   joinPreorderWaitlist,
@@ -7121,7 +7133,8 @@ app.post(["/api/quotes/:id/messages", "/api/quotes/:id/log-message"], requireAdm
   }
 });
 
-// Dedicated Order Deletion Endpoint (Purges order AND its matching bookkeeping entry from Firestore and local database; never refunds in Square or sends email)
+// Deletes an order and its entries in the books and, when asked, puts its bags back on sale. It never
+// refunds in Square or sends an email.
 app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
   try {
     const targetId = String(req.params.id || "").trim();
@@ -7130,166 +7143,45 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ error: "Missing order ID" });
     }
 
-    let associatedBagId: string | null = null;
-    let associatedBagName: string | null = null;
-    let linkedBookkeepingId: string | null = null;
-    const deletedBookkeepingIdSet = new Set<string>([
-      `order_sale_${targetId}`,
-      `order_cogs_${targetId}`
-    ]);
-
-    // 1. Check local db first for order metadata & bookkeepingId
+    const db = getFirestoreInstance();
+    const nowIso = new Date().toISOString();
     const current = await getStoredDatabase();
-    if (Array.isArray(current.orders)) {
-      const foundOrder = current.orders.find(
-        (o: any) => String(o?.id) === targetId || String(o?.orderId) === targetId
-      );
-      if (foundOrder) {
-        associatedBagId = foundOrder.bagId || foundOrder.materialId || null;
-        associatedBagName = foundOrder.bagName || foundOrder.recipeName || null;
-        if (foundOrder.bookkeepingId) {
-          linkedBookkeepingId = String(foundOrder.bookkeepingId);
-          deletedBookkeepingIdSet.add(linkedBookkeepingId);
-        }
-      }
-    }
-
-    const matchesOrderBookkeepingRecord = (docId: string, data: any): boolean => {
-      if (!data && !docId) return false;
-      const cleanDocId = String(docId || data?.id || "");
-      if (
-        cleanDocId === targetId ||
-        cleanDocId === `order_sale_${targetId}` ||
-        cleanDocId === `order_cogs_${targetId}` ||
-        (linkedBookkeepingId && cleanDocId === linkedBookkeepingId)
-      ) {
-        return true;
-      }
-      if (data && typeof data === "object") {
-        if (
-          String(data.orderId || "") === targetId ||
-          String(data.referenceOrderId || "") === targetId ||
-          (linkedBookkeepingId && String(data.id || "") === linkedBookkeepingId)
-        ) {
-          return true;
-        }
-      }
-      return false;
+    const copies = (Array.isArray(current.orders) ? current.orders : []).filter((o: any) => isOrder(o, targetId));
+    const listFor = (leather: boolean): any[] => {
+      const list = leather ? current.leatherPieces : current.materials;
+      return Array.isArray(list) ? list : [];
     };
 
-    // 2. Delete order and matching bookkeeping entries from Firestore if initialized
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const orderRef = db.collection("orders").doc(targetId);
-        const snap = await orderRef.get();
-        if (snap.exists) {
-          const oData = snap.data() || {};
-          if (!associatedBagId && (oData.bagId || oData.materialId)) {
-            associatedBagId = oData.bagId || oData.materialId;
-          }
-          if (!associatedBagName && (oData.bagName || oData.recipeName)) {
-            associatedBagName = oData.bagName || oData.recipeName;
-          }
-          if (oData.bookkeepingId) {
-            linkedBookkeepingId = String(oData.bookkeepingId);
-            deletedBookkeepingIdSet.add(linkedBookkeepingId);
-          }
-          await orderRef.delete();
-        }
-      } catch (fErr) {
-        console.warn("Firestore order direct delete notice:", fErr);
-      }
+    // 1. The order and its entries in the books go, and its bags come back, in one step. If that can't be saved, nothing changes.
+    const { orders, returned, entryIds } = db
+      ? await deleteOrder(db, targetId, restoreInventory, nowIso)
+      : {
+          orders: copies,
+          returned: restoreInventory
+            ? takenByCopies(copies, current.bookkeeping || []).flatMap((line) => {
+                const bag = listFor(line.leather).find((b: any) => String(b?.id) === line.id);
+                return returnedBag(line, bag, targetId, nowIso) ?? [];
+              })
+            : [],
+          entryIds: []
+        };
+    publicCatalogCache = null;
+    publicLeatherCache = null;
 
-      // Also scan orders collection for matching doc id if different keying
-      try {
-        const snap = await db.collection("orders").get();
-        for (const docItem of snap.docs) {
-          const dData = docItem.data() || {};
-          if (
-            docItem.id === targetId ||
-            (dData.id && String(dData.id) === targetId) ||
-            (dData.orderId && String(dData.orderId) === targetId)
-          ) {
-            if (!associatedBagId && (dData.bagId || dData.materialId)) {
-              associatedBagId = dData.bagId || dData.materialId;
-            }
-            if (dData.bookkeepingId) {
-              linkedBookkeepingId = String(dData.bookkeepingId);
-              deletedBookkeepingIdSet.add(linkedBookkeepingId);
-            }
-            await docItem.ref.delete().catch(() => {});
-          }
-        }
-      } catch (fScanErr) {
-        console.warn("Firestore order scan notice:", fScanErr);
-      }
+    const linkedIds = [...copies, ...orders].map((o: any) => String(o?.bookkeepingId || "")).filter(Boolean);
+    const deletedBookkeepingIdSet = new Set<string>(entryIds);
 
-      // Delete matching bookkeeping / tax entries across Firestore bookkeeping collections
-      const bkCollections = ["bookkeeping", "Bookkeeping", "donations", "Donations", "expenses"];
-      for (const colName of bkCollections) {
-        try {
-          if (linkedBookkeepingId) {
-            await db.collection(colName).doc(linkedBookkeepingId).delete().catch(() => {});
-          }
-          await db.collection(colName).doc(targetId).delete().catch(() => {});
-          await db.collection(colName).doc(`order_sale_${targetId}`).delete().catch(() => {});
-          await db.collection(colName).doc(`order_cogs_${targetId}`).delete().catch(() => {});
-
-          const bkSnap = await db.collection(colName).get();
-          for (const bkDoc of bkSnap.docs) {
-            const bkData = bkDoc.data() || {};
-            if (matchesOrderBookkeepingRecord(bkDoc.id, bkData)) {
-              deletedBookkeepingIdSet.add(bkDoc.id);
-              if (bkData.id) deletedBookkeepingIdSet.add(String(bkData.id));
-              await bkDoc.ref.delete().catch(() => {});
-            }
-          }
-        } catch (bkErr) {
-          // Ignore non-existent collection errors
-        }
-      }
-
-      // If requested, restore inventory for the associated bag
-      if (restoreInventory && associatedBagId) {
-        try {
-          const bagRef = db.collection("materials").doc(String(associatedBagId));
-          const bagSnap = await bagRef.get();
-          if (bagSnap.exists) {
-            await bagRef.update({
-              stock: 1,
-              Current_Stock: 1,
-              current_stock: 1,
-              status: "Available",
-              reservedBy: null,
-              reservedAt: null,
-              updatedAt: new Date().toISOString()
-            });
-          }
-        } catch (restoreErr) {
-          console.warn("Firestore inventory restore notice:", restoreErr);
-        }
-      }
-    }
-
-    // 3. Remove order and matching bookkeeping entries from stored local database
+    // 2. The same in the server's own copy
     if (Array.isArray(current.orders)) {
-      current.orders = current.orders.filter((o: any) => {
-        if (!o) return false;
-        if (String(o.id) === targetId || String(o.orderId) === targetId) return false;
-        return true;
-      });
+      current.orders = current.orders.filter((o: any) => o && !isOrder(o, targetId));
     }
 
     const filterBookkeepingArray = (arr: any[]) =>
       arr.filter((item: any) => {
         if (!item) return false;
-        const itemId = String(item.id || "");
-        if (matchesOrderBookkeepingRecord(itemId, item)) {
-          if (itemId) deletedBookkeepingIdSet.add(itemId);
-          return false;
-        }
-        return true;
+        if (!isEntryOfOrder(item, targetId, linkedIds)) return true;
+        if (item.id) deletedBookkeepingIdSet.add(String(item.id));
+        return false;
       });
 
     if (Array.isArray((current as any).bookkeeping)) {
@@ -7302,16 +7194,9 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
       current.expenses = filterBookkeepingArray(current.expenses);
     }
 
-    // Restore local materials inventory if requested
-    if (restoreInventory && associatedBagId && Array.isArray(current.materials)) {
-      const mIdx = current.materials.findIndex((m: any) => String(m.id) === String(associatedBagId));
-      if (mIdx >= 0) {
-        current.materials[mIdx].stock = 1;
-        current.materials[mIdx].Current_Stock = 1;
-        current.materials[mIdx].status = "Available";
-        delete current.materials[mIdx].reservedBy;
-        delete current.materials[mIdx].reservedAt;
-      }
+    for (const bag of returned) {
+      const copy = listFor(bag.leather).find((b: any) => String(b?.id) === bag.id);
+      if (copy) Object.assign(copy, bag.fields);
     }
 
     await saveStoredDatabase(current);
@@ -7322,9 +7207,7 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
       if (fs.existsSync(dbPath)) {
         const fileData = JSON.parse(fs.readFileSync(dbPath, "utf8"));
         if (Array.isArray(fileData.orders)) {
-          fileData.orders = fileData.orders.filter(
-            (o: any) => o && String(o.id) !== targetId && String(o.orderId) !== targetId
-          );
+          fileData.orders = fileData.orders.filter((o: any) => o && !isOrder(o, targetId));
         }
         if (Array.isArray(fileData.bookkeeping)) {
           fileData.bookkeeping = filterBookkeepingArray(fileData.bookkeeping);
@@ -7344,8 +7227,7 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
       id: targetId,
       deletedBookkeepingIds: Array.from(deletedBookkeepingIdSet),
       message: `Order #${targetId} and its bookkeeping entry have been permanently deleted.`,
-      inventoryRestored: restoreInventory && Boolean(associatedBagId),
-      restoredBagName: associatedBagName
+      returned
     });
   } catch (err: any) {
     console.error("Error in DELETE /api/orders/:id:", err);
@@ -11881,33 +11763,27 @@ app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
     const expiresAt = expiresAtDate.toISOString();
     const pickupWindow = `Ready in 1–2 business days. Held for ${holdDays} days (until ${expiresAtDate.toLocaleDateString()}). The customer messages the studio to choose a pickup time.`;
 
-    // Atomic Inventory Reservation inside runTransaction
+    // One bag comes off and the order is written down in one step
+    let heldBag: Record<string, unknown> | null = null;
     await db.runTransaction(async (transaction: any) => {
       const bagRef = db.collection("materials").doc(String(bagId));
       const bagSnap = await transaction.get(bagRef);
       if (bagSnap.exists) {
         const bagData = bagSnap.data();
-        const currentStock = typeof bagData.Current_Stock === "number"
-          ? bagData.Current_Stock
-          : typeof bagData.stock === "number"
-          ? bagData.stock
-          : 0;
-
-        if (currentStock <= 0) {
+        if (readyCount(bagData) === 0) {
           throw new Error(`Sorry, ${bagData.name || bagName} just sold out. We can make you another as a custom order.`);
         }
+        if (isCheckoutHoldActive(bagData)) throw new Error(CHECKOUT_HOLD_MESSAGE);
 
-        transaction.update(bagRef, {
-          stock: 0,
-          Current_Stock: 0,
-          current_stock: 0,
-          status: "Reserved",
+        heldBag = {
+          ...fieldsAfterTaking(bagData, 1, "Reserved"),
           reservedAt: timestamp,
           reservationExpiresAt: expiresAt,
           holdDurationDays: holdDays,
           reservedBy: customerName ? customerName.trim() : "Boutique Patron",
           updatedAt: timestamp
-        });
+        };
+        transaction.update(bagRef, heldBag);
       }
 
       // Record reservation in orders collection
@@ -11945,18 +11821,14 @@ app.post("/api/ready-made/reserve", publicCheckoutLimiter, async (req, res) => {
       console.warn("[Ready-Made Reserve] Firestore transaction notice:", txErr.message);
     });
 
+    publicCatalogCache = null;
+
     // Sync Local Database
     try {
       const localDb = await getStoredDatabase();
       if (Array.isArray(localDb.materials)) {
         const bIdx = localDb.materials.findIndex((m: any) => m.id === bagId);
-        if (bIdx !== -1) {
-          localDb.materials[bIdx].stock = 0;
-          localDb.materials[bIdx].Current_Stock = 0;
-          localDb.materials[bIdx].status = "Reserved";
-          localDb.materials[bIdx].reservationExpiresAt = expiresAt;
-          localDb.materials[bIdx].holdDurationDays = holdDays;
-        }
+        if (bIdx !== -1) Object.assign(localDb.materials[bIdx], heldBag);
       }
       if (!Array.isArray(localDb.orders)) localDb.orders = [];
       localDb.orders.unshift({
@@ -12182,8 +12054,8 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
 
     // 1. Process Live Square Payment if sourceId token is provided
     if (sourceId) {
-      const leatherProblem = await leatherRegisterProblem(db, cart);
-      if (leatherProblem) return res.status(409).json({ error: leatherProblem });
+      const problem = (await leatherRegisterProblem(db, cart)) || (await registerBagProblem(db, cart));
+      if (problem) return res.status(409).json({ error: problem });
       const config = await getSquareConfig();
       if (!config.isConfigured || !config.accessToken) {
         return res.status(503).json({ error: "Square payment gateway is not configured." });
@@ -12224,32 +12096,11 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
 
     const orderId = `pos_order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const timestamp = new Date().toISOString();
-    const decrementedItems: any[] = [];
+    let decrementedItems: any[] = [];
 
-    // 2. Identify catalog inventory items vs custom non-inventoried services
-    const inventoriedCartItems = cart.filter(c => 
-      c.item && 
-      !c.item.isCustom &&
-      c.item.material !== "leather" &&
-      c.item.id &&
-      !String(c.item.id).startsWith("custom_")
-    );
-
-    // 3. Atomic Inventory Lock inside runTransaction
+    // 2. The bags come off and the sale is written down in one step: all of it is saved, or nothing
     await db.runTransaction(async (transaction: any) => {
-      // 3a. Read and verify stock for all inventoried items
-      const docRefsWithItems: { ref: any; item: any; quantity: number }[] = [];
-      const snapResults: { snap: any; item: any; quantity: number }[] = [];
-
-      for (const c of inventoriedCartItems) {
-        const itemRef = db.collection("materials").doc(String(c.item.id));
-        docRefsWithItems.push({ ref: itemRef, item: c.item, quantity: c.quantity || 1 });
-      }
-
-      for (const entry of docRefsWithItems) {
-        const snap = await transaction.get(entry.ref);
-        snapResults.push({ snap, item: entry.item, quantity: entry.quantity });
-      }
+      const takeBags = await lockBagsForRegister(db, transaction, cart);
       // Leather bags are kept apart from the crochet ones; read here, marked sold below.
       const markLeatherSold = await lockLeatherForRegister(db, transaction, cart);
 
@@ -12265,36 +12116,8 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
         marketSnap = await transaction.get(marketRef);
       }
 
-      // Verify stock level before any mutations
-      for (const entry of snapResults) {
-        if (entry.snap.exists) {
-          const data = entry.snap.data();
-          const currentStock = typeof data.stock === "number" ? data.stock : 0;
-          if (isCheckoutHoldActive(data)) {
-            throw new Error(`${entry.item.name || "This piece"} is on hold for an online checkout. It is still in inventory, and opens again when that checkout ends.`);
-          }
-          if (currentStock < entry.quantity) {
-            throw new Error(`Insufficient stock for ${entry.item.name}. Available: ${currentStock}, Requested: ${entry.quantity}`);
-          }
-        }
-      }
-
-      // 3c. Decrement stock for verified items (Writes begin)
-      for (let i = 0; i < snapResults.length; i++) {
-        const entry = snapResults[i];
-        if (entry.snap.exists) {
-          const data = entry.snap.data();
-          const currentStock = typeof data.stock === "number" ? data.stock : 0;
-          const newStock = Math.max(0, currentStock - entry.quantity);
-          transaction.update(docRefsWithItems[i].ref, {
-            stock: newStock,
-            checkoutHold: FieldValue.delete(),
-            updatedAt: timestamp
-          });
-          decrementedItems.push({ id: entry.item.id, name: entry.item.name, quantity: entry.quantity, newStock });
-        }
-      }
-      decrementedItems.push(...markLeatherSold(orderId, timestamp));
+      // Everything has been read and can be sold: the writes begin
+      decrementedItems = [...takeBags(timestamp), ...markLeatherSold(orderId, timestamp)];
 
       // 3d. Atomic Order Receipt Write
       const orderRef = db.collection("orders").doc(orderId);
@@ -12340,6 +12163,8 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
         }
       }
     });
+
+    publicCatalogCache = null;
 
     // 4. Local Database Sync
     try {
@@ -12604,12 +12429,14 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
     const orderRef = db.collection("orders").doc();
 
     const timestamp = new Date().toISOString();
+    let bag: Record<string, unknown> = {};
+    let takenFromStock = 0;
 
-    // 1. Atomic Firestore Transaction
+    // 1. The bag, its entry in the books and its order are saved in one step
     await db.runTransaction(async (transaction: any) => {
       const snap = await transaction.get(itemRef);
       if (!snap.exists) {
-        transaction.set(itemRef, {
+        bag = {
           id: itemId,
           name: itemName,
           stock: 0,
@@ -12620,23 +12447,26 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
           status: "Donated",
           donationCleared: false,
           updatedAt: timestamp
-        });
+        };
+        transaction.set(itemRef, bag);
       } else {
-        const data = snap.data();
-        const nextStock = data.stock !== undefined ? Math.max(0, data.stock - quantity) : 0;
-        transaction.update(itemRef, {
-          stock: nextStock,
-          Current_Stock: nextStock,
-          isDonated: true,
-          status: "Donated",
-          donationCleared: false,
-          donatedAt: timestamp,
-          donatedTo: eventName || "General Donation",
-          donationEvent: eventName || "General Donation",
-          taxWriteOff: true,
-          writeOffAmount: Number(retailValue) * Number(quantity),
+        // While some are left the bag stays on sale; the last one marks it as donated
+        takenFromStock = Math.min(readyCount(snap.data()), Number(quantity));
+        const fields = fieldsAfterTaking(snap.data(), Number(quantity), "Donated");
+        bag = {
+          ...fields,
+          ...(fields.isDonated
+            ? {
+                donatedAt: timestamp,
+                donatedTo: eventName || "General Donation",
+                donationEvent: eventName || "General Donation",
+                taxWriteOff: true,
+                writeOffAmount: Number(retailValue) * Number(quantity)
+              }
+            : {}),
           updatedAt: timestamp
-        });
+        };
+        transaction.update(itemRef, bag);
       }
 
       // Create Bookkeeping Document (linked by exact bag ID)
@@ -12654,6 +12484,7 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
         eventName: eventName || "General Donation",
         itemName: itemName,
         quantity: Number(quantity),
+        takenFromStock,
         retailValue: Number(retailValue) * Number(quantity),
         receiptStatus: "Completed",
         category: "donation", // MUST BE LOWERCASE for UI filter
@@ -12711,23 +12542,12 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
     }
 
     // 3. Keep local stored database in sync
+    publicCatalogCache = null;
     try {
       const current = await getStoredDatabase();
       if (Array.isArray(current.materials)) {
-        current.materials = current.materials.map((m: any) => {
-          if (String(m.id) === String(itemId)) {
-            const nextStock = Math.max(0, (Number(m.stock) || 1) - Number(quantity));
-            return {
-              ...m,
-              stock: nextStock,
-              Current_Stock: nextStock,
-              isDonated: true,
-              status: "Donated",
-              donationCleared: false
-            };
-          }
-          return m;
-        });
+        const copy = current.materials.find((m: any) => String(m?.id) === String(itemId));
+        if (copy) Object.assign(copy, bag);
       }
       if (!Array.isArray(current.bookkeeping)) current.bookkeeping = [];
       current.bookkeeping.unshift({
@@ -12743,6 +12563,7 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
         eventName: eventName || "General Donation",
         itemName: itemName,
         quantity: Number(quantity),
+        takenFromStock,
         retailValue: Number(retailValue) * Number(quantity),
         receiptStatus: "Completed",
         category: "donation",
@@ -12753,17 +12574,15 @@ app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
       console.warn("Local db sync warning in donation:", localSyncErr);
     }
 
-    res.json({ success: true, message: "Donation logged and inventory decremented atomically." });
+    res.json({ success: true, bag, message: "Donation logged and inventory decremented atomically." });
   } catch (err: any) {
     console.error("Donation Transaction Error:", err);
     res.status(500).json({ error: "Failed to process donation: " + err.message });
   }
 });
 
-// Undo Donation on a Ready-Made Bag:
-// - Clears only that bag's donated/write-off fields and returns it to normal Active stock
-// - Removes/voids matching donation entry from the tax write-off log ONLY if linked to that exact bag ID
-// - Does NOT change any orders, prices, photos, or other bags
+// Undoes a bag's donation: its marks go, as many as were given away are ready to sell again, and its
+// donation entries leave the books. Orders, prices, photos and other bags stay as they are.
 app.post(
   ["/api/ready-made/:id/undo-donation", "/api/materials/:id/undo-donation", "/api/bags/:id/undo-donation"],
   requireAdminAuth,
@@ -12776,179 +12595,35 @@ app.post(
 
       const timestamp = new Date().toISOString();
       const db = getFirestoreInstance();
-      let updatedBag: any = null;
-      const removedDonationEntryIds: string[] = [];
-
-      const isRecordLinkedToExactBagId = (rec: any): boolean => {
-        if (!rec || typeof rec !== "object") return false;
-        const candidates = [rec.selectedBagId, rec.itemId, rec.bagId, rec.materialId];
-        return candidates.some((c) => c !== undefined && c !== null && String(c).trim() === targetBagId);
-      };
-
-      const isDonationLogEntry = (rec: any): boolean => {
-        if (!rec || typeof rec !== "object") return false;
-        const cat = String(rec.category || rec.type || rec.sourceType || "").toLowerCase();
-        return cat.includes("donation");
-      };
-
-      if (db) {
-        try {
-          // 1. Update only this bag in Firestore materials (and bags if present)
-          const bagRef = db.collection("materials").doc(targetBagId);
-          const bagSnap = await bagRef.get();
-          if (bagSnap.exists) {
-            const existingData = bagSnap.data() || {};
-            const clearFieldsUpdate: Record<string, any> = {
-              isDonated: FieldValue.delete(),
-              donated: FieldValue.delete(),
-              donatedAt: FieldValue.delete(),
-              donatedDate: FieldValue.delete(),
-              donatedTo: FieldValue.delete(),
-              donationEvent: FieldValue.delete(),
-              donationAmount: FieldValue.delete(),
-              taxWriteOff: FieldValue.delete(),
-              writeOff: FieldValue.delete(),
-              writeOffAmount: FieldValue.delete(),
-              donationNotes: FieldValue.delete(),
-              donationId: FieldValue.delete(),
-              donationRecordId: FieldValue.delete(),
-              status: "Active",
-              phasedOut: false,
-              isPhasedOut: false,
-              donationCleared: true,
-              donationUndoneAt: timestamp,
-              updatedAt: timestamp
-            };
-
-            await bagRef.update(clearFieldsUpdate);
-
-            try {
-              const legacyBagRef = db.collection("bags").doc(targetBagId);
-              const legacyBagSnap = await legacyBagRef.get();
-              if (legacyBagSnap.exists) {
-                await legacyBagRef.update(clearFieldsUpdate);
-              }
-            } catch (_) {}
-
-            const cleanCopy: Record<string, any> = {
-              id: targetBagId,
-              ...existingData,
-              status: "Active",
-              phasedOut: false,
-              isPhasedOut: false,
-              donationCleared: true,
-              donationUndoneAt: timestamp,
-              updatedAt: timestamp
-            };
-            [
-              "isDonated",
-              "donated",
-              "donatedAt",
-              "donatedDate",
-              "donatedTo",
-              "donationEvent",
-              "donationAmount",
-              "taxWriteOff",
-              "writeOff",
-              "writeOffAmount",
-              "donationNotes",
-              "donationId",
-              "donationRecordId"
-            ].forEach((k) => delete cleanCopy[k]);
-            updatedBag = cleanCopy;
-
-            // 2. Remove matching donation entries from tax write-off log ONLY if linked to this exact bag ID
-            for (const colName of ["donations", "Donations", "bookkeeping", "Bookkeeping", "expenses", "Expenses"]) {
-              try {
-                const colSnap = await db.collection(colName).get();
-                for (const docSnap of colSnap.docs) {
-                  const dData = docSnap.data() || {};
-                  const isDonationCol = colName.toLowerCase() === "donations";
-                  if ((isDonationCol || isDonationLogEntry(dData)) && isRecordLinkedToExactBagId(dData)) {
-                    await docSnap.ref.delete();
-                    if (!removedDonationEntryIds.includes(docSnap.id)) {
-                      removedDonationEntryIds.push(docSnap.id);
-                    }
-                  }
-                }
-              } catch (_) {}
-            }
-          }
-        } catch (fsUndoErr: any) {
-          console.warn(`[Undo Donation Firestore Notice for ${targetBagId}]:`, fsUndoErr.message);
-        }
-      }
-
-      // 3. Synchronize in-memory / local database without touching orders, prices, photos, or other bags
       const current = await getStoredDatabase();
-      if (Array.isArray(current.materials)) {
-        const idx = current.materials.findIndex((m: any) => m && String(m.id).trim() === targetBagId);
-        if (idx >= 0) {
-          const copy = {
-            ...current.materials[idx],
-            status: "Active",
-            phasedOut: false,
-            isPhasedOut: false,
-            donationCleared: true,
-            donationUndoneAt: timestamp,
-            updatedAt: timestamp
-          };
-          [
-            "isDonated",
-            "donated",
-            "donatedAt",
-            "donatedDate",
-            "donatedTo",
-            "donationEvent",
-            "donationAmount",
-            "taxWriteOff",
-            "writeOff",
-            "writeOffAmount",
-            "donationNotes",
-            "donationId",
-            "donationRecordId"
-          ].forEach((k) => delete copy[k]);
-          current.materials[idx] = copy;
-          if (!updatedBag) updatedBag = copy;
-        }
-      }
+      const sameBag = (m: any) => String(m?.id ?? "").trim() === targetBagId;
+      const entriesInCopy = ["donations", "bookkeeping", "expenses"].flatMap((book) =>
+        (Array.isArray(current[book]) ? current[book] : []).filter((e: any) => isDonationOfBag(e, targetBagId, book === "donations"))
+      );
 
-      if (Array.isArray(current.donations)) {
-        current.donations = current.donations.filter((d: any) => {
-          if (isRecordLinkedToExactBagId(d)) {
-            if (d?.id && !removedDonationEntryIds.includes(String(d.id))) {
-              removedDonationEntryIds.push(String(d.id));
-            }
-            return false;
-          }
-          return true;
-        });
-      }
-
-      if (Array.isArray(current.bookkeeping)) {
-        current.bookkeeping = current.bookkeeping.filter((b: any) => {
-          if (isDonationLogEntry(b) && isRecordLinkedToExactBagId(b)) {
-            if (b?.id && !removedDonationEntryIds.includes(String(b.id))) {
-              removedDonationEntryIds.push(String(b.id));
-            }
-            return false;
-          }
-          return true;
-        });
-      }
-
-      if (!updatedBag) {
+      const copyOfBag = Array.isArray(current.materials) ? current.materials.find(sameBag) : null;
+      const undone = db
+        ? await undoDonation(db, targetBagId, timestamp)
+        : copyOfBag && { ...bagAfterUndo(copyOfBag, entriesInCopy, timestamp), removedIds: entriesInCopy.map((e: any) => String(e.id)) };
+      if (!undone) {
         return res.status(404).json({ error: `Ready-made bag ${targetBagId} not found.` });
       }
 
+      // The server's own copy follows
+      publicCatalogCache = null;
+      if (copyOfBag) current.materials = current.materials.map((m: any) => (sameBag(m) ? undone.bag : m));
+      for (const book of ["donations", "bookkeeping", "expenses"]) {
+        if (Array.isArray(current[book])) current[book] = current[book].filter((e: any) => !entriesInCopy.includes(e));
+      }
       await saveStoredDatabase(current);
 
       return res.json({
         success: true,
         bagId: targetBagId,
-        bag: updatedBag,
-        removedDonationEntryIds,
-        message: `Donation status cleared for "${updatedBag?.name || targetBagId}". Bag returned to Active stock.`
+        bag: undone.bag,
+        returned: undone.returned,
+        removedDonationEntryIds: [...new Set([...undone.removedIds, ...entriesInCopy.map((e: any) => String(e.id))])],
+        message: `Donation of "${undone.bag.name || targetBagId}" undone.`
       });
     } catch (err: any) {
       console.error("Undo Donation Error:", err);

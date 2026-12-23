@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Search, X, ShoppingBag, Package, User, Briefcase } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { dollars } from '../lib/money';
+import { bagState, bagStateLabel, isDonatedReadyMadePiece } from '../lib/readyMadeStock';
 import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
 
 type Result =
@@ -107,7 +108,7 @@ export default function StudioSearch({ orders, bags, onOpenOrder, onOpenBag, onO
         kind: 'bag',
         key: `b-${b.id}`,
         title: String(b.name || 'Bag').replace(/^The\s+/i, ''),
-        detail: [b.status || (Number(b.stock ?? b.Current_Stock ?? 0) > 0 ? 'In stock' : 'Sold out'), money(b.retailPrice ?? b.price)].filter(Boolean).join(', '),
+        detail: [bagStateLabel(b, bagState(b, isDonatedReadyMadePiece(b))), money(b.retailPrice ?? b.price)].filter(Boolean).join(', '),
         item: b
       }));
     const leatherHits: Result[] = leatherBags

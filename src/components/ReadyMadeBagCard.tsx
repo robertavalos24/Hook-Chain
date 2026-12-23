@@ -2,7 +2,7 @@ import { Archive, Gift, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { bagSummary } from '../lib/bagShape';
 import { dollars } from '../lib/money';
-import { isSoldOut, readyCount, type BagState } from '../lib/readyMadeStock';
+import { bagStateLabel, readyCount, type BagState } from '../lib/readyMadeStock';
 import MoreMenu, { type MoreMenuItem } from './MoreMenu';
 
 interface Props {
@@ -35,14 +35,13 @@ const dayOf = (value: unknown): string => {
 export default function ReadyMadeBagCard({
   bag, state, donation, onEdit, onChangeCount, onShowOrHide, onSoldOutOrBack, onDonate, onUndoDonation, onDelete
 }: Props) {
-  const count = readyCount(bag, isSoldOut(bag));
+  const count = readyCount(bag);
   const donated = state === 'donated';
   const quiet = donated || state === 'sold-out';
   const photo = bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : undefined) || bag.galleryImages?.[0];
   const price = Number(bag.retailPrice || bag.price || 0);
   const givenTo = donation?.eventName || bag.donatedTo || bag.donationEvent;
   const givenOn = dayOf(donation?.date || bag.donatedAt);
-  const badge = { 'for-sale': `For sale, ${count} ready`, 'sold-out': 'Sold out', hidden: 'Hidden from shop', donated: 'Donated' }[state];
 
   const menu: MoreMenuItem[] = [];
   if (!donated) {
@@ -87,7 +86,7 @@ export default function ReadyMadeBagCard({
             className={`absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-white/20 ${BADGES[state].look}`}
           >
             {donated ? <Gift size={11} className="text-amber-300" /> : <span className={`w-1.5 h-1.5 rounded-full ${BADGES[state].dot}`} />}
-            <span>{badge}</span>
+            <span>{bagStateLabel(bag, state)}</span>
           </span>
         </div>
 

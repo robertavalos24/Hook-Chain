@@ -60,6 +60,10 @@ jobs:
         run: npm run test:yarn-bag-cost
       - name: Bag counts, amounts, emails and pop-ups in the studio
         run: npm run test:studio-basics
+      - name: Bag counts when a bag is sold, held, given away or put back
+        run: npm run test:bag-counts
+      - name: The same through the built server
+        run: npm run test:bag-routes
 
       - name: Shipping label helpers
         run: npm run test:shipping-label

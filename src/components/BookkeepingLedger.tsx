@@ -42,6 +42,7 @@ import MoreMenu from './MoreMenu';
 import { NOT_SAVED, readReply } from '../lib/studioSave';
 import { leatherEarnings, leatherMaking, type LeatherPiece } from '../lib/leatherPieces';
 import { bagSummary } from '../lib/bagShape';
+import { readyCount } from '../lib/readyMadeStock';
 
 export interface UnifiedLedgerItem {
   id: string;
@@ -226,8 +227,8 @@ export function BookkeepingLedger({
   const readyMadeBags = useMemo(() => {
     const bags = (materials || []).filter(isReadyMadeBag);
     return [...bags].sort((a, b) => {
-      const stockA = Number(a.stock ?? a.Current_Stock ?? 0);
-      const stockB = Number(b.stock ?? b.Current_Stock ?? 0);
+      const stockA = readyCount(a);
+      const stockB = readyCount(b);
       if (stockA > 0 && stockB <= 0) return -1;
       if (stockB > 0 && stockA <= 0) return 1;
       return String(a.name || '').localeCompare(String(b.name || ''));
@@ -235,13 +236,13 @@ export function BookkeepingLedger({
   }, [materials]);
 
   const inStockReadyMadeCount = useMemo(() => {
-    return readyMadeBags.filter((b) => Number(b.stock ?? b.Current_Stock ?? 0) > 0).length;
+    return readyMadeBags.filter((b) => readyCount(b) > 0).length;
   }, [readyMadeBags]);
 
   const filteredReadyMadeBags = useMemo(() => {
     let list = readyMadeBags;
     if (readyMadeAvailabilityFilter === 'in-stock') {
-      const inStock = list.filter((b) => Number(b.stock ?? b.Current_Stock ?? 0) > 0);
+      const inStock = list.filter((b) => readyCount(b) > 0);
       if (inStock.length > 0) {
         list = inStock;
       }
@@ -996,9 +997,9 @@ export function BookkeepingLedger({
             <button
               onClick={() => {
                 if (categoryFilter === 'donation') {
-                  const initialBag = readyMadeBags.find((b) => Number(b.stock ?? b.Current_Stock ?? 0) > 0) || readyMadeBags[0];
+                  const initialBag = readyMadeBags.find((b) => readyCount(b) > 0) || readyMadeBags[0];
                   const initialPrice = initialBag ? Number(initialBag.retailPrice ?? initialBag.price ?? initialBag.salePrice ?? 0) : 0;
-                  const initialStock = initialBag ? Number(initialBag.stock ?? initialBag.Current_Stock ?? 0) : undefined;
+                  const initialStock = initialBag ? readyCount(initialBag) : undefined;
                   setFormState({
                     date: new Date().toISOString().split('T')[0],
                     eventName: 'Resource Center Dallas',
@@ -2031,7 +2032,7 @@ export function BookkeepingLedger({
                         ) : (
                           filteredReadyMadeBags.map((bag) => {
                             const isSelected = formState.selectedBagId === bag.id || formState.itemName === bag.name;
-                            const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
+                            const stock = readyCount(bag);
                             const price = Number(bag.retailPrice ?? bag.price ?? bag.salePrice ?? 0);
                             const imageSrc = bag.photoUrl || (bag.galleryImages && bag.galleryImages[0]);
                             // What the bag is, as far as its records or its name say. Never a guess.
