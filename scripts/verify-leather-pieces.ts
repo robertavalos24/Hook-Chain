@@ -2,7 +2,8 @@
  * Checks leather piece validation and ordering. Run: npm run test:leather
  */
 import assert from "assert";
-import { cleanLeatherPieceInput, parseLeatherPrice, sortLeatherPieces, formatLeatherPrice, whiteBackgroundUrl, hasWhiteBackground, FIRST_LEATHER_BAGS, LEATHER_QUICK_STATUSES, LEATHER_STATUS_LABEL } from "../src/lib/leatherPieces";
+import { existsSync } from "fs";
+import { cleanLeatherPieceInput, parseLeatherPrice, sortLeatherPieces, formatLeatherPrice, whiteBackgroundUrl, hasWhiteBackground, retouchedPhoto, FIRST_LEATHER_BAGS, LEATHER_QUICK_STATUSES, LEATHER_STATUS_LABEL } from "../src/lib/leatherPieces";
 
 assert.equal(parseLeatherPrice("$1,250"), 1250);
 assert.equal(parseLeatherPrice("450.00"), 450);
@@ -54,6 +55,12 @@ assert.ok(white.endsWith("/v123/hook-chain/leather/abc.jpg"));
 assert.ok(hasWhiteBackground(white) && !hasWhiteBackground(raw));
 assert.equal(whiteBackgroundUrl(white), white);
 assert.equal(whiteBackgroundUrl("https://example.com/a.jpg"), "https://example.com/a.jpg");
+
+// The Belgrave 31's two retouched photos are swapped in; every other photo is left alone.
+const belgrave31 = FIRST_LEATHER_BAGS.find((b) => b.id === "belgrave-31-caramel")!.photos;
+assert.deepEqual(belgrave31.map(retouchedPhoto), ["/leather-photos/belgrave-31-cream-front.jpg", "/leather-photos/belgrave-31-cream-charm.jpg", belgrave31[2]]);
+assert.equal(retouchedPhoto("https://example.com/a.jpg"), "https://example.com/a.jpg");
+for (const photo of belgrave31.slice(0, 2).map(retouchedPhoto)) assert.ok(existsSync(`public${photo}`), `${photo} is missing`);
 
 console.log("leather piece checks passed");
 

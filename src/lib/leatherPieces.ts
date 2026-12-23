@@ -135,6 +135,20 @@ export function hasWhiteBackground(url: string): boolean {
 }
 
 /**
+ * Two Belgrave 31 photos showed the photographer in the turn-lock. The leather page shows
+ * these retouched copies in their place; the originals stay in Cloudinary and on the bag record.
+ */
+const RETOUCHED_PHOTOS: Record<string, string> = {
+  'Leather/belgrave-31-cream-front.jpg': '/leather-photos/belgrave-31-cream-front.jpg',
+  'Leather/belgrave-31-cream-charm.jpg': '/leather-photos/belgrave-31-cream-charm.jpg',
+};
+
+export function retouchedPhoto(url: string): string {
+  const original = url.match(/^https:\/\/res\.cloudinary\.com\/k8ue88kp\/image\/upload\/(?:v\d+\/)?(.+)$/);
+  return (original && RETOUCHED_PHOTOS[original[1]]) || url;
+}
+
+/**
  * The first two leather bags, added once by the server (see seedFirstLeatherBags in server.ts).
  * After that they live in the database and are edited in Admin → Leather bags like any other bag.
  */

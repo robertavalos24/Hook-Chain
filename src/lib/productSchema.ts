@@ -1,6 +1,6 @@
 import type { ReadyMadeBag } from './firebase';
 import { normalizePublicImageUrl, stripBagNameArticle } from './publicMedia';
-import { bagDetails } from './bagDetails';
+import { bagSearchSummary } from './bagSearchText';
 import { getBagPrice, getBagSlug, getBagStock, isBagAvailable, type ProductReviewItem } from './shopBag';
 
 /** Schema.org structured data for the shop, so search results can show price, stock and stars. */
@@ -49,13 +49,6 @@ function offerFor(bag: ReadyMadeBag, inStock: boolean) {
   };
 }
 
-function describe(bag: ReadyMadeBag, name: string) {
-  const prose = String(bagDetails(bag).prose || '').replace(/\s+/g, ' ').trim();
-  return stripBagNameArticle(
-    prose.length > 20 ? prose : `${name}. A crochet bag made by hand from T-shirt yarn in Dallas, Texas.`
-  );
-}
-
 export function buildProductSchema(bag: ReadyMadeBag, reviews: ProductReviewItem[]): string {
   const slug = getBagSlug(bag);
   const name = stripBagNameArticle(bag.name || 'Handcrafted Crochet Bag');
@@ -70,7 +63,7 @@ export function buildProductSchema(bag: ReadyMadeBag, reviews: ProductReviewItem
     '@type': 'Product',
     '@id': `${SITE}/boutique/${slug}#product`,
     name,
-    description: describe(bag, name),
+    description: bagSearchSummary(bag),
     image: [absoluteImage(rawImg)],
     sku: `HC-${bag.id || slug}`,
     category: 'Handbags & Clutches',
@@ -118,7 +111,7 @@ export function buildShopListSchema(bags: ReadyMadeBag[]): string {
         '@type': 'Product',
         '@id': `${SITE}/boutique/${slug}`,
         name,
-        description: describe(bag, name),
+        description: bagSearchSummary(bag),
         image: bag.imageUrl ? absoluteImage(bag.imageUrl) : FALLBACK_IMAGE,
         sku: `HC-${bag.id || index + 1}`,
         category: 'Handbags & Clutches',

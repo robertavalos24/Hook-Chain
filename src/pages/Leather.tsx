@@ -5,7 +5,7 @@ import StudioFooter from '../components/StudioFooter';
 import { PAGE_META } from '../lib/pageMeta';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
 import { useScrollCover } from '../lib/useScrollCover';
-import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
+import { LEATHER_STATUS_LABEL, formatLeatherPrice, retouchedPhoto, type LeatherPiece } from '../lib/leatherPieces';
 
 /**
  * Hook & Chain Leather: the sister store for leather bags.
@@ -14,15 +14,12 @@ import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from '../
  * Only real photos of the bags: no stand-ins or generated images.
  */
 
-// The cover photo: a close-up of the Belgrave 31, cropped from the studio's own photo (IMG_2867), no AI edits.
+// The cover photo: a close-up of the Belgrave 31, cropped from the studio's own photo (IMG_2867).
+// The only retouch is on the turn-lock ring, where the photographer's reflection was removed.
 // Both crops stay inside the bag, so the screen is all leather, stitching and the turn-lock.
-const COVER_BASE = 'https://res.cloudinary.com/k8ue88kp/image/upload';
-const COVER_ID = 'v1797759923/IMG_2867.jpg';
-const coverCrop = (crop: string, w: number) => `${COVER_BASE}/${crop}/c_limit,w_${w}/q_auto,f_auto/${COVER_ID}`;
-const COVER_TALL = 'c_crop,x_1600,y_2620,w_820,h_1720';
-const COVER_WIDE = 'c_crop,x_480,y_2620,w_2900,h_1950';
-const COVER_TALL_SET = [480, 820].map((w) => `${coverCrop(COVER_TALL, w)} ${w}w`).join(', ');
-const COVER_WIDE_SET = [1200, 1800, 2400, 2900].map((w) => `${coverCrop(COVER_WIDE, w)} ${w}w`).join(', ');
+const coverPhoto = (shape: 'tall' | 'wide', w: number) => `/leather-photos/belgrave-31-cover-${shape}-${w}.webp`;
+const COVER_TALL_SET = [480, 820].map((w) => `${coverPhoto('tall', w)} ${w}w`).join(', ');
+const COVER_WIDE_SET = [1200, 1800, 2400, 2900].map((w) => `${coverPhoto('wide', w)} ${w}w`).join(', ');
 
 type PublicPiece = Pick<LeatherPiece, 'id' | 'name' | 'size' | 'colour' | 'details' | 'price' | 'photos' | 'status'>;
 
@@ -43,7 +40,7 @@ function useLeatherPieces() {
 
 function PieceCard({ piece }: { piece: PublicPiece }) {
   const [shown, setShown] = useState(0);
-  const photos = piece.photos || [];
+  const photos = (piece.photos || []).map(retouchedPhoto);
   const soldOut = piece.status === 'sold-out';
   const onHold = piece.status === 'on-hold';
   const facts = [piece.size, piece.colour].filter(Boolean).join(', ');
@@ -246,7 +243,7 @@ export default function Leather() {
             <picture className="mx-cover__img block w-full h-full">
               <source media="(max-width: 767px)" srcSet={COVER_TALL_SET} sizes="100vw" />
               <img
-                src={coverCrop(COVER_WIDE, 1800)}
+                src={coverPhoto('wide', 1800)}
                 srcSet={COVER_WIDE_SET}
                 sizes="100vw"
                 alt="Close-up of a brown leather bag by Hook & Chain: saddle stitching and a silver turn-lock"
