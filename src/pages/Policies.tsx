@@ -39,7 +39,10 @@ export default function Policies() {
   }, []);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
+    // Links such as /policies#refund open at that section; everything else opens at the top.
+    const section = document.getElementById(window.location.hash.slice(1));
+    if (section) section.scrollIntoView();
+    else window.scrollTo(0, 0);
     const prevTitle = document.title;
     document.title = PAGE_META.policies.title;
 
@@ -140,7 +143,7 @@ export default function Policies() {
               href="#credit-card-fee"
               className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1814]/20 bg-white hover:border-[#1C1814] hover:bg-[#1C1814] hover:text-[#F5F0E8] transition-all duration-200"
             >
-              Credit Card Surcharge
+              Card Fee
             </a>
             <a
               href="#privacy-policy"
@@ -251,7 +254,7 @@ export default function Policies() {
           </div>
         </article>
 
-        {/* POLICY SECTION 3: Credit Card Processing Fee Notice */}
+        {/* POLICY SECTION 3: Tap to pay card fee */}
         <article id="credit-card-fee" className="mb-12 p-6 sm:p-8 bg-white border border-[#1C1814]/15 rounded-2xl shadow-2xs scroll-mt-24">
           <div className="flex items-center justify-between gap-4 border-b border-[#1C1814]/15 pb-5 mb-6">
             <div className="flex items-center gap-3">
@@ -260,10 +263,10 @@ export default function Policies() {
               </div>
               <div>
                 <h2 className="font-serif text-xl sm:text-2xl font-normal text-[#1C1814]">
-                  Credit Card Processing Fee Notice
+                  Tap to pay card fee
                 </h2>
                 <span className="text-xs uppercase tracking-[0.2em] text-[#1C1814]/75 font-mono font-semibold">
-                  Statutory Transparency &bull; Merchant Gateway Cost
+                  In person only &bull; No fee online
                 </span>
               </div>
             </div>
@@ -273,23 +276,11 @@ export default function Policies() {
           </div>
 
           <div className="space-y-4 text-xs sm:text-sm text-[#1C1814]/90 font-normal leading-relaxed">
-            <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl text-amber-950">
-              <strong className="font-bold block text-xs uppercase tracking-wider text-amber-950 mb-1">
-                💳 Statutory Credit Card Surcharge Notice
-              </strong>
-              <p className="text-xs text-amber-950 leading-relaxed font-normal">
-                <strong>If you use a credit card, we will charge an additional 2% fee and any applicable taxes to help offset merchant processing costs. This fee is not greater than our actual cost of acceptance.</strong>
-              </p>
-            </div>
-
-            <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">
-              Purpose &amp; Rate Transparency
-            </h3>
             <p>
-              As an independent, slow-fashion artisan studio, merchant payment gateways assess transaction interchange fees on every credit card swipe and online payment. The statutory 2% surcharge directly offsets these merchant processing costs and is never greater than the interchange fee incurred by our studio.
+              When you buy in person and tap to pay with a credit card, including one on your phone, we add <strong>2%</strong> to help cover what the card payment costs us. The fee is never more than that cost.
             </p>
             <p>
-              Debit cards, cash payments at physical market registers, and studio pickup payments without credit card rails are exempt from this surcharge.
+              There is no card fee on orders placed on this website. Cash and debit card payments don’t have the fee either.
             </p>
           </div>
         </article>

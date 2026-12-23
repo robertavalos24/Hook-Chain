@@ -90,6 +90,10 @@ export default function Terms() {
           <p>
             Prices are in US dollars. The total you see at checkout is what you pay. Payments are handled by our payment providers, and we never see or store your full card number. If you choose a pay-over-time option, that provider’s own terms apply too.
           </p>
+          <p>
+            Orders on this site have no card fee. When you buy in person and tap to pay with a credit card, we add 2%. See the{' '}
+            <Link to="/policies#credit-card-fee" className={textLink}>card fee policy</Link>.
+          </p>
         </TermsSection>
         <TermsSection title="4. Your order">
           <p>
