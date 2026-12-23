@@ -5,7 +5,7 @@ import { isOrderFinished } from './orderStatus';
 import { boardBagName } from './productionBoard';
 import { CUSTOM_DEPOSIT } from './registerSale';
 import { bagCount, bagNameFrom, leatherShare, lineNames, orderLines, orderMaterial, ownBagName, type MaterialFilter } from './saleMaterial';
-import { howSold, orderDelivery, placeInWords, salePlace } from './salePlace';
+import { howSold, orderDelivery, placeInWords, salePlace, tookItHome } from './salePlace';
 
 export interface SaleInBooks {
   /** Only a sale at a market goes under Markets. */
@@ -48,6 +48,11 @@ export function saleInBooks(order: any): SaleInBooks {
         : [register, customerName].filter(Boolean).join(', '),
     notes: `Customer: ${who}${order?.customerEmail ? ` (${order.customerEmail})` : ''}, order #${order?.id || order?.orderId || ''}`
   };
+}
+
+/** A finished order can go back to Orders. One that is still being made is there already, and a bag that was taken home is gone. */
+export function canWorkOnAgain(order: any): boolean {
+  return isOrderFinished(order?.status) && !tookItHome(order);
 }
 
 export type EntryKind = 'Donation' | 'Market fee' | 'Market sale' | 'Studio sale' | 'Sale' | 'Bag cost' | 'Expense' | 'Entry';

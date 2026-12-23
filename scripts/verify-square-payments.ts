@@ -146,6 +146,14 @@ async function run() {
   }
   assert.strictEqual((await preview(inStudio.body.orderId, "thanks")).status, 200);
   assert.deepStrictEqual(await review(inStudio.body.orderId), ["rust", "Sam Clutch in Rust", "sam-clutch-in-rust"], "a review shows with the bag that was sold");
+  // An older sale of two of one bag, with a stand-in where its colour goes. A pickup may have a tracking number left on it.
+  const older = { id: "older1", origin: "Market_POS", status: "Paid & Complete", items: [{ id: "navy", name: NAVY.name, quantity: 2, price: 140 }], yarnColorName: "As Sold at Market", totalAmount: 280, customerName: "Walk-up Patron" };
+  const pickup = { id: "pickup1", bagName: NAVY.name, status: "Pickup", deliveryMethod: "pickup", trackingNumber: "9400", total: 140 };
+  await tell({ seed: { ...SHOP, "orders/older1": older, "orders/pickup1": pickup } });
+  assert.deepStrictEqual(await customerPage("older1"), ["in-person", "", "2 × Chelsea in Navy", true]);
+  assert.strictEqual((await ask("GET", "/api/public/orders/older1")).body.colour, "", "nobody bought a bag in \"As Sold at Market\"");
+  assert.deepStrictEqual(await review("older1"), ["navy", NAVY.name, "chelsea-in-navy"], "a review is about the bag, however many were bought");
+  assert.strictEqual((await ask("GET", "/api/public/orders/pickup1")).body.trackingNumber, "", "there is nothing to follow for a pickup");
 
   // ---- Paid in the Square app, from the register ----
   const cart = [{ item: NAVY, quantity: 1 }, { item: RUST, quantity: 2 }];

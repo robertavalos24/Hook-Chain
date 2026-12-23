@@ -31,10 +31,9 @@ import {
   isReadyMadeBag
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
-import { isOrderFinished } from '../lib/orderStatus';
 import { dollars, shortDollars } from '../lib/money';
 import { MATERIAL_LABEL, bagCount, leatherShare, matchesMaterial, materialPart, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
-import { bagsInCost, countsMaterials, entryKind, itemInBooks, materialsCost, saleInBooks, type EntryKind } from '../lib/orderBooks';
+import { bagsInCost, canWorkOnAgain, countsMaterials, type EntryKind, entryKind, itemInBooks, materialsCost, saleInBooks } from '../lib/orderBooks';
 import MaterialSwitch from './MaterialSwitch';
 import MoreMenu from './MoreMenu';
 import { NOT_SAVED, readReply } from '../lib/studioSave';
@@ -59,6 +58,8 @@ export interface UnifiedLedgerItem {
   notes?: string;
   sourceType: 'manual' | 'order' | 'order_cogs' | 'material';
   rawRecord?: BookkeepingRecord;
+  /** A finished order that can go back to Orders from here. */
+  canWorkOnAgain?: boolean;
   orderCogs?: number;
   marginPercent?: number;
   /** Crochet or leather. Empty for costs that aren't tied to an order. */
@@ -86,10 +87,6 @@ interface BookkeepingLedgerProps {
   onRefresh?: () => void;
   showToast: (msg: string, tone?: 'success' | 'error') => void;
 }
-
-/** A finished order can go back to Orders from here. One that is still being made is there already. */
-const canWorkOnAgain = (entry: UnifiedLedgerItem) =>
-  entry.sourceType === 'order' && entry.category !== 'donation' && isOrderFinished(entry.receiptStatus);
 
 /** "14 hours of stitching, about $70 an hour". The hourly part needs the bag's cost. */
 function stitchingLine(entry: UnifiedLedgerItem, filter: MaterialFilter): string {
@@ -431,6 +428,7 @@ export function BookkeepingLedger({
           receiptStatus: isDonationOrder ? 'Completed' : (order.status || 'Paid & Complete'),
           notes: sale ? sale.notes : `Customer: ${order.customerName || 'No name'}, order #${orderId}`,
           sourceType: 'order',
+          canWorkOnAgain: Boolean(sale) && canWorkOnAgain(order),
           orderCogs: isCompleted && !isDonationOrder ? calculatedCogs : undefined,
           marginPercent: isCompleted && !isDonationOrder ? marginPercent : undefined,
           leatherCogs: isCompleted && !isDonationOrder ? leatherCogs : undefined,
@@ -1245,7 +1243,7 @@ export function BookkeepingLedger({
                         <span>Edit</span>
                       </button>
                     )}
-                    {onReopenOrder && canWorkOnAgain(entry) && (
+                    {onReopenOrder && entry.canWorkOnAgain && (
                       <button
                         type="button"
                         onClick={() => onReopenOrder(entry.id)}
@@ -1420,7 +1418,7 @@ export function BookkeepingLedger({
                                   <span>Edit entry</span>
                                 </button>
                               )}
-                              {onReopenOrder && canWorkOnAgain(entry) && (
+                              {onReopenOrder && entry.canWorkOnAgain && (
                                 <button
                                   type="button"
                                   onClick={() => {

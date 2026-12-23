@@ -9,8 +9,8 @@ import { buildPrintableOrderInvoiceData, generateOrderInvoicePdfBytes } from "..
 import { customerLabel, isStandInName } from "../src/lib/customerName";
 import { summarizeSalesByPlace } from "../src/lib/marketSales";
 import { emailFits } from "../src/lib/emailTemplates";
-import { bagToSave, colourToSave, deliveryChoices, deliveryToSave, nameToSave, orderEditStart } from "../src/lib/orderEdit";
-import { bagsInCost, countsMaterials, entryKind, itemInBooks, materialsCost, saleInBooks } from "../src/lib/orderBooks";
+import { bagToSave, colourToSave, deliveryChoices, deliveryToSave, nameToSave, orderEditStart, yarnInWords } from "../src/lib/orderEdit";
+import { bagsInCost, canWorkOnAgain, countsMaterials, entryKind, itemInBooks, materialsCost, saleInBooks } from "../src/lib/orderBooks";
 import { paymentInWords, paymentNote, paymentPurpose, normalizeOrderPayments } from "../src/lib/orderPayments";
 import { statusAfterPayment } from "../src/lib/orderPaymentStatus";
 import { deliveryInWords, describeOrderProgress } from "../src/lib/orderProgress";
@@ -93,6 +93,8 @@ assert.strictEqual(deliveryChosen({ ...link, deliveryMethod: "pickup" }), "picku
 assert.strictEqual(deliveryChosen({ ...link, deliveryMethod: "shipping" }), "shipping");
 assert.strictEqual(deliveryChosen({ ...link, shippingAddress: "1 Main St, Austin, TX 78701" }), "shipping", "an address says it is to be sent");
 assert.strictEqual(deliveryChosen({ ...link, trackingNumber: "9400" }), "shipping", "so does a tracking number");
+assert.strictEqual(deliveryChosen({ ...link, fulfillmentMethod: "Ship" }), "shipping", "older orders keep the choice under another name");
+assert.strictEqual(deliveryChosen({ ...link, shippingMethod: "Standard" }), "shipping");
 assert.strictEqual(deliveryChosen({ ...link, status: "Pickup" }), "pickup", "marking it ready for pickup chooses pickup");
 assert.strictEqual(deliveryChosen({ ...link, status: "Picked Up" }), "pickup");
 assert.strictEqual(deliveryChosen({ ...link, status: "Shipped" }), "shipping", "and marking it shipped chooses shipping");
@@ -140,11 +142,13 @@ assert.ok(!unpaidPayLink(paid(link)) && !unpaidPayLink(atMarket) && !unpaidPayLi
 assert.ok(readyMadePayLink(link), "a pay link for a bag from the shop");
 assert.ok(!readyMadePayLink(deposit) && !readyMadePayLink(typedIn) && !readyMadePayLink(website) && !readyMadePayLink(atMarket), "not a deposit, a piece typed in, or another kind of sale");
 assert.ok(!readyMadePayLink({ ...link, items: [] }), "nor one that lists nothing");
+assert.ok(!readyMadePayLink({ ...link, items: [...link.items, ...typedIn.items] }), "one piece typed in is enough: it may still have to be made");
 
 // ---- The bags ----
 assert.strictEqual(lineNames(atMarket), "Ella B - Beige, 2 × Chelsea - Navy");
 assert.strictEqual(lineNames(link), "Ella B - Beige", "a pay link keeps its bags one level deeper");
 assert.strictEqual(lineNames({ items: [sold("a", "The Chelsea", 140), sold("b", "", 10)] }), "Chelsea", "a line without a name is left out");
+assert.strictEqual(lineNames({ items: [null, sold("a", "Chelsea", 140)] }), "Chelsea", "and an empty line is passed over");
 assert.strictEqual(lineNames(website), "", "a website order has no list");
 const both = { ...atMarket, items: [sold("piece_1", "Belgrave 25 - Orange", 400, 1, { material: "leather" }), sold("bag_ella", "Ella B - Beige", 95, 2)], totalAmount: 590 };
 assert.strictEqual(lineNames(both), "Belgrave 25 - Orange, 2 × Ella B - Beige");
@@ -158,12 +162,15 @@ assert.strictEqual(bagNameFrom(wronglyEdited, ["recipeName", "bagName"], "Custom
 assert.strictEqual(bagColour(wronglyEdited), "", "nor does the colour it made up");
 assert.strictEqual(bagColour(website), "Dark Green");
 for (const yarnColorName of ["As Sold at Market", "Donation"]) assert.strictEqual(bagColour({ yarnColorName }), "", `"${yarnColorName}" on an older order isn't a colour`);
-assert.strictEqual(bagNameFrom({ recipeName: "Sam Clutch", yarnColorName: "Natural Linen" }, ["recipeName"], ""), "Sam Clutch", "an order without a list keeps both");
-assert.strictEqual(bagColour({ recipeName: "Sam Clutch", yarnColorName: "Natural Linen" }), "Natural Linen");
+const linen = { recipeName: "Sam Clutch", bagName: "Sam Clutch", yarnColorName: "Natural Linen" };
+assert.deepStrictEqual([bagNameFrom(linen, ["recipeName"], ""), bagColour(linen)], ["Sam Clutch", "Natural Linen"], "an order without a list keeps both");
+assert.strictEqual(bagNameFrom({ ...atMarket, ...linen, yarnColorName: "Dark Green" }, ["bagName"], ""), "Sam Clutch", "in another colour somebody typed it in");
+assert.strictEqual(bagColour({ ...atMarket, ...linen, bagName: "Chelsea" }), "Natural Linen", "and so they did for another bag in that colour");
 
 assert.strictEqual(boardBagName(atMarket), "Ella B - Beige, 2 × Chelsea - Navy");
 assert.strictEqual(boardBagName(wronglyEdited), "Ella B - Beige, 2 × Chelsea - Navy");
 assert.strictEqual(boardBagName(website), "Sam Clutch - Dark Green");
+assert.strictEqual(boardBagName(website, "r1787629928760"), "Sam Clutch - Dark Green", "a recipe's code is no name");
 assert.strictEqual(boardBagName({}), "Custom bag");
 assert.strictEqual(orderBagName(paid(link)), "Ella B - Beige", "the reports use the same names");
 assert.strictEqual(orderBagName(atMarket), "Ella B - Beige, 2 × Chelsea - Navy");
@@ -204,6 +211,8 @@ assert.strictEqual(orderRowDetailLine({ ...atMarket, isGift: true }), "Sold at O
 assert.strictEqual(orderRowDetailLine(website), "Shipping", "a website order reads as before");
 assert.strictEqual(orderRowDetailLine({ ...website, deliveryMethod: "pickup" }), "Studio pickup");
 assert.strictEqual(orderRowDetailLine({ ...atMarket, isDonation: true }), "Shipping", "a donated bag wasn't sold");
+assert.strictEqual(orderRowDetailLine({ ...paid(deposit), estimatedShipTime: "2 weeks" }), "Custom order deposit, ready in 2 weeks", "it may be picked up, so it isn't said to ship");
+assert.strictEqual(orderRowDetailLine({ ...website, estimatedShipTime: "2 weeks" }), "Shipping, ships in 2 weeks");
 
 assert.strictEqual(boardWho(inStudio), "Ana Ruiz, sold in the studio");
 assert.strictEqual(boardWho(atMarket), "Walk-up customer, sold at Oak Cliff Market");
@@ -222,6 +231,7 @@ const step = (order: any) => boardNextStep(order)?.label ?? null;
 assert.strictEqual(step(link), null, "nothing to do until the link is paid");
 assert.strictEqual(step(deposit), null);
 assert.strictEqual(step({ ...link, status: "On hold" }), "Back to crocheting", "a held order keeps its way back");
+assert.notStrictEqual(step({ ...paid(link), status: "On hold" }), "Mark shipped", "and a bag that is made waits too");
 assert.strictEqual(step(paid(link)), "Mark shipped", "a bag from the shop is already made");
 assert.strictEqual(step({ ...paid(link), deliveryMethod: "pickup" }), "Ready for pickup");
 assert.strictEqual(step(paid(deposit)), "Start crocheting", "a deposit is for a bag still to make");
@@ -244,7 +254,7 @@ assert.ok(menu(atMarket).includes("invoice") && menu(atMarket).includes("edit"),
 assert.ok(menu(paid(link)).includes("label"), "a pay link's bag may still be sent");
 assert.ok(menu({ ...atMarket, trackingNumber: "9400", status: "Shipped" }).includes("tracking"), "and so may a sale that was shipped after all");
 
-for (const [query, found] of [["ella b", true], ["navy", true], ["oak cliff", true], ["walk-up", true], ["pos_order_1766", true], ["sam clutch", false], ["studio", false]] as const) {
+for (const [query, found] of [["ella b", true], ["navy", true], ["oak cliff", true], ["walk-up customer", true], ["pos_order_1766", true], ["sam clutch", false], ["studio", false]] as const) {
   assert.strictEqual(matchesOrderSearch(atMarket, query, boardBagName(atMarket)), found, `searching "${query}"`);
 }
 assert.ok(matchesOrderSearch({ ...website, customerContact: "214 555 0100" }, "555", ""), "a phone number kept as the contact is found");
@@ -276,7 +286,7 @@ assert.deepStrictEqual(orderEditStart(wronglyEdited), orderEditStart(atMarket), 
 assert.deepStrictEqual(orderEditStart(website), { customerName: "Maria Lopez", delivery: "shipping", address: "1 Main St, Austin, TX 78701", bag: "Sam Clutch", yarn: "Dark Green", premiumYarn: false });
 const forPickup = { ...website, deliveryMethod: "pickup", shippingAddress: "Dallas Studio Pickup (75219)" };
 assert.deepStrictEqual([orderEditStart(forPickup).delivery, orderEditStart(forPickup).address], ["pickup", ""], "the studio isn't an address to send a bag to");
-assert.strictEqual(orderEditStart({ ...forPickup, shippingAddress: "Dallas Studio (75219)" }).address, "", "nor the way the website's own checkout writes it");
+for (const shippingAddress of ["Dallas Studio (75219)", "Local pickup"]) assert.strictEqual(orderEditStart({ ...forPickup, shippingAddress }).address, "", `nor is "${shippingAddress}", as other orders have it`);
 assert.strictEqual(orderDelivery({ ...forPickup, ...deliveryToSave("shipping", orderEditStart(forPickup).address) }), "shipping", "so an order for pickup can be sent after all");
 assert.strictEqual(orderEditStart({ ...website, deliveryMethod: "" , shippingAddress: "" }).delivery, "shipping", "a website order without a choice ships, as before");
 assert.strictEqual(orderEditStart({ ...website, yarnColorName: "premium Beige yarn" }).premiumYarn, true);
@@ -322,6 +332,9 @@ assert.deepStrictEqual(colourToSave(website, "Dark Green"), {});
 assert.deepStrictEqual(colourToSave({ ...website, isPremiumYarn: true }, "Dark Green"), {});
 assert.deepStrictEqual(colourToSave({ ...website, yarnColorName: "premium Beige yarn" }, "Navy"), { yarnColorName: "Navy", selectedColor: "Navy" }, "without a box for premium yarn, what was typed is what is saved");
 assert.deepStrictEqual(colourToSave(wronglyEdited, ""), { ...nothing, ...noColour });
+assert.strictEqual(yarnInWords("Beige yarn", false), "Beige yarn", "what was typed stays");
+assert.strictEqual(yarnInWords("premium Beige yarn", true), "premium Beige yarn", "premium is said once");
+assert.strictEqual(yarnInWords("premium Beige yarn", false), "Beige", "and not at all once its box is cleared");
 
 assert.deepStrictEqual(nameToSave(atMarket, " "), {}, "a walk-up customer needs no name, and keeps the one on file");
 assert.deepStrictEqual(nameToSave(atMarket, " Ana Ruiz "), { customerName: "Ana Ruiz" });
@@ -343,6 +356,8 @@ assert.strictEqual(customerKey(atMarket), "", "walk-up customers aren't one retu
 assert.strictEqual(customerKey({ customerName: "Patron" }), "");
 assert.strictEqual(customerKey({ customerName: "Guest Martinez" }), "name:guest martinez");
 assert.deepStrictEqual(buildCustomers([atMarket, squareApp]), []);
+const cameBack = { ...inStudio, id: "pos_order_later", orderId: "pos_order_later", customerName: "Walk-up Patron", createdAt: "2026-12-08T18:00:00.000Z" };
+assert.deepStrictEqual(buildCustomers([inStudio, cameBack]).map((customer) => [customer.name, customer.orders]), [["Ana Ruiz", 2]], "a later sale without a name doesn't take theirs away");
 
 const december = (orders: any[]) => buildMonthReport(orders, "2026-12");
 const oneSale = december([atMarket]);
@@ -351,6 +366,9 @@ assert.deepStrictEqual(december([paid({ ...link, items: [linked("bag_chelsea", "
 assert.strictEqual(oneSale.rows[0].customer, "Walk-up customer");
 assert.strictEqual(oneSale.rows[0].bag, "Ella B - Beige, 2 × Chelsea - Navy");
 assert.strictEqual(oneSale.rows[0].type, "full payment");
+const withoutPrices = { ...atMarket, items: [sold("a", "Ella B - Beige", 0), sold("b", "Chelsea - Navy", 0, 2)], totalAmount: 300 };
+assert.deepStrictEqual(december([withoutPrices]).topBags.map((bag) => [bag.name, bag.value]), [["Chelsea", 200], ["Ella B", 100]], "without prices, each bag gets the same share");
+assert.strictEqual(december([{ ...website, payments: [{ id: "a", amount: 80, date: "2026-12-06T18:00:00.000Z", method: "card_in_person", type: "balance" }] }]).rows[0].method, "Card in person");
 const withUnpaid = december([atMarket, link]);
 assert.strictEqual(withUnpaid.ordersPlaced, 1, "a pay link nobody paid isn't an order placed");
 assert.strictEqual(withUnpaid.orderValue, 375);
@@ -416,6 +434,7 @@ assert.deepStrictEqual(bagsInCost(oneOfEach, "leather"), { name: "2 × Belgrave 
 assert.deepStrictEqual(bagsInCost(oneOfEach, "crochet"), { name: "Ella B - Beige", quantity: 1 });
 assert.deepStrictEqual(bagsInCost(oneOfEach, "all"), { name: "2 × Belgrave 25, Ella B - Beige", quantity: 3 });
 assert.deepStrictEqual(bagsInCost(website, "crochet"), { name: "Sam Clutch - Dark Green", quantity: 1 });
+assert.deepStrictEqual(bagsInCost({ ...atMarket, bagName: "Chelsea - Red" }, "crochet"), { name: "Chelsea - Red", quantity: 3 }, "a name typed in by hand comes before the list");
 assert.deepStrictEqual(bagsInCost({ material: "leather", bagName: "Belgrave 31" }, "leather"), { name: "Belgrave 31", quantity: 1 });
 assert.deepStrictEqual(bagsInCost({ recipeId: "r1787629928760" }, "crochet", "Chelsea"), { name: "Chelsea", quantity: 1 });
 
@@ -435,8 +454,15 @@ assert.strictEqual(materialsCost(paid(typedIn), recipes).cost, 5, "a piece nobod
 assert.strictEqual(materialsCost(paid(deposit), recipes).cost, 15, "a deposit carries its share, not the whole bag");
 assert.strictEqual(materialsCost({ ...atMarket, items: [sold("piece_1", "Belgrave 25", 400, 1, { material: "leather" }), sold("bag_ella", "Ella B - Beige", 95)], totalAmount: 495 }, []).cost, 20, "the leather bag's cost is typed in, not estimated");
 assert.strictEqual(materialsCost({ ...atMarket, actualMaterialsCost: 12.5 }, recipes).cost, 12.5, "a cost typed on the order stands");
+assert.strictEqual(materialsCost({ ...atMarket, actualMaterialsCost: 0 }, recipes).cost, 0, "even when it is nothing");
+assert.strictEqual(materialsCost({ ...atMarket, totalCOGS: 31 }, recipes).cost, 31, "so does one that was recorded");
+assert.strictEqual(materialsCost({ material: "leather", bagName: "Sam Clutch in leather", total: 300 }, recipes).cost, 0, "a yarn recipe says nothing about a leather bag");
+assert.strictEqual(materialsCost({ ...atMarket, items: [sold("piece_1", "Belgrave 25", 300, 1, { material: "leather" }), sold("b", "", 100)], totalAmount: 400 }, []).cost, 25, "and only the yarn bag's part of a sale is estimated");
+assert.strictEqual(materialsCost({ ...atMarket, items: [sold("a", "Tote", 100)], totalAmount: 80 }, []).cost, 20, "a quarter of what was paid, after the discount");
+assert.strictEqual(materialsCost({ ...atMarket, items: [sold("a", "Chelsea", 140, 3)], totalAmount: 420 }, []).cost, 84.3, "in whole cents");
 assert.strictEqual(materialsCost(website, recipes).cost, 18, "website orders cost what they did");
 assert.strictEqual(materialsCost({ ...website, recipeName: "Mystery", total: 100 }, recipes).cost, 25);
+assert.strictEqual(materialsCost({ ...website, recipeName: "Mystery", total: 100 }, [{ totalCOGS: 99 }]).cost, 25, "a recipe without a name fits no bag");
 assert.strictEqual(materialsCost(squareApp, recipes).cost, 11.25, "a sale that doesn't say what was sold isn't the first recipe on the list");
 assert.match(materialsCost(atMarket, []).breakdown, /^Ella B: .*; 2 × Chelsea: /);
 
@@ -514,11 +540,23 @@ assert.strictEqual(buildReviewReminders([{ ...inStudio, customerName: "Walk-up P
 const [request] = buildReviewRequests([inStudio], new Set());
 assert.strictEqual(request.bags[0].finishedHow, "bought");
 assert.strictEqual(buildReviewRequests([{ ...inStudio, customerName: "Walk-up Patron" }], new Set())[0].name, "Walk-up customer");
+const [regular] = buildReviewRequests([cameBack, inStudio], new Set());
+assert.deepStrictEqual([regular.name, regular.bags.length], ["Ana Ruiz", 2], "the name comes from the sale that has one");
+assert.strictEqual(buildReviewRequests([{ ...squareApp, customerEmail: "lee@example.com" }], new Set())[0].bags[0].bagName, "bag", "asking about a bag nobody named");
 
 // ---- The address label ----
 assert.strictEqual(buildShippingLabelData(paid(link)).itemSummary, "Ella B - Beige");
+assert.strictEqual(buildShippingLabelData({ ...paid(link), yarnColorName: "As Sold at Market" }).itemSummary, "Ella B - Beige", "no stand-in is printed as its colour");
 assert.strictEqual(buildShippingLabelData({ ...link, customerName: "Patron" }).toName, "", "a label needs a real name");
 assert.ok(buildShippingLabelData({ ...link, customerName: "Patron" }).warnings.some((warning) => /name/.test(warning)));
+
+// "Work on it again" puts a finished order back under Crocheting.
+for (const order of [atMarket, inStudio, paid(thereAtMarket, "Paid & Complete"), squareApp]) {
+  assert.strictEqual(canWorkOnAgain(order), false, `${order.id}: the customer has the bag`);
+}
+assert.strictEqual(canWorkOnAgain({ ...website, status: "Paid & Complete" }), true);
+assert.strictEqual(canWorkOnAgain({ ...paid(link), status: "Picked Up" }), true);
+assert.strictEqual(canWorkOnAgain(website), false, "it is in Orders already");
 
 // ---- How a bag gets to the customer, and the customer's own page ----
 assert.strictEqual(orderDelivery(atMarket), "in-person");
@@ -538,6 +576,7 @@ assert.strictEqual(waiting.expectedDate, null, "no shipping date is promised");
 assert.deepStrictEqual(waiting.steps.map((s) => s.label), ["Order received", "Getting it ready", "Ready for you", "Yours"]);
 assert.strictEqual(page("", "Paid & Complete").headline, "It’s yours");
 assert.strictEqual(page("", "Paid In Full", { isMadeToOrder: true }).detail, "We’ll start crocheting your Ella B - Beige soon.");
+assert.ok(page("", "Paid In Full", { isMadeToOrder: true }).expectedDate, "a bag that is made to order says when it's ready, however it gets there");
 assert.deepStrictEqual(page("shipping", "Paid In Full").steps.map((s) => s.label), ["Order received", "Getting it ready", "On its way", "Delivered"], "a website order reads as before");
 
 // A pay link can hold several bags.
