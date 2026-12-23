@@ -8,6 +8,7 @@ import {
 } from "../src/lib/checkoutHold";
 import { GIFT_FEE } from "../src/lib/gift";
 import { leatherBagName, retouchedPhoto } from "../src/lib/leatherPieces";
+import { isHeldOwing } from "../src/lib/heldBags";
 import { orderLines } from "../src/lib/saleMaterial";
 
 /**
@@ -286,8 +287,9 @@ export async function lockLeatherForRegister(
     });
 }
 
-/** Marks an order's leather bags sold, after a register pay link has been paid. Safe to run twice. */
+/** Marks an order's leather bags sold, after a pay link has been paid. A held bag is sold once the rest is paid too. Safe to run twice. */
 export async function markOrderLeatherSold(db: Db, order: any): Promise<string[]> {
+  if (isHeldOwing(order)) return [];
   const ids = leatherBagIds(Array.isArray(order?.items) ? order.items : []);
   const orderId = String(order?.id || order?.orderId || "");
   const marked: string[] = [];

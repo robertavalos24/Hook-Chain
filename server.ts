@@ -45,6 +45,8 @@ import {
   readLeatherCheckout,
   sellLeatherOnline
 } from "./server/leatherSales";
+import { endHold, holdWithDeposit, markHoldEmailed, readHold, saveHoldDeposit, withHoldDeposits, type HoldRecord } from "./server/leatherHolds";
+import { HOLD_ORDER_PREFIX, isHeldOwing, readHoldRequest } from "./src/lib/heldBags";
 import {
   bagAfterUndo,
   deleteOrder,
@@ -82,7 +84,7 @@ import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
-import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, newReviewNoticeEmail, whyEmailDoesntFit, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
+import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, holdDepositEmail, newReviewNoticeEmail, whyEmailDoesntFit, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
 import { customerEmailOnFile, statusEmailAfterSave, statusEmailRecord, type StatusEmailKind } from "./src/lib/orderStatusEmail";
@@ -5478,11 +5480,17 @@ async function runStudioOrderPaymentTransaction(
             : {})
         });
         tx.set(orderDocRef, firestorePayload, { merge: true });
-        return { order: finalOrder, extra: extra || {} };
+        return { order: finalOrder, extra: extra || {}, heldBagPaidOff: isHeldOwing(currentOrder) && !isHeldOwing(finalOrder) };
       });
 
+      // However the rest was paid, by link or in cash, the held bag is sold now.
+      if (txResult.heldBagPaidOff) {
+        await markOrderLeatherSold(db, txResult.order)
+          .catch((err: any) => console.warn("[Leather Hold] The bag was not marked sold:", err?.message || err));
+        publicLeatherCache = null;
+      }
       await syncStudioOrderLocalCache(txResult.order);
-      return txResult;
+      return { order: txResult.order, extra: txResult.extra };
     } catch (txErr: any) {
       if (txErr?.statusCode) {
         throw txErr;
@@ -6048,6 +6056,7 @@ app.get("/api/public/orders/:id", orderStatusLimiter, async (req, res) => {
       colour: bagColour(order),
       isMadeToOrder: isCustomCommissionOrder(order),
       isPreorder: order.preorder === true,
+      isHeld: isHeldOwing(order),
       placedAt,
       dueDate: String(order.dueDate || "").trim(),
       neededBy: parseNeededBy(order.neededBy) ? String(order.neededBy).trim() : ""
@@ -7411,7 +7420,7 @@ function escapeNoticeHtml(v: unknown) {
 
 export async function notifyStudioOfNewOrder(order: {
   id: string;
-  kind: "Ready-made" | "Leather" | "Leather, check the payment in Square" | "Leather preorder" | "Leather preorder, check the payment in Square" | "Custom order" | "Made again" | "Pickup hold";
+  kind: "Ready-made" | "Leather" | "Leather, check the payment in Square" | "Leather preorder" | "Leather preorder, check the payment in Square" | "Deposit for a held bag" | "Custom order" | "Made again" | "Pickup hold";
   bagName?: string;
   neededBy?: string;
   discountCode?: string;
@@ -9271,9 +9280,85 @@ app.get("/api/public/leather-pieces", async (_req, res) => {
 
 app.get("/api/leather-pieces", requireAdminAuth, async (_req, res) => {
   try {
-    return res.json({ success: true, data: await listLeatherPieces() });
+    const list = await listLeatherPieces();
+    const db = getFirestoreInstance();
+    return res.json({ success: true, data: db ? await withHoldDeposits(db, list) : list });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "Couldn’t load the leather bags." });
+  }
+});
+
+// ── Holding a bag for a deposit (server/leatherHolds.ts) ──
+
+/** Ends the hold a bag is under. Answers with why it couldn't, or an empty string. */
+async function endLeatherHold(holdId: unknown): Promise<string> {
+  const db = getFirestoreInstance();
+  if (!holdId || !db) return "";
+  const config = await getSquareConfig();
+  const square = { baseUrl: config.baseUrl, accessToken: config.accessToken || "", locationId: config.locationId || "" };
+  return (await endHold(String(holdId), { db, square, fetch }))
+    ? ""
+    : "The customer’s deposit link couldn’t be cancelled, so nothing was changed. Try again in a minute.";
+}
+
+/** Emails the link to the customer. False when it didn't go out. */
+async function emailHoldLink(db: FirebaseFirestore.Firestore, hold: HoldRecord): Promise<boolean> {
+  const sent = await sendStudioMail({ to: hold.customerEmail, ...holdDepositEmail(hold, emailPhotoUrl(hold.bagPhoto)) }).catch(() => false);
+  if (sent) await markHoldEmailed(db, hold.id).catch((err: any) => console.warn("[Leather Hold] The email was not noted:", err?.message || err));
+  return sent;
+}
+
+app.post("/api/leather-pieces/:id/hold", requireAdminAuth, async (req, res) => {
+  try {
+    const asked = readHoldRequest(req.body);
+    if (asked.ok === false) return res.status(400).json({ success: false, error: (asked as { error: string }).error });
+    const config = await getSquareConfig();
+    const db = getFirestoreInstance();
+    if (!db || !config.isConfigured || !config.accessToken || !config.locationId) {
+      return res.status(409).json({ success: false, error: "Square isn’t connected right now, so there is no link to send. The bag wasn’t put on hold." });
+    }
+    const { name, email } = asked as { name: string; email: string };
+    const bagId = String(req.params.id || "");
+    const square = { baseUrl: config.baseUrl, accessToken: config.accessToken, locationId: config.locationId };
+    const result = await holdWithDeposit({ bagId, name, email }, { db, square, fetch });
+    publicLeatherCache = null;
+    if (result.ok === false) {
+      const failed = result as { status: number; error: string };
+      return res.status(failed.status).json({ success: false, error: failed.error });
+    }
+
+    // The link works from here on, so nothing below may turn this into an error.
+    const { hold } = result as { hold: HoldRecord };
+    try {
+      const localDb = await getStoredDatabase();
+      const copy = (Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : []).find((p: any) => p?.id === bagId);
+      if (copy) {
+        Object.assign(copy, { status: "on-hold", holdId: hold.id });
+        await saveStoredDatabase(localDb);
+      }
+    } catch (copyErr: any) {
+      console.warn("[Leather Hold] Backup copy notice:", copyErr?.message || copyErr);
+    }
+    const emailed = hold.customerEmail ? await emailHoldLink(db, hold) : false;
+    return res.json({ success: true, url: hold.url, emailed });
+  } catch (err: any) {
+    console.error("[Leather Hold] error:", err);
+    return res.status(500).json({ success: false, error: "The bag wasn’t put on hold. Please try again." });
+  }
+});
+
+app.post("/api/leather-pieces/:id/hold/email", requireAdminAuth, async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    const bag = (await listLeatherPieces()).find((p) => p.id === String(req.params.id || ""));
+    const hold = db && bag?.status === "on-hold" && bag.holdId ? await readHold(db, bag.holdId) : null;
+    if (!db || !hold || hold.status !== "sent") return res.status(409).json({ success: false, error: "This bag has no unpaid deposit link. Refresh the page." });
+    if (!hold.customerEmail) return res.status(400).json({ success: false, error: `There is no email address for ${hold.customerName}. Copy the link instead.` });
+    if (!(await emailHoldLink(db, hold))) return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Leather Hold] email error:", err);
+    return res.status(500).json({ success: false, error: "The email didn’t send. Please try again." });
   }
 });
 
@@ -9296,6 +9381,11 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
       if (isCheckoutHoldActive(existing)) piece.checkoutHold = existing.checkoutHold;
       if (existing.soldOrderId) piece.soldOrderId = existing.soldOrderId;
       if (existing.soldAt) piece.soldAt = existing.soldAt;
+      if (existing.holdId && piece.status === "on-hold") piece.holdId = existing.holdId;
+      else if (existing.holdId) {
+        const problem = await endLeatherHold(existing.holdId);
+        if (problem) return res.status(409).json({ success: false, error: problem });
+      }
       // A page opened before these boxes existed doesn't send them, and must not clear them.
       if (piece.preorder === undefined && existing.preorder !== undefined) {
         piece.preorder = existing.preorder;
@@ -9327,6 +9417,8 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
 app.delete("/api/leather-pieces/:id", requireAdminAuth, async (req, res) => {
   try {
     const id = String(req.params.id || "");
+    const problem = await endLeatherHold((await listLeatherPieces()).find((p) => p.id === id)?.holdId);
+    if (problem) return res.status(409).json({ success: false, error: problem });
     const db = getFirestoreInstance();
     if (db) {
       try {
@@ -10066,6 +10158,39 @@ app.post('/api/square/webhook', async (req, res) => {
         }
       } catch (fetchErr: any) {
         console.warn('[Square Webhook] Could not fetch order metadata from Square:', fetchErr.message);
+      }
+    }
+
+    // The deposit for a held leather bag: its order is made now. The rest of its price is added to that order below.
+    if (linkedStudioOrderId.startsWith(HOLD_ORDER_PREFIX) && event.type.startsWith('payment.')) {
+      if (paymentStatus !== 'COMPLETED') return res.json({ success: true, processed: false, message: 'Not paid yet' });
+      const holdDb = getFirestoreInstance();
+      if (!holdDb) return res.status(503).json({ error: 'The deposit could not be saved yet' });
+      const payment = event.data?.object?.payment || event.data?.object;
+      const saved = await saveHoldDeposit(holdDb, linkedStudioOrderId, {
+        id: transactionId,
+        amount: parsedAmount,
+        buyerEmail,
+        receiptUrl: String(payment?.receipt_url || '')
+      });
+      if (saved) {
+        const { order } = saved;
+        if (order) {
+          publicLeatherCache = null;
+          await syncStudioOrderLocalCache(order).catch((err: any) => console.warn('[Leather Hold] Backup copy notice:', err?.message || err));
+          await sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: transactionId, trigger: 'auto', fallbackOrderData: order })
+            .catch((err: any) => console.warn('[Leather Hold] Confirmation email notice:', err?.message || err));
+          void notifyStudioOfNewOrder({
+            id: order.id,
+            kind: 'Deposit for a held bag',
+            bagName: order.bagName,
+            customerName: order.customerName,
+            customerEmail: order.customerEmail,
+            amountPaid: order.amountPaid,
+            total: order.total
+          });
+        }
+        return res.json({ success: true, processed: Boolean(order), orderId: linkedStudioOrderId });
       }
     }
 

@@ -49,6 +49,7 @@ export function howSold(order: any): string {
   }
   if (deposit) return "Custom order deposit";
   if (soldInPerson(order)) return "Sold in person";
+  if (order.heldBag === true) return "Held bag";
   if (order.origin === "Remote_Invoice") return "Pay link";
   return order.origin === "Square" ? "Paid in Square" : "";
 }

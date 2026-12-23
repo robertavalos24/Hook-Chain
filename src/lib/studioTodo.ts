@@ -6,6 +6,7 @@
  * to ship a ready-made bag.
  */
 import { customerLabel } from "./customerName";
+import { isHeldOwing } from "./heldBags";
 import { normalizeOrderPayments } from "./orderPayments";
 import { readyMadePayLink } from "./salePlace";
 
@@ -121,7 +122,8 @@ export function isOpenOrder(order: any): boolean {
 export function buildDueOrders(orders: any[], today: Date = new Date()): DueOrder[] {
   const list: DueOrder[] = [];
   for (const order of orders || []) {
-    if (!order || order.isDonation || !isOpenOrder(order)) continue;
+    // A held bag has no date to leave by until the rest is paid.
+    if (!order || order.isDonation || !isOpenOrder(order) || isHeldOwing(order)) continue;
     const readyMade = isReadyMadeOrder(order);
     const setDue = orderSetDueDate(order);
     const placed = orderPlacedDate(order);

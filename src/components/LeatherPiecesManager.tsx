@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Pencil, Trash2, Eye, EyeOff, Sparkles, X } from 'lucide-react';
 import { NOT_SAVED, readReply, whyNotSaved } from '../lib/studioSave';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { HoldDepositForm, HoldDepositLine, mayEndHold } from './HoldDepositBox';
 import { shrinkPhoto } from '../lib/shrinkPhoto';
 import { PREORDER_DEPOSIT_PERCENT, formatReadyDate, takesPreorders } from '../lib/preorders';
 import {
@@ -84,6 +85,8 @@ export default function LeatherPiecesManager({
   const [pasteUrl, setPasteUrl] = useState('');
   const [error, setError] = useState('');
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  /** The bag whose "who is it for" box is open. */
+  const [holdingId, setHoldingId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Set when the list could not be read, so the screen never calls that "no leather bags yet".
@@ -204,6 +207,8 @@ export default function LeatherPiecesManager({
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
+    const held = list?.find((p) => p.id === draft.id)?.deposit;
+    if (draft.status !== draft.statusSeen && draft.status !== 'on-hold' && !mayEndHold(held)) return;
     setSaving(true);
     setError('');
     const answer = await readReply(
@@ -224,6 +229,7 @@ export default function LeatherPiecesManager({
   };
 
   const remove = async (p: LeatherPiece) => {
+    if (!mayEndHold(p.deposit)) return;
     if (!window.confirm(`Remove “${p.name}” from the leather page? This can’t be undone.${p.soldOrderId && p.cost ? ' It has sold, so its cost would also leave your bookkeeping. To keep the cost, hide the bag instead.' : ''}`)) return;
     const answer = await readReply(
       fetch(`/api/leather-pieces/${encodeURIComponent(p.id)}`, { method: 'DELETE', headers: getAdminAuthHeaders() })
@@ -231,11 +237,12 @@ export default function LeatherPiecesManager({
     if (answer.ok) {
       showToast?.('Leather bag removed');
       void load();
-    } else showToast?.('The leather bag wasn’t removed. Check your connection and try again.', 'error');
+    } else showToast?.(whyNotSaved(answer, 'The leather bag wasn’t removed. Check your connection and try again.'), 'error');
   };
 
   const changeStatus = async (p: LeatherPiece, status: LeatherStatus) => {
-    if (p.status === status || savingStatusId) return;
+    if (p.status === status || savingStatusId || !mayEndHold(p.deposit)) return;
+    setHoldingId(null);
     setSavingStatusId(p.id);
     const answer = await readReply(
       fetch('/api/leather-pieces', {
@@ -468,7 +475,7 @@ export default function LeatherPiecesManager({
                   <button
                     key={s}
                     type="button"
-                    onClick={() => changeStatus(p, s)}
+                    onClick={() => (s === 'on-hold' && p.status !== s ? setHoldingId(p.id) : changeStatus(p, s))}
                     disabled={savingStatusId !== null}
                     aria-pressed={p.status === s}
                     className={`flex-1 sm:flex-none min-h-[44px] px-4 rounded-lg border text-[14px] transition-colors disabled:opacity-60 ${
@@ -485,6 +492,29 @@ export default function LeatherPiecesManager({
                   </button>
                 ))}
               </div>
+              {p.status === 'on-hold' && p.deposit && <HoldDepositLine pieceId={p.id} hold={p.deposit} onChanged={load} showToast={showToast} />}
+              {p.status === 'on-hold' && !p.deposit && holdingId !== p.id && (
+                <div className="w-full sm:pl-20">
+                  <button type="button" onClick={() => setHoldingId(p.id)} className="min-h-[44px] text-[14px] text-[#8E4F2B] underline underline-offset-2" data-testid="hold-ask">
+                    Ask for a deposit
+                  </button>
+                </div>
+              )}
+              {holdingId === p.id && (
+                <HoldDepositForm
+                  key={p.id}
+                  piece={p}
+                  onClose={() => setHoldingId(null)}
+                  onJustHold={p.status === 'on-hold' ? undefined : () => changeStatus(p, 'on-hold')}
+                  onDone={async () => {
+                    setHoldingId(null);
+                    // An open edit form must not put the old status back when it is saved.
+                    setDraft((d) => (d && d.id === p.id ? { ...d, status: 'on-hold', statusSeen: 'on-hold' } : d));
+                    await load();
+                  }}
+                  showToast={showToast}
+                />
+              )}
             </li>
           ))}
         </ul>

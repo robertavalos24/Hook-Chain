@@ -6,6 +6,7 @@
  */
 
 import { cleanReadyDate, takesPreorders } from './preorders';
+import type { HoldDeposit } from './heldBags';
 import { orderLines } from './saleMaterial';
 
 export type LeatherStatus = 'available' | 'on-hold' | 'made-to-order' | 'sold-out';
@@ -31,6 +32,10 @@ export interface LeatherPiece {
   hours?: number | null;
   /** The order that bought it, once it has sold through the site or the register. */
   soldOrderId?: string;
+  /** The hold it is under, when a deposit was asked for. */
+  holdId?: string;
+  /** That hold's customer and link. Only the admin's list has it. */
+  deposit?: HoldDeposit;
   createdAt?: string;
   updatedAt?: string;
 }
