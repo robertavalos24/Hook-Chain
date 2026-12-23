@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
+import { canAnimatePageChange, playPageChange } from '../lib/pageChange';
 
 const LOGO_TAP_WINDOW_MS = 1500;
 let moduleLogoTapCount = 0;
@@ -66,8 +67,11 @@ export function handleStudioLogoPointerUp(
     const onHome = typeof window !== 'undefined' && window.location.pathname === '/';
     if (onHome) {
       if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (canAnimatePageChange('/')) {
+      playPageChange(activeNavigate, new URL('/', window.location.href));
     } else {
       activeNavigate('/');
+      window.scrollTo(0, 0);
     }
   }
 
