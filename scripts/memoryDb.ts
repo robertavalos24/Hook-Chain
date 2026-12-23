@@ -1,7 +1,7 @@
 /**
  * A small in-memory stand-in for the shop's database, for the checks: documents, lists of them, batches,
  * and transactions that run one at a time. Both save everything or nothing. It refuses what the real one
- * refuses, and can be told to stop saving or reading, as when the real one is out of reach.
+ * refuses, and can be told to stop saving or reading, or to give no answer, as when the real one is out of reach.
  */
 import assert from "assert";
 
@@ -43,6 +43,9 @@ export function memoryDb(seed: Record<string, any> = {}) {
   let refuses: (nth: number) => boolean = () => false;
   let looks = 0; // how many times something was read
   let hides: (collection: string, nth: number) => boolean = () => false;
+  let waits: "everything" | "saves" | "" = "";
+  let goOn = () => {};
+  let isBack: Promise<void> = Promise.resolve();
   const next = new Map<string, any>(); // what somebody else makes of a record, right after the next look at it
   const allowed = () => {
     if (refuses(++saves)) throw new Error("database unavailable");
@@ -106,6 +109,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
     id: path.slice(path.indexOf("/") + 1),
     path,
     get: async () => {
+      if (waits === "everything") await isBack;
       readable(path.slice(0, path.indexOf("/")));
       const snap = snapFor(path);
       if (next.has(path)) {
@@ -131,6 +135,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
   };
   const listOf = (collection: string, fits: (data: any) => boolean = () => true): any => ({
     get: async () => {
+      if (waits === "everything") await isBack;
       readable(collection);
       const docs = [...store.keys()].filter((path) => path.startsWith(`${collection}/`) && fits(store.get(path))).map(snapFor);
       return { docs, empty: docs.length === 0, size: docs.length, forEach: (each: any) => docs.forEach(each) };
@@ -160,6 +165,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
     },
     runTransaction: (work: any) => {
       const run = turn.then(async () => {
+        if (waits) await isBack;
         const { writes, ...steps } = planned();
         const result = await work({
           ...steps,
@@ -195,6 +201,15 @@ export function memoryDb(seed: Record<string, any> = {}) {
       hides = (collection, nth) => which === true || which === collection || which === nth;
       looks = 0;
     },
+    /** Lets everything wait, or only the transactions ("saves"), without an answer. Told "", it all goes on where it was. */
+    hang: (what: "everything" | "saves" | "") => {
+      goOn();
+      if (what) isBack = new Promise((resolve) => (goOn = resolve));
+      waits = what;
+    },
+    /** Somebody else saves these records now, or takes them away (null). */
+    put: (records: Record<string, any>) =>
+      Object.entries(records).forEach(([path, data]) => (data ? store.set(path, structuredClone(data)) : store.delete(path))),
     /** Somebody else is quicker: right after the next look at such a record it becomes this, or it is gone (null). */
     meanwhile: (changes: Record<string, any>) => Object.entries(changes).forEach(([path, data]) => next.set(path, data)),
     /** How many times it was read, since the start or since it was last told which looks fail. */

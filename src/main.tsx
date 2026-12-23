@@ -91,7 +91,7 @@ function mountApplication() {
  */
 function goToRegisterAfterSquare(): boolean {
   try {
-    const waiting = readPendingSale(window.localStorage.getItem(PENDING_SALE_KEY), Date.now()) !== null;
+    const waiting = readPendingSale(window.localStorage.getItem(PENDING_SALE_KEY)) !== null;
     const destination = squareReturnDestination(window.location.pathname, window.location.search, waiting);
     if (destination) {
       window.location.replace(destination);

@@ -154,6 +154,7 @@ import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPric
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
 import ReviewRequestList from '../components/ReviewRequestList';
 import SignInRanOutNotice from '../components/SignInRanOutNotice';
+import UnsavedSalesNotice from '../components/UnsavedSalesNotice';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 
 /** Whether this is the order with that number. Older ones keep it under another name. */
@@ -2258,6 +2259,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
         )}
 
+        {activeTab !== 'pos' && (
+          <UnsavedSalesNotice
+            onOpenRegister={() => openRegister()}
+            onSaved={(message) => {
+              showToast(message);
+              void fetchStudioState();
+            }}
+          />
+        )}
+
         <AdminErrorBoundary key={activeTab} label={activeTab}>
         {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
         {activeTab === 'dashboard' && (
@@ -3623,6 +3634,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             activeReadyMadeBags={activeReadyMadeBags}
             soldOutReadyMadeBags={phasedOutReadyMadeBags}
             onRefreshBags={fetchStudioState}
+            orders={orders}
           />
         )}
 

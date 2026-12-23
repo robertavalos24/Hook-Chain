@@ -10,6 +10,7 @@ import { GIFT_FEE } from "../src/lib/gift";
 import { leatherBagName, retouchedPhoto } from "../src/lib/leatherPieces";
 import { isHeldOwing } from "../src/lib/heldBags";
 import { orderLines } from "../src/lib/saleMaterial";
+import type { SoldBag } from "./bagCounts";
 
 /**
  * Selling leather bags. They live in their own collection with a status instead of a stock count,
@@ -246,45 +247,43 @@ export function leatherBagIds(cart: any[]): string[] {
  */
 export async function leatherRegisterProblem(db: Db, cart: any[]): Promise<string> {
   for (const line of orderLines({ items: cart }).filter((l) => l.leather)) {
-    if (line.quantity > 1) return `There is only one ${line.name}. Nothing was charged.`;
+    if (line.quantity > 1) return `There is only one ${line.name}.`;
   }
   for (const id of leatherBagIds(cart)) {
     const snap = await db.collection(LEATHER_COLLECTION).doc(id).get();
     const piece = snap.exists ? snap.data() : null;
-    if (!piece) return "That leather bag is no longer in your list. Refresh the bags. Nothing was charged.";
+    if (!piece) return "That leather bag is no longer in your list.";
     const name = leatherBagName(piece as any);
-    if (piece.status !== "available") return `${name} is not marked available any more. Refresh the bags. Nothing was charged.`;
-    if (isCheckoutHoldActive(piece)) return `${name} is being bought online right now. Try again in a few minutes. Nothing was charged.`;
+    if (piece.status !== "available") return `${name} is not marked available any more.`;
+    if (isCheckoutHoldActive(piece)) return `${name} is being bought online right now. Try again in a few minutes.`;
   }
   return "";
 }
 
-/**
- * Reads the sale's leather bags inside the register's transaction (before any writes) and returns the
- * step that marks them sold. Throws when one can't be sold, in the register's usual words.
- */
+/** The same as `lockBagsForRegister` for the sale's leather bags: `take` marks them sold. */
 export async function lockLeatherForRegister(
   db: Db,
   transaction: FirebaseFirestore.Transaction,
   cart: any[]
-): Promise<(orderId: string, nowIso: string) => Array<{ id: string; name: string; quantity: number; newStock: number; material: "leather" }>> {
+): Promise<{ missing: string[]; take: (orderId: string, nowIso: string) => SoldBag[] }> {
+  const missing: string[] = [];
   const found: Array<{ ref: FirebaseFirestore.DocumentReference; id: string; name: string }> = [];
   for (const id of leatherBagIds(cart)) {
     const ref = db.collection(LEATHER_COLLECTION).doc(id);
-    const snap = await transaction.get(ref);
-    const piece: any = snap.exists ? snap.data() : null;
+    const piece: any = (await transaction.get(ref)).data();
     const name = piece ? leatherBagName(piece) : orderLines({ items: cart }).find((line) => line.id === id)?.name || "This bag";
-    if (isCheckoutHoldActive(piece)) {
-      throw new Error(`${name} is on hold for an online checkout. It is still in inventory, and opens again when that checkout ends.`);
-    }
-    if (!piece || piece.status !== "available") throw new Error(`Insufficient stock for ${name}. Available: 0, Requested: 1`);
-    found.push({ ref, id, name });
+    if (piece?.status !== "available" || isCheckoutHoldActive(piece)) missing.push(name);
+    if (piece) found.push({ ref, id, name });
   }
-  return (orderId, nowIso) =>
-    found.map(({ ref, id, name }) => {
-      transaction.update(ref, soldFields(orderId, nowIso));
-      return { id, name, quantity: 1, newStock: 0, material: "leather" as const };
-    });
+  return {
+    missing,
+    take: (orderId, nowIso) =>
+      found.map(({ ref, id, name }) => {
+        const { checkoutHold, ...fields } = soldFields(orderId, nowIso);
+        transaction.update(ref, { ...fields, checkoutHold });
+        return { id, name, quantity: 1, newStock: 0, material: "leather", fields };
+      })
+  };
 }
 
 /**

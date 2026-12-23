@@ -37,9 +37,9 @@ import { spamReasons } from "./src/lib/spamCheck";
 import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeCustomerEmail, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
 import { cleanLeatherPieceInput, publicLeatherFields, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
 import {
+  LEATHER_COLLECTION,
   LEATHER_ORDER_PREFIX,
   leatherRegisterProblem,
-  lockLeatherForRegister,
   lockOrderLeather,
   markOrderLeatherSold,
   readLeatherCheckout,
@@ -53,12 +53,12 @@ import {
   donateBag,
   isDonationOfBag,
   isOrder,
-  lockBagsForRegister,
-  registerBagProblem,
   returnedBag,
+  type SoldBag,
   takenByCopies,
   undoDonation
 } from "./server/bagCounts";
+import { ringUp } from "./server/registerSales";
 import { addEntry, bookEntries, changeEntry, clearExpenses, deleteEntry, isExpense, readBooks } from "./server/books";
 import { changeItem, deleteMaterial, deleteRecipe, isWhole, saveItem } from "./server/catalog";
 import { isEntryOfOrder } from "./src/lib/orderEntries";
@@ -10063,200 +10063,57 @@ app.post("/api/pos/invoice", requireAdminAuth, async (req, res) => {
   }
 });
 
-app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
-  try {
-    const { cart, amount, tenderType, marketId, marketName, customerName, customerEmail, sourceId, origin } = req.body;
-    
-    if (!cart || !Array.isArray(cart) || cart.length === 0) {
-      return res.status(400).json({ error: "Cart is empty or invalid" });
-    }
+/** A sale of the register that is saved: the server's own copy, the Google sheet and the customer's receipt follow. */
+async function afterRegisterSale({ order, sold, isNew }: { order: any; sold: SoldBag[]; isNew: boolean }): Promise<void> {
+  publicCatalogCache = null;
+  publicLeatherCache = null;
+  await followSave("orders", order.id, order);
+  for (const { id, material, fields } of sold) await followSave(material ? LEATHER_COLLECTION : "materials", id, { ...fields, checkoutHold: null }, false);
 
-    const db = getFirestoreInstance();
-    if (!db) {
-      return res.status(500).json({ error: "Database not connected. Cannot process atomic transaction." });
-    }
-
-    let paymentId: string | null = null;
-    let receiptUrl: string = "";
-    const saleMaterial = orderMaterial({ items: cart });
-    const orderId = `pos_order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-
-    // 1. Process Live Square Payment if sourceId token is provided
-    if (sourceId) {
-      const problem = (await leatherRegisterProblem(db, cart)) || (await registerBagProblem(db, cart));
-      if (problem) return res.status(409).json({ error: problem });
-      const config = await getSquareConfig();
-      if (!config.isConfigured || !config.accessToken) {
-        return res.status(503).json({ error: "Square payment gateway is not configured." });
-      }
-
-      const amountInCents = Math.max(100, Math.round(Number(amount) * 100));
-      const idempotencyKey = `pos_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-
-      const sqResponse = await fetch(`${config.baseUrl}/v2/payments`, {
-        method: "POST",
-        headers: {
-          "Square-Version": "2024-05-15",
-          "Authorization": `Bearer ${config.accessToken}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          source_id: sourceId,
-          idempotency_key: idempotencyKey,
-          amount_money: {
-            amount: amountInCents,
-            currency: "USD"
-          },
-          location_id: config.locationId,
-          buyer_email_address: (customerEmail && customerEmail.includes("@")) ? customerEmail.trim() : undefined,
-          reference_id: orderId,
-          note: `${SQUARE_NOTE.typedCard} ${customerName || "Walk-up Patron"}`
-        })
-      });
-
-      const sqData = await sqResponse.json();
-      if (!sqResponse.ok || sqData.errors) {
-        const errMsg = sqData.errors?.[0]?.detail || "Square payment card was declined.";
-        return res.status(400).json({ error: errMsg });
-      }
-
-      paymentId = sqData.payment?.id || `sq_pos_${Date.now()}`;
-      receiptUrl = sqData.payment?.receipt_url || "";
-    }
-
-    const timestamp = new Date().toISOString();
-    let decrementedItems: any[] = [];
-    const soldAtMarket = marketId && marketId !== "studio-in-person" ? String(marketId) : null;
-    const soldFrom = origin || (soldAtMarket ? "Market_POS" : "Studio_In_Person");
-    const sale = {
-      id: orderId,
-      orderId,
-      items: cart.map(c => ({
-        id: c.item.id,
-        name: c.item.name,
-        quantity: c.quantity,
-        price: c.item.retailPrice || c.item.price || 0,
-        ...(c.item.material === "leather" ? { material: "leather" } : {})
-      })),
-      ...(saleMaterial === "crochet" ? {} : { material: saleMaterial }),
-      totalAmount: Number(amount),
-      status: "Paid & Complete",
-      origin: soldFrom,
-      tenderType: sourceId ? "SQUARE_CARD" : (tenderType || "CASH"),
-      paymentId: paymentId || undefined,
-      receiptUrl: receiptUrl || undefined,
-      marketId: soldAtMarket,
-      marketName: marketName || (soldFrom === "Studio_In_Person" ? "Dallas Atelier Studio (In-Person)" : null),
-      customerName: customerName || "Walk-up Customer",
-      customerEmail: customerEmail || "",
-      createdAt: timestamp,
-      updatedAt: timestamp
-    };
-
-    // 2. The bags come off and the sale is written down in one step: all of it is saved, or nothing
-    await db.runTransaction(async (transaction: any) => {
-      const takeBags = await lockBagsForRegister(db, transaction, cart);
-      // Leather bags are kept apart from the crochet ones; read here, marked sold below.
-      const markLeatherSold = await lockLeatherForRegister(db, transaction, cart);
-
-      // 3b. Read active market document before any writes (Firestore requires all reads before writes)
-      let marketRef: any = null;
-      let marketSnap: any = null;
-      if (soldAtMarket) {
-        marketRef = db.collection("markets").doc(soldAtMarket);
-        marketSnap = await transaction.get(marketRef);
-      }
-
-      // Everything has been read and can be sold: the writes begin
-      decrementedItems = [...takeBags(timestamp), ...markLeatherSold(orderId, timestamp)];
-
-      // 3d. Atomic Order Receipt Write
-      transaction.set(db.collection("orders").doc(orderId), sale);
-
-      // 3e. Atomically increment Market Bags Sold & Gross Revenue in Firestore
-      if (marketRef && marketSnap && marketSnap.exists) {
-        try {
-          const mData = marketSnap.data();
-          const currentBags = Number(mData.bagsSold || 0);
-          const currentRev = Number(mData.grossRevenue || 0);
-          const totalItemsCount = cart.reduce((sum, c) => sum + (Number(c.quantity) || 1), 0);
-          transaction.update(marketRef, {
-            bagsSold: currentBags + totalItemsCount,
-            grossRevenue: currentRev + Number(amount),
-            updatedAt: timestamp
-          });
-        } catch (mErr) {
-          console.warn("Market stats increment notice:", mErr);
-        }
-      }
-    });
-
-    publicCatalogCache = null;
-
-    // 4. Local Database Sync
-    try {
-      const localDb = await getStoredDatabase();
-      if (Array.isArray(localDb.materials)) {
-        for (const dec of decrementedItems) {
-          const mIdx = localDb.materials.findIndex((m: any) => m.id === dec.id);
-          if (mIdx !== -1) {
-            localDb.materials[mIdx].stock = dec.newStock;
-          }
-        }
-      }
-      if (saleMaterial !== "crochet") {
-        publicLeatherCache = null;
-        const soldIds = new Set(decrementedItems.filter((d) => d.material === "leather").map((d) => d.id));
-        for (const piece of Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : []) {
-          if (soldIds.has(piece?.id)) Object.assign(piece, { status: "sold-out", soldOrderId: orderId, updatedAt: timestamp });
-        }
-      }
-      if (!Array.isArray(localDb.orders)) localDb.orders = [];
-      localDb.orders.unshift(sale);
-      await saveStoredDatabase(localDb);
-    } catch (syncErr: any) {
-      console.warn("Local DB sync notice:", syncErr.message);
-    }
-
-    // 5. Isolated Webhook Fallback (Rule 3)
-    try {
-      const sheetsWebhook = process.env.GOOGLE_SHEETS_WEBHOOK_URL;
-      if (sheetsWebhook) {
-        await fetch(sheetsWebhook, {
+  const sheet = process.env.GOOGLE_SHEETS_WEBHOOK_URL;
+  await Promise.all([
+    isNew && sheet
+      ? fetch(sheet, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             event: "POS_SALE",
-            orderId,
-            amount: Number(amount),
-            tenderType: sourceId ? "SQUARE_CARD" : tenderType,
-            paymentId,
-            items: cart.map(c => ({ name: c.item.name, quantity: c.quantity })),
-            timestamp
-          })
-        }).catch(e => console.warn("Google Sheets webhook background catch:", e));
-      }
-    } catch (webhookErr) {
-      console.warn("Google Sheets webhook failed, but Firebase write succeeded:", webhookErr);
-    }
+            orderId: order.id,
+            amount: order.totalAmount,
+            tenderType: order.tenderType,
+            paymentId: order.paymentId,
+            items: order.items.map(({ name, quantity }: any) => ({ name, quantity })),
+            timestamp: order.createdAt
+          }),
+          signal: AbortSignal.timeout(10_000)
+        })
+      : null,
+    // One receipt, however often the sale is sent
+    order.customerEmail ? sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: order.paymentId, trigger: "auto" }) : null
+  ]);
+}
 
-    // 6. Single Authoritative Order Confirmation Email (Transaction Claim -> Send After Commit -> Status Update)
-    if (customerEmail && customerEmail.includes("@")) {
-      await sendOrderConfirmationEmailOnce({ orderId, paymentId: paymentId || undefined, trigger: "auto" })
-        .catch(rErr => console.warn("[POS Confirmation Email Notice]:", rErr));
-    }
-
+// A sale at the register. See server/registerSales.ts for what is charged and saved.
+app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
+  try {
+    const result = await ringUp(req.body, getFirestoreInstance(), async () => {
+      const { isConfigured, baseUrl, accessToken, locationId } = await getSquareConfig();
+      return isConfigured ? { baseUrl, accessToken, locationId } : null;
+    });
+    if (result.ok === false) return res.status(result.status).json(result.answer);
+    await afterRegisterSale(result).catch((err) => console.warn("[Register] After a sale was saved:", err?.message || err));
+    const { order, sold, check } = result;
     res.json({
       success: true,
-      orderId,
-      paymentId,
-      receiptUrl,
-      decrementedItems,
-      message: "Transaction completed atomically in Firebase."
+      orderId: order.id,
+      paymentId: order.paymentId || null,
+      receiptUrl: order.receiptUrl || "",
+      decrementedItems: sold.map(({ fields, ...bag }) => bag),
+      check
     });
   } catch (err: any) {
-    console.error("POS Checkout Error:", err);
-    res.status(500).json({ error: err.message || "Failed to process POS checkout" });
+    console.error("[Register] A sale was not answered:", err);
+    res.status(500).json({ error: "The sale couldn't be saved." });
   }
 });
 
@@ -10273,7 +10130,7 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
 
     const config = await getSquareConfig();
     if (!config.isConfigured || !config.accessToken || !config.locationId) {
-      return res.status(503).json({ error: "Square payment gateway is not configured in studio settings." });
+      return res.status(503).json({ error: "Card payments aren't set up on the site." });
     }
 
     const db = getFirestoreInstance();

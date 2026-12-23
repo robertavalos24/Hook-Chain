@@ -45,8 +45,24 @@ import { useBodyScrollLock } from "./lib/useBodyScrollLock";
 import { dollars, shortDollars } from "./lib/money";
 import { leatherRegisterBag } from "./lib/leatherPieces";
 import { MATERIAL_FILTERS, type MaterialFilter } from "./lib/saleMaterial";
-import { readReply, whyNotSaved } from "./lib/studioSave";
+import { readReply, whyNotSaved, type SaveReply } from "./lib/studioSave";
+import { within } from "./lib/timeLimit";
+import { clearStored, readStored, writeStored } from "./lib/deviceStore";
 import { useNewId } from "./lib/useNewId";
+import { noteFinished, useUnsavedSales } from "./lib/useUnsavedSales";
+import {
+  bagsLessUnsaved,
+  cardOutcome,
+  finishedSale,
+  paymentQuestion,
+  saleRequest,
+  savedNowMessage,
+  unsavedCountLabel,
+  whatSavesIt,
+  whyNotSavedYet,
+  type PaidSale
+} from "./lib/unsavedSales";
+import UnsavedSalesSheet from "./components/UnsavedSalesSheet";
 import { dallasToday, pickRegisterMarket, sortStudioMarkets } from "./lib/publicMarkets";
 import {
   LAST_SALE_KEY,
@@ -63,11 +79,10 @@ import {
   followBagList,
   holdSoldStock,
   isCustomPiece,
-  isSaleFinishedElsewhere,
+  isRecentSale,
   listInWords,
-  mayHaveChargedCard,
   NO_MARKET_NAME,
-  paidMessage,
+  notTakenReason,
   pendingSaleDiscount,
   pendingSaleMode,
   pendingSaleRecord,
@@ -77,12 +92,8 @@ import {
   readPendingSale,
   readSquareReturn,
   saleCountLabel,
-  saleErrorInWords,
-  payLinkReason,
   payLinkRequest,
-  registerPlace,
   saleTotals,
-  soldLines,
   soldOutCount,
   splitBagName,
   squareAppNote,
@@ -222,7 +233,7 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
         return;
       }
       // A link that was not made stays on screen until dismissed, so it is not missed mid-sale.
-      showToast(`The pay link could not be made. ${payLinkReason(reply)}`, true);
+      showToast(`The pay link could not be made. ${notTakenReason(reply)}`, true);
     } finally {
       setIsGenerating(false);
     }
@@ -301,36 +312,12 @@ const DISCOUNT_STEPS = [5, 10, 15, 20];
 
 type Tender = "app_switch" | "square_link" | "card";
 
-type PaidScreen =
-  | { status: "saving"; total: number }
-  | { status: "saved"; total: number; message: string }
-  | { status: "failed"; total: number; reason: string; sale: PendingSale };
+type PaidScreen = { status: "saving" | "unsaved"; sale: PaidSale } | { status: "saved"; sale: LastSale };
 
 const lineAmount = (line: CartItem) => (Math.round(bagPrice(line.item) * 100) * line.quantity) / 100;
 const tilePhoto = (url?: string) => {
   if (!url) return "";
   return url.includes("res.cloudinary.com") ? optimizeCloudinaryUrl(url, "f_auto,q_auto,c_limit,w_640") : url;
-};
-
-const readStored = (key: string): string | null => {
-  try {
-    return window.localStorage.getItem(key);
-  } catch (_) {
-    return null;
-  }
-};
-const writeStored = (key: string, value: string): boolean => {
-  try {
-    window.localStorage.setItem(key, value);
-    return true;
-  } catch (_) {
-    return false;
-  }
-};
-const clearStored = (key: string) => {
-  try {
-    window.localStorage.removeItem(key);
-  } catch (_) {}
 };
 
 /**
@@ -348,6 +335,8 @@ export const MarketsRegisterManager: React.FC<{
   soldOutReadyMadeBags?: any[];
   /** Fetches the bags afresh. Called after every saved sale and by "Refresh bags". */
   onRefreshBags?: () => void | Promise<void>;
+  /** The shop's orders, as the studio has them. */
+  orders?: any[];
   /** The market to start on, when the register was opened from that market's card. */
   startMarket?: { id: string; name: string } | null;
 }> = ({
@@ -356,6 +345,7 @@ export const MarketsRegisterManager: React.FC<{
   activeReadyMadeBags = NO_BAGS,
   soldOutReadyMadeBags = NO_BAGS,
   onRefreshBags,
+  orders = NO_BAGS,
   startMarket = null
 }) => {
   // Where you're selling: at a market, or at the studio
@@ -377,7 +367,13 @@ export const MarketsRegisterManager: React.FC<{
   const [bagEdits, setBagEdits] = useState<Record<string, BagEdit>>({});
   const [leatherBags, setLeatherBags] = useState<BagItem[]>([]);
   const [bagType, setBagType] = useState<MaterialFilter>("all");
-  const inventory = useMemo(() => applyRegisterEdits([...shopBags, ...leatherBags], bagEdits), [shopBags, leatherBags, bagEdits]);
+  // Sales that are paid, but not in the shop's records yet: the shop's list still has their bags
+  const { unsaved, status: unsavedStatus, keep, remove, send, sendAll } = useUnsavedSales((sale, reply) => onSent(sale, reply));
+  const [unsavedOpen, setUnsavedOpen] = useState(false);
+  const inventory = useMemo(
+    () => applyRegisterEdits(bagsLessUnsaved([...shopBags, ...leatherBags], unsaved), bagEdits),
+    [shopBags, leatherBags, unsaved, bagEdits]
+  );
   const [cart, setCart] = useState<CartItem[]>([]);
   const [showOutOfStock, setShowOutOfStock] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -426,9 +422,8 @@ export const MarketsRegisterManager: React.FC<{
     }
   });
 
-  // A sale handed to the Square app: when it was handed over (null when none is waiting)
-  const [awaitingSince, setAwaitingSince] = useState<number | null>(null);
-  const handedSale = useRef<{ record: PendingSale; stored: boolean } | null>(null);
+  // A sale that went to be paid, while nobody knows whether it was. `sourceId` is the typed card, so it can be sent again.
+  const [asking, setAsking] = useState<{ sale: PendingSale; sourceId?: string } | null>(null);
   const [paid, setPaid] = useState<PaidScreen | null>(null);
   const soldRecently = useRef<{ id: string; newStock: number; at: number }[]>([]);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -669,6 +664,7 @@ export const MarketsRegisterManager: React.FC<{
   };
 
   const closePay = () => {
+    if (isProcessing) return; // what comes of the card or the link has to be seen
     setIsCheckoutOpen(false);
     setPaymentError(null);
     setHelpOpen(null);
@@ -735,8 +731,10 @@ export const MarketsRegisterManager: React.FC<{
     setEditingItem(null);
   };
 
-  // Fresh bag data while a sale is open (a bag sold online a minute ago): the sale follows it.
+  // Fresh bag data while a sale is open (a bag sold online a minute ago): the sale follows it. One that is being paid
+  // stays as it is: its bags may be gone because this very sale is saved.
   useEffect(() => {
+    if (asking || isProcessing) return;
     const next = followBagList(cart, inventory);
     if (next.cart === cart) return;
     setCart(next.cart);
@@ -748,14 +746,15 @@ export const MarketsRegisterManager: React.FC<{
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inventory]);
+  }, [inventory, asking, isProcessing]);
 
   // The card form (Square's own secure fields) is put in place when "Type card" is picked
+  const isPayOpen = isCheckoutOpen && !asking;
   useEffect(() => {
     let isMounted = true;
     let cardObj: any = null;
 
-    if (isCheckoutOpen && tenderMethod === "card") {
+    if (isPayOpen && tenderMethod === "card") {
       setIsPosSquareInitializing(true);
 
       const initPosSquare = async () => {
@@ -828,7 +827,7 @@ export const MarketsRegisterManager: React.FC<{
         setPosCardInstance(null);
       };
     }
-  }, [isCheckoutOpen, tenderMethod]);
+  }, [isPayOpen, tenderMethod]);
 
   const checkIsAndroid = () => {
     if (typeof navigator === 'undefined') return false;
@@ -892,21 +891,52 @@ export const MarketsRegisterManager: React.FC<{
     setMenuOpen(false);
   };
 
-  // ── After a sale is saved ──
-  const afterSavedSale = (decremented: unknown) => {
-    const list: { id: string; newStock: number }[] = Array.isArray(decremented) ? decremented : [];
-    const at = Date.now();
-    soldRecently.current = [
-      ...soldRecently.current.filter((sale) => at - sale.at <= SOLD_STOCK_HOLD_MS),
-      ...list.map((d) => ({ id: String(d.id), newStock: Math.max(0, Number(d.newStock) || 0), at }))
-    ];
-    setShopBags((prev) => stockAfterSale(prev, list));
-    setLeatherBags((prev) => stockAfterSale(prev, list));
+  // ── A sale that is paid ──
+  /** The sale on screen is done: the register is ready for the next one. */
+  const closeSale = () => {
+    setAsking(null);
+    setIsCheckoutOpen(false);
+    setSaleSheetOpen(false);
     clearSaleFields();
-    refreshBags(false);
   };
 
-  /** Puts a sale that was handed to Square back on screen (this tab was reloaded, or Square came back in a new tab). */
+  /** Somebody knows what became of the sale, so it isn't asked about again. A newer one, from another tab, stays. */
+  const forgetPending = (saleId: string) => {
+    if (readPendingSale(readStored(PENDING_SALE_KEY))?.saleId === saleId) clearStored(PENDING_SALE_KEY);
+  };
+
+  /** The customer has paid: from here on the sale stays on this device until the shop has it. */
+  const savePaid = (sale: PaidSale) => {
+    keep(sale);
+    forgetPending(sale.saleId);
+    closeSale();
+    setPaid({ status: "saving", sale });
+    void send(sale);
+  };
+
+  /** The shop has the sale. Its bags show what is left. */
+  const saleSaved = (sale: PaidSale, answer: any, isOnScreen: boolean) => {
+    const at = Date.now();
+    const sold: { id: string; newStock: number }[] = answer.decrementedItems || [];
+    soldRecently.current = [
+      ...soldRecently.current.filter((one) => at - one.at <= SOLD_STOCK_HOLD_MS),
+      ...sold.map((d) => ({ id: String(d.id), newStock: Math.max(0, Number(d.newStock) || 0), at }))
+    ];
+    setShopBags((prev) => stockAfterSale(prev, sold));
+    setLeatherBags((prev) => stockAfterSale(prev, sold));
+    refreshBags(false);
+    if (isOnScreen) setPaid({ status: "saved", sale: finishedSale(sale, answer, at) });
+    else say(savedNowMessage(sale, answer), Boolean(answer.check));
+  };
+
+  /** What came of a kept sale that was sent: one just paid, or an earlier one while the next is rung up. */
+  const onSent = (sale: PaidSale, reply: SaveReply) => {
+    const isOnScreen = paid?.sale.saleId === sale.saleId;
+    if (reply.ok) saleSaved(sale, reply.body, isOnScreen);
+    else if (isOnScreen) setPaid({ status: "unsaved", sale });
+  };
+
+  /** Puts a sale that wasn't paid after all back on screen. */
   const restoreSale = (sale: PendingSale) => {
     setCart(sale.cart as CartItem[]);
     const discount = pendingSaleDiscount(sale);
@@ -922,286 +952,208 @@ export const MarketsRegisterManager: React.FC<{
     setCustomerEmail(sale.customerEmail || "");
   };
 
-  /**
-   * Saves a sale the Square app took the payment for, and marks the bags sold.
-   * Used when Square sends the seller back and when the seller answers "Yes, it was paid".
-   */
-  const saveSquareAppSale = async (sale: PendingSale) => {
-    // Taken off this device first, so a second open register tab cannot save the same sale too.
-    clearStored(PENDING_SALE_KEY);
-    handedSale.current = null;
-    setAwaitingSince(null);
-    setIsCheckoutOpen(false);
-    setSaleSheetOpen(false);
-    setPaid({ status: "saving", total: sale.cartTotal });
-    let answered = false;
-    try {
-      const res = await fetch("/api/pos/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cart: sale.cart,
-          amount: sale.cartTotal,
-          tenderType: "SQUARE_POS",
-          marketId: sale.marketId,
-          marketName: sale.marketName,
-          customerName: sale.customerName || "Walk-up Patron",
-          customerEmail: sale.customerEmail || ""
-        })
-      });
-      answered = true;
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "");
-      }
-      const message = paidMessage(soldLines(sale.cart, data.decrementedItems || []));
-      const done: LastSale = { at: Date.now(), total: sale.cartTotal, message };
-      writeStored(LAST_SALE_KEY, JSON.stringify(done));
-      afterSavedSale(data.decrementedItems);
-      setPaid({ status: "saved", total: sale.cartTotal, message });
-    } catch (err: any) {
-      console.error("Register: the Square app sale was not saved", err);
-      // No answer from the site at all: keep the sale on this device so it can be saved once the connection is back.
-      if (!answered) writeStored(PENDING_SALE_KEY, JSON.stringify(sale));
-      setPaid({ status: "failed", total: sale.cartTotal, reason: String(err?.message || ""), sale });
-    }
-  };
-
-  /** Another open register tab finished the sale this tab was waiting on. */
-  const finishedInAnotherTab = (last: LastSale) => {
-    const mine = handedSale.current;
-    const kept = readPendingSale(readStored(PENDING_SALE_KEY), Date.now());
-    if (mine && kept && kept.startedAt === mine.record.startedAt) clearStored(PENDING_SALE_KEY);
-    handedSale.current = null;
-    setAwaitingSince(null);
-    setIsCheckoutOpen(false);
-    setSaleSheetOpen(false);
-    clearSaleFields();
-    setPaid({ status: "saved", total: last.total, message: last.message || "Saved to your sales." });
-    refreshBags(false);
-  };
-
-  // While a sale is with the Square app: notice when another tab on this device saves it
+  // Another open tab may finish the sale this one is waiting for
+  const waitingFor = asking?.sale.saleId || (paid?.status === "unsaved" ? paid.sale.saleId : "");
   useEffect(() => {
-    if (awaitingSince === null) return;
-    const check = () => {
-      const last = readLastSale(readStored(LAST_SALE_KEY));
-      if (last && isSaleFinishedElsewhere(last, awaitingSince)) finishedInAnotherTab(last);
+    if (!waitingFor) return;
+    const read = (note: string | null) => {
+      const last = readLastSale(note);
+      if (last?.saleId !== waitingFor) return;
+      closeSale();
+      setPaid({ status: "saved", sale: last });
+      refreshBags(false);
     };
     const onStorage = (event: StorageEvent) => {
-      if (!event.key || event.key === LAST_SALE_KEY) check();
+      if (event.key === LAST_SALE_KEY) read(event.newValue);
     };
-    const onVisible = () => {
-      if (document.visibilityState === "visible") check();
+    // A tab in the background may have missed that.
+    const onReturn = () => {
+      if (document.visibilityState === "visible") read(readStored(LAST_SALE_KEY));
     };
     window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", check);
-    window.addEventListener("pageshow", check);
-    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
     return () => {
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", check);
-      window.removeEventListener("pageshow", check);
-      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [awaitingSince]);
+  }, [waitingFor]);
+
+  // The question answers itself when the shop has the sale (only its answer got lost), or when another tab has it as paid
+  useEffect(() => {
+    if (!asking || isProcessing) return;
+    const { sale } = asking;
+    if (orders.some((order) => order.id === sale.saleId)) {
+      savePaid(sale);
+    } else if (unsaved.some((one) => one.saleId === sale.saleId)) {
+      closeSale();
+      setPaid({ status: "unsaved", sale });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asking, isProcessing, orders, unsaved]);
 
   /** Tap to pay: the sale is kept on this device, then the Square app is opened to take the payment. */
   const handOffToSquare = (launch: "app" | "link-tapped") => {
-    if (cart.length === 0 || !totals.canCharge) return;
+    if (!totals.canCharge) return;
     setPaymentError(null);
-    const now = Date.now();
-    const record = pendingSaleRecord({ ...saleNow, now });
-    handedSale.current = { record, stored: writeStored(PENDING_SALE_KEY, JSON.stringify(record)) };
+    const sale = pendingSaleRecord({ ...saleNow, tenderType: "SQUARE_POS", now: Date.now() });
+    writeStored(PENDING_SALE_KEY, JSON.stringify(sale));
     if (launch === "app") {
-      setAwaitingSince(now);
+      setAsking({ sale });
       triggerTopLevelDeepLink(checkIsAndroid() ? androidDeepLinkUrl : iosDeepLinkUrl);
     } else {
       // A link the seller tapped opens the app by itself; the question shows once the link has been followed.
-      window.setTimeout(() => setAwaitingSince(now), 60);
+      window.setTimeout(() => setAsking({ sale }), 60);
     }
   };
 
   const openSquareAgain = () => {
-    const record = handedSale.current?.record;
-    if (!record) return;
     const link = {
-      amountInCents: Math.round(record.cartTotal * 100),
+      amountInCents: Math.round(asking.sale.cartTotal * 100),
       clientId: squareClientId,
       callbackUrl: posCallbackUrl,
-      notes: squareAppNote(record.cart)
+      notes: squareAppNote(asking.sale.cart)
     };
     triggerTopLevelDeepLink(checkIsAndroid() ? buildSquareAndroidDeepLink(link) : buildSquareIosDeepLink(link));
   };
 
-  const answerPaidInSquare = () => {
-    const mine = handedSale.current;
-    const last = readLastSale(readStored(LAST_SALE_KEY));
-    if (last && isSaleFinishedElsewhere(last, awaitingSince)) {
-      finishedInAnotherTab(last);
-      return;
-    }
-    if (!mine) {
-      setAwaitingSince(null);
-      return;
-    }
-    if (mine.stored) {
-      // The kept sale is read as of the moment it was handed over, so a long wait does not lose it.
-      const kept = readPendingSale(readStored(PENDING_SALE_KEY), mine.record.startedAt);
-      if (!kept || kept.startedAt !== mine.record.startedAt) {
-        say("This sale is being saved in another tab, or is already saved. Look in Orders before charging again.", true);
-        return;
-      }
-    }
-    saveSquareAppSale(mine.record);
-  };
-
   const answerNotPaid = () => {
-    const mine = handedSale.current;
-    const kept = readPendingSale(readStored(PENDING_SALE_KEY), mine ? mine.record.startedAt : Date.now());
-    if (mine && kept && kept.startedAt === mine.record.startedAt) clearStored(PENDING_SALE_KEY);
-    handedSale.current = null;
-    setAwaitingSince(null);
+    forgetPending(asking.sale.saleId);
+    setAsking(null);
+    restoreSale(asking.sale);
     setIsCheckoutOpen(true);
+    refreshBags(false); // one of its bags may have been sold meanwhile
   };
 
-  // When the register opens: a return from the Square app, or a sale that was still waiting on Square
+  // When the register opens: a return from the Square app, or a sale nobody has said anything about yet
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
 
-    const result = readSquareReturn(window.location.search);
-    const waiting = readPendingSale(readStored(PENDING_SALE_KEY), Date.now());
-
-    if (result.outcome === "none") {
-      // This tab was reloaded while the Square app was open: ask again instead of losing the sale.
-      if (waiting) {
-        restoreSale(waiting);
-        handedSale.current = { record: waiting, stored: true };
-        setIsCheckoutOpen(true);
-        setAwaitingSince(waiting.startedAt);
-      }
-      return;
-    }
-
-    // Tidy the address so a reload does not read the same return twice.
-    try {
-      window.history.replaceState(window.history.state, document.title, window.location.pathname + window.location.hash);
-    } catch (_) {}
-
-    if (result.outcome === "failed") {
-      clearStored(PENDING_SALE_KEY);
-      if (waiting) restoreSale(waiting);
-      say(`${squareErrorInWords(result.code)} Nothing was marked sold.`, true);
-      return;
+    const waiting = readPendingSale(readStored(PENDING_SALE_KEY));
+    const answer = readSquareReturn(window.location.search);
+    if (answer.outcome !== "none") {
+      // Tidy the address so a reload does not read the same return twice.
+      try {
+        window.history.replaceState(window.history.state, document.title, window.location.pathname + window.location.hash);
+      } catch (_) {}
     }
 
     if (!waiting) {
-      say(unmatchedPaidReturnMessage(readLastSale(readStored(LAST_SALE_KEY)), Date.now()), true);
+      if (answer.outcome === "failed") say(`${squareErrorInWords(answer.code)} Nothing was marked sold.`, true);
+      if (answer.outcome === "paid" && !unsaved.length) say(unmatchedPaidReturnMessage(readLastSale(readStored(LAST_SALE_KEY)), Date.now()), true);
       return;
     }
-    restoreSale(waiting);
-    saveSquareAppSale(waiting);
+    // The Square app can't know about a card that was typed here.
+    const fromSquareApp = waiting.tenderType === "SQUARE_POS";
+    if (fromSquareApp && answer.outcome === "failed") {
+      clearStored(PENDING_SALE_KEY);
+      restoreSale(waiting);
+      say(`${squareErrorInWords(answer.code)} Nothing was marked sold.`, true);
+    } else if (fromSquareApp && answer.outcome === "paid" && isRecentSale(waiting, Date.now())) {
+      savePaid(waiting);
+    } else {
+      setAsking({ sale: waiting });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Pay link: Square's own payment page (Apple Pay, Google Pay or a card). */
-  const openPayLink = async () => {
-    if (cart.length === 0) return;
-    setPaymentError(null);
-    try {
-      setIsProcessing(true);
-
-      const res = await fetch("/api/square/create-payment-link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payLinkRequest(saleNow, true))
-      });
-
-      const responseText = await res.text();
-      let data: any = {};
-      try {
-        data = JSON.parse(responseText);
-      } catch (parseErr) {
-        throw new Error("");
-      }
-
-      const checkoutUrl = data.url || data.paymentLink || data.checkoutUrl;
-      if (!res.ok || !data.success || !checkoutUrl) {
-        throw new Error(data.error || "");
-      }
-
-      setGeneratedCheckoutUrl(checkoutUrl);
-      window.location.assign(checkoutUrl);
-    } catch (err: any) {
-      console.error("Square checkout error:", err);
-      setPaymentError({ message: err.message || "The pay link could not be made.", tender: "square_link" });
-    } finally {
-      setIsProcessing(false);
-    }
+  /** The card wasn't charged, or the link wasn't made. */
+  const notTaken = (tender: Tender, reply: SaveReply) => {
+    setPaymentError({ message: notTakenReason(reply), tender });
+    if (reply.status === 409) refreshBags(false); // one of the bags is gone
   };
 
-  /** Type card: the card is charged through Square, then the sale is saved and the bags marked sold. */
-  const chargeTypedCard = async () => {
-    if (cart.length === 0) return;
-    setPaymentError(null);
-    setIsProcessing(true);
-
-    try {
-      if (!posCardInstance) {
-        throw new Error("The card box is still loading. Wait a moment, then try again.");
-      }
-      const tokenResult = await posCardInstance.tokenize();
-      if (tokenResult.status !== "OK") {
-        const errMsg = tokenResult.errors
-          ? tokenResult.errors.map((err: any) => err.message).join(" ")
-          : "The card couldn't be read. Check the card details and try again.";
-        throw new Error(errMsg);
-      }
-      const sourceId: string = tokenResult.token;
-
-      const res = await fetch("/api/pos/checkout", {
+  const askSquare = (at: string, body: unknown) =>
+    readReply(
+      fetch(at, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cart: cart.map(c => ({
-            item: {
-              ...c.item,
-              price: c.item.price ?? c.item.retailPrice ?? 0,
-              retailPrice: c.item.retailPrice ?? c.item.price ?? 0,
-              stock: c.item.stock ?? c.item.Current_Stock ?? 0,
-              Current_Stock: c.item.Current_Stock ?? c.item.stock ?? 0
-            },
-            quantity: c.quantity
-          })),
-          amount: cartTotal,
-          tenderType: "SQUARE_CARD",
-          sourceId,
-          origin: registerMode === "market" ? "Market_POS" : "Studio_In_Person",
-          ...registerPlace(registerMode, marketId, marketName),
-          customerName: customerName.trim() || "Walk-up Patron",
-          customerEmail: customerEmail.trim() || ""
-        })
-      });
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout?.(30_000)
+      })
+    );
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "");
-      }
+  /** Pay link: Square's own payment page (Apple Pay, Google Pay or a card). */
+  const openPayLink = async () => {
+    setPaymentError(null);
+    setIsProcessing(true);
+    const reply = await askSquare("/api/square/create-payment-link", payLinkRequest(saleNow, true));
+    setIsProcessing(false);
+    if (!reply.ok || !reply.body.url) return notTaken("square_link", reply);
+    setGeneratedCheckoutUrl(reply.body.url);
+    window.location.assign(reply.body.url);
+  };
 
-      const total = cartTotal;
-      const message = paidMessage(soldLines(cart, data.decrementedItems || []));
-      setIsCheckoutOpen(false);
-      setSaleSheetOpen(false);
-      afterSavedSale(data.decrementedItems);
-      setPaid({ status: "saved", total, message });
-    } catch (err: any) {
-      console.error("POS Checkout error:", err);
-      setPaymentError({ message: err.message || "", tender: "card" });
-    } finally {
-      setIsProcessing(false);
+  /**
+   * Charges a typed card and saves the sale. When no answer comes back, it is sent once more: a sale's number is only
+   * ever charged once. `again`: it was sent before, and may have been charged.
+   */
+  const sendCard = async (sale: PendingSale, sourceId: string, again: boolean) => {
+    const ask = () => askSquare("/api/pos/checkout", { ...saleRequest(sale, Date.now()), sourceId, again });
+    let reply = await ask();
+    if (reply.status === 0) {
+      again = true;
+      reply = await ask();
     }
+    const outcome = cardOutcome(reply, again);
+    if (outcome === "unclear") {
+      setAsking({ sale, sourceId });
+      return;
+    }
+    if (outcome === "not charged") {
+      forgetPending(sale.saleId);
+      setAsking(null);
+      notTaken("card", reply);
+      return;
+    }
+    const paidSale: PaidSale = { ...sale, paymentId: reply.body.paymentId, receiptUrl: reply.body.receiptUrl };
+    if (outcome === "charged") {
+      savePaid(paidSale);
+      return;
+    }
+    forgetPending(sale.saleId);
+    closeSale();
+    noteFinished(paidSale, reply.body);
+    saleSaved(paidSale, reply.body, true);
+  };
+
+  /** The card as Square knows it, or why it couldn't be read. Its number never reaches this page. */
+  const readCard = async (): Promise<{ sourceId?: string; problem?: string }> => {
+    let card: any;
+    try {
+      card = await within(30_000, posCardInstance.tokenize());
+    } catch (err) {
+      console.warn("The card form gave no answer:", err);
+    }
+    if (card?.status === "OK") return { sourceId: card.token };
+    const said = (card?.errors || []).map((one: any) => one.message).join(" ");
+    return { problem: said || "The card couldn't be read. Check the card details and try again." };
+  };
+
+  /** Type card: Square charges the card, and the shop saves the sale. */
+  const chargeTypedCard = async () => {
+    setPaymentError(null);
+    setIsProcessing(true);
+    const { sourceId, problem } = await readCard();
+    if (sourceId) {
+      const sale = pendingSaleRecord({ ...saleNow, tenderType: "SQUARE_CARD", now: Date.now() });
+      writeStored(PENDING_SALE_KEY, JSON.stringify(sale));
+      await sendCard(sale, sourceId, false);
+    } else {
+      setPaymentError({ message: problem, tender: "card" });
+    }
+    setIsProcessing(false);
+  };
+
+  const chargeAgain = async () => {
+    setIsProcessing(true);
+    await sendCard(asking.sale, asking.sourceId, true);
+    setIsProcessing(false);
   };
 
   const submitPay = () => {
@@ -1212,6 +1164,7 @@ export const MarketsRegisterManager: React.FC<{
   };
 
   const pickTender = (tender: Tender) => {
+    if (isProcessing) return;
     setTenderMethod(tender);
     setPaymentError(null);
     if (tender !== "app_switch" && helpOpen === "square") setHelpOpen(null);
@@ -1221,8 +1174,9 @@ export const MarketsRegisterManager: React.FC<{
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (paid || awaitingSince !== null) return;
-      if (showDiagnosticsModal) setShowDiagnosticsModal(false);
+      if (paid || asking) return;
+      if (unsavedOpen) setUnsavedOpen(false);
+      else if (showDiagnosticsModal) setShowDiagnosticsModal(false);
       else if (editingItem) setEditingItem(null);
       else if (isQuickAddMarketOpen) setIsQuickAddMarketOpen(false);
       else if (customOpen) setCustomOpen(false);
@@ -1281,7 +1235,7 @@ export const MarketsRegisterManager: React.FC<{
         ? `Opens Square's payment page for Apple Pay, Google Pay or a card. ${payLinkAfterwards}`
         : "Type the card number here. The bags are marked sold as soon as the card goes through.";
 
-  const waitingSale = awaitingSince !== null ? handedSale.current?.record ?? null : null;
+  const question = asking && paymentQuestion(asking.sale, Date.now(), Boolean(asking.sourceId));
 
   // ── The sale: lines, discount, total, Charge. In the side rail on wide screens, in a sheet on narrow ones. ──
   const renderSale = (inSheet: boolean) => (
@@ -1648,6 +1602,14 @@ export const MarketsRegisterManager: React.FC<{
           <span>You're offline. Payments and stock updates need a connection.</span>
         </div>
       )}
+      {unsaved.length > 0 && (
+        <div className="reg-strip" role="status" data-testid="register-unsaved">
+          <span>{unsavedCountLabel(unsaved.length)}</span>
+          <button type="button" onClick={() => setUnsavedOpen(true)}>
+            Show
+          </button>
+        </div>
+      )}
       {editMode && (
         <div className="reg-strip">
           <span>Tap a bag to change its price or count on this register.</span>
@@ -1865,7 +1827,7 @@ export const MarketsRegisterManager: React.FC<{
       )}
 
       {/* Take payment */}
-      {isCheckoutOpen && awaitingSince === null && (
+      {isPayOpen && (
         <>
           <div className="reg-veil" onClick={closePay} />
           <form
@@ -1880,7 +1842,7 @@ export const MarketsRegisterManager: React.FC<{
               <div className="reg-sheet-t" role="heading" aria-level={2}>
                 Take payment
               </div>
-              <button type="button" className="reg-icon" aria-label="Close" onClick={closePay}>
+              <button type="button" className="reg-icon" aria-label="Close" disabled={isProcessing} onClick={closePay}>
                 <X size={22} />
               </button>
             </div>
@@ -1977,12 +1939,9 @@ export const MarketsRegisterManager: React.FC<{
             <div className="reg-pay-foot">
               {paymentError && (
                 <div className="reg-alert" role="alert">
-                  <strong>{paymentError.tender === "square_link" ? "The pay link was not made" : "The sale was not saved"}</strong>
-                  {saleErrorInWords(paymentError.message)}
-                  {paymentError.tender === "card" && mayHaveChargedCard(paymentError.message)
-                    ? " If the card was charged, refund it in the Square app."
-                    : ""}{" "}
-                  Your sale is still here.
+                  <strong>{paymentError.tender === "card" ? "The card wasn't charged" : "The pay link was not made"}</strong>
+                  {paymentError.message}
+                  {cart.length > 0 && " Your sale is still here."}
                 </div>
               )}
               <button
@@ -2121,31 +2080,43 @@ export const MarketsRegisterManager: React.FC<{
         </>
       )}
 
-      {/* The Square app has the sale: did the payment go through? */}
-      {awaitingSince !== null && !paid && (
+      {/* Nobody knows whether the sale was paid */}
+      {asking && !paid && (
         <>
           <div className="reg-veil" />
-          <section className="reg-sheet" data-testid="register-waiting" role="dialog" aria-modal="true" aria-label="Did the payment go through?">
+          <section className="reg-sheet" data-testid="register-waiting" role="dialog" aria-modal="true" aria-label={question.title}>
             <div className="reg-wait">
-              <h2>Did the payment go through?</h2>
-              <p>
-                {waitingSale
-                  ? `${dollars(waitingSale.cartTotal)} for ${saleCountLabel(waitingSale.cart)} went to the Square app.`
-                  : "This sale went to the Square app."}{" "}
-                Answer once the customer has paid.
-              </p>
-              <button type="button" className="reg-charge reg-charge--full" data-testid="register-waiting-yes" onClick={answerPaidInSquare}>
-                Yes, it was paid
+              <h2>{question.title}</h2>
+              <p>{question.text}</p>
+              {asking.sourceId && (
+                <button type="button" className="reg-charge reg-charge--full" data-testid="register-waiting-again" disabled={isProcessing} onClick={chargeAgain}>
+                  {isProcessing ? "Charging the card…" : "Try again"}
+                </button>
+              )}
+              <button
+                type="button"
+                className={asking.sourceId ? "reg-second" : "reg-charge reg-charge--full"}
+                data-testid="register-waiting-yes"
+                disabled={isProcessing}
+                onClick={() => savePaid(asking.sale)}
+              >
+                {question.yes}
               </button>
-              <button type="button" className="reg-second" data-testid="register-waiting-no" onClick={answerNotPaid}>
+              <button type="button" className="reg-second" data-testid="register-waiting-no" disabled={isProcessing} onClick={answerNotPaid}>
                 No, go back
               </button>
-              <button type="button" className="reg-quiet" onClick={openSquareAgain}>
-                Open the Square app again
-              </button>
+              {asking.sale.tenderType === "SQUARE_POS" && isRecentSale(asking.sale, Date.now()) && (
+                <button type="button" className="reg-quiet" onClick={openSquareAgain}>
+                  Open the Square app again
+                </button>
+              )}
             </div>
           </section>
         </>
+      )}
+
+      {unsavedOpen && unsaved.length > 0 && (
+        <UnsavedSalesSheet sales={unsaved} status={unsavedStatus} onTry={sendAll} onRemove={remove} onClose={() => setUnsavedOpen(false)} />
       )}
 
       {/* Change a bag on this register */}
@@ -2403,7 +2374,7 @@ export const MarketsRegisterManager: React.FC<{
                 <Loader2 size={38} className="reg-spin" />
               </span>
               <h2>Saving the sale…</h2>
-              <p>{dollars(paid.total)} through the Square app. Marking the bags sold.</p>
+              <p>{dollars(paid.sale.cartTotal)} is paid. Marking the bags sold.</p>
             </>
           )}
           {paid.status === "saved" && (
@@ -2411,8 +2382,9 @@ export const MarketsRegisterManager: React.FC<{
               <span className="reg-ok">
                 <Check size={46} strokeWidth={2.6} />
               </span>
-              <h2>Paid {dollars(paid.total)}</h2>
-              <p>{paid.message}</p>
+              <h2>Paid {dollars(paid.sale.total)}</h2>
+              <p>{paid.sale.message}</p>
+              {paid.sale.check && <div className="reg-alert reg-alert--note">{paid.sale.check}</div>}
               <button type="button" className="reg-charge" data-testid="register-new-sale" autoFocus onClick={() => setPaid(null)}>
                 New sale
               </button>
@@ -2429,24 +2401,34 @@ export const MarketsRegisterManager: React.FC<{
               </button>
             </>
           )}
-          {paid.status === "failed" && (
+          {paid.status === "unsaved" && (
             <>
               <span className="reg-ok reg-ok--bad">
                 <TriangleAlert size={40} />
               </span>
-              <h2>Not saved yet</h2>
+              <h2>Paid, but not saved yet</h2>
               <p role="alert">
-                {saleErrorInWords(paid.reason)} If Square took the {dollars(paid.total)}, save the sale here so the bags
-                are not sold twice.
+                {whyNotSavedYet(unsavedStatus)} The sale of {dollars(paid.sale.cartTotal)} is kept on this device.{" "}
+                {whatSavesIt(unsavedStatus)}
               </p>
-              <button type="button" className="reg-charge" onClick={() => saveSquareAppSale(paid.sale)}>
-                Try again
-              </button>
-              <p className="reg-paid-small">
-                Still not saving? Mark the bags sold out under Ready-made bags.
-              </p>
-              <button type="button" className="reg-quiet" onClick={() => setPaid(null)}>
-                Back to the sale
+              {unsavedStatus === 401 ? (
+                <button type="button" className="reg-charge" onClick={() => window.location.reload()}>
+                  Enter PIN
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="reg-charge"
+                  onClick={() => {
+                    setPaid({ status: "saving", sale: paid.sale });
+                    void send(paid.sale);
+                  }}
+                >
+                  Try again
+                </button>
+              )}
+              <button type="button" className="reg-quiet" data-testid="register-new-sale" onClick={() => setPaid(null)}>
+                New sale
               </button>
             </>
           )}

@@ -18,14 +18,14 @@ import {
   readSquareReturn,
   squareReturnDestination,
   squareErrorInWords,
-  isSaleFinishedElsewhere,
+  isRecentSale,
+  isSaleId,
+  newSaleId,
   pendingSaleRecord,
   readPendingSale,
   readLastSale,
   PENDING_SALE_MAX_AGE_MS,
   unmatchedPaidReturnMessage,
-  saleErrorInWords,
-  mayHaveChargedCard,
   pendingSaleDiscount,
   pendingSaleMode,
   stockAfterSale,
@@ -36,7 +36,7 @@ import {
   followBagList,
   listInWords,
   registerBagList,
-  payLinkReason,
+  notTakenReason,
   payLinkRequest,
   registerPlace,
   squareAppNote
@@ -207,13 +207,6 @@ assert.strictEqual(squareErrorInWords("user_not_logged_in"), "The Square app is 
 assert.strictEqual(squareErrorInWords("could_not_perform"), "Square could not take the payment (could not perform).");
 assert.strictEqual(squareErrorInWords(""), "Square could not take the payment.");
 
-// Two tabs: the sale this tab sent to Square was finished in the other one.
-assert.strictEqual(isSaleFinishedElsewhere({ at: 2000 }, 1000), true);
-assert.strictEqual(isSaleFinishedElsewhere({ at: 500 }, 1000), false, "an older sale is not this one");
-assert.strictEqual(isSaleFinishedElsewhere(null, 1000), false);
-assert.strictEqual(isSaleFinishedElsewhere({ at: 2000 }, null), false, "this tab is not waiting on Square");
-assert.strictEqual(isSaleFinishedElsewhere({ at: "soon" }, 1000), false);
-
 // Where a sale is filed: under the market, or as made in the studio.
 assert.deepStrictEqual(registerPlace("market", "mkt_1", "Oak Lawn Pop-Up"), { marketId: "mkt_1", marketName: "Oak Lawn Pop-Up" });
 assert.deepStrictEqual(registerPlace("studio", "mkt_1", "Oak Lawn Pop-Up"), { marketId: "studio-in-person", marketName: "Dallas Atelier Studio (In-Person)" });
@@ -270,9 +263,14 @@ const handed = pendingSaleRecord({
   marketName: "Dallas Atelier Market",
   customerName: "  ",
   customerEmail: " ana@example.com ",
+  tenderType: "SQUARE_POS",
   now
 });
+assert.ok(isSaleId(handed.saleId) && handed.saleId.startsWith(`pos_order_${now}_`), handed.saleId);
+assert.notStrictEqual(newSaleId(now), newSaleId(now), "two sales at the same moment have a number each");
 assert.deepStrictEqual(handed, {
+  saleId: handed.saleId,
+  tenderType: "SQUARE_POS",
   cart: twoBags,
   cartTotal: 210,
   marketId: "m1",
@@ -290,30 +288,41 @@ const handedAtStudio = pendingSaleRecord({
   marketName: "Dallas Atelier Market",
   customerName: "Ana Ruiz",
   customerEmail: "",
+  tenderType: "SQUARE_CARD",
   now
 });
+assert.strictEqual(handedAtStudio.tenderType, "SQUARE_CARD");
 assert.strictEqual(handedAtStudio.marketId, "studio-in-person", "a studio sale is never filed under a market");
 assert.strictEqual(handedAtStudio.marketName, "Dallas Atelier Studio (In-Person)");
 assert.strictEqual(handedAtStudio.origin, "Studio_In_Person");
 assert.strictEqual(handedAtStudio.customerName, "Ana Ruiz");
 
-// Only a recent hand-over is saved when Square says "paid": an old one belongs to some other day.
-assert.deepStrictEqual(readPendingSale(JSON.stringify(handed), now + 60_000), handed);
-assert.deepStrictEqual(readPendingSale(JSON.stringify(handed), now + PENDING_SALE_MAX_AGE_MS), handed);
-assert.strictEqual(readPendingSale(JSON.stringify(handed), now + PENDING_SALE_MAX_AGE_MS + 1), null, "too old to be this payment");
-assert.strictEqual(readPendingSale(JSON.stringify({ ...handed, startedAt: undefined }), now), null, "no hand-over time: not trusted");
-assert.strictEqual(readPendingSale(JSON.stringify(handed), now - 10 * 60_000), null, "handed over in the future: not trusted");
-assert.strictEqual(readPendingSale(JSON.stringify({ ...handed, cart: [] }), now), null, "nothing in the sale");
-assert.strictEqual(readPendingSale(JSON.stringify({ ...handed, cart: "x" }), now), null);
-assert.strictEqual(readPendingSale("not json", now), null);
-assert.strictEqual(readPendingSale("", now), null);
-assert.strictEqual(readPendingSale(null, now), null);
+// It is there until somebody says what became of it. An older register gave it no number: it gets one from its time, the
+// same each time it is read, so that it is still saved once.
+const read = (sale: any) => readPendingSale(JSON.stringify(sale));
+assert.deepStrictEqual(read(handed), handed);
+assert.strictEqual(read(handedAtStudio)?.tenderType, "SQUARE_CARD");
+for (const saleId of [undefined, "", "boutique_1", 7]) {
+  assert.deepStrictEqual(read({ ...handed, saleId, tenderType: undefined }), { ...handed, saleId: `pos_order_${now}` }, String(saleId));
+}
+assert.ok(isSaleId(`pos_order_${now}`));
+for (const broken of [{ startedAt: undefined }, { startedAt: "soon" }, { startedAt: -1 }, { cart: [] }, { cart: "x" }, { cart: [{ quantity: 1 }] }]) {
+  assert.strictEqual(read({ ...handed, ...broken }), null, JSON.stringify(broken));
+}
+for (const raw of ["not json", "", "null", "7", null]) assert.strictEqual(readPendingSale(raw), null);
+
+// When Square says "paid", only a recent hand-over is saved without asking: an old one may belong to some other day.
+assert.strictEqual(isRecentSale(handed, now + PENDING_SALE_MAX_AGE_MS), true);
+assert.strictEqual(isRecentSale(handed, now + PENDING_SALE_MAX_AGE_MS + 1), false, "too old to be this payment");
+assert.strictEqual(isRecentSale(handed, now - 10 * 60_000), false, "handed over in the future: the clock was changed");
+assert.strictEqual(isRecentSale(handed, now - 5_000), true);
 
 // The note a finished sale leaves for another open register tab.
 assert.deepStrictEqual(
-  readLastSale(JSON.stringify({ at: now, total: 210, message: "Ella B - Pore Green is marked sold." })),
-  { at: now, total: 210, message: "Ella B - Pore Green is marked sold." }
+  readLastSale(JSON.stringify({ at: now, total: 210, message: "Ella B - Pore Green is marked sold.", saleId: handed.saleId, check: "Check this sale." })),
+  { at: now, total: 210, message: "Ella B - Pore Green is marked sold.", saleId: handed.saleId, check: "Check this sale." }
 );
+assert.deepStrictEqual(readLastSale(JSON.stringify({ at: now })), { at: now, total: 0, message: "", saleId: "", check: "" }, "an older register's note");
 assert.strictEqual(readLastSale(JSON.stringify({ at: "soon", total: 210 })), null);
 assert.strictEqual(readLastSale("{"), null);
 assert.strictEqual(readLastSale(null), null);
@@ -325,36 +334,6 @@ const nothingWaiting =
 assert.strictEqual(unmatchedPaidReturnMessage({ at: now - 60_000 }, now), "That sale is already saved.");
 assert.strictEqual(unmatchedPaidReturnMessage(null, now), nothingWaiting);
 assert.strictEqual(unmatchedPaidReturnMessage({ at: now - PENDING_SALE_MAX_AGE_MS - 1 }, now), nothingWaiting, "an old sale is not this payment");
-
-// Why a sale was not saved, in plain words.
-assert.strictEqual(
-  saleErrorInWords("Insufficient stock for Ella B - Pore Green. Available: 0, Requested: 1"),
-  "Ella B - Pore Green is already sold out."
-);
-assert.strictEqual(
-  saleErrorInWords("Insufficient stock for Chelsea - Leopard. Available: 2, Requested: 3"),
-  "Chelsea - Leopard: only 2 left."
-);
-assert.strictEqual(
-  saleErrorInWords("Ella B - Pore Green is on hold for an online checkout. It is still in inventory, and opens again when that checkout ends."),
-  "Ella B - Pore Green is in an online checkout right now. It frees up when that checkout ends."
-);
-assert.strictEqual(saleErrorInWords("Database not connected. Cannot process atomic transaction."), "The shop's records could not be reached.");
-assert.strictEqual(saleErrorInWords("Square payment gateway is not configured."), "Card payments are not set up on the site.");
-assert.strictEqual(saleErrorInWords("Failed to fetch"), "No connection. Check the internet and try again.");
-assert.strictEqual(saleErrorInWords("Load failed"), "No connection. Check the internet and try again.", "Safari's wording");
-assert.strictEqual(
-  saleErrorInWords("Square secure card field is initializing. Please wait a moment."),
-  "The card form is still loading. Try again in a moment."
-);
-assert.strictEqual(saleErrorInWords("Card declined."), "Card declined.", "Square's own reason is shown as it is");
-assert.strictEqual(saleErrorInWords(""), "The sale could not be saved.");
-
-// With a typed card, the site charges the card before it checks the bag is still there.
-assert.strictEqual(mayHaveChargedCard("Insufficient stock for Ella B - Pore Green. Available: 0, Requested: 1"), true);
-assert.strictEqual(mayHaveChargedCard("Ella B - Pore Green is on hold for an online checkout. It is still in inventory."), true);
-assert.strictEqual(mayHaveChargedCard("Card declined."), false);
-assert.strictEqual(mayHaveChargedCard("Database not connected. Cannot process atomic transaction."), false, "this stops before the card is charged");
 
 // A sale handed to Square can be picked up again (the tab was reloaded while the Square app was open).
 // The discount is what separates the bags' prices from what was to be charged.
@@ -539,21 +518,25 @@ assert.deepStrictEqual(
 );
 
 // Why a pay link was not made: only a reason the shop can act on is passed on, in plain words.
-assert.strictEqual(payLinkReason({ status: 0, body: null }), "No connection. Check the internet and try again.", "the request never arrived");
+assert.strictEqual(notTakenReason({ status: 0, body: null }), "No connection. Check the internet and try again.", "the request never arrived");
 assert.strictEqual(
-  payLinkReason({ status: 503, body: { error: "Square payment gateway is not configured in studio settings." } }),
-  "Card payments are not set up on the site."
+  notTakenReason({ status: 503, body: { error: "Card payments aren't set up on the site." } }),
+  "Card payments aren't set up on the site."
 );
-assert.strictEqual(payLinkReason({ status: 400, body: { error: "Invalid payment amount." } }), "Invalid payment amount.", "the shop's own reason is passed on");
-assert.strictEqual(payLinkReason({ status: 409, body: { error: " Ella B - Floral is on hold for an online checkout. " } }), "Ella B - Floral is in an online checkout right now. It frees up when that checkout ends.");
+assert.strictEqual(notTakenReason({ status: 400, body: { error: "Invalid payment amount." } }), "Invalid payment amount.", "the shop's own reason is passed on");
+assert.strictEqual(notTakenReason({ status: 409, body: { error: " Belgrave 25 - Orange is not marked available any more. " } }), "Belgrave 25 - Orange is not marked available any more.");
 assert.strictEqual(
-  payLinkReason({ status: 500, body: { error: "Could not load the default credentials. Browse to https://cloud.google.com/docs/authentication" } }),
+  notTakenReason({ status: 500, body: { error: "Could not load the default credentials. Browse to https://cloud.google.com/docs/authentication" } }),
   "Try again in a moment.",
   "the server's own trouble is not written for the owner"
 );
-assert.strictEqual(payLinkReason({ status: 500, body: null }), "Try again in a moment.");
-assert.strictEqual(payLinkReason({ status: 400, body: {} }), "Try again in a moment.", "a refusal without a reason");
-assert.strictEqual(payLinkReason({ status: 400, body: { error: { code: "BAD" } } }), "Try again in a moment.", "a reason that is not a sentence");
-assert.strictEqual(payLinkReason({ status: 200, body: { success: true } }), "Try again in a moment.", "answered, but sent no link");
+assert.strictEqual(notTakenReason({ status: 500, body: null }), "Try again in a moment.");
+assert.strictEqual(
+  notTakenReason({ status: 401, body: { error: "Unauthorized: Admin session expired or invalid. Please re-enter Studio PIN." } }),
+  "The studio has locked itself. Load this page again and enter your PIN."
+);
+assert.strictEqual(notTakenReason({ status: 400, body: {} }), "Try again in a moment.", "a refusal without a reason");
+assert.strictEqual(notTakenReason({ status: 400, body: { error: { code: "BAD" } } }), "Try again in a moment.", "a reason that is not a sentence");
+assert.strictEqual(notTakenReason({ status: 200, body: { success: true } }), "Try again in a moment.", "answered, but sent no link");
 
 console.log("register sale checks passed");

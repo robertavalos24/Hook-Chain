@@ -49,6 +49,7 @@ const WORDS_ELSEWHERE = [
   "src/lib/reviewRequests.ts",
   "src/lib/settingsForm.ts",
   "src/lib/signInWatch.ts",
+  "src/lib/unsavedSales.ts",
 ];
 
 /** Everything read here. */
@@ -76,7 +77,6 @@ const ON_RECORD = "a name kept in the shop's records, which older orders and rep
 const PRINTED = "part of the printed invoice a customer is handed";
 const SAVED_TEXT = "saved with the record or used as an email's subject, not shown as an amount on a screen";
 const SQUARE_PAGE = "the name of a page on Square's own website, so the owner can find it there";
-const PUT_IN_WORDS = "saleErrorInWords puts this into plain words before the register shows it";
 const PHOTO_WORDS = "the photo reader's and the shop's own plain sentences about a photo they can't take";
 const NEXT_PASS = "reworded in the next pass: the Custom order styles editor and Bookkeeping's entry forms";
 
@@ -129,7 +129,6 @@ export const KEPT: Kept[] = [
   { file: "src/RecipeBuilderMatrix.tsx", text: "Catalog Tags (", why: NEXT_PASS },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Search tags...", why: NEXT_PASS },
   // src/MarketsRegisterManager.tsx
-  { file: "src/MarketsRegisterManager.tsx", text: "Walk-up Patron", why: ON_RECORD, times: 2 },
   { file: "src/MarketsRegisterManager.tsx", text: "After a sale, Square sends you back to this web address. It has to match the one saved in your Square developer account, on the page called “Point of Sale API”.", why: SQUARE_PAGE },
   { file: "src/MarketsRegisterManager.tsx", text: "It has to match the address saved in your Square developer account, on the page called “Point of Sale API”.", why: SQUARE_PAGE },
   // src/components/OrderPaymentActions.tsx
@@ -142,9 +141,6 @@ export const KEPT: Kept[] = [
   { file: "src/components/BookkeepingLedger.tsx", text: "Slow-fashion artisan details, tax write-off justification, batch notes...", why: NEXT_PASS },
   { file: "src/components/BookkeepingLedger.tsx", text: "Artisan Piece", why: ON_RECORD },
   // Caught errors whose text is fit to show
-  { file: "src/MarketsRegisterManager.tsx", text: 'setPaid({ status: "failed", total: sale.cartTotal, reason: String(err?.message || ""), sale });', why: PUT_IN_WORDS },
-  { file: "src/MarketsRegisterManager.tsx", text: 'setPaymentError({ message: err.message || "The pay link could not be made.", tender: "square_link" });', why: PUT_IN_WORDS },
-  { file: "src/MarketsRegisterManager.tsx", text: 'setPaymentError({ message: err.message || "", tender: "card" });', why: PUT_IN_WORDS },
   { file: "src/components/LeatherPiecesManager.tsx", text: "setError(err.message);", why: PHOTO_WORDS },
   { file: "src/components/QuickAddBagSheet.tsx", text: "setError(err.message);", why: PHOTO_WORDS },
   // src/components/PrintableOrderInvoiceModal.tsx
