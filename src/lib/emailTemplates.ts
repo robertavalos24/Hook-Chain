@@ -9,7 +9,7 @@ import { formatNeededBy } from './neededBy';
 import { normalizeOrderPayments } from './orderPayments';
 import { CUSTOM_DEPOSIT, isCustomPiece } from './registerSale';
 import { orderLines, orderMaterial } from './saleMaterial';
-import { placeInWords, soldInPerson } from './salePlace';
+import { orderDelivery, placeInWords, soldInPerson } from './salePlace';
 import { formatReadyDate, INVITE_HOURS, PREORDER_DEPOSIT_PERCENT } from './preorders';
 
 const SITE = 'https://hookandchain.co';
@@ -525,6 +525,18 @@ export const STUDIO_EMAIL_KINDS: Array<{ kind: StudioEmailKind; label: string; h
   { kind: 'review', label: 'Ask for a review', hint: 'A link to leave a review on the shop.' },
   { kind: 'note', label: 'Personal note', hint: 'Write your own message.' },
 ];
+
+/** Why an email makes no sense for an order, or "". Either one fits while nobody has chosen pickup or shipping. */
+export function whyEmailDoesntFit(kind: StudioEmailKind, order: EmailOrder): string {
+  if (kind !== 'shipped' && kind !== 'pickup') return '';
+  const delivery = orderDelivery(order);
+  if (delivery === 'in-person') return 'The customer took this bag home, so there’s nothing to ship or pick up.';
+  if (delivery === 'pickup' && kind === 'shipped') return 'This is a pickup order. Send “Ready for pickup” instead.';
+  if (delivery === 'shipping' && kind === 'pickup') return 'This order ships. Send “It’s on its way” instead.';
+  return '';
+}
+
+export const emailFits = (kind: StudioEmailKind, order: EmailOrder): boolean => !whyEmailDoesntFit(kind, order);
 
 /** To the studio: a buyer left a review that's waiting for approval. */
 export function newReviewNoticeEmail(review: { rating: number; customerFirstName: string; bagName?: string; text: string; photoUrl?: string }): BuiltEmail {

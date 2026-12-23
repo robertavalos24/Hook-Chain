@@ -1,7 +1,8 @@
 /**
  * Sells bags through the built server with a pretend Square and a pretend mailbox, then sends the server the
  * notices Square sends about those payments. Every sale must be saved once, take its bag off the shelf once,
- * charge what the seller saw, and send the customer one email that is right.
+ * charge what the seller saw, and send the customer one email that is right. The customer's own order page
+ * and the studio's emails have to fit how the bag was sold as well.
  * Nothing leaves this computer. Run after `npm run build`:  npm run test:square-payments
  */
 import assert from "assert";
@@ -53,6 +54,20 @@ const paymentOf = (call: any, over: any = {}) => ({
   ...over
 });
 const asked = async (): Promise<any> => (await tell({ squareAsked: true })).at(-1);
+
+/** The customer's own page: how the bag gets to them, where they bought it, and which bags it names. */
+async function customerPage(orderId: string) {
+  const { deliveryMethod, boughtAt, bagName, several } = (await ask("GET", `/api/public/orders/${orderId}`)).body;
+  return [deliveryMethod, boughtAt, bagName, several];
+}
+const preview = (orderId: string, kind: string) => ask("POST", `/api/orders/${orderId}/studio-email`, { kind, preview: true });
+/** Leaves a review of an order, and says which bag it was kept under. */
+async function review(orderId: string) {
+  const left = await ask("POST", "/api/public/reviews", { orderId, rating: 5, firstName: "Ana", text: "The stitching is lovely." });
+  assert.strictEqual(left.status, 200, JSON.stringify(left.body));
+  const { bagId, bagName, bagSlug } = await saved((await paths("reviews"))[0]);
+  return [bagId, bagName, bagSlug];
+}
 
 /** What the shop has: its orders, how many are left of each bag, and who was emailed what. */
 async function shop() {
@@ -122,6 +137,23 @@ async function run() {
   const kept = await saved(`orders/${inStudio.body.orderId}`);
   assert.deepStrictEqual([kept.origin, kept.marketId, kept.marketName, kept.status, kept.tenderType, kept.totalAmount], ["Studio_In_Person", null, "Dallas Atelier Studio (In-Person)", "Paid & Complete", "SQUARE_POS", 45]);
   assert.ok((await mailTo(ANA))[0].text.includes("Hi there, thank you for shopping with us at our Dallas studio."));
+  assert.deepStrictEqual(await customerPage(inStudio.body.orderId), ["in-person", "our Dallas studio", "Sam Clutch in Rust", false]);
+  const { firstName, bagName } = (await ask("GET", `/api/public/review-eligibility/${inStudio.body.orderId}`)).body;
+  assert.deepStrictEqual([firstName, bagName], ["", "Sam Clutch in Rust"], "the review page doesn't greet a stand-in name");
+  for (const kind of ["shipped", "pickup"]) {
+    const refused = await preview(inStudio.body.orderId, kind);
+    assert.deepStrictEqual([refused.status, refused.body.error], [400, "The customer took this bag home, so there’s nothing to ship or pick up."], kind);
+  }
+  assert.strictEqual((await preview(inStudio.body.orderId, "thanks")).status, 200);
+  assert.deepStrictEqual(await review(inStudio.body.orderId), ["rust", "Sam Clutch in Rust", "sam-clutch-in-rust"], "a review shows with the bag that was sold");
+  // An older sale of two of one bag, with a stand-in where its colour goes. A pickup may have a tracking number left on it.
+  const older = { id: "older1", origin: "Market_POS", status: "Paid & Complete", items: [{ id: "navy", name: NAVY.name, quantity: 2, price: 140 }], yarnColorName: "As Sold at Market", totalAmount: 280, customerName: "Walk-up Patron" };
+  const pickup = { id: "pickup1", bagName: NAVY.name, status: "Pickup", deliveryMethod: "pickup", trackingNumber: "9400", total: 140 };
+  await tell({ seed: { ...SHOP, "orders/older1": older, "orders/pickup1": pickup } });
+  assert.deepStrictEqual(await customerPage("older1"), ["in-person", "", "2 × Chelsea in Navy", true]);
+  assert.strictEqual((await ask("GET", "/api/public/orders/older1")).body.colour, "", "nobody bought a bag in \"As Sold at Market\"");
+  assert.deepStrictEqual(await review("older1"), ["navy", NAVY.name, "chelsea-in-navy"], "a review is about the bag, however many were bought");
+  assert.strictEqual((await ask("GET", "/api/public/orders/pickup1")).body.trackingNumber, "", "there is nothing to follow for a pickup");
 
   // ---- Paid in the Square app, from the register ----
   const cart = [{ item: NAVY, quantity: 1 }, { item: RUST, quantity: 2 }];
@@ -196,24 +228,38 @@ async function run() {
     const made = await link(over);
     const call = await asked();
     assert.deepStrictEqual((await shop()).mails, [], "nobody is emailed before the link is paid");
+    assert.strictEqual((await ask("GET", `/api/public/orders/${made.body.orderId}`)).body.status, "Pending_Payment");
     await squareTells(paymentOf(call, { id: `paid_${call.made}`, order_id: call.made, amount_money: { amount: charged(call.body.order) }, note: undefined }));
     const order = await saved(`orders/${made.body.orderId}`);
     const mails = await mailTo(ANA);
     assert.deepStrictEqual([await paths("orders"), order.payments.map((p: any) => p.amount), mails.length], [[`orders/${made.body.orderId}`], [charged(call.body.order) / 100], 1]);
-    return { order, mail: mails[0] };
+    return { order, mail: mails[0], page: await customerPage(made.body.orderId), fits: [(await preview(order.id, "shipped")).status, (await preview(order.id, "pickup")).status] };
   };
+  const BOTH = "Sam Clutch in Rust, Chelsea in Navy";
   const there = await paidLink({ totalAmount: 165, inPerson: true, marketId: "m1", marketName: "Oak Cliff Market" });
   assert.deepStrictEqual([there.order.inPerson, there.order.marketId, there.order.marketName, there.order.origin], [true, "m1", "Oak Cliff Market", "Remote_Invoice"]);
+  assert.strictEqual(there.order.status, "Paid & Complete", "they paid and left with it, so nothing is left to do");
+  assert.deepStrictEqual([there.page, there.fits], [["in-person", "Oak Cliff Market", BOTH, true], [400, 400]]);
+  assert.strictEqual((await review(there.order.id))[0], "", "nobody knows which of the two a review is about");
   assert.ok(there.mail.subject.startsWith("Your Hook & Chain receipt #") && there.mail.text.includes("shopping with us at Oak Cliff Market") && there.mail.text.includes("\nDiscount: -$20.00\nPaid: $165.00\n"), there.mail.text);
   const inTheStudio = await paidLink({ inPerson: true, marketId: "studio-in-person", marketName: "Dallas Atelier Studio (In-Person)" });
-  assert.deepStrictEqual([inTheStudio.order.marketId, inTheStudio.order.marketName], [null, "Dallas Atelier Studio (In-Person)"]);
+  assert.deepStrictEqual([inTheStudio.order.marketId, inTheStudio.order.marketName, inTheStudio.order.status], [null, "Dallas Atelier Studio (In-Person)", "Paid & Complete"]);
+  assert.deepStrictEqual(inTheStudio.page, ["in-person", "our Dallas studio", BOTH, true]);
   assert.ok(inTheStudio.mail.text.includes("shopping with us at our Dallas studio."), inTheStudio.mail.text);
   const away = await paidLink();
-  assert.deepStrictEqual(["inPerson" in away.order, "marketName" in away.order], [false, false]);
+  assert.deepStrictEqual(["inPerson" in away.order, "marketName" in away.order, away.order.status], [false, false, "Paid In Full"]);
+  assert.deepStrictEqual([away.page, away.fits], [["", "", BOTH, true], [200, 200]], "nobody has asked about pickup or shipping, so the page and the emails leave it open");
   assert.ok(away.mail.subject.startsWith("Order confirmed #") && away.mail.text.includes("We'll be in touch about pickup or shipping.") && !/free shipping|tracking/i.test(away.mail.text), away.mail.text);
   assert.ok(away.mail.html.includes("navy.jpg"), "with a photo of the first bag");
   const deposit = await paidLink({ orderType: "Bespoke Commission Deposit", inPerson: true, totalAmount: 60, cartItems: [{ item: { id: "custom_1", name: "Chelsea in Sage", retailPrice: 60, price: 60 }, quantity: 1 }] });
   assert.ok(deposit.mail.subject.startsWith("Your custom order #") && deposit.mail.text.includes("\nItem: Chelsea in Sage, $60.00\nPaid: $60.00\n") && !/tracking|receipt/i.test(deposit.mail.text), deposit.mail.text);
+  assert.deepStrictEqual([deposit.order.status, deposit.page], ["Paid In Full", ["", "", "Chelsea in Sage", false]], "that bag still has to be made");
+
+  // A second link for the same bags names them too.
+  await tell({ seed: SHOP });
+  const again = (await link()).body.orderId;
+  assert.strictEqual((await ask("POST", `/api/orders/${again}/balance-link`, {})).status, 200);
+  assert.strictEqual((await asked()).body.order.line_items[0].name, `Remaining Balance — ${BOTH} (#${again.slice(-6)})`);
 
   // A link for the rest of a custom order is still added to that order.
   await tell({ seed: { ...SHOP, "orders/comm_1": { id: "comm_1", bagName: "Chelsea", total: 200, payments: [{ id: "p1", amount: 100, method: "square", type: "deposit" }], status: "Ready", customerEmail: ANA, confirmationEmailSentAt: "2026-12-01T10:00:00.000Z" } } });
@@ -236,6 +282,10 @@ async function run() {
     assert.ok(told.text.includes(`\nDelivery: ${deliveryMethod === "pickup" ? "Pickup in Dallas" : "Shipping"}`), told.text);
     const order = await saved(`orders/sq_order_page_${deliveryMethod}`);
     assert.deepStrictEqual([order.status, order.origin, "inPerson" in order, order.deliveryMethod], ["Paid In Full", undefined, false, deliveryMethod]);
+    assert.deepStrictEqual(await customerPage(order.id), [deliveryMethod, "", "Chelsea in Navy", false]);
+    const [fitting, other, reason] = deliveryMethod === "pickup" ? ["pickup", "shipped", "This is a pickup order. Send “Ready for pickup” instead."] : ["shipped", "pickup", "This order ships. Send “It’s on its way” instead."];
+    assert.strictEqual((await preview(order.id, fitting)).status, 200);
+    assert.deepStrictEqual((await preview(order.id, other)).body, { success: false, error: reason });
   }
   // A payment can take a while to go through. The first notice of it isn't a sale yet, and the last one is.
   await tell({ seed: SHOP });
@@ -262,7 +312,9 @@ async function run() {
   assert.ok(direct.subject.startsWith("Your Hook & Chain receipt #") && direct.text.includes("\nBag: Chelsea in Navy\nPaid: $140.00\n") && !/ship |shipping:|tracking/i.test(direct.text), direct.text);
   assert.strictEqual((await saved("orders/sq_order_direct1")).status, "Paid & Complete", "the customer has the bag");
   const [directTold] = await mailTo(STUDIO);
-  assert.ok(directTold.text.includes("Chelsea in Navy") && !/Delivery|Shipping/.test(directTold.text), directTold.text);
+  assert.ok(directTold.text.includes("Chelsea in Navy") && !/Delivery|Shipping|Customer:/.test(directTold.text), directTold.text);
+  assert.strictEqual(directTold.subject, "New order: Chelsea in Navy ($140.00) from a customer", "a stand-in name isn't the customer's");
+  assert.deepStrictEqual(await customerPage("sq_order_direct1"), ["in-person", "", "Chelsea in Navy", false], "nobody said where it was sold");
   // A bill sent from Square: paid, and nobody has asked how the bag gets to the customer.
   await tell({ seed: SHOP });
   await ask("GET", "/api/db/state");
@@ -270,6 +322,7 @@ async function run() {
   await squareTells({ id: "bill1", order_id: "order_bill1", status: "COMPLETED", amount_money: { amount: 14000 }, buyer_email_address: ANA, application_details: { square_product: "INVOICES" } });
   const bill = await saved("orders/sq_order_bill1");
   assert.deepStrictEqual([bill.status, bill.origin, "inPerson" in bill, bill.deliveryMethod], ["Paid In Full", "Square", false, ""]);
+  assert.deepStrictEqual(await customerPage("sq_order_bill1"), ["", "", "Chelsea in Navy", false]);
   const [billed] = await mailTo(ANA);
   assert.ok(billed.subject.startsWith("Order confirmed: Chelsea in Navy #") && billed.text.includes("We'll be in touch about pickup or shipping.") && !/free shipping|tracking/i.test(billed.text), billed.text);
   assert.ok((await mailTo(STUDIO))[0].text.includes("\nDelivery: Not chosen yet."));

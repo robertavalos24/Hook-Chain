@@ -120,7 +120,7 @@ export default function SalesReport({ orders }: { orders: any[] }) {
                 {report.topBags.map((b) => (
                   <li key={b.name} className="flex justify-between gap-3">
                     <span className="text-stone-700 truncate">{b.name}</span>
-                    <span className="tabular-nums text-[#1C1917]">{b.count} {b.count === 1 ? 'order' : 'orders'}, {money(b.value)}</span>
+                    <span className="tabular-nums text-[#1C1917]">{b.count} {b.count === 1 ? 'bag' : 'bags'}, {money(b.value)}</span>
                   </li>
                 ))}
               </ol>
@@ -150,7 +150,7 @@ export default function SalesReport({ orders }: { orders: any[] }) {
                       <td className="py-1 pr-3 whitespace-nowrap">{r.date}</td>
                       <td className="py-1 pr-3">{r.customer}</td>
                       <td className="py-1 pr-3">{r.bag}</td>
-                      <td className="py-1 pr-3 capitalize">{r.method}</td>
+                      <td className="py-1 pr-3">{r.method}</td>
                       <td className="py-1 text-right">{money(r.amount)}</td>
                     </tr>
                   ))}

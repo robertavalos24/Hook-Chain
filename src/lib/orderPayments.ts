@@ -571,3 +571,28 @@ export function applyOrderPaymentFields<T extends Record<string, any>>(order: T)
   delete result.remainingBalance;
   return result as T & NormalizedOrderPayments;
 }
+
+/** "card_in_person" is a code, not words. */
+export function paymentMethodInWords(method: unknown): string {
+  const words = String(method || 'other').replace(/_+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What a payment was for. A single payment that settles the order is simply the full payment. */
+export function paymentPurpose(order: any, payment: Pick<OrderPaymentEntry, 'type'>): string {
+  const { payments, paymentStatus } = normalizeOrderPayments(order);
+  return payments.length === 1 && paymentStatus === 'paid_in_full' ? 'full payment' : String(payment?.type || 'other');
+}
+
+/** "Zelle, balance": how it was paid, and what for when that says something. */
+export function paymentInWords(order: any, payment: Pick<OrderPaymentEntry, 'type' | 'method'>): string {
+  const purpose = paymentPurpose(order, payment);
+  const method = paymentMethodInWords(payment?.method);
+  return purpose === 'deposit' || purpose === 'balance' ? `${method}, ${purpose}` : method;
+}
+
+/** A payment's note. "migrated" only marks one that was carried over from an order's older fields. */
+export function paymentNote(payment: { note?: unknown }): string {
+  const note = String(payment?.note || '').trim();
+  return note === 'migrated' ? '' : note;
+}

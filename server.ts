@@ -69,7 +69,9 @@ import {
 } from "./server/leatherPreorders";
 import { listCrochetSignups, readCrochetSignup, saveCrochetSignup } from "./server/crochetSignups";
 import { MAX_PREORDER_LIMIT,readPreorderLimit } from "./src/lib/preorders";
-import { orderLines, orderMaterial } from "./src/lib/saleMaterial";
+import { bagColour, bagCount, bagNameFrom, cleanBagName, lineNames, orderLines, orderMaterial, ownBagName } from "./src/lib/saleMaterial";
+import { orderDelivery, placeInWords, tookItHome } from "./src/lib/salePlace";
+import { customerFirstName } from "./src/lib/customerName";
 import { CUSTOM_DEPOSIT } from "./src/lib/registerSale";
 import { SQUARE_NOTE, shopsOwnNote } from "./src/lib/squareNotes";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
@@ -80,7 +82,7 @@ import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
-import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, newReviewNoticeEmail, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
+import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, newReviewNoticeEmail, whyEmailDoesntFit, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
 import { customerEmailOnFile, statusEmailAfterSave, statusEmailRecord, type StatusEmailKind } from "./src/lib/orderStatusEmail";
@@ -2377,8 +2379,11 @@ function isOrderReviewable(order: any): boolean {
 }
 
 function orderReviewPiece(order: any) {
-  const bagName = String(order?.bagName || order?.model || order?.baseModel || order?.recipeName || "").replace(/^The\s+/i, "").trim();
-  const bagId = String(order?.bagId || order?.readyMadeBagId || "").trim();
+  // On a sale of several bags nobody knows which one a review is about, so it names them all and belongs to none.
+  const lines = orderLines(order);
+  const only = lines.length === 1 ? lines[0] : null;
+  const bagName = ownBagName(order, ["bagName", "model", "baseModel", "recipeName"]) || (only ? cleanBagName(only.name) : lineNames(order));
+  const bagId = String(order?.bagId || order?.readyMadeBagId || only?.id || "").trim();
   const bagSlug = String(order?.bagSlug || bagName)
     .toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return { bagName, bagId, bagSlug };
@@ -2491,7 +2496,7 @@ app.get("/api/public/review-eligibility/:orderId", reviewLookupLimiter, async (r
       eligible: isOrderReviewable(order) && !existing,
       alreadyReviewed: Boolean(existing),
       bagName: piece.bagName,
-      firstName: String(order.customerName || "").trim().split(/\s+/)[0] || ""
+      firstName: customerFirstName(order.customerName)
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "Unable to check this order right now." });
@@ -5431,7 +5436,7 @@ async function runStudioOrderPaymentTransaction(
 
         const previousStatus = String(currentOrder.status || "Placed");
         // While an order is new its status follows the money; once the bag has moved on, a payment changes nothing.
-        const settledStatus = statusAfterPayment(finalOrder.status, finalOrder.paymentStatus);
+        const settledStatus = statusAfterPayment(finalOrder.status, finalOrder.paymentStatus, tookItHome(finalOrder));
         if (settledStatus !== String(finalOrder.status || "")) finalOrder.status = settledStatus;
 
         // If the payment transaction automatically moved the order status, record a status_change entry
@@ -5992,7 +5997,7 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
 });
 
 // Public Customer Order Status & Tracking Endpoint
-// Privacy-hardened: ONLY returns status, deliveryMethod, carrier, trackingNumber, and trackingUrl.
+// Privacy-hardened: ONLY returns the status, the bags, where they were bought and how they get to the customer.
 // Never returns customer email, phone, shipping address, or payment details.
 // Order numbers act like a key to the status page, so slow down anyone trying many of them.
 const orderStatusLimiter = rateLimit({
@@ -6015,11 +6020,11 @@ app.get("/api/public/orders/:id", orderStatusLimiter, async (req, res) => {
       return res.status(404).json({ error: "Order not found." });
     }
 
-    const pickup = isPickupOrder(order);
-    const deliveryMethod = pickup ? "pickup" : "shipping";
-    const trackingNumber = !pickup ? String(order.trackingNumber || "").trim() : "";
+    const deliveryMethod = orderDelivery(order);
+    const ships = deliveryMethod === "shipping";
+    const trackingNumber = ships ? String(order.trackingNumber || "").trim() : "";
     const carrier =
-      !pickup && (trackingNumber || order.carrier)
+      ships && (trackingNumber || order.carrier)
         ? normalizeShippingCarrier(order.carrier)
         : "";
     const trackingUrl = trackingNumber ? getCarrierTrackingUrl(carrier, trackingNumber) : "";
@@ -6033,15 +6038,14 @@ app.get("/api/public/orders/:id", orderStatusLimiter, async (req, res) => {
       orderId: String(order.orderId || order.id || targetId),
       status: String(order.status || "Placed"),
       deliveryMethod,
+      boughtAt: deliveryMethod === "in-person" ? placeInWords(order) : "",
       carrier,
       trackingNumber,
       trackingUrl,
-      bagName: String(order.bagName || order.model || order.recipeName || order.baseModel || "")
-        .replace(/^Custom Commission:\s*/i, "")
-        .replace(/^The\s+/i, "")
-        .trim(),
+      bagName: bagNameFrom(order, ["bagName", "model", "recipeName", "baseModel"], ""),
+      several: bagCount(order) > 1,
       bagPhoto,
-      colour: String(order.yarnColorName || order.selectedColor || order.color || "").trim(),
+      colour: bagColour(order),
       isMadeToOrder: isCustomCommissionOrder(order),
       isPreorder: order.preorder === true,
       placedAt,
@@ -6091,13 +6095,7 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
     }
 
     const canonicalOrderId = String(existingOrder.id || existingOrder.orderId || targetId);
-    const itemName = String(
-      existingOrder.bagName ||
-      existingOrder.model ||
-      existingOrder.baseModel ||
-      existingOrder.recipeName ||
-      "Handcrafted Piece"
-    ).replace(/^The\s+/i, "");
+    const itemName = bagNameFrom(existingOrder, ["bagName", "model", "baseModel", "recipeName"], "Handcrafted Piece");
 
     const amountInCents = Math.round(linkAmount * 100);
     const idempotencyKey = `bal_${canonicalOrderId}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`.substring(0, 45);
@@ -7887,17 +7885,16 @@ app.post("/api/orders/:id/studio-email", requireAdminAuth, async (req, res) => {
     const to = orderCustomerEmail(order);
     const note = String(req.body?.note || "").slice(0, 2000);
     const photo = emailPhotoUrl(await resolveOrderBagPhotoUrl(order));
-    const pickup = String(order.deliveryMethod || "").toLowerCase() === "pickup";
+    const misfit = whyEmailDoesntFit(kind, order);
+    if (misfit) return res.status(400).json({ success: false, error: misfit });
 
     let built: { subject: string; html: string; text: string };
     if (kind === "confirmation") {
       const b = buildBrandedOrderConfirmationEmail(order, photo);
       built = { subject: b.subject, html: b.html, text: b.plainText };
     } else if (kind === "shipped") {
-      if (pickup) return res.status(400).json({ success: false, error: "This is a pickup order. Send “Ready for pickup” instead." });
       built = shippedEmail(order, order.trackingNumber ? carrierTrackingUrl(order.carrier, order.trackingNumber) : "", photo);
     } else if (kind === "pickup") {
-      if (!pickup) return res.status(400).json({ success: false, error: "This order ships. Send “It’s on its way” instead." });
       built = pickupReadyEmail(order, photo);
     } else if (kind === "thanks") {
       let offer: { code: string; label: string } | undefined;

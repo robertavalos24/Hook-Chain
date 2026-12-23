@@ -21,10 +21,13 @@ import {
 } from 'recharts';
 import {
   normalizeOrderPayments,
+  paymentInWords,
   roundCurrency,
   OrderPaymentEntry,
 } from '../lib/orderPayments';
+import { customerLabel } from '../lib/customerName';
 import { dollars } from '../lib/money';
+import { boardBagName } from '../lib/productionBoard';
 
 export type MoneyTimeRange = 'week' | 'month' | 'all';
 
@@ -40,6 +43,8 @@ export interface FlattenedOrderPayment {
   customerName: string;
   bagName: string;
   payment: OrderPaymentEntry;
+  /** "Square", "Zelle, deposit" */
+  words: string;
   timestamp: number;
   dateStr: string;
 }
@@ -149,14 +154,8 @@ export function computeMoneyDashboardMetrics(
     }
 
     const orderId = String(order.id || order.orderId || '');
-    const customerName = String(order.customerName || 'No name');
-    const bagName = String(
-      order.recipeName ||
-        order.bagName ||
-        order.model ||
-        order.baseModel ||
-        'Custom order'
-    );
+    const customerName = customerLabel(order);
+    const bagName = boardBagName(order);
 
     norm.payments.forEach((payment) => {
       const amt = roundCurrency(Number(payment.amount));
@@ -193,6 +192,7 @@ export function computeMoneyDashboardMetrics(
         customerName,
         bagName,
         payment,
+        words: paymentInWords(order, payment),
         timestamp: ts,
         dateStr,
       });
@@ -349,8 +349,8 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
         .map((order) => ({
           order,
           norm: normalizeOrderPayments(order),
-          name: String(order.customerName || 'No name'),
-          bag: String(order.recipeName || order.bagName || order.model || 'Custom order'),
+          name: customerLabel(order),
+          bag: boardBagName(order),
         })),
     [orders]
   );
@@ -713,8 +713,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                     </div>
                     <div className="text-[10.5px] text-stone-500 flex flex-wrap items-center gap-1.5 mt-0.5">
                       <span>
-                        <span className="capitalize">{item.payment.method}</span>,{' '}
-                        {String(item.payment.type || '').toLowerCase()}, {item.dateStr}
+                        {item.words}, {item.dateStr}
                       </span>
                     </div>
                   </div>

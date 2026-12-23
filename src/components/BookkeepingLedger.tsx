@@ -31,16 +31,16 @@ import {
   isReadyMadeBag
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
-import { isOrderFinished } from '../lib/orderStatus';
 import { dollars, shortDollars } from '../lib/money';
-import { MATERIAL_LABEL, leatherShare, matchesMaterial, materialPart, orderLines, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
+import { MATERIAL_LABEL, bagCount, leatherShare, matchesMaterial, materialPart, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
+import { bagsInCost, canWorkOnAgain, countsMaterials, type EntryKind, entryKind, itemInBooks, materialsCost, saleInBooks } from '../lib/orderBooks';
 import MaterialSwitch from './MaterialSwitch';
 import MoreMenu from './MoreMenu';
 import { NOT_SAVED, readReply } from '../lib/studioSave';
 import { leatherEarnings, leatherMaking, type LeatherPiece } from '../lib/leatherPieces';
 import { bagSummary } from '../lib/bagShape';
 import { readyCount } from '../lib/readyMadeStock';
-import { salePlace } from '../lib/salePlace';
+import { unpaidPayLink } from '../lib/salePlace';
 
 export interface UnifiedLedgerItem {
   id: string;
@@ -58,6 +58,8 @@ export interface UnifiedLedgerItem {
   notes?: string;
   sourceType: 'manual' | 'order' | 'order_cogs' | 'material';
   rawRecord?: BookkeepingRecord;
+  /** A finished order that can go back to Orders from here. */
+  canWorkOnAgain?: boolean;
   orderCogs?: number;
   marginPercent?: number;
   /** Crochet or leather. Empty for costs that aren't tied to an order. */
@@ -86,10 +88,6 @@ interface BookkeepingLedgerProps {
   showToast: (msg: string, tone?: 'success' | 'error') => void;
 }
 
-/** A finished order can go back to Orders from here. One that is still being made is there already. */
-const canWorkOnAgain = (entry: UnifiedLedgerItem) =>
-  entry.sourceType === 'order' && entry.category !== 'donation' && isOrderFinished(entry.receiptStatus);
-
 /** "14 hours of stitching, about $70 an hour". The hourly part needs the bag's cost. */
 function stitchingLine(entry: UnifiedLedgerItem, filter: MaterialFilter): string {
   const hours = Number(entry.leatherHours) || 0;
@@ -108,64 +106,28 @@ function hasOwnCost(order: any): boolean {
   return Number(order?.totalCOGS || order?.materialsCost || order?.cogs || 0) > 0;
 }
 
-// Dallas Atelier Production COGS calculation engine
-export function calculateOrderProductionCogs(order: any, recipes: any[] = []): { cogs: number; breakdown: string } {
-  // 1. Check for explicitly entered real materials cost on the order first
-  if (
-    order?.actualMaterialsCost !== undefined &&
-    order?.actualMaterialsCost !== null &&
-    order?.actualMaterialsCost !== '' &&
-    Number.isFinite(Number(order.actualMaterialsCost)) &&
-    Number(order.actualMaterialsCost) >= 0
-  ) {
-    const realAmt = Number(order.actualMaterialsCost);
-    return { cogs: realAmt, breakdown: `Entered real materials cost: ${dollars(realAmt)}` };
-  }
+const KIND_LOOK: Record<EntryKind, string> = {
+  Donation: 'bg-amber-100 text-amber-900 border-amber-300',
+  'Market fee': 'bg-rose-100 text-rose-900 border-rose-200',
+  'Market sale': 'bg-[#F5EFE6] text-[#7A5D33] border-[#E8DCC8]',
+  'Studio sale': 'bg-emerald-100 text-emerald-900 border-emerald-200',
+  Sale: 'bg-emerald-100 text-emerald-900 border-emerald-200',
+  'Bag cost': 'bg-indigo-50 text-indigo-900 border-indigo-200',
+  Expense: 'bg-rose-50 text-rose-800 border-rose-200',
+  Entry: 'bg-stone-100 text-stone-700 border-stone-200'
+};
 
-  // 2. Check for recorded direct materials cost on order
-  if (Number(order?.totalCOGS || order?.materialsCost || order?.cogs || 0) > 0) {
-    const directAmt = Number(order.totalCOGS || order.materialsCost || order.cogs);
-    return { cogs: directAmt, breakdown: `Recorded direct material cost: ${dollars(directAmt)}` };
-  }
+const KIND_ICON: Partial<Record<EntryKind, typeof Gift>> = { Donation: Gift, 'Bag cost': Layers, Expense: Tag };
 
-  // The estimates below are for yarn, so a leather bag has no cost until the real one is typed in.
-  if (orderMaterial(order) === 'leather') return { cogs: 0, breakdown: 'No materials cost entered' };
-
-  const bag = String(order?.bagName || order?.recipeName || order?.model || '').toLowerCase();
-  const fullPrice = Number(order?.total || order?.customPrice || order?.totalAmount || order?.totalPrice || order?.retailPrice || 0) || 0;
-  const rawPrice = fullPrice * (1 - leatherShare(order));
-
-  // 3. Check matched master recipe in state
-  const matched = (recipes || []).find((r: any) => {
-    const rName = String(r?.name || r?.bagName || '').toLowerCase();
-    return rName && (bag.includes(rName) || rName.includes(bag));
-  });
-
-  if (matched && Number(matched.totalCOGS || 0) > 0) {
-    return { cogs: Number(matched.totalCOGS), breakdown: `Materials cost from the ${matched.name} recipe` };
-  }
-
-  // 4. Dallas Slow-Fashion Atelier Benchmarks:
-  // Chelsea: 2.8 skeins chunky yarn ($19.60) + $8.50 metal hardware (O-Rings, Snaps, Feet, Clasps)
-  if (bag.includes('chelsea')) {
-    return { cogs: 28.10, breakdown: 'Chelsea: 2.8 skeins yarn ($19.60) + hardware kit ($8.50)' };
-  }
-  // Sam Clutch: 1.8 skeins chunky yarn ($12.60) + $5.41 hardware (Magnetic Snaps, Swivel Clasp, O-Ring)
-  if (bag.includes('sam')) {
-    return { cogs: 18.01, breakdown: 'Sam Clutch: 1.8 skeins yarn ($12.60) + hardware kit ($5.41)' };
-  }
-  // Ella B: 2.0 skeins chunky yarn ($14.00) + $6.00 hardware (Gold D-Rings)
-  if (bag.includes('ella')) {
-    return { cogs: 20.00, breakdown: 'Ella B: 2.0 skeins yarn ($14.00) + hardware kit ($6.00)' };
-  }
-
-  // Bespoke commission material benchmark (25% default when real materials cost is left blank)
-  if (rawPrice > 0) {
-    const est = Number((rawPrice * 0.25).toFixed(2));
-    return { cogs: est, breakdown: 'Materials estimated at 25% of the price' };
-  }
-
-  return { cogs: 0, breakdown: 'No materials cost' };
+function KindLabel({ entry }: { entry: UnifiedLedgerItem }) {
+  const kind = entryKind(entry);
+  const Icon = KIND_ICON[kind];
+  return (
+    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${KIND_LOOK[kind]}`}>
+      {Icon && <Icon size={10} />}
+      {kind}
+    </span>
+  );
 }
 
 export function BookkeepingLedger({
@@ -386,6 +348,8 @@ export function BookkeepingLedger({
     (orders || []).forEach((order) => {
       const orderId = String(order.id || order.orderId || '');
       if (!orderId || manualIds.has(orderId) || manualOrderIds.has(orderId)) return;
+      // Nothing is sold until a pay link is paid. Until then it's in Orders, under what is still owed.
+      if (unpaidPayLink(order)) return;
 
       // Check if this order was already recorded by a paired bookkeeping document created in the same transaction
       if (order.createdAt) {
@@ -411,9 +375,7 @@ export function BookkeepingLedger({
         customerLower.includes('(donation)') ||
         order.customerContact === 'Donation';
 
-      const isMarketPOS = salePlace(order) !== 'online';
-      const category: 'donation' | 'market' | 'sale' = isDonationOrder ? 'donation' : (isMarketPOS ? 'market' : 'sale');
-      const type = isDonationOrder ? 'charitable_donation' : (isMarketPOS ? 'market_sale' : 'bespoke_sale');
+      const sale = isDonationOrder ? null : saleInBooks(order);
 
       const fmvMatch = notesLower.match(/fmv:\s*\$?([0-9.]+)/i);
       const parsedFmv = fmvMatch ? parseFloat(fmvMatch[1]) : undefined;
@@ -427,73 +389,24 @@ export function BookkeepingLedger({
            Number(order.retailPrice) ||
            0);
 
-      const itemsCount = Array.isArray(order.items) && order.items.length > 0
-        ? order.items.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0)
-        : 1;
+      // An older order may only have a recipe's code, and an older donation only names its bag in the notes.
+      const recipeId = order.recipeId || order.model || '';
+      const piece = isDonationOrder ? String(order.notes || '').match(/(?:Piece|Item):\s*([^\n(]+)/i)?.[1].trim() || 'Sam Clutch' : '';
+      const known = modelLookup[recipeId] || (recipes || []).find((r) => r.id === recipeId)?.name || piece;
+      const item = itemInBooks(order, known);
 
-      // Silhouette and colorway resolution
-      let resolvedModel = order.bagName || order.recipeName || '';
-      if (!resolvedModel || /^r\d+|^m\d+/.test(resolvedModel)) {
-        const rid = order.recipeId || order.model || '';
-        resolvedModel = modelLookup[rid] || (recipes || []).find((r) => r.id === rid)?.name || '';
-      }
-      if (!resolvedModel && isDonationOrder) {
-        const pieceMatch = String(order.notes || '').match(/(?:Piece|Item):\s*([^\n(]+)/i);
-        if (pieceMatch && pieceMatch[1].trim()) {
-          resolvedModel = pieceMatch[1].trim();
-        } else {
-          resolvedModel = 'Sam Clutch';
-        }
-      }
-      if (!resolvedModel) {
-        resolvedModel = 'Custom bag';
-      }
-
-      const colorVariant =
-        order.yarnColorName &&
-        order.yarnColorName !== 'Donation' &&
-        order.yarnColorName !== 'As Sold at Market'
-          ? ` - ${order.yarnColorName}`
-          : '';
-
-      const itemsDesc = Array.isArray(order.items) && order.items.length > 0
-        ? order.items.map((it: any) => `${it.quantity || 1}x ${it.name}`).join(', ')
-        : (isDonationOrder && resolvedModel.includes(' - ') ? resolvedModel : `${resolvedModel}${colorVariant}`);
-
-      let eventName = 'Market';
-      if (isDonationOrder) {
-        eventName = order.eventName || order.customerName || 'Resource Center Dallas';
-        const eventMatch = String(order.notes || '').match(/Event:\s*([^.\n]+)/i);
-        if (eventMatch && eventMatch[1].trim()) {
-          eventName = eventMatch[1].trim();
-        }
-      } else if (isMarketPOS) {
-        eventName = order.marketName || 'Market';
-      } else {
-        eventName = order.deliveryMethod === 'pickup' ? 'Order (studio pickup)' : 'Order (shipped)';
-      }
-
-      const desc = isDonationOrder
-        ? `Donation: ${itemsDesc} to ${eventName}, value $${rawPrice.toFixed(2)}`
-        : isMarketPOS
-        ? `Register sale (${String(order.tenderType || (order.origin === 'Remote_Invoice' ? 'pay link' : 'cash')).replace(/_/g, ' ').toLowerCase()})${order.customerName && order.customerName !== 'Walk-up Customer' && order.customerName !== 'Walk-up Patron' ? `, ${order.customerName}` : ''}`
-        : `Customer: ${order.customerName || 'No name'}${order.variationName ? ` (${order.variationName})` : ''}${order.yarnColorName ? `, color: ${order.yarnColorName}` : ''}`;
+      const notedEvent = String(order.notes || '').match(/Event:\s*([^.\n]+)/i)?.[1].trim();
+      const eventName = sale ? sale.eventName : notedEvent || order.eventName || order.customerName || 'Resource Center Dallas';
 
       const material = orderMaterial(order);
       const share = leatherShare(order);
-      const { cogs: ownCogs, breakdown } = calculateOrderProductionCogs(order, recipes);
+      const { cost: ownCogs, breakdown } = materialsCost(order, recipes);
       const making = leatherMaking(order, leatherBags || []);
       // A cost typed on the order itself covers everything in it.
       const costOnOrder = hasOwnCost(order);
       const leatherCogs = costOnOrder ? (material === 'leather' ? ownCogs : 0) : making.cost;
       const calculatedCogs = Math.round((costOnOrder ? ownCogs : ownCogs + leatherCogs) * 100) / 100;
-      const status = String(order.status || '').toLowerCase();
-      const isCompleted =
-        status.includes('completed') ||
-        status.includes('paid') ||
-        status.includes('shipped') ||
-        status.includes('pickup') ||
-        status.includes('donat');
+      const isCompleted = countsMaterials(order);
       const marginPercent = !isDonationOrder && rawPrice > 0 && calculatedCogs > 0 ? ((rawPrice - calculatedCogs) / rawPrice) * 100 : undefined;
 
       // Add the Ledger Record (unless explicitly deleted from bookkeeping view)
@@ -504,17 +417,18 @@ export function BookkeepingLedger({
           leatherShare: share,
           date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
           eventName,
-          customerName: isDonationOrder ? (order.customerName || eventName) : (order.customerName || (order as any).clientName || (order as any).customer || ''),
-          itemName: itemsDesc,
-          description: desc,
-          quantity: itemsCount,
+          customerName: sale ? sale.customerName : (order.customerName || eventName),
+          itemName: item,
+          description: sale ? sale.description : `Donation: ${item} to ${eventName}, value ${dollars(rawPrice)}`,
+          quantity: bagCount(order),
           amount: rawPrice,
           retailValue: rawPrice,
-          category,
-          type,
+          category: sale ? sale.category : 'donation',
+          type: sale ? sale.type : 'charitable_donation',
           receiptStatus: isDonationOrder ? 'Completed' : (order.status || 'Paid & Complete'),
-          notes: `Customer: ${order.customerName || 'No name'}${order.customerEmail ? ` (${order.customerEmail})` : ''}, order #${orderId}`,
+          notes: sale ? sale.notes : `Customer: ${order.customerName || 'No name'}, order #${orderId}`,
           sourceType: 'order',
+          canWorkOnAgain: Boolean(sale) && canWorkOnAgain(order),
           orderCogs: isCompleted && !isDonationOrder ? calculatedCogs : undefined,
           marginPercent: isCompleted && !isDonationOrder ? marginPercent : undefined,
           leatherCogs: isCompleted && !isDonationOrder ? leatherCogs : undefined,
@@ -524,47 +438,50 @@ export function BookkeepingLedger({
       }
 
       // The leather bags' own cost, kept apart from the yarn so each type adds up by itself.
-      if (isCompleted && !isDonationOrder && !costOnOrder && leatherCogs > 0 && !deletedRecordIds.has(`cogs_leather_${orderId}`)) {
+      if (isCompleted && sale && !costOnOrder && leatherCogs > 0 && !deletedRecordIds.has(`cogs_leather_${orderId}`)) {
+        const bags = bagsInCost(order, 'leather', known);
         list.push({
           id: `cogs_leather_${orderId}`,
           material: 'leather',
           leatherShare: 1,
           date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
-          eventName: `${order.customerName || 'No name'} (${itemsDesc})`,
-          customerName: order.customerName || '',
-          itemName: `Cost of ${orderLines(order).filter((line) => line.leather).map((line) => line.name).join(', ') || order.bagName || 'leather bag'}`,
+          eventName: `${sale.who} (${item})`,
+          customerName: sale.customerName,
+          itemName: `Cost of ${bags.name}`,
           description: `Leather bag cost from your Leather bags list (Order #${orderId})`,
-          quantity: Math.max(1, orderLines(order).filter((line) => line.leather).length),
+          quantity: bags.quantity,
           amount: leatherCogs,
           retailValue: leatherCogs,
           category: 'cogs',
           type: 'production_cogs',
           receiptStatus: 'Consumed in Production',
-          notes: `Leather bag cost for Order #${orderId} (${order.customerName || 'Customer'})`,
+          notes: `Leather bag cost for Order #${orderId} (${sale.who})`,
           sourceType: 'order_cogs',
           orderCogs: leatherCogs
         });
       }
 
       // If completed and has direct material consumption, add dedicated Production COGS entry (non-donations)
-      if (isCompleted && !isDonationOrder && ownCogs > 0 && !deletedRecordIds.has(`cogs_${orderId}`)) {
+      if (isCompleted && sale && ownCogs > 0 && !deletedRecordIds.has(`cogs_${orderId}`)) {
+        // A cost typed on the order covers every bag in it.
+        const bags = bagsInCost(order, costOnOrder ? 'all' : 'crochet', known);
         list.push({
           id: `cogs_${orderId}`,
           // In a sale with both kinds the estimate only covers the crochet bags.
           material: material === 'mixed' ? 'crochet' : material,
           leatherShare: material === 'leather' ? 1 : 0,
           date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
-          eventName: `${order.customerName || 'No name'} (${order.bagName || order.recipeName || 'Custom bag'})`,
-          customerName: order.customerName || '',
-          itemName: `Materials for ${order.bagName || order.recipeName || 'bag'}`,
+          eventName: `${sale.who} (${item})`,
+          customerName: sale.customerName,
+          itemName: `Materials for ${bags.name}`,
           description: `${breakdown} (Order #${orderId})`,
-          quantity: itemsCount,
+          quantity: bags.quantity,
           amount: ownCogs,
           retailValue: ownCogs,
           category: 'cogs',
           type: 'production_cogs',
           receiptStatus: 'Consumed in Production',
-          notes: `Direct materials consumed for Order #${orderId} (${order.customerName || 'Customer'})`,
+          notes: `Direct materials consumed for Order #${orderId} (${sale.who})`,
           sourceType: 'order_cogs',
           orderCogs: ownCogs
         });
@@ -1312,7 +1229,7 @@ export function BookkeepingLedger({
                       }`}>
                         {dollars(displayValue)}
                       </span>
-                      <span className="text-[10px] text-stone-500">{entry.category}</span>
+                      <span className="text-[10px] text-stone-500">{entryKind(entry)}</span>
                     </div>
                   </div>
                   <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-200/70">
@@ -1326,7 +1243,7 @@ export function BookkeepingLedger({
                         <span>Edit</span>
                       </button>
                     )}
-                    {onReopenOrder && canWorkOnAgain(entry) && (
+                    {onReopenOrder && entry.canWorkOnAgain && (
                       <button
                         type="button"
                         onClick={() => onReopenOrder(entry.id)}
@@ -1385,7 +1302,6 @@ export function BookkeepingLedger({
                   const isDonation = cat === 'donation' || type.includes('donation');
                   const isMarket = cat === 'market' || type.includes('market');
                   const isExpense = cat === 'expense' || type.includes('cogs') || type.includes('expense');
-                  const isSale = cat === 'sale' || type.includes('sale') || type.includes('bespoke');
                   const isDeleting = isDeletingId === entry.id;
 
                   const displayValue = Number(entry.retailValue) || Number(entry.amount) || 0;
@@ -1428,40 +1344,7 @@ export function BookkeepingLedger({
                         )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        {isDonation ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                            <Gift size={10} className="text-amber-700" />
-                            Donation
-                          </span>
-                        ) : isMarket ? (
-                          type.includes('fee') || type.includes('expense') ? (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-900 border border-rose-200">
-                              Market fee
-                            </span>
-                          ) : (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8]">
-                              Market sale
-                            </span>
-                          )
-                        ) : isSale ? (
-                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
-                            Sale
-                          </span>
-                        ) : entry.category === 'cogs' || entry.sourceType === 'order_cogs' || type.includes('cogs') ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-900 border border-indigo-200">
-                            <Layers size={10} className="text-indigo-600" />
-                            Bag cost
-                          </span>
-                        ) : isExpense ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200">
-                            <Tag size={10} className="text-rose-600" />
-                            Expense
-                          </span>
-                        ) : (
-                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200">
-                            {entry.category || 'Entry'}
-                          </span>
-                        )}
+                        <KindLabel entry={entry} />
                       </td>
                       <td className="py-3.5 px-4 max-w-[260px] break-words">
                         <div className="font-semibold text-stone-800 break-words">
@@ -1535,7 +1418,7 @@ export function BookkeepingLedger({
                                   <span>Edit entry</span>
                                 </button>
                               )}
-                              {onReopenOrder && canWorkOnAgain(entry) && (
+                              {onReopenOrder && entry.canWorkOnAgain && (
                                 <button
                                   type="button"
                                   onClick={() => {

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Printer, Tag, X } from 'lucide-react';
 import CloseOnEscape from './CloseOnEscape';
+import { customerRealName } from '../lib/customerName';
 import {
   DEFAULT_RETURN_ADDRESS,
   RETURN_ADDRESS_STORAGE_KEY,
@@ -56,7 +57,7 @@ export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, o
   useEffect(() => {
     if (!order) return;
     setReturnAddress(readSavedReturnAddress());
-    setToName(String(order.customerName || ''));
+    setToName(customerRealName(order));
     setToAddress(String(order.shippingAddress || ''));
   }, [order?.id, order?.orderId]);
 

@@ -2,20 +2,22 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Send } from 'lucide-react';
 import CloseOnEscape from './CloseOnEscape';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
-import { STUDIO_EMAIL_KINDS, type StudioEmailKind } from '../lib/emailTemplates';
+import { customerRealName } from '../lib/customerName';
+import { STUDIO_EMAIL_KINDS, emailFits, type StudioEmailKind } from '../lib/emailTemplates';
+import { orderStatusLabel } from '../lib/orderRows';
 import { isOrderFinished } from '../lib/orderStatus';
+import { boardBagName } from '../lib/productionBoard';
 
 interface Props {
   /** The customer's orders, newest first is best; the first one is picked to start. */
   orders: any[];
+  /** Whose orders these are, when they come from the customer list. Otherwise the order says. */
   customerName?: string;
   onClose: () => void;
   onSent?: (order: any) => void;
 }
 
-const isPickup = (o: any) => String(o?.deliveryMethod || '').toLowerCase() === 'pickup';
 const orderId = (o: any) => String(o?.id || o?.orderId || '');
-const bagOf = (o: any) => String(o?.bagName || o?.model || o?.recipeName || 'Order').replace(/^Custom Commission:\s*/i, '');
 const shortDate = (o: any) => {
   const raw = o?.createdAt || o?.date;
   const d = raw ? new Date(raw) : null;
@@ -26,8 +28,8 @@ const shortDate = (o: any) => {
 function suggestedKind(o: any): StudioEmailKind {
   const s = String(o?.status || '').toLowerCase();
   if (isOrderFinished(s)) return o?.reviewRequestDispatchedAt ? 'thanks' : 'review';
-  if (s === 'shipped') return 'shipped';
-  if (s === 'pickup' || s === 'ready for pickup') return 'pickup';
+  if (s === 'shipped' && emailFits('shipped', o)) return 'shipped';
+  if ((s === 'pickup' || s === 'ready for pickup') && emailFits('pickup', o)) return 'pickup';
   return 'confirmation';
 }
 
@@ -44,14 +46,8 @@ export default function EmailCustomerModal({ orders, customerName, onClose, onSe
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const available = (k: StudioEmailKind) => {
-    if (k === 'shipped') return !isPickup(order);
-    if (k === 'pickup') return isPickup(order);
-    return true;
-  };
-
   useEffect(() => {
-    if (!available(kind)) setKind(suggestedKind(order));
+    if (!emailFits(kind, order)) setKind(suggestedKind(order));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
@@ -122,7 +118,7 @@ export default function EmailCustomerModal({ orders, customerName, onClose, onSe
       <div className="bg-[#FCFAF6] w-full max-w-5xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col overflow-hidden" data-testid="email-modal">
         <div className="px-5 sm:px-6 py-4 border-b border-stone-200 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h3 id="email-modal-title" className="font-serif text-xl text-stone-900">Email {customerName || order.customerName || 'customer'}</h3>
+            <h3 id="email-modal-title" className="font-serif text-xl text-stone-900">Email {customerName || customerRealName(order) || 'this customer'}</h3>
             <p className="text-[13px] text-stone-600 truncate">{to ? `To ${to}` : 'This order has no email address yet.'}</p>
           </div>
           <button type="button" onClick={onClose} className="w-10 h-10 rounded-full border border-stone-200 flex items-center justify-center hover:bg-stone-100 shrink-0" aria-label="Close">
@@ -138,7 +134,7 @@ export default function EmailCustomerModal({ orders, customerName, onClose, onSe
                 <select id="email-order" value={selectedId} onChange={(e) => setSelectedId(e.target.value)} className="w-full min-h-[44px] px-3 border border-stone-300 rounded-md bg-white text-sm">
                   {list.map((o) => (
                     <option key={orderId(o)} value={orderId(o)}>
-                      {bagOf(o)}{shortDate(o) ? `, ${shortDate(o)}` : ''} ({o.status || 'Placed'})
+                      {boardBagName(o)}{shortDate(o) ? `, ${shortDate(o)}` : ''} ({orderStatusLabel(o.status)})
                     </option>
                   ))}
                 </select>
@@ -149,7 +145,7 @@ export default function EmailCustomerModal({ orders, customerName, onClose, onSe
               <legend className="block text-[13px] font-medium text-stone-800 mb-2">What to send</legend>
               <div className="space-y-2">
                 {STUDIO_EMAIL_KINDS.map((k) => {
-                  const ok = available(k.kind);
+                  const ok = emailFits(k.kind, order);
                   const before = sentBefore(k.kind);
                   return (
                     <label

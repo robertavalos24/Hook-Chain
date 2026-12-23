@@ -33,8 +33,15 @@ import {
   ShippingCarrier,
   normalizeShippingCarrier,
   getCarrierTrackingUrl,
-  isPickupOrder,
+  paymentInWords,
+  paymentNote,
 } from '../lib/orderPayments';
+import { customerLabel, customerRealName } from '../lib/customerName';
+import { bagToSave, deliveryChoices, deliveryToSave, nameToSave, orderEditStart, yarnInWords, type DeliveryChoice } from '../lib/orderEdit';
+import { isDonatedBag } from '../lib/orderStatus';
+import { boardBagName } from '../lib/productionBoard';
+import { bagNameFrom } from '../lib/saleMaterial';
+import { orderDelivery } from '../lib/salePlace';
 import {
   OrderActivityTimeline,
   OrderMessagesTimeline,
@@ -62,9 +69,9 @@ function notDone(what: string, reason?: unknown): string {
 }
 
 /** "Order #123 for Ana Ruiz", or just "Order #123" when the order has no name. */
-function orderLine(orderId: string, customerName?: string): string {
-  const name = String(customerName || '').trim();
-  return name ? `Order #${orderId} for ${name}` : `Order #${orderId}`;
+function orderLine(order: any): string {
+  const name = customerRealName(order);
+  return `Order #${order.id || order.orderId || ''}${name ? ` for ${name}` : ''}`;
 }
 
 export interface OrderTrackingAndPickupControlProps {
@@ -85,7 +92,7 @@ export interface OrderTrackingAndPickupControlProps {
  */
 export function isOrderAtHandoverStep(order: any): boolean {
   const status = String(order?.status || '').trim().toLowerCase();
-  if (isPickupOrder(order)) return /pickup|picked up/.test(status);
+  if (orderDelivery(order) === 'pickup') return /pickup|picked up/.test(status);
   return (
     status.includes('crochet') ||
     status === 'in progress' ||
@@ -98,7 +105,8 @@ export const OrderTrackingAndPickupControl: React.FC<
   OrderTrackingAndPickupControlProps
 > = ({ order, onOrderUpdated, compact = false, startOpen = false, onPrintLabel, onClose }) => {
   const orderId = String(order?.id || order?.orderId || '');
-  const pickup = isPickupOrder(order);
+  const delivery = orderDelivery(order);
+  const pickup = delivery === 'pickup';
   const [carrier, setCarrier] = useState<ShippingCarrier>(() =>
     normalizeShippingCarrier(order?.carrier)
   );
@@ -120,10 +128,8 @@ export const OrderTrackingAndPickupControl: React.FC<
 
   if (!order || !orderId) return null;
 
-  const isDonation =
-    String(order?.status || '').toLowerCase().includes('donat') ||
-    String(order?.orderType || order?.tenderType || '').toUpperCase() === 'DONATION';
-  if (isDonation) return null;
+  // Nothing to send and nothing to collect.
+  if (delivery === 'in-person' || isDonatedBag(order)) return null;
 
   const handleSaveTracking = async (e?: React.MouseEvent | React.FormEvent) => {
     if (e) {
@@ -456,6 +462,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
   const isPaidInFull =
     paymentStatus === 'paid_in_full' || (total > 0 && balanceDue <= 0.009 && amountPaid > 0);
   const isUnpaid = amountPaid === 0 && payments.length === 0;
+  const canBeSent = !['pickup', 'in-person'].includes(orderDelivery(order));
   const hasPriceAdjustment =
     estimatedPrice !== null && Math.abs(estimatedPrice - total) > 0.009;
   const hasExistingBalanceLink = Boolean(
@@ -698,16 +705,14 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
                     <span className="font-bold text-stone-900">
                       {dollars(p.amount)}
                     </span>
-                    <span className="text-stone-600 capitalize">
-                      {p.method}, {p.type}
-                    </span>
+                    <span className="text-stone-600">{paymentInWords(order, p)}</span>
                     <span className="text-[9.5px] text-stone-400">
                       ({String(p.date || '').slice(0, 10)})
                     </span>
                   </div>
-                  {p.note && (
-                    <div className="text-[10px] text-stone-500 truncate" title={p.note}>
-                      {p.note}
+                  {paymentNote(p) && (
+                    <div className="text-[10px] text-stone-500 truncate" title={paymentNote(p)}>
+                      {paymentNote(p)}
                     </div>
                   )}
                   {lastEdit && (
@@ -835,7 +840,7 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
             </button>
           )}
 
-          {onOpenShippingLabel && !isPickupOrder(order) && (
+          {onOpenShippingLabel && canBeSent && (
             <button
               type="button"
               data-testid="shipping-label-btn"
@@ -912,7 +917,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
             ? String(preselectEdit.date).slice(0, 10)
             : new Date().toISOString().slice(0, 10)
         );
-        setNote(preselectEdit.note || '');
+        setNote(paymentNote(preselectEdit));
       } else if (preselectUnpaidDeposit && norm.amountPaid === 0) {
         setEditingPayment(null);
         setEditingUnpaidDeposit(true);
@@ -950,7 +955,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
         ? String(p.date).slice(0, 10)
         : new Date().toISOString().slice(0, 10)
     );
-    setNote(p.note || '');
+    setNote(paymentNote(p));
   };
 
   const resetToNewPayment = () => {
@@ -1116,7 +1121,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   : 'Record payment'}
               </h3>
               <p className="text-[11px] text-stone-500">
-                {orderLine(orderId, order.customerName)}
+                {orderLine(order)}
               </p>
             </div>
           </div>
@@ -1217,22 +1222,20 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                         <span className="font-bold text-stone-900">
                           {dollars(p.amount)}
                         </span>{' '}
-                        <span className="text-stone-600 capitalize">
-                          ({p.method}, {p.type})
-                        </span>
+                        <span className="text-stone-600">({paymentInWords(order, p)})</span>
                         <span className="text-[10px] text-stone-400">
                           {String(p.date || '').slice(0, 10)}
                         </span>
                       </div>
-                      {p.note && (
+                      {paymentNote(p) && (
                         <span className="block text-[10px] text-stone-500 truncate">
-                          {p.note}
+                          {paymentNote(p)}
                         </span>
                       )}
                       {lastEdit && (
                         <span className="block text-[9.5px] text-amber-800 italic">
                           Changed from {dollars(lastEdit.oldAmount)} to {dollars(lastEdit.newAmount)} by {lastEdit.changedBy} on{' '}
-                          {String(lastEdit.changedAt || '').slice(0, 10)})
+                          {String(lastEdit.changedAt || '').slice(0, 10)}
                         </span>
                       )}
                     </div>
@@ -1379,8 +1382,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                   className="p-3 rounded-xl bg-rose-50 border border-rose-300 space-y-2"
                 >
                   <p className="text-[11px] font-medium text-rose-950">
-                    Delete this {dollars(editingPayment.amount)}{' '}
-                    {editingPayment.method} payment? The order&apos;s balance
+                    Delete this payment of {dollars(editingPayment.amount)} (
+                    {paymentInWords(order, editingPayment)})? The order&apos;s balance
                     and payment status change straight away.
                   </p>
                   <div className="flex items-center gap-2">
@@ -1590,7 +1593,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
                 Square payment link
               </h3>
               <p className="text-[11px] text-stone-500">
-                {orderLine(orderId, order.customerName)}
+                {orderLine(order)}
               </p>
             </div>
           </div>
@@ -1608,7 +1611,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
             <div className="flex justify-between">
               <span className="text-stone-600">Bag</span>
               <span className="font-semibold text-stone-900">
-                {order.recipeName || order.bagName || 'Custom order'}
+                {boardBagName(order)}
               </span>
             </div>
             <div className="flex justify-between">
@@ -1778,7 +1781,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   const [customerName, setCustomerName] = useState<string>('');
   const [customerEmail, setCustomerEmail] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
-  const [deliveryMethod, setDeliveryMethod] = useState<'shipping' | 'pickup'>('shipping');
+  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryChoice>('shipping');
   const [shippingAddress, setShippingAddress] = useState<string>('');
   const [bagStyle, setBagStyle] = useState<string>('');
   const [yarnColorName, setYarnColorName] = useState<string>('');
@@ -1820,39 +1823,15 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   useEffect(() => {
     if (!order) return;
     const norm = normalizeOrderPayments(order);
-    setCustomerName(String(order.customerName || ''));
+    const start = orderEditStart(order);
+    setCustomerName(start.customerName);
     setCustomerEmail(String(order.customerEmail || order.customerContact || ''));
     setCustomerPhone(String(order.customerPhone || ''));
-    setDeliveryMethod(
-      String(order.deliveryMethod || '').toLowerCase() === 'pickup'
-        ? 'pickup'
-        : 'shipping'
-    );
-    setShippingAddress(String(order.shippingAddress || ''));
-    setBagStyle(
-      String(
-        order.recipeName ||
-          order.bagName ||
-          order.model ||
-          order.baseModel ||
-          order.itemizedBreakdown?.styleName ||
-          'Sam Clutch'
-      )
-    );
-    const rawYarn = String(
-      order.yarnColorName ||
-        order.selectedColor ||
-        order.itemizedBreakdown?.yarnColorName ||
-        'Natural Linen'
-    );
-    setYarnColorName(rawYarn);
-    setIsPremiumYarn(
-      Boolean(
-        order.isPremiumYarn ||
-          order.itemizedBreakdown?.isPremiumYarn ||
-          /^premium\s+/i.test(rawYarn)
-      )
-    );
+    setDeliveryMethod(start.delivery);
+    setShippingAddress(start.address);
+    setBagStyle(start.bag);
+    setYarnColorName(start.yarn);
+    setIsPremiumYarn(start.premiumYarn);
 
     const existingAddOns: string[] = [];
     if (Array.isArray(order.selectedOptions)) {
@@ -1971,7 +1950,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (!customerName.trim()) {
+    const changedName = nameToSave(order, customerName);
+    if (!changedName) {
       setError("Add the customer's name.");
       return;
     }
@@ -1986,29 +1966,15 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       return;
     }
 
-    const formattedYarn = isPremiumYarn
-      ? `premium ${yarnColorName
-          .replace(/^premium\s+/i, '')
-          .replace(/\s+yarn$/i, '')
-          .trim() || 'Natural Linen'} yarn`
-      : yarnColorName.trim() || 'Natural Linen';
-
     setIsSubmitting(true);
     try {
       const payload = {
-        customerName: customerName.trim(),
+        ...changedName,
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
         customerContact: customerEmail.trim() || customerPhone.trim(),
-        deliveryMethod,
-        shippingAddress:
-          deliveryMethod === 'pickup'
-            ? 'Dallas Studio Pickup (75219)'
-            : shippingAddress.trim(),
-        recipeName: bagStyle.trim() || 'Sam Clutch',
-        bagName: bagStyle.trim() || 'Sam Clutch',
-        yarnColorName: formattedYarn,
-        selectedColor: formattedYarn,
+        ...deliveryToSave(deliveryMethod, shippingAddress),
+        ...bagToSave(order, { bag: bagStyle, yarn: yarnColorName, premiumYarn: isPremiumYarn }),
         isPremiumYarn,
         selectedOptions: selectedAddOns.map((name) => {
           const existingOpt = Array.isArray(order.selectedOptions)
@@ -2079,7 +2045,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 Edit order
               </h3>
               <p className="text-[11px] text-stone-500">
-                {orderLine(orderId, order.customerName)}
+                {orderLine(order)}
               </p>
             </div>
           </div>
@@ -2105,7 +2071,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </label>
                 <input
                   type="text"
-                  required
+                  required={nameToSave(order, '') === null}
+                  placeholder={customerRealName(order) ? undefined : customerLabel(order)}
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   data-testid="edit-order-customer-name"
@@ -2143,13 +2110,15 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </label>
                 <select
                   value={deliveryMethod}
-                  onChange={(e) =>
-                    setDeliveryMethod(e.target.value as 'shipping' | 'pickup')
-                  }
+                  onChange={(e) => setDeliveryMethod(e.target.value as DeliveryChoice)}
+                  data-testid="edit-order-delivery"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 >
-                  <option value="shipping">Free shipping</option>
-                  <option value="pickup">Dallas studio pickup (75219)</option>
+                  {deliveryChoices(order, { shipping: 'Free shipping', pickup: 'Dallas studio pickup (75219)' }).map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                      {choice.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -2225,12 +2194,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                     className="w-3.5 h-3.5 accent-[#7A5D33] rounded"
                   />
                   <span className="text-[11px] text-stone-600">
-                    Premium yarn (shows as &ldquo;premium{' '}
-                    {yarnColorName
-                      .replace(/^premium\s+/i, '')
-                      .replace(/\s+yarn$/i, '')
-                      .trim() || 'color'}{' '}
-                    yarn&rdquo;)
+                    Premium yarn (shows as &ldquo;{yarnInWords(yarnColorName, true)}&rdquo;)
                   </span>
                 </label>
               </div>
@@ -2573,9 +2537,7 @@ export const ResendConfirmationEmailModal: React.FC<
         ? order.customerContact
         : '')
   ).trim();
-  const bagLabel = String(
-    order.bagName || order.recipeName || order.model || 'this order'
-  );
+  const bagLabel = bagNameFrom(order, ['bagName', 'recipeName', 'model'], 'this order');
 
   const handleConfirmResend = async () => {
     if (!orderId) return;
@@ -2644,7 +2606,7 @@ export const ResendConfirmationEmailModal: React.FC<
                 Resend confirmation
               </h3>
               <p className="text-[11px] text-stone-500">
-                {orderLine(orderId, order.customerName)}
+                {orderLine(order)}
               </p>
             </div>
           </div>

@@ -7,7 +7,9 @@
  * pasted into the order as before. Nothing here writes to the server.
  */
 
+import { customerRealName } from './customerName';
 import { isPickupOrder } from './orderPayments';
+import { bagColour, bagNameFrom } from './saleMaterial';
 
 export type ShippingLabelSize = '4x6' | 'letter';
 
@@ -67,20 +69,15 @@ export function orderLabelId(order: any): string {
 }
 
 export function orderItemSummary(order: any): string {
-  const model = String(
-    order?.recipeName || order?.bagName || order?.model || order?.baseModel || ''
-  ).trim();
-  const color = String(order?.yarnColorName || order?.selectedColor || order?.color || '').trim();
-  return [model, color].filter(Boolean).join(' · ');
+  const bag = bagNameFrom(order, ['recipeName', 'bagName', 'model', 'baseModel'], '');
+  return [bag, bagColour(order)].filter(Boolean).join(' · ');
 }
 
 export function buildShippingLabelData(
   order: any,
   options: { returnAddress?: string; toName?: string; toAddress?: string } = {}
 ): ShippingLabelData {
-  const toName = cleanLine(
-    options.toName ?? String(order?.customerName || '')
-  );
+  const toName = cleanLine(options.toName ?? customerRealName(order));
   const toLines = splitAddressLines(options.toAddress ?? order?.shippingAddress);
   const fromLines = splitAddressLines(options.returnAddress ?? DEFAULT_RETURN_ADDRESS);
 

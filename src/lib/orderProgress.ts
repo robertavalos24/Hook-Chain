@@ -9,8 +9,11 @@ const READY_MADE_PICKUP_BUSINESS_DAYS = 2;
 
 export interface OrderProgressInput {
   status: string;
-  deliveryMethod: "shipping" | "pickup" | string;
+  /** "in-person" for a bag the customer took home, "" while nobody has asked about pickup or shipping. */
+  deliveryMethod: "shipping" | "pickup" | "in-person" | string;
   isMadeToOrder: boolean;
+  /** More than one bag. */
+  several?: boolean;
   /** A leather bag made after half was paid; its ready date is on the order. */
   isPreorder?: boolean;
   placedAt?: string;
@@ -55,16 +58,39 @@ export function formatOrderDate(date: Date): string {
   return date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 }
 
+/** The line about delivery: how the bag gets to the customer, or where they bought it. */
+export function deliveryInWords(delivery: string, boughtAt: string): [label: string, text: string] {
+  if (delivery === "in-person") return ["Bought", boughtAt ? `At ${boughtAt}` : "In person"];
+  if (delivery === "pickup") return ["Delivery", "Pickup at our Dallas studio (75219)"];
+  return ["Delivery", delivery === "" ? "Pickup or shipping, not chosen yet" : "Free shipping"];
+}
+
 export function describeOrderProgress(input: OrderProgressInput, bagName = "your bag"): OrderProgress {
   const { stage, delayed } = orderStage(input.status);
-  const pickup = String(input.deliveryMethod).toLowerCase() === "pickup";
+  const delivery = String(input.deliveryMethod).toLowerCase();
+  const pickup = delivery === "pickup";
+  // A pay link doesn't ask about pickup or shipping, so neither is promised until it's settled.
+  const undecided = delivery === "";
   const made = input.isMadeToOrder;
+  const { bag, are, have, them, theyre } = input.several
+    ? { bag: "bags", are: "are", have: "have", them: "them", theyre: "they’re" }
+    : { bag: "bag", are: "is", have: "has", them: "it", theyre: "it’s" };
+  const named = input.several ? bag : bagName;
+
+  if (String(input.status).toLowerCase().trim() === "pending_payment") {
+    const next = made ? `start crocheting your ${named}` : `get your ${named} ready`;
+    return { stage: 0, headline: "Waiting for your payment", detail: `Once it’s paid, we’ll ${next}.`, steps: [], delayed: false, expectedDate: null };
+  }
+  // The customer left with it: there is nothing to follow.
+  if (delivery === "in-person") {
+    return { stage: 3, headline: `Thank you, ${theyre} yours`, detail: `We hope you love ${them}.`, steps: [], delayed: false, expectedDate: null };
+  }
 
   const labels = [
     "Order received",
-    made ? "Being crocheted" : input.isPreorder ? "Being made" : "Getting it ready",
-    pickup ? "Ready for pickup" : "On its way",
-    pickup ? "Picked up" : "Delivered"
+    made ? "Being crocheted" : input.isPreorder ? "Being made" : `Getting ${them} ready`,
+    pickup ? "Ready for pickup" : undecided ? "Ready for you" : "On its way",
+    pickup ? "Picked up" : undecided ? "Yours" : "Delivered"
   ];
   const steps: OrderStep[] = labels.map((label, i) => ({
     label,
@@ -75,7 +101,8 @@ export function describeOrderProgress(input: OrderProgressInput, bagName = "your
   const setDue = calendarDate(input.dueDate);
   // Ready-made pickups are ready in 1–2 business days; shipping goes out within 5.
   const days = made ? COMMISSION_TURNAROUND_BUSINESS_DAYS : pickup ? READY_MADE_PICKUP_BUSINESS_DAYS : READY_MADE_SHIP_BUSINESS_DAYS;
-  const estimate = placed && Number.isFinite(placed.getTime()) ? addBusinessDays(placed, days) : null;
+  const promised = made || !undecided;
+  const estimate = promised && placed && Number.isFinite(placed.getTime()) ? addBusinessDays(placed, days) : null;
   // Don't show a usual estimate that's later than the date the customer asked for; the studio will message them.
   const neededBy = calendarDate(input.neededBy);
   const usable = estimate && neededBy && neededBy < estimate ? null : estimate;
@@ -84,31 +111,31 @@ export function describeOrderProgress(input: OrderProgressInput, bagName = "your
   let headline = "";
   let detail = "";
   if (stage === 0) {
-    headline = made ? "We have your order" : input.isPreorder ? "Your preorder is in" : "Thank you, it’s yours";
+    headline = made ? "We have your order" : input.isPreorder ? "Your preorder is in" : `Thank you, ${theyre} yours`;
     detail = input.isPreorder
-      ? `We’ll make your ${bagName} by hand in our Dallas studio, and email you when it’s ready.`
+      ? `We’ll make your ${named} by hand in our Dallas studio, and email you when it’s ready.`
       : made
-      ? `We’ll start crocheting your ${bagName} soon.`
+      ? `We’ll start crocheting your ${named} soon.`
       : pickup
-      ? `We’re setting your ${bagName} aside for pickup.`
-      : `We’re getting your ${bagName} ready to ship.`;
+      ? `We’re setting your ${named} aside for pickup.`
+      : undecided
+      ? `We’re getting your ${named} ready, and we’ll be in touch about pickup or shipping.`
+      : `We’re getting your ${named} ready to ship.`;
   } else if (stage === 1) {
-    headline = delayed ? "Running a little behind" : made ? "We’re crocheting your bag" : "We’re getting it ready";
+    headline = delayed ? "Running a little behind" : made ? `We’re crocheting your ${bag}` : `We’re getting ${them} ready`;
     detail = delayed
-      ? "Your bag is taking a little longer than planned. We’ll message you with a new date."
+      ? `Your ${bag} ${are} taking a little longer than planned. We’ll message you with a new date.`
       : made
-      ? `Your ${bagName} is on the hook in our Dallas studio.`
-      : `Your ${bagName} is being packed.`;
+      ? `Your ${named} ${are} on the hook in our Dallas studio.`
+      : `Your ${named} ${are} being packed.`;
   } else if (stage === 2) {
     headline = pickup ? "Ready for pickup" : "On its way";
     detail = pickup
-      ? "Your bag is ready at our Dallas studio."
-      : input.hasTracking
-      ? "Your bag has shipped. Follow it with the tracking link below."
-      : "Your bag has shipped.";
+      ? `Your ${bag} ${are} ready at our Dallas studio.`
+      : `Your ${bag} ${have} shipped.${input.hasTracking ? ` Follow ${them} with the tracking link below.` : ""}`;
   } else {
-    headline = pickup ? "Picked up" : "Delivered";
-    detail = "We hope you love it.";
+    headline = pickup ? "Picked up" : undecided ? `${theyre.charAt(0).toUpperCase()}${theyre.slice(1)} yours` : "Delivered";
+    detail = `We hope you love ${them}.`;
   }
 
   return { stage, headline, detail, steps, delayed, expectedDate };

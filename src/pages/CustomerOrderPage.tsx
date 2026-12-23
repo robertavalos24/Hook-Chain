@@ -5,7 +5,7 @@ import { PickupContactNote } from '../components/PickupContactNote';
 import { StudioHeader } from '../components/StudioHeader';
 import { StudioFooter } from '../components/StudioFooter';
 import { getCarrierTrackingUrl, normalizeShippingCarrier } from '../lib/orderPayments';
-import { describeOrderProgress, formatOrderDate } from '../lib/orderProgress';
+import { deliveryInWords, describeOrderProgress, formatOrderDate } from '../lib/orderProgress';
 import { formatNeededBy } from '../lib/neededBy';
 import { displayOrderNumber } from '../lib/orderNumber';
 import { optimizeCloudinaryUrl } from '../utils/cloudinary';
@@ -13,11 +13,15 @@ import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 interface PublicOrderStatus {
   orderId: string;
   status: string;
-  deliveryMethod: 'shipping' | 'pickup';
+  /** "shipping", "pickup", "in-person" for a bag the customer took home, or "" while nobody has chosen. */
+  deliveryMethod: string;
+  /** The market or the studio, for a bag bought in person. */
+  boughtAt: string;
   carrier: string;
   trackingNumber: string;
   trackingUrl: string;
   bagName: string;
+  several: boolean;
   bagPhoto: string;
   colour: string;
   isMadeToOrder: boolean;
@@ -56,11 +60,13 @@ export default function CustomerOrderPage() {
         setOrderData({
           orderId: String(json.orderId || orderId),
           status: String(json.status || 'Placed'),
-          deliveryMethod: json.deliveryMethod === 'pickup' ? 'pickup' : 'shipping',
+          deliveryMethod: String(json.deliveryMethod ?? 'shipping'),
+          boughtAt: String(json.boughtAt || ''),
           carrier,
           trackingNumber: tracking,
           trackingUrl: String(json.trackingUrl || getCarrierTrackingUrl(carrier, tracking)),
           bagName: String(json.bagName || ''),
+          several: Boolean(json.several),
           bagPhoto: String(json.bagPhoto || ''),
           colour: String(json.colour || ''),
           isMadeToOrder: Boolean(json.isMadeToOrder),
@@ -90,6 +96,7 @@ export default function CustomerOrderPage() {
           deliveryMethod: orderData.deliveryMethod,
           isMadeToOrder: orderData.isMadeToOrder,
           isPreorder: orderData.isPreorder,
+          several: orderData.several,
           placedAt: orderData.placedAt,
           dueDate: orderData.dueDate,
           neededBy: orderData.neededBy,
@@ -98,6 +105,7 @@ export default function CustomerOrderPage() {
         bag
       )
     : null;
+  const [deliveryLabel, deliveryText] = orderData ? deliveryInWords(orderData.deliveryMethod, orderData.boughtAt) : ['', ''];
   const number = orderData ? displayOrderNumber({ id: orderData.orderId }) : '';
   const placed = orderData?.placedAt ? new Date(orderData.placedAt) : null;
 
@@ -150,7 +158,7 @@ export default function CustomerOrderPage() {
                   {progress.expectedDate && (
                     <div className="flex flex-wrap gap-x-2">
                       <dt className="text-[#6B5D4F]">
-                        {orderData.isMadeToOrder ? 'Expected to be finished by' : isPickup ? 'Ready by' : 'Ships by'}
+                        {orderData.isMadeToOrder ? 'Expected to be finished by' : orderData.deliveryMethod === 'shipping' ? 'Ships by' : 'Ready by'}
                       </dt>
                       <dd className="text-[#1C1814]" data-testid="order-expected">{formatOrderDate(progress.expectedDate)}</dd>
                     </div>
@@ -164,42 +172,46 @@ export default function CustomerOrderPage() {
                 </dl>
               )}
 
-              <ol className="mt-10 border-l border-[#1C1814]/15 ml-[7px]" aria-label="Order progress" data-testid="order-steps">
-                {progress.steps.map((step) => (
-                  <li key={step.label} className="relative pl-7 pb-6 last:pb-0" aria-current={step.state === 'current' ? 'step' : undefined}>
-                    <span
-                      aria-hidden="true"
-                      className={`absolute -left-[8px] top-[5px] w-[15px] h-[15px] rounded-full border ${
-                        step.state === 'done'
-                          ? 'bg-[#1C1814] border-[#1C1814]'
-                          : step.state === 'current'
-                          ? 'bg-[#F5F0E8] border-[#7A5D33] ring-4 ring-[#7A5D33]/15'
-                          : 'bg-[#F5F0E8] border-[#1C1814]/25'
-                      }`}
-                    />
-                    <span
-                      className={`text-[16px] ${
-                        step.state === 'upcoming' ? 'text-[#6B5D4F]' : 'text-[#1C1814]'
-                      } ${step.state === 'current' ? 'font-medium' : ''}`}
-                    >
-                      {step.label}
-                      {step.state === 'current' && progress.delayed ? ', running late' : ''}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              {progress.steps.length > 0 && (
+                <ol className="mt-10 border-l border-[#1C1814]/15 ml-[7px]" aria-label="Order progress" data-testid="order-steps">
+                  {progress.steps.map((step) => (
+                    <li key={step.label} className="relative pl-7 pb-6 last:pb-0" aria-current={step.state === 'current' ? 'step' : undefined}>
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -left-[8px] top-[5px] w-[15px] h-[15px] rounded-full border ${
+                          step.state === 'done'
+                            ? 'bg-[#1C1814] border-[#1C1814]'
+                            : step.state === 'current'
+                            ? 'bg-[#F5F0E8] border-[#7A5D33] ring-4 ring-[#7A5D33]/15'
+                            : 'bg-[#F5F0E8] border-[#1C1814]/25'
+                        }`}
+                      />
+                      <span
+                        className={`text-[16px] ${
+                          step.state === 'upcoming' ? 'text-[#6B5D4F]' : 'text-[#1C1814]'
+                        } ${step.state === 'current' ? 'font-medium' : ''}`}
+                      >
+                        {step.label}
+                        {step.state === 'current' && progress.delayed ? ', running late' : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
 
               <div className="mt-10 pt-8 border-t border-[#1C1814]/15 space-y-4">
-                <div className="flex flex-wrap justify-between gap-2 text-[15px]">
-                  <span className="text-[#6B5D4F]">Bag</span>
-                  <span className="text-right">{bag}{orderData.colour && !bag.toLowerCase().includes(orderData.colour.toLowerCase()) ? `, ${orderData.colour}` : ''}</span>
-                </div>
-                <div className="flex flex-wrap justify-between gap-2 text-[15px]">
-                  <span className="text-[#6B5D4F]">Delivery</span>
-                  <span className="text-right">{isPickup ? 'Pickup at our Dallas studio (75219)' : 'Free shipping'}</span>
+                {orderData.bagName && (
+                  <div className="flex flex-wrap justify-between gap-2 text-[15px]" data-testid="order-bag">
+                    <span className="text-[#6B5D4F]">{orderData.several ? 'Bags' : 'Bag'}</span>
+                    <span className="text-right">{bag}{orderData.colour && !bag.toLowerCase().includes(orderData.colour.toLowerCase()) ? `, ${orderData.colour}` : ''}</span>
+                  </div>
+                )}
+                <div className="flex flex-wrap justify-between gap-2 text-[15px]" data-testid="order-delivery">
+                  <span className="text-[#6B5D4F]">{deliveryLabel}</span>
+                  <span className="text-right">{deliveryText}</span>
                 </div>
 
-                {!isPickup && orderData.trackingNumber && (
+                {orderData.trackingNumber && (
                   <div className="pt-2 space-y-3" data-testid="order-tracking">
                     <div className="flex flex-wrap justify-between gap-2 text-[15px]">
                       <span className="text-[#6B5D4F]">Tracking{orderData.carrier ? ` (${orderData.carrier})` : ''}</span>
@@ -226,7 +238,7 @@ export default function CustomerOrderPage() {
               {progress.stage >= 2 && orderId && (
                 <div className="mt-10 p-6 bg-[#FBF8F3] border border-[#1C1814]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <p className="mx-display text-[24px]">How is your bag?</p>
+                    <p className="mx-display text-[24px]">{orderData.several ? 'How are your bags?' : 'How is your bag?'}</p>
                     <p className="text-[14px] text-[#4A4037] mt-1">A few words help other people choose, and mean a lot to a small studio.</p>
                   </div>
                   <Link to={`/review/${encodeURIComponent(orderId)}`} className="mx-btn mx-btn--ink shrink-0">Leave a review</Link>

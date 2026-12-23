@@ -3,17 +3,26 @@ import { Printer, Download, X, CheckCircle2, AlertTriangle } from 'lucide-react'
 import CloseOnEscape from './CloseOnEscape';
 import {
   normalizeOrderPayments,
+  paymentInWords,
+  paymentNote,
   roundCurrency,
   OrderPaymentEntry,
 } from '../lib/orderPayments';
+import { customerRealName } from '../lib/customerName';
+import { CUSTOM_DEPOSIT } from '../lib/registerSale';
+import { bagColour, bagNameFrom, lineNames, orderLines, orderMaterial, ownBagName } from '../lib/saleMaterial';
+import { howSold, orderDelivery, placeInWords } from '../lib/salePlace';
 
 export const INVOICE_FOOTER_TEXT =
   'Free shipping or Dallas studio pickup · Ships in 3–5 business days';
+/** For a sale that isn't shipped, or that nobody has asked about yet. */
+const PLAIN_FOOTER_TEXT = 'Thank you for shopping with us.';
 
 export interface InvoiceLineItem {
   name: string;
   details: string;
   quantity: number;
+  /** For all of them together. */
   amount: number;
 }
 
@@ -25,7 +34,11 @@ export interface PrintableOrderInvoiceData {
   customerPhone: string;
   deliveryMethodLabel: string;
   shippingAddress: string;
+  /** Whether the list ends with the row for free shipping or pickup. */
+  shippingRow: boolean;
   items: InvoiceLineItem[];
+  /** What the register took off, or added, so the lines come to the total. */
+  adjustment: { name: string; amount: number } | null;
   addOns: string[];
   total: number;
   estimatedPrice: number | null;
@@ -34,8 +47,7 @@ export interface PrintableOrderInvoiceData {
   payments: Array<{
     id: string;
     date: string;
-    method: string;
-    type: string;
+    words: string;
     amount: number;
     note?: string;
   }>;
@@ -44,6 +56,32 @@ export interface PrintableOrderInvoiceData {
   isPaidInFull: boolean;
   statusHeadline: string;
   footer: string;
+  /** The gift slip: what is inside, and how it was made. */
+  giftBags: string;
+  madeBy: string;
+}
+
+const NAME_FIELDS = ['recipeName', 'bagName', 'model', 'baseModel'];
+
+/** What a register sale or a pay link charged for. A lower total is a discount; a deposit is only part of the price. */
+function saleOnInvoice(order: any, total: number): Pick<PrintableOrderInvoiceData, 'items' | 'adjustment'> {
+  const bags = bagNameFrom(order, NAME_FIELDS, 'Handmade bag');
+  const colour = bagColour(order);
+  const one = (name: string) => ({
+    items: [{ name, details: colour ? `Colorway: ${colour}` : '', quantity: 1, amount: total }],
+    adjustment: null,
+  });
+  if (order.orderType === CUSTOM_DEPOSIT) return one(`Deposit: ${bags}`);
+
+  const lines = orderLines(order).filter((line) => line.name);
+  const listed = roundCurrency(lines.reduce((sum, line) => sum + line.price * line.quantity, 0));
+  if (ownBagName(order, NAME_FIELDS) || listed <= 0) return one(bags);
+
+  const difference = roundCurrency(total - listed);
+  return {
+    items: lines.map((line) => ({ name: line.name, details: '', quantity: line.quantity, amount: roundCurrency(line.price * line.quantity) })),
+    adjustment: Math.abs(difference) > 0.009 ? { name: difference < 0 ? 'Discount' : 'Price adjustment', amount: difference } : null,
+  };
 }
 
 export function buildPrintableOrderInvoiceData(
@@ -61,20 +99,31 @@ export function buildPrintableOrderInvoiceData(
         year: 'numeric',
       });
 
-  const customerName = String(order?.customerName || 'Customer');
+  const customerName = customerRealName(order) || 'Customer';
   const customerEmail = String(
     order?.customerEmail || order?.customerContact || ''
   );
   const customerPhone = String(order?.customerPhone || '');
 
-  const isPickup =
-    String(order?.deliveryMethod || '').toLowerCase() === 'pickup';
-  const deliveryMethodLabel = isPickup
-    ? 'Dallas Studio Pickup (75219) — $0.00'
-    : 'Free Insured Shipping — $0.00';
-  const shippingAddress = isPickup
-    ? 'Dallas Studio (Oak Lawn, 75219)'
-    : String(order?.shippingAddress || 'Standard Carrier Delivery');
+  // The register, a pay link or Square: the sale has no style, finish or delivery of its own.
+  const atRegister = howSold(order) !== '';
+  const delivery = orderDelivery(order);
+  const place = placeInWords(order);
+  const deliveryMethodLabel =
+    delivery === 'in-person'
+      ? `Bought ${place ? `at ${place}` : 'in person'}`
+      : delivery === 'pickup'
+      ? 'Dallas Studio Pickup (75219) — $0.00'
+      : delivery === 'shipping'
+      ? 'Free Insured Shipping — $0.00'
+      : `${order.orderType === CUSTOM_DEPOSIT ? 'When it’s finished, we’ll' : 'We’ll'} be in touch about pickup or shipping.`;
+  const shippingAddress =
+    delivery === 'pickup'
+      ? 'Dallas Studio (Oak Lawn, 75219)'
+      : delivery === 'shipping'
+      ? String(order?.shippingAddress || 'Standard Carrier Delivery')
+      : '';
+  const shippingRow = delivery === 'pickup' || delivery === 'shipping';
 
   const bagModel = String(
     order?.recipeName ||
@@ -150,11 +199,12 @@ export function buildPrintableOrderInvoiceData(
       }
     });
   }
-  if (addOns.length === 0) {
+  if (addOns.length === 0 && !atRegister) {
     addOns.push('Standard Studio Finish (No extra add-ons)');
   }
 
   let items: InvoiceLineItem[] = [];
+  let adjustment: PrintableOrderInvoiceData['adjustment'] = null;
   if (breakdown && typeof breakdown === 'object' && Number(breakdown.basePrice) > 0) {
     items.push({
       name: `${String(breakdown.styleName || bagModel)}${variation} (Base Style)`,
@@ -218,15 +268,8 @@ export function buildPrintableOrderInvoiceData(
         amount: diff,
       });
     }
-  } else if (Array.isArray(order?.items) && order.items.length > 0) {
-    items = order.items.map((it: any) => ({
-      name: String(it.name || bagModel),
-      details: `Colorway: ${colorway}${
-        addOns.length > 0 ? ` · ${addOns.join(', ')}` : ''
-      }`,
-      quantity: Number(it.quantity) || 1,
-      amount: roundCurrency(Number(it.price ?? norm.total)),
-    }));
+  } else if (atRegister || lineNames(order)) {
+    ({ items, adjustment } = saleOnInvoice(order, norm.total));
   } else {
     items = [
       {
@@ -257,10 +300,9 @@ export function buildPrintableOrderInvoiceData(
     return {
       id: String(p.id || `pay_${idx + 1}`),
       date: dateLabel,
-      method: String(p.method || 'cash'),
-      type: String(p.type || 'deposit'),
+      words: paymentInWords(order, p),
       amount: roundCurrency(Number(p.amount)),
-      ...(p.note ? { note: String(p.note) } : {}),
+      note: paymentNote(p) || undefined,
     };
   });
 
@@ -276,7 +318,9 @@ export function buildPrintableOrderInvoiceData(
     customerPhone,
     deliveryMethodLabel,
     shippingAddress,
+    shippingRow,
     items,
+    adjustment,
     addOns,
     total: norm.total,
     estimatedPrice: norm.estimatedPrice,
@@ -292,18 +336,31 @@ export function buildPrintableOrderInvoiceData(
         : isPaidInFull
         ? 'PAID IN FULL'
         : `BALANCE DUE: $${norm.balanceDue.toFixed(2)}`,
-    footer: INVOICE_FOOTER_TEXT,
+    footer: shippingRow ? INVOICE_FOOTER_TEXT : PLAIN_FOOTER_TEXT,
+    giftBags: atRegister ? bagNameFrom(order, NAME_FIELDS, 'Handmade bag') : items[0]?.name || 'Handmade bag',
+    madeBy: `${orderMaterial(order) === 'crochet' ? 'Crocheted by hand' : 'Handmade'} in Dallas, Texas. hookandchain.co`,
   };
 }
 
+/** "-$15.00" */
+const signedAmount = (amount: number) => `${amount < 0 ? '-' : ''}$${Math.abs(amount).toFixed(2)}`;
+
+/** The second half of the PDF fonts' own letters: accents, curly quotes, dashes. */
+const PDF_LETTERS = new TextDecoder('windows-1252').decode(Uint8Array.from({ length: 128 }, (_, i) => i + 128));
+/** Letters those fonts don't have, and that don't come apart into a plain letter and an accent. */
+const PLAIN_LETTERS: Record<string, string> = { Ł: 'L', ł: 'l', Đ: 'D', đ: 'd', ı: 'i' };
+
+/** Keeps a name as it is written as far as the PDF's fonts can, and the file itself in plain characters. */
 function escapePdfText(input: string): string {
-  return String(input || '')
-    .replace(/·/g, '-')
-    .replace(/–|—/g, '-')
-    .replace(/[^\x20-\x7E]/g, '')
-    .replace(/\\/g, '\\\\')
-    .replace(/\(/g, '\\(')
-    .replace(/\)/g, '\\)');
+  return Array.from(String(input || '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f]/g, ''))
+    .map((letter) => {
+      if (/[\\()]/.test(letter)) return `\\${letter}`;
+      if (letter <= '~') return letter;
+      const at = PDF_LETTERS.indexOf(letter);
+      if (at >= 0) return `\\${(at + 128).toString(8)}`;
+      return PLAIN_LETTERS[letter] || letter.normalize('NFD').replace(/[^\x20-\x7e]/g, '');
+    })
+    .join('');
 }
 
 /**
@@ -319,7 +376,7 @@ export function generateOrderInvoicePdfBytes(order: any): Uint8Array {
     { text: `INVOICE / RECEIPT - ORDER #${inv.orderId}`, bold: true, size: 13, yGap: 18 },
     { text: `Date: ${inv.orderDate}`, size: 10, yGap: 14 },
     { text: `Customer: ${inv.customerName}${inv.customerEmail ? ` (${inv.customerEmail})` : ''}`, size: 10, yGap: 14 },
-    { text: `Fulfillment: ${inv.deliveryMethodLabel}`, size: 10, yGap: 18 },
+    { text: inv.shippingRow ? `Fulfillment: ${inv.deliveryMethodLabel}` : inv.deliveryMethodLabel, size: 10, yGap: 18 },
     { text: 'ITEMS & ADD-ONS:', bold: true, size: 11, yGap: 15 },
   ];
 
@@ -330,12 +387,16 @@ export function generateOrderInvoicePdfBytes(order: any): Uint8Array {
       size: 10,
       yGap: 14,
     });
+    if (!item.details) return;
     lines.push({
       text: `   ${item.details}`,
       size: 9,
       yGap: 13,
     });
   });
+  if (inv.adjustment) {
+    lines.push({ text: `${inv.adjustment.name}: ${signedAmount(inv.adjustment.amount)}`, size: 10, yGap: 14 });
+  }
 
   inv.addOns.forEach((addon) => {
     lines.push({
@@ -373,7 +434,7 @@ export function generateOrderInvoicePdfBytes(order: any): Uint8Array {
   } else {
     inv.payments.forEach((p) => {
       lines.push({
-        text: `   - ${p.date} | ${p.method.toUpperCase()} (${p.type}): $${p.amount.toFixed(2)}${p.note ? ` [${p.note}]` : ''}`,
+        text: `   - ${p.date} | ${p.words}: $${p.amount.toFixed(2)}${p.note ? ` [${p.note}]` : ''}`,
         size: 10,
         yGap: 14,
       });
@@ -424,8 +485,8 @@ export function generateOrderInvoicePdfBytes(order: any): Uint8Array {
     '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
     '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n',
     `4 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
-    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
   ];
 
   let pdf = '%PDF-1.4\n';
@@ -555,7 +616,7 @@ export const PrintableOrderInvoiceModal: React.FC<
               className="h-12 w-auto object-contain mx-auto"
             />
             <p className="font-serif text-2xl leading-snug">A gift for you</p>
-            <p className="text-sm text-stone-600">{invoice.items[0]?.name || 'Handmade bag'}</p>
+            <p className="text-sm text-stone-600">{invoice.giftBags}</p>
             {order.giftNote ? (
               <p className="font-serif text-xl leading-relaxed max-w-md mx-auto whitespace-pre-line">
                 &ldquo;{String(order.giftNote)}&rdquo;
@@ -564,7 +625,7 @@ export const PrintableOrderInvoiceModal: React.FC<
               <p className="text-sm text-stone-400 print:hidden">No gift note on this order.</p>
             )}
             <p className="text-xs text-stone-500 pt-6 border-t border-stone-200 max-w-sm mx-auto">
-              Crocheted by hand in Dallas, Texas. hookandchain.co
+              {invoice.madeBy}
             </p>
           </div>
         )}
@@ -642,12 +703,14 @@ export const PrintableOrderInvoiceModal: React.FC<
               <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400 font-bold block mb-1">
                 Fulfillment &amp; Delivery
               </span>
-              <div className="font-semibold text-stone-900">
+              <div data-testid="invoice-delivery" className="font-semibold text-stone-900">
                 {invoice.deliveryMethodLabel}
               </div>
-              <div className="text-stone-600 mt-0.5">
-                {invoice.shippingAddress}
-              </div>
+              {invoice.shippingAddress && (
+                <div className="text-stone-600 mt-0.5">
+                  {invoice.shippingAddress}
+                </div>
+              )}
             </div>
           </div>
 
@@ -675,9 +738,11 @@ export const PrintableOrderInvoiceModal: React.FC<
                         >
                           {item.name}
                         </div>
-                        <div className="text-stone-600 text-xs mt-0.5">
-                          {item.details}
-                        </div>
+                        {item.details && (
+                          <div className="text-stone-600 text-xs mt-0.5">
+                            {item.details}
+                          </div>
+                        )}
                         {invoice.addOns.length > 0 && (
                           <ul className="mt-1.5 space-y-0.5 text-[11px] text-stone-500 font-mono">
                             {invoice.addOns.map((addon, aIdx) => (
@@ -694,17 +759,29 @@ export const PrintableOrderInvoiceModal: React.FC<
                       </td>
                     </tr>
                   ))}
-                  <tr className="bg-stone-50/60">
-                    <td className="py-2.5 px-4 text-stone-600 font-mono text-[11px]">
-                      Shipping / Dallas Studio Pickup
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono text-stone-500">
-                      1
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono font-semibold text-emerald-800">
-                      $0.00 (Free)
-                    </td>
-                  </tr>
+                  {invoice.adjustment && (
+                    <tr data-testid="invoice-adjustment">
+                      <td colSpan={2} className="py-2.5 px-4 text-stone-600">
+                        {invoice.adjustment.name}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-bold text-stone-900">
+                        {signedAmount(invoice.adjustment.amount)}
+                      </td>
+                    </tr>
+                  )}
+                  {invoice.shippingRow && (
+                    <tr className="bg-stone-50/60">
+                      <td className="py-2.5 px-4 text-stone-600 font-mono text-[11px]">
+                        Shipping / Dallas Studio Pickup
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono text-stone-500">
+                        1
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-semibold text-emerald-800">
+                        $0.00 (Free)
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -732,8 +809,8 @@ export const PrintableOrderInvoiceModal: React.FC<
                       className="py-2 flex items-center justify-between gap-2"
                     >
                       <div>
-                        <div className="font-mono font-semibold text-stone-800 capitalize">
-                          {p.method} ({p.type})
+                        <div className="font-mono font-semibold text-stone-800">
+                          {p.words}
                         </div>
                         <div className="text-[10.5px] font-mono text-stone-500">
                           {p.date}
@@ -837,7 +914,7 @@ export const PrintableOrderInvoiceModal: React.FC<
             data-testid="invoice-footer"
             className="pt-4 border-t border-stone-200 text-center font-mono text-xs font-semibold text-stone-700"
           >
-            {INVOICE_FOOTER_TEXT}
+            {invoice.footer}
           </div>
         </div>
       </div>

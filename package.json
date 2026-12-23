@@ -29,6 +29,7 @@
     "test:review-reminders": "tsx scripts/verify-review-reminders.ts",
     "test:review-requests": "tsx scripts/verify-review-requests.ts",
     "test:yarn-pricing": "tsx scripts/verify-yarn-pricing.ts",
+    "test:register-orders": "tsx scripts/verify-register-orders.ts",
     "test:register-sale": "tsx scripts/verify-register-sale.ts",
     "test:production-board": "tsx scripts/verify-production-board.ts",
     "test:order-rows": "tsx scripts/verify-order-rows.ts",

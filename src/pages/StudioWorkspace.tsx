@@ -109,7 +109,6 @@ import {
   OrderPaymentStatus,
   SHIPPING_CARRIERS,
   normalizeShippingCarrier,
-  isPickupOrder,
 } from '../lib/orderPayments';
 import {
   OrderPaymentSummary,
@@ -145,12 +144,14 @@ import {
   orderShippingAddress,
   type OrderMenuAction,
 } from '../lib/orderRows';
-import { boardBagName } from '../lib/productionBoard';
+import { boardBagName, matchesOrderSearch } from '../lib/productionBoard';
+import { customerLabel, customerRealName } from '../lib/customerName';
+import { colourToSave, deliveryChoices, deliveryToSave, nameToSave, orderEditStart, type DeliveryChoice } from '../lib/orderEdit';
 import StudioSearch from '../components/StudioSearch';
 import QuickAddBagSheet from '../components/QuickAddBagSheet';
 import SalesReport from '../components/SalesReport';
 import MaterialSwitch from '../components/MaterialSwitch';
-import { matchesMaterial, orderMaterial, orderLines, type MaterialFilter } from '../lib/saleMaterial';
+import { bagColour, bagNameFrom, lineNames, matchesMaterial, orderMaterial, type MaterialFilter } from '../lib/saleMaterial';
 import CustomerList from '../components/CustomerList';
 import YarnColoursCard from '../components/YarnColoursCard';
 import { buildMonthReport, monthKey } from '../lib/studioReports';
@@ -343,7 +344,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [isSavingOrderEdit, setIsSavingOrderEdit] = useState(false);
   const [editOrderForm, setEditOrderForm] = useState({
     status: 'Placed',
-    deliveryMethod: 'shipping',
+    delivery: 'shipping' as DeliveryChoice,
     shippingAddress: '',
     shippingFee: 0,
     carrier: 'USPS',
@@ -353,8 +354,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     customerPhone: '',
     notes: '',
     customPrice: 0,
-    yarnColorName: '',
-    recipeName: ''
+    yarnColorName: ''
   });
 
   // Manual Order Creation Modal State
@@ -940,21 +940,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Orders Management Edit Modal Handlers
   const handleOpenEditOrderModal = (order: any) => {
     const normalized = applyOrderPaymentFields(order);
+    const start = orderEditStart(normalized);
     setEditingOrder(normalized);
     setEditOrderForm({
       status: normalized.status || 'Placed',
-      deliveryMethod: normalized.deliveryMethod || 'shipping',
-      shippingAddress: normalized.shippingAddress || '',
+      delivery: start.delivery,
+      shippingAddress: start.address,
       shippingFee: Number(normalized.shippingFee || 0),
       carrier: normalizeShippingCarrier(normalized.carrier) || 'USPS',
       trackingNumber: normalized.trackingNumber || '',
-      customerName: normalized.customerName || '',
+      customerName: start.customerName,
       customerEmail: normalized.customerEmail || normalized.customerContact || '',
       customerPhone: normalized.customerPhone || '',
       notes: normalized.notes || '',
       customPrice: normalized.total,
-      yarnColorName: normalized.yarnColorName || '',
-      recipeName: normalized.recipeName || normalized.model || ''
+      yarnColorName: start.yarn
     });
     setIsEditOrderModalOpen(true);
   };
@@ -963,6 +963,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     e.preventDefault();
     if (!editingOrder) return;
     const orderId = String(editingOrder.id || editingOrder.orderId);
+    const changedName = nameToSave(editingOrder, editOrderForm.customerName);
+    if (!changedName) {
+      showToast("Add the customer's name.", 'error');
+      return;
+    }
     setIsSavingOrderEdit(true);
 
     try {
@@ -978,22 +983,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           ? 'deposit_paid'
           : 'unpaid';
 
-      const isPickup = isPickupOrder({ deliveryMethod: editOrderForm.deliveryMethod });
-      const trimmedTracking = isPickup ? '' : editOrderForm.trackingNumber.trim();
-      const normalizedCarrier = isPickup
-        ? ''
-        : normalizeShippingCarrier(editOrderForm.carrier) || (trimmedTracking ? 'USPS' : '');
-      const effectiveStatus = statusAfterDetailsSave(editOrderForm.status, { pickup: isPickup, trackingNumber: trimmedTracking });
+      const isShipped = editOrderForm.delivery === 'shipping';
+      const trimmedTracking = isShipped ? editOrderForm.trackingNumber.trim() : '';
+      const normalizedCarrier = isShipped
+        ? normalizeShippingCarrier(editOrderForm.carrier) || (trimmedTracking ? 'USPS' : '')
+        : '';
+      const effectiveStatus = statusAfterDetailsSave(editOrderForm.status, { pickup: !isShipped, trackingNumber: trimmedTracking });
 
       const updates = applyOrderPaymentFields({
         ...latestOrder,
         status: effectiveStatus,
-        deliveryMethod: editOrderForm.deliveryMethod,
-        shippingAddress: editOrderForm.shippingAddress.trim(),
+        ...deliveryToSave(editOrderForm.delivery, editOrderForm.shippingAddress),
         shippingFee: Number(editOrderForm.shippingFee) || 0,
         carrier: normalizedCarrier,
         trackingNumber: trimmedTracking,
-        customerName: editOrderForm.customerName.trim(),
+        ...changedName,
         customerEmail: editOrderForm.customerEmail.trim(),
         customerContact: editOrderForm.customerEmail.trim(),
         customerPhone: editOrderForm.customerPhone.trim(),
@@ -1007,8 +1011,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         balanceDue: newBalanceDue,
         remainingBalance: newBalanceDue,
         paymentStatus: newPaymentStatus,
-        yarnColorName: editOrderForm.yarnColorName.trim(),
-        recipeName: editOrderForm.recipeName.trim(),
+        ...colourToSave(editingOrder, editOrderForm.yarnColorName),
         updatedAt: new Date().toISOString()
       });
 
@@ -1022,7 +1025,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             ...updates,
-            saveTracking: Boolean(!isPickup && trimmedTracking),
+            saveTracking: Boolean(trimmedTracking),
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -2044,6 +2047,73 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setOrdersPage(1);
   }, []);
 
+  // The bag's name. An older order may only have a recipe's code (r1789...), which is looked up.
+  const resolveOrderModel = useCallback((order: any): string => {
+    const named = bagNameFrom(order, ['recipeName', 'model', 'bagName', 'baseModel'], '');
+    if (named) return named;
+
+    const targetId = order.recipeId || order.recipeName || order.model;
+    if (targetId && Array.isArray(recipes)) {
+      const match = recipes.find(r => r && (r.id === targetId || String(r.name).toLowerCase() === String(targetId).toLowerCase()));
+      if (match && match.name) return match.name;
+    }
+
+    const modelLookup: Record<string, string> = {
+      'r1789075804432': 'Sam Clutch',
+      'r1787629928760': 'Chelsea',
+      'r1787630005249': 'Chelsea Double',
+      'r1787639130670': 'Chelsea Mini',
+      'recipe-custom-1789791904605': 'Ella B',
+      'r1787629292060': 'Chelsea',
+      'r1787630717232': 'Chelsea',
+      'r1787629183219': 'Chelsea',
+      'r1787629226507': 'Chelsea Mini',
+      'r1787632058688': 'Sam Clutch',
+      'test-bag-123': 'Sam Clutch'
+    };
+    if (targetId && modelLookup[targetId]) {
+      return modelLookup[targetId];
+    }
+
+    const text = `${order.notes || ''} ${order.customerName || ''} ${order.description || ''}`.toLowerCase();
+    if (text.includes('sam clutch')) return 'Sam Clutch';
+    if (text.includes('chelsea double')) return 'Chelsea Double';
+    if (text.includes('chelsea mini')) return 'Chelsea Mini';
+    if (text.includes('chelsea')) return 'Chelsea';
+    if (text.includes('ella b')) return 'Ella B';
+
+    return '';
+  }, [recipes]);
+
+  // Resolves the yarn color palette, cleaned of raw skein calculations
+  const resolveOrderColor = useCallback((order: any): string => {
+    let rawColor = bagColour(order) || order.yarnColor || '';
+    if (!rawColor && Array.isArray(order.actualMaterials)) {
+      const mainYarn = order.actualMaterials.find((m: any) => 
+        m.roleName?.toLowerCase().includes('yarn') || m.category?.toLowerCase() === 'yarn'
+      );
+      if (mainYarn && mainYarn.name) rawColor = mainYarn.name;
+    }
+    // On a sale of several bags the notes can't say whose colour it is.
+    if (!rawColor && order.notes && !lineNames(order)) {
+      const colorMatch = order.notes.match(/color:\s*([^\n,]+)/i);
+      if (colorMatch) rawColor = colorMatch[1].trim();
+    }
+    if (!rawColor) return '';
+
+    // Strip formulas like "(1.8 skeins)" or "(0.75 Skein)"
+    const cleaned = rawColor.replace(/\s*\([\d\.]+\s*(?:skeins?|pieces?)\)/i, '').trim() || rawColor;
+    // Ready-made bag names already carry the colour ("Chelsea - Beige"): don't say it twice.
+    if (resolveOrderModel(order).toLowerCase().includes(String(cleaned).toLowerCase())) return '';
+    return cleaned;
+  }, [resolveOrderModel]);
+
+  // "Chelsea - Beige": the bag's name the way the Production board writes it.
+  const orderBagName = useCallback(
+    (o: any) => boardBagName(o, resolveOrderModel(o), resolveOrderColor(o)),
+    [resolveOrderModel, resolveOrderColor]
+  );
+
   // Filtered Orders for Queue Tab
   const filteredOrders = useMemo(() => {
     const baseList = ordersFilter === 'owed' ? owedOrders : orders;
@@ -2087,16 +2157,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         if (ordersDateTo && isoDate > ordersDateTo) return false;
       }
 
-      if (ordersSearch.trim()) {
-        const q = ordersSearch.toLowerCase().trim();
-        const matchName = (o.customerName || '').toLowerCase().includes(q);
-        const matchEmail = (o.customerEmail || o.customerContact || '').toLowerCase().includes(q);
-        const matchId = String(o.id || o.orderId || '').toLowerCase().includes(q);
-        const matchBag = (o.bagName || o.recipeName || o.model || o.baseModel || o.recipeId || '').toLowerCase().includes(q);
-        const matchColor = (o.yarnColorName || '').toLowerCase().includes(q);
-        if (!matchName && !matchEmail && !matchId && !matchBag && !matchColor) return false;
-      }
-      return true;
+      return matchesOrderSearch(o, ordersSearch, orderBagName(o));
     });
   }, [
     orders,
@@ -2108,7 +2169,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     ordersDateTo,
     ordersSearch,
     isOrderDonation,
-    getOrderIsoDate
+    getOrderIsoDate,
+    orderBagName
   ]);
 
   const ORDERS_PAGE_SIZE = 25;
@@ -2145,7 +2207,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const copyOrderAddress = async (o: any) => {
     const address = orderShippingAddress(o);
     try {
-      await navigator.clipboard.writeText(`${String(o.customerName || '').trim()}\n${address}`.trim());
+      await navigator.clipboard.writeText(`${customerRealName(o)}\n${address}`.trim());
       showToast('Address copied');
     } catch {
       showToast("The address couldn't be copied. Open the order to see it.", 'error');
@@ -2241,74 +2303,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     });
     return map;
   }, [orders, getOrderTimestamp]);
-
-  // Resolves human-readable atelier base model name (eliminates raw IDs like r1789...)
-  const resolveOrderModel = useCallback((order: any): string => {
-    const candidate = order.recipeName || order.model || order.bagName || order.baseModel || '';
-    if (candidate && !/^r\d+|^m\d+|^recipe-|^mat_|^id_|^test-/.test(candidate)) {
-      return candidate;
-    }
-
-    const targetId = order.recipeId || order.recipeName || order.model;
-    if (targetId && Array.isArray(recipes)) {
-      const match = recipes.find(r => r && (r.id === targetId || String(r.name).toLowerCase() === String(targetId).toLowerCase()));
-      if (match && match.name) return match.name;
-    }
-
-    const modelLookup: Record<string, string> = {
-      'r1789075804432': 'Sam Clutch',
-      'r1787629928760': 'Chelsea',
-      'r1787630005249': 'Chelsea Double',
-      'r1787639130670': 'Chelsea Mini',
-      'recipe-custom-1789791904605': 'Ella B',
-      'r1787629292060': 'Chelsea',
-      'r1787630717232': 'Chelsea',
-      'r1787629183219': 'Chelsea',
-      'r1787629226507': 'Chelsea Mini',
-      'r1787632058688': 'Sam Clutch',
-      'test-bag-123': 'Sam Clutch'
-    };
-    if (targetId && modelLookup[targetId]) {
-      return modelLookup[targetId];
-    }
-
-    const text = `${order.notes || ''} ${order.customerName || ''} ${order.description || ''}`.toLowerCase();
-    if (text.includes('sam clutch')) return 'Sam Clutch';
-    if (text.includes('chelsea double')) return 'Chelsea Double';
-    if (text.includes('chelsea mini')) return 'Chelsea Mini';
-    if (text.includes('chelsea')) return 'Chelsea';
-    if (text.includes('ella b')) return 'Ella B';
-
-    return 'Custom bag';
-  }, [recipes]);
-
-  // Resolves the yarn color palette, cleaned of raw skein calculations
-  const resolveOrderColor = useCallback((order: any): string => {
-    let rawColor = order.yarnColorName || order.yarnColor || order.color || '';
-    if (!rawColor && Array.isArray(order.actualMaterials)) {
-      const mainYarn = order.actualMaterials.find((m: any) => 
-        m.roleName?.toLowerCase().includes('yarn') || m.category?.toLowerCase() === 'yarn'
-      );
-      if (mainYarn && mainYarn.name) rawColor = mainYarn.name;
-    }
-    if (!rawColor && order.notes) {
-      const colorMatch = order.notes.match(/color:\s*([^\n,]+)/i);
-      if (colorMatch) rawColor = colorMatch[1].trim();
-    }
-    if (!rawColor) return '';
-
-    // Strip formulas like "(1.8 skeins)" or "(0.75 Skein)"
-    const cleaned = rawColor.replace(/\s*\([\d\.]+\s*(?:skeins?|pieces?)\)/i, '').trim() || rawColor;
-    // Ready-made bag names already carry the colour ("Chelsea - Beige"): don't say it twice.
-    if (resolveOrderModel(order).toLowerCase().includes(String(cleaned).toLowerCase())) return '';
-    return cleaned;
-  }, [resolveOrderModel]);
-
-  // "Chelsea - Beige": the bag's name the way the Production board writes it.
-  const orderBagName = (o: any) =>
-    orderMaterial(o) !== 'crochet' && !o.bagName
-      ? orderLines(o).map((line) => line.name).join(', ')
-      : boardBagName(o, resolveOrderModel(o), resolveOrderColor(o));
 
   // Helper to distinguish raw supplies from finished bags
   const isRawMaterial = useCallback((m: any) => {
@@ -3004,8 +2998,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       ) : (
                         paginatedOrders.map((o) => {
                           const paymentNorm = normalizeOrderPayments(o);
-                          const baseModel = resolveOrderModel(o);
-                          const paletteColor = resolveOrderColor(o);
                           const daysSince = getDaysSinceOrder(o);
                           const orderDate = formatOrderDate(o);
                           const isRowMenuOpen = openOrderMenuId === String(o.id);
@@ -3018,17 +3010,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             >
                               <td className="py-3.5 px-4">
                                 <div className="font-semibold text-stone-900">
-                                  {o.customerName || 'No name'}
+                                  {customerLabel(o)}
                                 </div>
                                 <div className="text-[11px] text-stone-500">
                                   {o.customerEmail || o.customerContact || `#${o.id}`}
                                 </div>
                               </td>
                               <td className="py-3.5 px-4">
-                                <div className="font-semibold text-stone-900">{baseModel}</div>
-                                <div className="text-[11px] text-[#7A5D33] font-medium">
-                                  {paletteColor}
-                                </div>
+                                <div className="font-semibold text-stone-900 break-words">{orderBagName(o)}</div>
                               </td>
                               <td
                                 data-testid="owed-row-total"
@@ -3202,7 +3191,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     {donation ? 'Donated' : statusBox.choices.find((c) => c.value === statusBox.value)?.label || orderStatusLabel(o.status)}
                                   </span>
                                 </div>
-                                <div className="font-semibold text-sm text-stone-900 mt-1 break-words">{o.customerName || 'Customer'}</div>
+                                <div className="font-semibold text-sm text-stone-900 mt-1 break-words">{customerLabel(o)}</div>
                                 <div className="text-xs text-stone-500 truncate" title={contact}>
                                   {contact || 'No email on file'}
                                 </div>
@@ -3366,7 +3355,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <span className="shrink-0 min-w-[2.25rem] text-stone-500 tabular-nums" title={`Order ${o.id || o.orderId}`}>
                                         #{seqNumber}
                                       </span>
-                                      <span className="min-w-0 font-semibold text-sm text-stone-900 break-words">{o.customerName || 'Customer'}</span>
+                                      <span className="min-w-0 font-semibold text-sm text-stone-900 break-words">{customerLabel(o)}</span>
                                     </div>
                                     <div className="flex gap-2 mt-0.5 pl-[2.75rem] text-[11px] text-stone-500">
                                       <span className="shrink-0">{formatOrderDate(o)}</span>
@@ -4367,7 +4356,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <span className="font-bold text-stone-900">
                   #{orderToDelete.id || orderToDelete.orderId}
                 </span>{' '}
-                ({orderToDelete.customerName || 'No name'}, {orderToDelete.recipeName || orderToDelete.bagName || 'bag'})
+                ({customerLabel(orderToDelete)}, {orderBagName(orderToDelete)})
               </p>
 
               {putBack && (
@@ -4668,20 +4657,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     Delivery
                   </label>
                   <select
-                    value={editOrderForm.deliveryMethod}
-                    onChange={(e) => setEditOrderForm({ ...editOrderForm, deliveryMethod: e.target.value })}
+                    data-testid="order-details-delivery"
+                    value={editOrderForm.delivery}
+                    onChange={(e) => setEditOrderForm({ ...editOrderForm, delivery: e.target.value as DeliveryChoice })}
                     className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
-                    <option value="shipping">Shipping</option>
-                    <option value="pickup">Dallas studio pickup (75219)</option>
+                    {deliveryChoices(editingOrder, { shipping: 'Shipping', pickup: 'Dallas studio pickup (75219)' }).map((choice) => (
+                      <option key={choice.value} value={choice.value}>
+                        {choice.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
 
-              {/* Shipping Details vs Dallas Studio Pickup */}
-              {isPickupOrder({ deliveryMethod: editOrderForm.deliveryMethod }) ? (
+              {/* Picking it up, or where to send it. Nothing for a bag the customer took home. */}
+              {editOrderForm.delivery === 'pickup' && (
                 <OrderTrackingAndPickupControl
-                  order={{ ...editingOrder, deliveryMethod: editOrderForm.deliveryMethod, status: editOrderForm.status }}
+                  order={{ ...editingOrder, deliveryMethod: editOrderForm.delivery, status: editOrderForm.status }}
                   onOrderUpdated={(updatedOrd) => {
                     if (updatedOrd && updatedOrd.id) {
                       const norm = applyOrderPaymentFields(updatedOrd);
@@ -4701,7 +4694,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     }
                   }}
                 />
-              ) : (
+              )}
+              {editOrderForm.delivery === 'shipping' && (
                 <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
                   <div className="text-[11px] text-stone-600 font-bold flex items-center gap-1.5">
                     <Truck size={13} className="text-[#7A5D33]" />
@@ -5393,7 +5387,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {emailOrder && (
         <EmailCustomerModal
           orders={emailOrders}
-          customerName={emailOrder.customerName}
           onClose={() => setEmailOrder(null)}
           onSent={mergeUpdatedOrder}
         />

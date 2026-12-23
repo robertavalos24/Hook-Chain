@@ -5,7 +5,9 @@
  * turnaround: 7 business days for made-to-order commissions, 5 business days
  * to ship a ready-made bag.
  */
+import { customerLabel } from "./customerName";
 import { normalizeOrderPayments } from "./orderPayments";
+import { readyMadePayLink } from "./salePlace";
 
 export const COMMISSION_TURNAROUND_BUSINESS_DAYS = 7;
 export const READY_MADE_SHIP_BUSINESS_DAYS = 5;
@@ -105,15 +107,11 @@ export function orderNeededBy(order: any): Date | null {
 export function isReadyMadeOrder(order: any): boolean {
   const id = String(order?.orderId || order?.id || "");
   const type = String(order?.orderType || order?.type || "").toLowerCase();
-  return id.startsWith("boutique_") || type.includes("ready") || Boolean(order?.isReadyMade || order?.bagId);
+  return id.startsWith("boutique_") || type.includes("ready") || Boolean(order?.isReadyMade || order?.bagId) || readyMadePayLink(order);
 }
 
 function orderId(order: any): string {
   return String(order?.orderId || order?.id || "");
-}
-
-function customerName(order: any): string {
-  return String(order?.customerName || order?.buyerName || order?.name || "Customer").trim() || "Customer";
 }
 
 export function isOpenOrder(order: any): boolean {
@@ -141,7 +139,7 @@ export function buildDueOrders(orders: any[], today: Date = new Date()): DueOrde
     list.push({
       order,
       id: orderId(order),
-      customerName: customerName(order),
+      customerName: customerLabel(order),
       status: String(order.status || "Placed"),
       dueDate,
       businessDaysLeft: left,
@@ -157,7 +155,7 @@ export function buildDueOrders(orders: any[], today: Date = new Date()): DueOrde
 export function buildOwedOrders(orders: any[]): OwedOrder[] {
   return (orders || [])
     .filter((o) => o && !o.isDonation)
-    .map((o) => ({ order: o, id: orderId(o), customerName: customerName(o), balanceDue: normalizeOrderPayments(o).balanceDue }))
+    .map((o) => ({ order: o, id: orderId(o), customerName: customerLabel(o), balanceDue: normalizeOrderPayments(o).balanceDue }))
     .filter((o) => o.balanceDue > 0.009)
     .sort((a, b) => b.balanceDue - a.balanceDue);
 }
