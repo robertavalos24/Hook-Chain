@@ -3,7 +3,7 @@
  * check fills it, breaks it and looks into it with messages: { seed }, { failNextSaves }, { refuseSaves },
  * { refusals }, { saved }, { paths }.
  * Nothing leaves the server either: an email lands in a list ({ mails }), and Square is played by
- * pretendSquare.cjs ({ squareAsked }, { squareOrder }). Any other address is out of reach.
+ * pretendSquare.cjs ({ squareAsked }, { squareOrder }, { squareRefuses }, { linksCancelled }). Any other address is out of reach.
  */
 const Module = require("module");
 const { memoryDb } = require("./memoryDb.ts");
@@ -37,7 +37,7 @@ Module._load = function (name, ...rest) {
   return real;
 };
 
-process.on("message", ({ id, seed, failNextSaves, refuseSaves, refusals, saved, paths, mails: sent, squareAsked, squareOrder }) => {
+process.on("message", ({ id, seed, failNextSaves, refuseSaves, refusals, saved, paths, mails: sent, squareAsked, squareOrder, squareRefuses, linksCancelled }) => {
   // A new shop starts with an empty mailbox, and a Square that was never asked anything.
   if (seed) {
     (memory = memoryDb(seed)).db.settings(settings);
@@ -45,10 +45,11 @@ process.on("message", ({ id, seed, failNextSaves, refuseSaves, refusals, saved, 
     square = pretendSquare();
   }
   if (squareOrder) square.keep(squareOrder);
+  if (squareRefuses !== undefined) square.refuse(squareRefuses);
   if (failNextSaves) memory.failNextSaves(failNextSaves);
   if (refuseSaves !== undefined) memory.refuseSaves(refuseSaves);
   process.send({
     id,
-    answer: saved ? memory.saved(saved) : paths ? memory.paths() : refusals ? memory.refusals() : sent ? mails : squareAsked ? square.asked : true
+    answer: saved ? memory.saved(saved) : paths ? memory.paths() : refusals ? memory.refusals() : sent ? mails : squareAsked ? square.asked : linksCancelled ? square.cancelled : true
   });
 });

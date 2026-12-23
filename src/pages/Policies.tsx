@@ -186,7 +186,7 @@ export default function Policies() {
             <div>
               <h3 className="mx-display text-[22px] text-[#1C1814]">Deposits</h3>
               <p className="mt-2">
-                Custom orders start with a deposit, which pays for the materials and holds your place in the queue. A leather preorder starts with half the price, and the rest is due when your bag is ready. Deposits are non-refundable.
+                Custom orders start with a deposit, which pays for the materials and holds your place in the queue. A leather preorder starts with half the price, and the rest is due when your bag is ready. Holding a finished leather bag also takes half the price, and the rest is due before we ship it or hand it over. Deposits, including for holds, are non-refundable.
               </p>
             </div>
 

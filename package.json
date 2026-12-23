@@ -23,6 +23,7 @@
     "test:leather": "tsx scripts/verify-leather-pieces.ts",
     "test:leather-sales": "tsx scripts/verify-leather-sales.ts",
     "test:leather-preorders": "tsx scripts/verify-leather-preorders.ts",
+    "test:leather-holds": "tsx scripts/verify-leather-holds.ts",
     "test:cream-photos": "tsx scripts/verify-cream-photos.ts",
     "test:preview-photos": "tsx scripts/verify-preview-photos.ts",
     "test:cloudinary": "tsx scripts/verify-cloudinary-credentials.ts",

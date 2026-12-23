@@ -16,6 +16,8 @@ export interface OrderProgressInput {
   several?: boolean;
   /** A leather bag made after half was paid; its ready date is on the order. */
   isPreorder?: boolean;
+  /** A bag on hold: its deposit is paid and the rest isn't. */
+  isHeld?: boolean;
   placedAt?: string;
   dueDate?: string;
   neededBy?: string;
@@ -80,6 +82,16 @@ export function describeOrderProgress(input: OrderProgressInput, bagName = "your
   if (String(input.status).toLowerCase().trim() === "pending_payment") {
     const next = made ? `start crocheting your ${named}` : `get your ${named} ready`;
     return { stage: 0, headline: "Waiting for your payment", detail: `Once it’s paid, we’ll ${next}.`, steps: [], delayed: false, expectedDate: null };
+  }
+  if (input.isHeld) {
+    return {
+      stage: 0,
+      headline: "It’s on hold for you",
+      detail: `Your deposit is in. We’ll send you a link for the rest, and your ${named} is yours once it’s paid.`,
+      steps: [],
+      delayed: false,
+      expectedDate: null
+    };
   }
   // The customer left with it: there is nothing to follow.
   if (delivery === "in-person") {

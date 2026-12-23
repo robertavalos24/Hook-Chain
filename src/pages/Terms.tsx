@@ -108,9 +108,12 @@ export default function Terms() {
             Custom bags usually take 5 to 7 business days to make, depending on when our yarn arrives.
           </p>
         </TermsSection>
-        <TermsSection title="6. Leather preorders and the waitlist">
+        <TermsSection title="6. Leather preorders, holds and the waitlist">
           <p>
             A leather preorder starts with half the price. The rest is due when your bag is ready. The deposit can’t be refunded if you change your mind. The ready date on the bag’s page is our best estimate.
+          </p>
+          <p>
+            We can hold a finished leather bag for you when you pay half its price. The bag is yours once you pay the rest, before we ship it or hand it over. The deposit can’t be refunded if you change your mind.
           </p>
           <p>
             We take a limited number of preorders at a time. Joining the waitlist is free and doesn’t reserve a bag. If we invite you to order, we hold your place for {INVITE_HOURS} hours.

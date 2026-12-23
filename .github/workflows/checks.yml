@@ -95,6 +95,8 @@ jobs:
         run: npm run test:leather-sales
       - name: Leather preorders and waitlist
         run: npm run test:leather-preorders
+      - name: Leather bags held for a deposit
+        run: npm run test:leather-holds
       - name: Ready-made cream photos
         run: npm run test:cream-photos
       - name: Custom order preview photos

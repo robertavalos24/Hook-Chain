@@ -5,6 +5,7 @@
  */
 
 import { customerFirstName } from './customerName';
+import { isHeldOwing } from './heldBags';
 import { formatNeededBy } from './neededBy';
 import { normalizeOrderPayments } from './orderPayments';
 import { CUSTOM_DEPOSIT, isCustomPiece } from './registerSale';
@@ -204,6 +205,7 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
   const ready = preorder ? formatReadyDate(order.dueDate) : '';
   // Made after it is paid for, unlike a ready-made bag that is already on the shelf.
   const stillToMake = opts.isCustom || preorder;
+  if (isHeldOwing(order)) return heldBagEmail(order, opts.photoUrl);
   const readyBy = ready ? ` We expect it to be ready around ${ready}.` : '';
 
   const heading = preorder ? 'Your preorder is in' : opts.isCustom ? 'Your custom order is in' : `Thank you, ${items.is === 'are' ? 'they’re' : 'it’s'} yours`;
@@ -458,6 +460,82 @@ export function preorderInviteEmail(invite: { name: string; bagName: string; pri
     'Hook & Chain, Dallas, Texas',
   ].join('\n');
   return { subject: `Your ${invite.bagName} preorder place is open`, html: layout({ preheader: `Saved for you for ${INVITE_HOURS} hours.`, heading: 'Your place is open', body, photoUrl: invite.photoUrl, leather: true }), text };
+}
+
+/** The link to pay half of a leather bag the studio is holding for someone. */
+export function holdDepositEmail(hold: { customerName: string; bagName: string; total: number; deposit: number; balance: number; url: string }, photoUrl?: string): BuiltEmail {
+  const first = customerFirstName(hold.customerName) || 'there';
+  const details: Array<[string, string]> = [
+    ['Bag', hold.bagName],
+    ['Price', money(hold.total)],
+    ['Deposit to pay now', money(hold.deposit)],
+    ['Left to pay after that', money(hold.balance)],
+  ];
+  const intro = `we’ve put the ${hold.bagName} on hold for you. To keep it, please pay half the price as a deposit.`;
+  const next = 'Once your deposit is in, we’ll send you a link for the rest and ask how you’d like to get your bag.';
+  const policy = 'Please note that deposits for holds can’t be refunded.';
+  const body =
+    p(`Hi ${escapeEmailHtml(first)}, ${escapeEmailHtml(intro)}`) +
+    rows(details.map(([k, v]) => [k, escapeEmailHtml(v)])) +
+    `<div style="height:18px"></div>` +
+    p(next) +
+    p(`<strong>${policy}</strong> <a href="${SITE}/policies#refund" style="color:${C.text}">Studio policies</a>`) +
+    button('Pay your deposit', hold.url);
+  const text = [
+    'Your bag is on hold',
+    '',
+    plain(`Hi ${first}, ${intro}`),
+    '',
+    ...details.map(([k, v]) => `${k}: ${v}`),
+    '',
+    plain(next),
+    '',
+    `${plain(policy)} ${SITE}/policies#refund`,
+    '',
+    `Pay your deposit: ${hold.url}`,
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `Your deposit link for the ${hold.bagName}`, html: layout({ preheader: `Pay ${money(hold.deposit)} to keep it on hold.`, heading: 'Your bag is on hold', body, photoUrl, leather: true }), text };
+}
+
+/** Sent when the deposit for a held bag is paid. */
+function heldBagEmail(order: EmailOrder, photoUrl?: string): BuiltEmail {
+  const { what: bag } = bought(order);
+  const { paid, owed } = amounts(order, 0);
+  const num = displayOrderNumber(order);
+  const details: Array<[string, string]> = [
+    ['Order', `#${num}`],
+    ['Bag', bag],
+    ['Paid today', money(paid)],
+    ['Left to pay', money(owed)],
+  ];
+  const intro = `thank you, your deposit is in and the ${bag} is on hold for you.`;
+  const next = 'We’ll send you a link to pay the rest, and we’ll be in touch about pickup or shipping.';
+  const policy = 'Deposits for holds can’t be refunded.';
+  const body =
+    p(`Hi ${escapeEmailHtml(firstName(order))}, ${escapeEmailHtml(intro)}`) +
+    rows(details.map(([k, v]) => [k, escapeEmailHtml(v)])) +
+    `<div style="height:18px"></div>` +
+    p(next) +
+    button('Check your order', orderLink(order)) +
+    `<p style="margin:18px 0 0;font-family:${SANS};font-size:12px;line-height:1.6;color:${C.muted}">${policy} <a href="${SITE}/policies#refund" style="color:${C.muted}">Studio policies</a></p>`;
+  const text = [
+    'Your deposit is in',
+    '',
+    plain(`Hi ${firstName(order)}, ${intro}`),
+    '',
+    ...details.map(([k, v]) => `${k}: ${v}`),
+    '',
+    plain(next),
+    '',
+    `Check your order: ${orderLink(order)}`,
+    '',
+    plain(policy),
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `Your deposit for the ${bag} #${num}`, html: layout({ preheader: 'Your bag is on hold for you.', heading: 'Your deposit is in', body, photoUrl, leather: true }), text };
 }
 
 /** How to look after a T-shirt yarn bag, or a leather one. */
