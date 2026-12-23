@@ -54,7 +54,7 @@ import {
   setPreorderLimit,
   studioPreorders
 } from "./server/leatherPreorders";
-import { MAX_PREORDER_LIMIT, readPreorderLimit, takesPreorders } from "./src/lib/preorders";
+import { MAX_PREORDER_LIMIT, readPreorderLimit } from "./src/lib/preorders";
 import { orderMaterial } from "./src/lib/saleMaterial";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagDetails } from "./src/lib/bagDetails";
