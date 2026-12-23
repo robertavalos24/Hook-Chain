@@ -43,6 +43,9 @@ import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 export { slugifyBagName, getBagSlug } from '../lib/shopBag';
 export type { ProductReviewItem } from '../lib/shopBag';
 
+/** How many days a bag is held for a pickup. */
+const HOLD_DAYS = 5;
+
 export default function Boutique() {
   const navigate = useNavigate();
   const { slug: routeSlugParam } = useParams<{ slug?: string }>();
@@ -95,14 +98,6 @@ export default function Boutique() {
   const [isSquareInitializing, setIsSquareInitializing] = useState<boolean>(false);
   const [isReserving, setIsReserving] = useState<boolean>(false);
   const [orderCompletedReceipt, setOrderCompletedReceipt] = useState<any>(null);
-  const [holdDurationDays, setHoldDurationDays] = useState<number>(() => {
-    try {
-      const stored = localStorage.getItem("hc_reservation_hold_days");
-      return stored ? Number(stored) || 5 : 5;
-    } catch {
-      return 5;
-    }
-  });
 
   // Dynamic Shipping Fee (Synced with Admin Settings via Public Catalog, default fallback 0, no localStorage)
   const [shippingPrice, setShippingPrice] = useState<number>(0);
@@ -242,14 +237,6 @@ export default function Boutique() {
 
   useEffect(() => {
     loadBoutiqueCatalog();
-    const handleSettingsUpdated = (e: any) => {
-      if (e?.detail?.standardShippingFee !== undefined) {
-        const fee = Number(e.detail.standardShippingFee);
-        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
-      }
-    };
-    window.addEventListener('hc_settings_updated', handleSettingsUpdated);
-    return () => window.removeEventListener('hc_settings_updated', handleSettingsUpdated);
   }, [loadBoutiqueCatalog]);
 
   // The Double Sort:
@@ -1099,7 +1086,7 @@ export default function Boutique() {
           customerName: customerName.trim() || undefined,
           customerEmail: customerEmail.trim() || undefined,
           customerPhone: customerPhone.trim() || undefined,
-          holdDurationDays,
+          holdDurationDays: HOLD_DAYS,
           isGift,
           giftNote: isGift ? giftNote.trim() : ''
         })
@@ -1788,7 +1775,7 @@ export default function Boutique() {
                 receipt={orderCompletedReceipt}
                 fallbackBagName={selectedBag?.name}
                 deliveryMethod={deliveryMethod}
-                holdDurationDays={holdDurationDays}
+                holdDurationDays={HOLD_DAYS}
                 giftFee={isGift ? GIFT_FEE : 0}
                 isRemake={isRemake}
                 neededBy={isRemake ? neededBy : ''}

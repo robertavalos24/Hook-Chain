@@ -725,18 +725,6 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     reloadCatalogRef.current = loadFromPublicCatalog;
 
     loadFromPublicCatalog();
-
-    const handleSettingsUpdated = (e: any) => {
-      if (e?.detail?.standardShippingFee !== undefined) {
-        const fee = Number(e.detail.standardShippingFee);
-        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
-      }
-    };
-
-    window.addEventListener("hc_settings_updated", handleSettingsUpdated);
-    return () => {
-      window.removeEventListener("hc_settings_updated", handleSettingsUpdated);
-    };
   }, []);
 
   // Sort base silhouettes ascending so lower price defaults first

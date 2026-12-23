@@ -7,6 +7,7 @@
  */
 
 export type StarterOrderStep = {
+  id: string;
   title: string;
   description: string;
   selectionType: "single" | "multi";
@@ -17,6 +18,7 @@ export type StarterOrderStep = {
 
 export const STARTER_ORDER_STEPS: StarterOrderStep[] = [
   {
+    id: "step_example_bottom",
     title: "Bottom Style & Silhouette",
     description: "Choose the structural base and silhouette for your bespoke piece.",
     selectionType: "single",
@@ -29,6 +31,7 @@ export const STARTER_ORDER_STEPS: StarterOrderStep[] = [
     ]
   },
   {
+    id: "step_example_handle",
     title: "Handle & Strap Selection",
     description: "Select your preferred carry method and strap craftsmanship.",
     selectionType: "single",
@@ -42,6 +45,7 @@ export const STARTER_ORDER_STEPS: StarterOrderStep[] = [
     ]
   },
   {
+    id: "step_example_accents",
     title: "French Accents & Embellishments",
     description: "Combine optional surface accents, sequins, and artisan finishes.",
     selectionType: "multi",

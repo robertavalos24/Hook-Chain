@@ -20,6 +20,7 @@ const { ask, askAsCustomer, tell, saved, paths, ownCopy, log, stop } = await sta
 
 const PHOTO = "https://res.cloudinary.com/k8ue88kp/image/upload/v1/bag.jpg";
 const THEN = "2026-12-01T10:00:00.000Z";
+const NOW = new Date().toISOString();
 const BAG = { category: "Ready-Made", retailType: "ready-made", retailPrice: 140, imageUrl: PHOTO, status: "Available", stock: 2, Current_Stock: 2 };
 const NAVY = { id: "navy", name: "Chelsea in Navy", ...BAG };
 const PAID = { bagName: "Chelsea in Navy", status: "Paid & Complete", total: 140, createdAt: THEN, payments: [{ id: "p0", type: "full", method: "cash", amount: 140, date: THEN, note: "" }] };
@@ -106,7 +107,8 @@ const SHOP: Record<string, unknown> = {
   "settings/pricing": { chelsea: 155 },
   "settings/story": { makerPhotoUrl: PHOTO, testimonials: [{ id: "t1", name: "Ana", text: "Lovely" }] },
   "settings/hero": { imageUrl: PHOTO, title: "Chelsea in Navy" },
-  "settings/socials": { instagram: "https://www.instagram.com/hookandchain", pinterest: "https://pinterest.com/hookandchain" }
+  "settings/socials": { instagram: "https://www.instagram.com/hookandchain", pinterest: "https://pinterest.com/hookandchain" },
+  "settings/backupStatus": { lastBackupAt: NOW, recentBackups: [{ filename: "backup-elsewhere.json", createdAt: NOW, sizeBytes: 9, trigger: "auto", storageLocation: "firestore" }] }
 };
 
 /** What it is, the request that asks for it, and every record it adds, changes or deletes. */
@@ -175,12 +177,11 @@ const SAVES: Save[] = [
   ["social links", "POST", "/api/config/socials", { instagram: "https://www.instagram.com/hookandchain2" }, "settings/socials"],
   ["the first photo", "POST", "/api/config/hero", { imageUrl: PHOTO, title: "Ella B" }, "settings/hero"],
   ["the story", "POST", "/api/config/story", { makerPhotoUrl: PHOTO, testimonials: [] }, "settings/story"],
-  ["shipping", "POST", "/api/config/shipping", { standardShippingFee: 5 }, "settings/shipping"],
-  ["deposit and labor", "POST", "/api/config/general", { depositPercent: 40, laborRate: 21 }, "settings/general settings/priceBuilder"],
+  ["the deposit", "POST", "/api/config/general", { depositPercent: 40 }, "settings/general"],
   ["prices", "POST", "/api/config/pricing", { chelsea: 150 }, "settings/pricing"],
   ["the price builder", "POST", "/api/config/price-builder", { hourlyRate: 20 }, "settings/general settings/priceBuilder"],
-  ["the app's version", "POST", "/api/config/version", { version: "v2" }, "settings/config"],
-  ["add an order step", "POST", "/api/commission-steps", { title: "Tassel", options: [] }, "commissionSteps/new_1"],
+  ["add an order step", "POST", "/api/commission-steps", { id: "s3", title: "Tassel", options: [] }, "commissionSteps/s3"],
+  ["add an order step from an older page, which gives it no id", "POST", "/api/commission-steps", { title: "Tassel", options: [] }, "commissionSteps/new_1"],
   ["edit an order step", "PUT", "/api/commission-steps/s1", { title: "Straps" }, "commissionSteps/s1"],
   ["move the order steps", "PUT", "/api/commission-steps/reorder", { stepOrders: [{ id: "s2", order: 0 }, { id: "s1", order: 1 }] }, "commissionSteps/s1 commissionSteps/s2"],
   ["delete an order step", "DELETE", "/api/commission-steps/s1", undefined, "commissionSteps/s1"],
@@ -208,7 +209,7 @@ const LISTS = [
   "/api/db/state", "/api/orders", "/api/bookkeeping", "/api/donations", "/api/materials", "/api/bags", "/api/recipes", "/api/markets", "/api/reviews",
   "/api/admin/reviewed-order-ids", "/api/quotes", "/api/config/socials", "/api/config/hero", "/api/config/story", "/api/config/shipping", "/api/config/general",
   "/api/config/pricing", "/api/config/price-builder", "/api/commission-steps", "/api/variations", "/api/waitlists", "/api/leather-pieces",
-  "/api/leather-preorders", "/api/leather-signups", "/api/crochet-signups", "/api/discount-codes"
+  "/api/leather-preorders", "/api/leather-signups", "/api/crochet-signups", "/api/discount-codes", "/api/db/backups"
 ];
 /** What customers read. The shop stays open while the records can't be read. */
 const PAGES = [
@@ -406,6 +407,8 @@ async function run() {
       check(Boolean(list) && idsOf(list) === ids, `${at} shows ${list && idsOf(list)} instead of ${ids}`);
     }
   }
+  const backups = (await ask("GET", "/api/db/backups")).body.backups.map((backup: any) => backup.filename);
+  check(backups.includes("backup-elsewhere.json"), `a backup that another server made isn't listed: ${backups}`);
   const state = (await ask("GET", "/api/db/state")).body.data;
   for (const part of ["orders", "recipes", "materials", "reviews", "markets", "bookkeeping"]) {
     check(idsOf(state[part]) === LISTED[`/api/${part}`], `the page opens with ${part} ${idsOf(state[part])} instead of ${LISTED[`/api/${part}`]}`);
@@ -418,7 +421,7 @@ async function run() {
   // ---- What only the server may know never leaves it ----
   const HIDDEN = { _srvKey: "made-up-secret", adminPin: "made-up-secret" };
   await tell({ seed: Object.fromEntries(Object.entries(SHOP).map(([at, record]) => [at, at.startsWith("settings/") ? { ...(record as object), ...HIDDEN } : record])) });
-  const told = JSON.stringify([await reads([...LISTS, "/api/config/version"]), await reads(PAGES, askAsCustomer)]);
+  const told = JSON.stringify([await reads(LISTS), await reads(PAGES, askAsCustomer)]);
   check(!told.includes("made-up-secret"), "an answer holds what only the server may know");
   await ask("PUT", "/api/orders/o1", { notes: "blue" }); // with every save the server writes its own copy down
   check(ownCopy().includes('"depositPercent": 35') && !ownCopy().includes("made-up-secret"), "the server writes down what only it may know");
@@ -465,8 +468,11 @@ async function run() {
     return `${makerPhotoUrl} and ${testimonials.length} quotes`;
   };
   check((await about()) === `${PHOTO} and 1 quotes`, `the About page doesn't get its photo and quotes: ${await about()}`);
+  const chosen = async () => (await ask("GET", "/api/config/story")).body.data.makerPhotoUrl;
+  check((await chosen()) === PHOTO, `the settings don't show the photo that was chosen for the About page: ${await chosen()}`);
   await tell({ seed: { ...SHOP, "settings/story": { makerPhotoUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Chelsea_Beige.jpg", testimonials: [] } } });
   check((await about()) === " and 0 quotes", `a photo that isn't real doesn't count as chosen: ${await about()}`);
+  check((await chosen()) === "", `the settings show a photo as chosen that customers never see: ${await chosen()}`);
 
   // ---- Nothing is made out of half a record ----
   const REFUSED: Array<[string, string, string, unknown]> = [
@@ -486,6 +492,9 @@ async function run() {
     ["a change to a payment that is gone", "PUT", "/api/orders/o1/payments/gone", { amount: 20, method: "cash" }],
     ["a donation of a bag that is gone", "POST", "/api/donate-ready-made", { itemId: "gone", itemName: "Ella B in Sand", quantity: 1, retailValue: 90 }],
     ["taking back the donation of a bag that is gone", "POST", "/api/ready-made/gone/undo-donation", {}],
+    ["a deposit of more than the whole price", "POST", "/api/config/general", { depositPercent: 150 }],
+    ["a deposit of nothing", "POST", "/api/config/general", { depositPercent: 0 }],
+    ["settings that say nothing about the deposit", "POST", "/api/config/general", { storeName: "Hook & Chain" }],
     ["a second review of an order", "POST", "/api/public/reviews", { orderId: "o8", rating: 5, firstName: "Dee", text: "The stitching is lovely." }],
     ["a second review of an order, the first one an older one", "POST", "/api/public/reviews", { orderId: "o7", rating: 5, firstName: "Fay", text: "The stitching is lovely." }]
   ];
@@ -504,7 +513,9 @@ async function run() {
     "add an order", "edit an order", "move an order along", "add a tracking number", "delete an order", "add a payment", "change a payment", "delete a payment",
     "the general save: a new bag", "edit a bag", "put down in the books that a bag was given away", "undo a donation", "delete a bag", "delete a material",
     "add an entry to the books", "add a donation entry to the books", "edit an entry", "delete an entry", "clear all expenses",
-    "add a recipe", "edit a recipe", "delete a recipe", "add a market", "edit a market", "delete a market"
+    "add a recipe", "edit a recipe", "delete a recipe", "add a market", "edit a market", "delete a market",
+    "social links", "the first photo", "the story", "the deposit", "the price builder",
+    "add an order step", "edit an order step", "move the order steps", "delete an order step"
   ];
   for (const what of SENT_AGAIN) {
     const save = SAVES.find(([each]) => each === what)!;
@@ -558,7 +569,6 @@ async function run() {
     return (await saved(at)) || {};
   };
   check((await after("make a quote an order", "quotes/q1")).status === "accepted", "a quote that became an order is still open");
-  check((await after("deposit and labor", "settings/priceBuilder")).hourlyRate === 21, "the price builder goes on with the old rate");
   check((await after("the price builder", "settings/general")).laborRate === 20, "the settings go on with the price builder's old rate");
   check((await after("a customer waits for a variation", "waitlists/new_1")).stepId === "s1", "the waitlist doesn't say which step it is about");
   const synced = await after("the general save: an order", "orders/o1");

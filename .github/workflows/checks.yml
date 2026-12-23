@@ -79,6 +79,8 @@ jobs:
         run: npm run test:honest-saves
       - name: Custom order styles editor
         run: npm run test:style-editor
+      - name: Settings (sends only what was changed, never a stand-in)
+        run: npm run test:settings-form
 
       - name: Shipping label helpers
         run: npm run test:shipping-label

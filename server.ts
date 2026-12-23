@@ -2804,29 +2804,6 @@ app.all("/api/admin/square/register-apple-pay-domain", requireAdminAuth, async (
   }
 });
 
-app.get("/api/config/version", async (req, res) => {
-  const version = await fetchAppVersion();
-  res.json({ success: true, version });
-});
-
-app.post("/api/config/version", requireAdminAuth, async (req, res) => {
-  try {
-    const { version } = req.body;
-    if (!version) return res.status(400).json({ success: false, error: "Version required" });
-    
-    const db = getFirestoreInstance();
-    if (db) {
-      const configRef = db.collection("settings").doc("config");
-      await configRef.set({ version, lastUpdated: new Date().toISOString() }, { merge: true });
-      res.json({ success: true, version });
-    } else {
-      res.status(500).json({ success: false, error: "Firebase DB not initialized" });
-    }
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
 // ==========================================
 // Studio Social Profiles Configuration (Firestore & Local DB)
 // ==========================================
@@ -2957,7 +2934,9 @@ app.post("/api/config/hero", requireAdminAuth, async (req, res) => {
 // Maker Story & Testimonials Configuration
 app.get("/api/config/story", async (req, res) => {
   try {
-    res.json({ success: true, data: { makerPhotoUrl: "", testimonials: [], ...(await settingsFor(req, "story")) } });
+    const story = { testimonials: [], ...(await settingsFor(req, "story")) } as Record<string, any>;
+    // Only a real photo counts as chosen, here as on the About page
+    res.json({ success: true, data: { ...story, makerPhotoUrl: isAiPhoto(story.makerPhotoUrl) ? "" : story.makerPhotoUrl || "" } });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load story configuration" });
   }
@@ -2994,20 +2973,6 @@ app.get("/api/config/shipping", async (req, res) => {
   }
 });
 
-app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
-  try {
-    const { standardShippingFee } = req.body || {};
-    const feeNum = typeof standardShippingFee === "number" ? Math.max(0, standardShippingFee) : 0;
-    const threshNum = 0;
-
-    await saveSettings({ shipping: { standardShippingFee: feeNum, freeShippingThreshold: threshNum, updatedAt: new Date().toISOString() } });
-
-    res.json({ success: true, data: { standardShippingFee: feeNum, freeShippingThreshold: threshNum } });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to save shipping config" });
-  }
-});
-
 // Live Default Deposit (%) and General Studio Settings
 async function getLiveDepositPercent(read = readSettingsOrLast): Promise<number> {
   const saved = await read("general");
@@ -3023,24 +2988,7 @@ async function getLiveLaborRate(): Promise<number | null> {
 
 app.get("/api/config/general", requireAdminAuth, async (req, res) => {
   try {
-    const depositPercent = await getLiveDepositPercent(readSettings);
-    const laborRate = await getLiveLaborRate();
-    const rawGeneral = await readSettings("general");
-
-    const sanitizedGeneral = stripServerSecretsFromPublicData({
-      storeName: typeof rawGeneral.storeName === "string" && rawGeneral.storeName.trim() ? rawGeneral.storeName.trim() : "Hook & Chain",
-      defaultBaseBag: typeof rawGeneral.defaultBaseBag === "string" && rawGeneral.defaultBaseBag.trim() ? rawGeneral.defaultBaseBag.trim() : "Sam Clutch",
-      maxCommissionSlots: Number.isFinite(Number(rawGeneral.maxCommissionSlots)) ? Number(rawGeneral.maxCommissionSlots) : 10,
-      acceptingCommissions: rawGeneral.acceptingCommissions !== undefined ? Boolean(rawGeneral.acceptingCommissions) : true,
-      depositPercent,
-      ...(laborRate !== null ? { laborRate } : (Number.isFinite(Number(rawGeneral.laborRate)) ? { laborRate: Number(rawGeneral.laborRate) } : {})),
-      ...(typeof rawGeneral.updatedAt === "string" ? { updatedAt: rawGeneral.updatedAt } : {})
-    });
-
-    res.json({
-      success: true,
-      data: sanitizedGeneral
-    });
+    res.json({ success: true, data: { depositPercent: await getLiveDepositPercent(readSettings) } });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load general studio settings" });
   }
@@ -3048,30 +2996,14 @@ app.get("/api/config/general", requireAdminAuth, async (req, res) => {
 
 app.post("/api/config/general", requireAdminAuth, async (req, res) => {
   try {
-    const body = stripServerSecretsFromPublicData(req.body || {});
-    const rawPct = Number(body.depositPercent ?? body.defaultDepositPercent ?? 50);
-    const depositPercent = Number.isFinite(rawPct) && rawPct > 0 && rawPct <= 100 ? Math.round(rawPct) : 50;
-    const rawLaborRate = body.laborRate !== undefined && body.laborRate !== null && body.laborRate !== ""
-      ? Number(body.laborRate)
-      : null;
-    const laborRate = rawLaborRate !== null && Number.isFinite(rawLaborRate) && rawLaborRate >= 0
-      ? roundCurrency(rawLaborRate)
-      : undefined;
-    const payload = stripServerSecretsFromPublicData({
-      ...body,
-      depositPercent,
-      ...(laborRate !== undefined ? { laborRate } : {}),
-      updatedAt: new Date().toISOString()
-    });
+    const depositPercent = Math.round(Number(req.body?.depositPercent));
+    if (!(depositPercent >= 1 && depositPercent <= 100)) {
+      return res.status(400).json({ success: false, error: "The deposit needs to be a number from 1 to 100." });
+    }
+    const general = { depositPercent, updatedAt: new Date().toISOString() };
+    await saveSettings({ general: { ...general, _srvKey: FieldValue.delete(), adminPin: FieldValue.delete() } });
 
-    await saveSettings({
-      general: { ...payload, _srvKey: FieldValue.delete(), adminPin: FieldValue.delete() },
-      ...(laborRate !== undefined
-        ? { priceBuilder: { hourlyRate: laborRate, updatedAt: payload.updatedAt, _srvKey: FieldValue.delete() } }
-        : {})
-    });
-
-    res.json({ success: true, data: payload });
+    res.json({ success: true, data: general });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to save general studio settings" });
   }
@@ -3748,27 +3680,13 @@ app.get("/api/db/backups", requireAdminAuth, async (req, res) => {
     let firestoreLastBackupAt: string | null = null;
     const db = getFirestoreInstance();
     if (db) {
-      try {
-        const statusSnap = await db.collection("settings").doc("backupStatus").get();
-        if (statusSnap.exists) {
-          const sData: any = statusSnap.data() || {};
-          firestoreLastBackupAt = sData.lastBackupAt || null;
-          if (Array.isArray(sData.recentBackups)) {
-            for (const b of sData.recentBackups) {
-              if (b && b.filename) {
-                const t = new Date(b.createdAt || 0).getTime();
-                if (!Number.isNaN(t) && t >= cutoffMs) {
-                  const existing = byFilename.get(b.filename);
-                  byFilename.set(b.filename, {
-                    ...(existing || {}),
-                    ...b,
-                  });
-                }
-              }
-            }
-          }
+      const status: any = (await db.collection("settings").doc("backupStatus").get()).data() || {};
+      firestoreLastBackupAt = status.lastBackupAt || null;
+      for (const b of Array.isArray(status.recentBackups) ? status.recentBackups : []) {
+        if (b?.filename && new Date(b.createdAt || 0).getTime() >= cutoffMs) {
+          byFilename.set(b.filename, { ...byFilename.get(b.filename), ...b });
         }
-      } catch (_) {}
+      }
     }
 
     const backups = Array.from(byFilename.values()).sort((a, b) =>
@@ -7368,8 +7286,7 @@ function sanitizeFirestorePayload(data: any): any {
 
 app.post("/api/commission-steps", requireAdminAuth, async (req, res) => {
   try {
-    const { title, description, selectionType, isRequired, order, options, targetBag, targetBags } = req.body;
-    const db = getFirestoreInstance();
+    const { id, title, description, selectionType, isRequired, order, options, targetBag, targetBags } = req.body;
 
     const normalizedTargetBags = Array.isArray(targetBags) && targetBags.length > 0 
       ? targetBags 
@@ -7396,19 +7313,15 @@ app.post("/api/commission-steps", requireAdminAuth, async (req, res) => {
       createdAt: new Date().toISOString()
     };
 
-    const sanitizedStep = sanitizeFirestorePayload(newStep);
-    sanitizedStep.id = db
-      ? (await db.collection("commissionSteps").add(sanitizedStep)).id
-      : `step_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    // The page makes the id. When it sends the same step again, because no answer came back, there is still one.
+    const steps = getFirestoreInstance()?.collection("commissionSteps");
+    const record = id ? steps?.doc(String(id)) : steps?.doc();
+    const step = sanitizeFirestorePayload(newStep);
+    await record?.set(step);
+    step.id = String(record?.id || id || `step_${Date.now()}`);
+    await followSave("commissionSteps", step.id, step);
 
-    const currentDb = await getStoredDatabase();
-    if (!Array.isArray(currentDb.commissionSteps)) {
-      currentDb.commissionSteps = [];
-    }
-    currentDb.commissionSteps.push(sanitizedStep);
-    await saveStoredDatabase(currentDb);
-
-    res.json({ success: true, data: sanitizedStep });
+    res.json({ success: true, data: step });
   } catch (err: any) {
     console.error("[Order steps] Not added:", err?.message || err);
     res.status(500).json({ error: err.message || "Failed to create commission step" });

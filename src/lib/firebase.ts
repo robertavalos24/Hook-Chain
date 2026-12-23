@@ -284,51 +284,6 @@ export function subscribeToOrders(
   };
 }
 
-export interface WaitlistRecord {
-  id?: string;
-  variationName: string;
-  customerEmail: string;
-  timestamp: string;
-  stepId?: string;
-  optionId?: string;
-}
-
-export function subscribeToWaitlists(
-  onUpdate: (waitlists: WaitlistRecord[]) => void,
-  onError?: (err: Error) => void
-): Unsubscribe {
-  if (!auth?.currentUser) {
-    return () => {};
-  }
-  try {
-    const colRef = collection(db, 'waitlists');
-    return onSnapshot(
-      colRef,
-      (snapshot) => {
-        const items: WaitlistRecord[] = [];
-        snapshot.forEach((d) => {
-          items.push({ id: d.id, ...(d.data() as any) });
-        });
-        onUpdate(items);
-      },
-      (err) => {
-        if (isTransientStreamError(err)) {
-          console.debug('[Firestore] Transient stream reconnect for waitlists.');
-          return;
-        }
-        console.warn('[Firestore Waitlist Listener Notice]:', err.message);
-        if (onError) onError(err);
-      }
-    );
-  } catch (err: any) {
-    if (!isTransientStreamError(err)) {
-      console.warn('[Firestore Waitlist Subscribe Error]:', err);
-    }
-    if (onError) onError(err);
-    return () => {};
-  }
-}
-
 /**
  * Subscribes in real-time to the materials collection in Firestore
  */
