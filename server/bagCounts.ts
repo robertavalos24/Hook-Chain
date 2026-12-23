@@ -53,41 +53,46 @@ export async function registerBagProblem(db: Db, cart: any[]): Promise<string> {
   for (const { id, name, quantity } of crochetBags(cart)) {
     const snap = await db.collection(BAGS).doc(id).get();
     if (!snap.exists) continue;
-    if (isCheckoutHoldActive(snap.data())) return `${name} is being bought online right now. Try again in a few minutes. Nothing was charged.`;
+    if (isCheckoutHoldActive(snap.data())) return `${name} is being bought online right now. Try again in a few minutes.`;
     const left = readyCount(snap.data());
-    if (left < quantity) return `${left ? `There ${left === 1 ? "is" : "are"} only ${left} of ${name}` : `${name} is sold out`}. Refresh the bags. Nothing was charged.`;
+    if (left < quantity) return left ? `There ${left === 1 ? "is" : "are"} only ${left} of ${name}.` : `${name} is sold out.`;
   }
   return "";
 }
 
+/** A bag that a register sale took off, with how many are left. `fields` is what was saved on it. */
+export interface SoldBag extends CartBag {
+  newStock: number;
+  material?: "leather";
+  fields: Record<string, any>;
+}
+
 /**
- * Reads the sale's crochet bags inside the register's transaction (before any writes) and returns the step
- * that takes them off. Throws when one can't be sold, in the register's usual words.
+ * Reads the sale's crochet bags inside the register's transaction, before any writes. `take` takes them off. `missing`
+ * names the ones there weren't enough of: they are paid for and gone all the same, and someone else may have bought
+ * them too.
  */
 export async function lockBagsForRegister(
   db: Db,
   transaction: FirebaseFirestore.Transaction,
   cart: any[]
-): Promise<(nowIso: string) => Array<CartBag & { newStock: number }>> {
-  const found: Array<{ ref: FirebaseFirestore.DocumentReference; bag: any; line: CartBag }> = [];
+): Promise<{ missing: string[]; take: (nowIso: string) => SoldBag[] }> {
+  const found: Array<{ ref: FirebaseFirestore.DocumentReference; bag: any; line: CartBag; held: boolean }> = [];
   for (const line of crochetBags(cart)) {
     const ref = db.collection(BAGS).doc(line.id);
-    const snap = await transaction.get(ref);
-    if (!snap.exists) continue;
-    const bag = snap.data();
-    if (isCheckoutHoldActive(bag)) {
-      throw new Error(`${line.name} is on hold for an online checkout. It is still in inventory, and opens again when that checkout ends.`);
-    }
-    const left = readyCount(bag);
-    if (left < line.quantity) throw new Error(`Insufficient stock for ${line.name}. Available: ${left}, Requested: ${line.quantity}`);
-    found.push({ ref, bag, line });
+    const bag = (await transaction.get(ref)).data();
+    if (bag) found.push({ ref, bag, line, held: isCheckoutHoldActive(bag) });
   }
-  return (nowIso) =>
-    found.map(({ ref, bag, line }) => {
-      const fields = fieldsAfterTaking(bag, line.quantity, "Sold");
-      transaction.update(ref, { ...fields, checkoutHold: FieldValue.delete(), updatedAt: nowIso });
-      return { ...line, newStock: fields.stock };
-    });
+  return {
+    // One of them is for whoever is paying online right now
+    missing: found.filter(({ bag, line, held }) => readyCount(bag) < line.quantity + (held ? 1 : 0)).map(({ line }) => line.name),
+    take: (nowIso) =>
+      found.map(({ ref, bag, line, held }) => {
+        const fields = { ...fieldsAfterTaking(bag, line.quantity, "Sold"), updatedAt: nowIso };
+        transaction.update(ref, held && fields.stock > 0 ? fields : { ...fields, checkoutHold: FieldValue.delete() });
+        return { ...line, newStock: fields.stock, fields };
+      })
+  };
 }
 
 /** Whether this is the order that was asked for. One without a number is never it. */

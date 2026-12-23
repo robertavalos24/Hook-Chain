@@ -11,7 +11,6 @@ import { deleteOrder, lockBagsForRegister, registerBagProblem, undoDonation } fr
 import { bagsTaken, fieldsToPutBack, putBackOffer, putBackResult } from "../src/lib/orderBags";
 import { isItemPublished } from "../src/lib/publishedFilter";
 import { donationMessage, fieldsAfterReturn, fieldsAfterTaking, isDonatedReadyMadePiece, isSoldOut, readyCount, readyMadePieceStock } from "../src/lib/readyMadeStock";
-import { mayHaveChargedCard } from "../src/lib/registerSale";
 import { isBagAvailable, isBagDonated } from "../src/lib/shopBag";
 import { memoryDb } from "./memoryDb";
 
@@ -251,8 +250,13 @@ async function onTheServer() {
 
   // ---- A register sale ----
   const line = (item: any, quantity = 1) => ({ item, quantity });
+  let missing: string[] = [];
   const sell = (m: ReturnType<typeof memoryDb>, cart: any[]) =>
-    m.db.runTransaction(async (transaction: any) => (await lockBagsForRegister(m.db, transaction, cart))(NOW));
+    m.db.runTransaction(async (transaction: any) => {
+      const bags = await lockBagsForRegister(m.db, transaction, cart);
+      missing = bags.missing;
+      return bags.take(NOW).map(({ fields, ...bag }) => bag);
+    });
 
   let m = memoryDb({ "materials/navy": navy({ checkoutHold: { active: false } }), "materials/rust": rust(), "leatherPieces/l1": { id: "l1", status: "available" } });
   const sold = await sell(m, [
@@ -265,6 +269,7 @@ async function onTheServer() {
     { id: "navy", name: "Chelsea in Navy", quantity: 1, newStock: 0 },
     { id: "rust", name: "Sam Clutch in Rust", quantity: 2, newStock: 1 }
   ], "each crochet bag, with how many are left");
+  assert.deepStrictEqual(missing, []);
   assert.deepStrictEqual([...counts(m.saved("materials/navy")), m.saved("materials/navy").status], [0, 0, 0, "Sold"], "the last one: sold out under every name of the count");
   assert.deepStrictEqual([...counts(m.saved("materials/rust")), m.saved("materials/rust").status], [1, 1, 1, "Available"], "one left, still on sale");
   assert.ok(!("checkoutHold" in m.saved("materials/navy")) && m.saved("materials/navy").updatedAt === NOW);
@@ -280,24 +285,28 @@ async function onTheServer() {
   await sell(m, [line({ id: "old", name: "Ella B in Sage" }), line({ id: "unknown", name: "A bag" })]);
   assert.deepStrictEqual([m.saved("materials/old").stock, m.paths()], [0, ["materials/old"]]);
 
-  // Refused, and nothing is taken.
+  // There aren't enough. Before a typed card is charged, that is a reason not to. Once a sale is paid, its bags are
+  // gone: the count goes to what is left, and the names are given back for a note on the sale.
   const later = new Date(Date.now() + 60_000).toISOString();
   const paying = { checkoutHold: { active: true, sessionId: "s1", expiresAt: later } };
-  const refusals: Array<[string, Record<string, any>, any[], RegExp]> = [
-    ["more than there are", { "materials/rust": rust() }, [line(rust(), 4)], /^Insufficient stock for Sam Clutch in Rust\. Available: 3, Requested: 4$/],
-    ["more than there are, on two lines", { "materials/rust": rust() }, [line(rust(), 2), line(rust(), 2)], /Available: 3, Requested: 4$/],
-    ["a bag that just sold online", { "materials/navy": navy({ stock: 0, Current_Stock: 0, status: "Sold" }) }, [line(navy())], /Available: 0, Requested: 1$/],
-    ["a bag marked sold out, with an old count", { "materials/navy": navy({ status: "Phased Out" }) }, [line(navy())], /Available: 0, Requested: 1$/],
-    ["a bag somebody is paying for online", { "materials/navy": navy(paying) }, [line(navy())], /^Chelsea in Navy is on hold for an online checkout\./]
+  const NAME = "Sam Clutch in Rust";
+  const short: Array<[string, Record<string, any>, any[], string, string[], number]> = [
+    ["more than there are", rust(), [line(rust(), 4)], `There are only 3 of ${NAME}.`, [NAME], 0],
+    ["more than there are, on two lines", rust(), [line(rust(), 2), line(rust(), 2)], `There are only 3 of ${NAME}.`, [NAME], 0],
+    ["two, and one is left", rust({ stock: 1, Current_Stock: 1 }), [line(rust(), 2)], `There is only 1 of ${NAME}.`, [NAME], 0],
+    ["a bag that just sold online", rust({ stock: 0, Current_Stock: 0, status: "Sold" }), [line(rust())], `${NAME} is sold out.`, [NAME], 0],
+    ["a bag marked sold out, with an old count", rust({ status: "Phased Out" }), [line(rust())], `${NAME} is sold out.`, [NAME], 0],
+    ["the last one, which somebody is paying for online", rust({ stock: 1, Current_Stock: 1, ...paying }), [line(rust())], `${NAME} is being bought online right now. Try again in a few minutes.`, [NAME], 0],
+    ["one of several, while somebody is paying for one online", rust(paying), [line(rust())], `${NAME} is being bought online right now. Try again in a few minutes.`, [], 2]
   ];
-  for (const [what, seed, cart, words] of refusals) {
-    m = memoryDb({ ...seed, "materials/other": rust({ id: "other" }) });
-    await assert.rejects(sell(m, [line({ id: "other", name: "Other" }), ...cart]), { message: words }, what);
-    assert.strictEqual(m.saved("materials/other").stock, 3, `${what}: the rest of the sale is not taken either`);
-    // The same question before a typed card is charged.
-    const problem = await registerBagProblem(m.db, cart);
-    assert.match(problem, /Nothing was charged\.$/, what);
-    assert.strictEqual(mayHaveChargedCard(problem), false, `${what}: the register doesn't send you to look for a charge`);
+  for (const [what, bag, cart, words, names, left] of short) {
+    m = memoryDb({ "materials/rust": bag, "materials/other": rust({ id: "other" }) });
+    assert.strictEqual(await registerBagProblem(m.db, cart), words, what);
+    await sell(m, [line({ id: "other", name: "Other" }), ...cart]);
+    const now = m.saved("materials/rust");
+    assert.deepStrictEqual([missing, now.stock, now.status], [names, left, left ? "Available" : "Sold"], what);
+    assert.strictEqual("checkoutHold" in now, left > 0, `${what}: whoever is paying online keeps their hold while there is one for them`);
+    assert.strictEqual(m.saved("materials/other").stock, 2, `${what}: the rest of the sale is taken off too`);
   }
   assert.strictEqual(await registerBagProblem(memoryDb({ "materials/rust": rust() }).db, [line(rust(), 3), line({ id: "unknown" }), line({ id: "custom_1", isCustom: true }), line({ id: "l1", material: "leather" })]), "");
 

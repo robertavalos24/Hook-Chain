@@ -40,6 +40,8 @@ jobs:
         run: npm run test:yarn-pricing
       - name: Register sale rules
         run: npm run test:register-sale
+      - name: Paid sales the shop's records don't have yet
+        run: npm run test:unsaved-sales
       - name: Register sales in orders, the books and the invoice
         run: npm run test:register-orders
       - name: Production board rules
@@ -68,6 +70,9 @@ jobs:
         run: npm run test:bag-counts
       - name: The same through the built server
         run: npm run test:bag-routes
+
+      - name: A register sale that is paid is saved, once, and never charged twice
+        run: npm run test:register-saves
 
       - name: Entries in the books stay what they are
         run: npm run test:books

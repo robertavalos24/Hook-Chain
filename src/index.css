@@ -531,6 +531,7 @@ input.reg-market { background-image: none; padding-right: 14px; }
 .reg-searchrow .reg-search { flex: 1; }
 .reg-searchrow button { height: 44px; padding: 0 10px; font-size: 15px; font-weight: 500; color: var(--reg-brown); }
 .reg-icon { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--reg-ink); }
+.reg-icon:disabled { opacity: .35; }
 .reg-menu-wrap { flex: none; position: relative; }
 .reg-menu {
   position: absolute; right: 0; top: 50px; z-index: 8; min-width: 250px; padding: 6px; border-radius: 16px; background: var(--reg-white);
@@ -689,6 +690,12 @@ input.reg-market { background-image: none; padding-right: 14px; }
 .reg-wait .reg-charge { margin-top: 22px; }
 .reg-wait .reg-second { width: 100%; margin-top: 8px; }
 .reg-wait .reg-quiet { display: inline-flex; align-items: center; height: 44px; margin-top: 6px; font-size: 14px; }
+.reg-unsaved { margin: 12px 0 18px; border-top: 1px solid var(--reg-line); }
+.reg-unsaved li { padding: 12px 0; border-bottom: 1px solid var(--reg-line); font-size: 15px; }
+.reg-unsaved-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.reg-unsaved-row b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.reg-unsaved-row span { color: var(--reg-muted); }
+.reg-unsaved .reg-quiet { flex: none; height: 44px; margin: -6px 0 -10px; padding-left: 12px; font-size: 14px; }
 .reg-form { display: grid; gap: 12px; margin-top: 12px; }
 .reg-form label { display: grid; gap: 6px; font-size: 14px; color: var(--reg-muted); }
 .reg-note { font-size: 14px; color: var(--reg-muted); }
@@ -702,7 +709,7 @@ input.reg-market { background-image: none; padding-right: 14px; }
 .reg-paid p { font-size: 17px; color: var(--reg-muted); margin-top: 12px; max-width: 340px; }
 .reg-paid .reg-charge { margin-top: 30px; min-width: 240px; }
 .reg-paid .reg-quiet { display: inline-flex; align-items: center; margin-top: 8px; height: 44px; font-size: 15px; }
-.reg-paid p.reg-paid-small { font-size: 14px; margin-top: 16px; }
+.reg-paid .reg-alert { margin-top: 18px; max-width: 420px; text-align: left; }
 .reg-spin { animation: reg-spin 1s linear infinite; }
 
 /* A short message, above the register's own sheets */

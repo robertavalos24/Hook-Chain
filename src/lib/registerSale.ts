@@ -218,7 +218,7 @@ export function readSquareReturn(search: string): SquareReturn {
 }
 
 export const REGISTER_PATH = "/admin/pos";
-/** The sale handed to the Square app, kept on this device until Square sends the seller back. */
+/** The sale that went to be paid, kept on this device until somebody knows whether it was. */
 export const PENDING_SALE_KEY = "hc_pending_pos_cart";
 /** The last sale this device finished, so a second open register tab can catch up. */
 export const LAST_SALE_KEY = "hc_pos_last_sale";
@@ -248,19 +248,19 @@ export function squareErrorInWords(code: string): string {
 }
 
 /**
- * True when this tab handed a sale to the Square app and another tab on this device has since
- * saved a sale: Square brought the seller back in a new tab and the sale was finished there.
+ * A sale gets its number when it goes to be paid. The shop saves a sale under it once, however often it is sent, and
+ * Square knows a typed card's payment by it.
  */
-export function isSaleFinishedElsewhere(lastSale: unknown, awaitingSince: number | null): boolean {
-  if (awaitingSince === null) return false;
-  const at = (lastSale as { at?: unknown } | null)?.at;
-  return typeof at === "number" && Number.isFinite(at) && at > awaitingSince;
-}
+export const newSaleId = (now: number) => `pos_order_${now}_${Math.random().toString(36).slice(2, 7).padEnd(5, "0")}`;
+export const isSaleId = (id: unknown) => typeof id === "string" && /^pos_order_[A-Za-z0-9_]{5,30}$/.test(id);
 
-/** How long a sale handed to the Square app stays good for. A "paid" return after this is not matched to it. */
+/** For how long a "paid" from Square is taken for this sale. After that the register asks. */
 export const PENDING_SALE_MAX_AGE_MS = 30 * 60 * 1000;
 
 export interface PendingSale {
+  saleId: string;
+  /** Paid in the Square app, or with a card typed on the register. */
+  tenderType: "SQUARE_POS" | "SQUARE_CARD";
   cart: SaleLine[];
   cartTotal: number;
   marketId: string;
@@ -275,6 +275,9 @@ export interface LastSale {
   at: number;
   total: number;
   message: string;
+  saleId: string;
+  /** What to look into about its bags, when there is something. */
+  check: string;
 }
 
 /** What a market sale is filed under while no market has been added. It isn't a place a customer would know. */
@@ -316,7 +319,7 @@ export function payLinkRequest(
   };
 }
 
-/** What is kept on this device while the Square app takes the payment. */
+/** What is kept on this device of a sale that goes to be paid. A typed card's number or token is never part of it. */
 export function pendingSaleRecord(sale: {
   cart: SaleLine[];
   total: number;
@@ -325,10 +328,13 @@ export function pendingSaleRecord(sale: {
   marketName: string;
   customerName: string;
   customerEmail: string;
+  tenderType: PendingSale["tenderType"];
   now: number;
 }): PendingSale {
   const atMarket = sale.mode === "market";
   return {
+    saleId: newSaleId(sale.now),
+    tenderType: sale.tenderType,
     cart: sale.cart,
     cartTotal: sale.total,
     ...registerPlace(sale.mode, sale.marketId, sale.marketName),
@@ -340,24 +346,32 @@ export function pendingSaleRecord(sale: {
 }
 
 /**
- * Reads the sale that was handed to the Square app. Null unless it has something in it and was
- * handed over within the last half hour, so an old leftover is never saved as today's sale.
+ * A sale that was kept on this device, or null when it isn't one. An older register gave it no number: then it is
+ * made from its time, so that every tab gives it the same one.
  */
-export function readPendingSale(raw: string | null, now: number): PendingSale | null {
-  if (!raw) return null;
-  let parsed: any = null;
+export function asPendingSale(kept: any): PendingSale | null {
+  if (!Array.isArray(kept?.cart) || !kept.cart.length || !kept.cart.every((line: any) => line?.item)) return null;
+  const fromItsTime = `pos_order_${kept.startedAt}`;
+  if (!Number.isSafeInteger(kept.startedAt) || !isSaleId(fromItsTime)) return null;
+  return {
+    ...kept,
+    saleId: isSaleId(kept.saleId) ? kept.saleId : fromItsTime,
+    tenderType: kept.tenderType === "SQUARE_CARD" ? "SQUARE_CARD" : "SQUARE_POS"
+  };
+}
+
+/** Reads the sale that went to be paid. It is there until somebody says what became of it. */
+export function readPendingSale(raw: string | null): PendingSale | null {
   try {
-    parsed = JSON.parse(raw);
+    return asPendingSale(JSON.parse(raw || "null"));
   } catch (_) {
     return null;
   }
-  if (!parsed || typeof parsed !== "object") return null;
-  if (!Array.isArray(parsed.cart) || parsed.cart.length === 0) return null;
-  const startedAt = parsed.startedAt;
-  if (!Number.isFinite(startedAt)) return null;
-  const age = now - startedAt;
-  if (age < -60_000 || age > PENDING_SALE_MAX_AGE_MS) return null;
-  return parsed as PendingSale;
+}
+
+/** Handed over within the last half hour, so that a "paid" from Square can only mean this sale. */
+export function isRecentSale({ startedAt }: PendingSale, now: number): boolean {
+  return now - startedAt >= -60_000 && now - startedAt <= PENDING_SALE_MAX_AGE_MS;
 }
 
 /** Reads the note a finished sale left for another open register tab. */
@@ -366,7 +380,8 @@ export function readLastSale(raw: string | null): LastSale | null {
   try {
     const parsed = JSON.parse(raw);
     if (!parsed || !Number.isFinite(parsed.at)) return null;
-    return { at: parsed.at, total: Number(parsed.total) || 0, message: String(parsed.message || "") };
+    const { at, total, message, saleId, check } = parsed;
+    return { at, total: Number(total) || 0, message: String(message || ""), saleId: String(saleId || ""), check: String(check || "") };
   } catch (_) {
     return null;
   }
@@ -384,42 +399,15 @@ export function unmatchedPaidReturnMessage(lastSale: unknown, now: number): stri
   );
 }
 
-/** Why a sale was not saved, in plain words. A reason this does not recognise (a card decline, say) is shown as it is. */
-export function saleErrorInWords(message: string): string {
-  const raw = String(message || "").trim();
-  if (!raw) return "The sale could not be saved.";
-  const short = raw.match(/^Insufficient stock for (.+)\. Available: (\d+), Requested: \d+/);
-  if (short) {
-    const left = Number(short[2]);
-    return left <= 0 ? `${short[1]} is already sold out.` : `${short[1]}: only ${left} left.`;
-  }
-  const held = raw.match(/^(.+) is on hold for an online checkout/);
-  if (held) return `${held[1]} is in an online checkout right now. It frees up when that checkout ends.`;
-  if (/database not connected/i.test(raw)) return "The shop's records could not be reached.";
-  if (/not configured/i.test(raw)) return "Card payments are not set up on the site.";
-  if (/failed to fetch|load failed|networkerror/i.test(raw)) return "No connection. Check the internet and try again.";
-  if (/initializing/i.test(raw)) return "The card form is still loading. Try again in a moment.";
-  return raw;
-}
-
 /**
- * Why a pay link was not made, in plain words. Only a reason the shop can act on is passed on (a
- * wrong amount, card payments not set up). The server's own trouble was not written for the owner.
+ * Why a card wasn't charged or a pay link wasn't made, in plain words. Only a reason the shop can act on is passed on
+ * (a declined card, a bag that is gone, card payments not set up). The server's own trouble was not written for the owner.
  */
-export function payLinkReason(reply: { status: number; body: any }): string {
+export function notTakenReason(reply: { status: number; body: any }): string {
   if (reply.status === 0) return "No connection. Check the internet and try again.";
+  if (reply.status === 401) return "The studio has locked itself. Load this page again and enter your PIN.";
   const said = typeof reply.body?.error === "string" ? reply.body.error.trim() : "";
-  if ([400, 409, 503].includes(reply.status) && said) return saleErrorInWords(said);
-  return "Try again in a moment.";
-}
-
-/**
- * With a typed card, the site checks the bags, charges the card, then takes the bags off. True for the
- * reasons that can only come after the charge (a bag sold in between), so the seller is told to check Square.
- */
-export function mayHaveChargedCard(message: string): boolean {
-  const raw = String(message || "");
-  return /^Insufficient stock for /.test(raw) || / is on hold for an online checkout/.test(raw);
+  return ([400, 409, 503].includes(reply.status) && said) || "Try again in a moment.";
 }
 
 /** How long a sale just saved outranks bag data that may have been fetched before it. */

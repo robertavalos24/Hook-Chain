@@ -19,7 +19,7 @@ import { orderMenuEntries, orderRowNextStep } from "../src/lib/orderRows";
 import { boardNextStep } from "../src/lib/productionBoard";
 import { buildMonthReport, monthKey, orderBagName, orderChannel } from "../src/lib/studioReports";
 import { careGuideEmail, orderConfirmationEmail, thankYouEmail } from "../src/lib/emailTemplates";
-import { mayHaveChargedCard, paidMessage, pendingSaleRecord, readPendingSale, saleErrorInWords, soldLines } from "../src/lib/registerSale";
+import { paidMessage, pendingSaleRecord, readPendingSale, soldLines } from "../src/lib/registerSale";
 
 // ── A small in-memory database with one-at-a-time transactions ──
 function memoryDb(seed: Record<string, any>) {
@@ -207,28 +207,29 @@ async function run() {
   const cart = [{ item: tile, quantity: 1 }, { item: crochet, quantity: 1 }];
 
   // The mark survives the trip to the Square app and back.
-  const kept = readPendingSale(JSON.stringify(pendingSaleRecord({ cart, total: 1200, mode: "studio", marketId: "", marketName: "", customerName: "", customerEmail: "", now: 1000 })), 2000);
+  const kept = readPendingSale(JSON.stringify(pendingSaleRecord({ cart, total: 1200, mode: "studio", marketId: "", marketName: "", customerName: "", customerEmail: "", tenderType: "SQUARE_POS", now: Date.now() })));
   assert.equal(orderMaterial({ items: kept!.cart }), "mixed");
 
   {
     const m = memoryDb(seed());
     assert.equal(await leatherRegisterProblem(m.db, cart), "");
-    const sell = () => m.db.runTransaction(async (t: any) => (await lockLeatherForRegister(m.db, t, cart))("pos1", "2026-12-23T00:00:00.000Z"));
-    const sold = await sell();
-    assert.deepEqual(sold, [{ id: orange.id, name: "Belgrave 25 - Orange", quantity: 1, newStock: 0, material: "leather" }]);
+    const sell = (id: string) =>
+      m.db.runTransaction(async (t: any) => {
+        const { missing, take } = await lockLeatherForRegister(m.db, t, cart);
+        return [missing, take(id, "2026-12-23T00:00:00.000Z").map(({ fields, ...bag }) => bag)];
+      });
+    const [missing, sold] = await sell("pos1");
+    assert.deepEqual([missing, sold], [[], [{ id: orange.id, name: "Belgrave 25 - Orange", quantity: 1, newStock: 0, material: "leather" }]]);
     assert.equal(m.bag(orange.id).status, "sold-out");
     assert.equal(paidMessage(soldLines([cart[0]], sold)), "Belgrave 25 - Orange is marked sold.");
-    const refused = await sell().then(() => "", (e: any) => e.message);
-    assert.equal(saleErrorInWords(refused), "Belgrave 25 - Orange is already sold out.");
-    const before = await leatherRegisterProblem(m.db, cart);
-    assert.match(before, /Nothing was charged/);
-    assert.ok(!mayHaveChargedCard(before), "a check made before the charge must not say the card may have been charged");
+    assert.equal(await leatherRegisterProblem(m.db, cart), "Belgrave 25 - Orange is not marked available any more.");
+    // Paid for at the till a second time: that customer has it, and the sale is to be looked into.
+    assert.deepEqual((await sell("pos2"))[0], ["Belgrave 25 - Orange"]);
+    assert.equal(m.bag(orange.id).soldOrderId, "pos2");
     assert.ok(!(await sellLeatherOnline(input(), square(approved).deps(m.db))).ok, "a bag sold in person can't be bought online");
   }
   {
     const m = memoryDb(seed(hold(60000)));
-    const refused = await m.db.runTransaction((t: any) => lockLeatherForRegister(m.db, t, cart)).then(() => "", (e: any) => e.message);
-    assert.match(saleErrorInWords(refused), /in an online checkout right now/);
     assert.match(await leatherRegisterProblem(m.db, cart), /being bought online/);
     assert.match(await leatherRegisterProblem(memoryDb(seed()).db, [{ item: tile, quantity: 2 }]), /only one/);
     assert.equal(await leatherRegisterProblem(m.db, [{ item: crochet, quantity: 1 }]), "", "crochet sales are not touched");

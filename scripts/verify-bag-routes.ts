@@ -61,7 +61,7 @@ async function run() {
   // A typed card is not charged for a bag that is gone. (Square isn't set up here: getting as far as it would say so.)
   await tell({ seed: NAVY(0, { status: "Sold" }) });
   const card = await sale([line("navy", "Chelsea in Navy")], { sourceId: "card-token", tenderType: "SQUARE_CARD" });
-  assert.deepStrictEqual([card.status, card.body.error], [409, "Chelsea in Navy is sold out. Refresh the bags. Nothing was charged."]);
+  assert.deepStrictEqual([card.status, card.body.error], [409, "Chelsea in Navy is sold out."]);
   assert.deepStrictEqual(await paths("orders"), []);
 
   // ---- A hold for pickup ----
