@@ -6,8 +6,10 @@ const Module = require("module");
 const { memoryDb } = require("./memoryDb.ts");
 
 let memory = memoryDb();
+let settings = {};
 // The server keeps hold of the first database it is given, so that one always asks the newest memory.
 const db = {
+  settings: (given) => memory.db.settings((settings = given)),
   collection: (name) => memory.db.collection(name),
   runTransaction: (work) => memory.db.runTransaction(work)
 };
@@ -19,7 +21,7 @@ Module._load = function (name, ...rest) {
 };
 
 process.on("message", ({ id, seed, failNextSaves, saved, paths }) => {
-  if (seed) memory = memoryDb(seed);
+  if (seed) (memory = memoryDb(seed)).db.settings(settings);
   if (failNextSaves) memory.failNextSaves(failNextSaves);
   process.send({ id, answer: saved ? memory.saved(saved) : paths ? memory.paths() : true });
 });

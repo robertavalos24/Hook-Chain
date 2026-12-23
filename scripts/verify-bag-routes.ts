@@ -101,6 +101,15 @@ async function run() {
   assert.deepStrictEqual([await counts("navy"), await counts("rust"), await paths("orders")], [[1, 1, "Available"], [3, 3, "Available"], []]);
   assert.deepStrictEqual(await onSale(), ["navy", "rust"], "the shop shows them again at once");
 
+  // Paid in the Square app at a market: there is no card number to keep, and the sale is saved all the same.
+  await tell({ seed: { ...RUST(2), "markets/m1": { id: "m1", name: "Oak Cliff market", bagsSold: 3, grossRevenue: 200 } } });
+  const tapped = await sale([line("rust", "Sam Clutch in Rust")], { amount: 45, tenderType: "SQUARE_POS", origin: undefined, marketId: "m1", marketName: "Oak Cliff market", customerName: "Walk-up Patron", customerEmail: "" });
+  assert.deepStrictEqual([tapped.status, tapped.body.error], [200, undefined]);
+  const written = await saved(`orders/${tapped.body.orderId}`);
+  assert.deepStrictEqual([written.status, written.tenderType, written.totalAmount, written.marketName, "paymentId" in written], ["Paid & Complete", "SQUARE_POS", 45, "Oak Cliff market", false]);
+  const market = await saved("markets/m1");
+  assert.deepStrictEqual([await counts("rust"), market.bagsSold, market.grossRevenue], [[1, 1, "Available"], 4, 245]);
+
   // A typed card is not charged for a bag that is gone. (Square isn't set up here: getting as far as it would say so.)
   await tell({ seed: NAVY(0, { status: "Sold" }) });
   const card = await sale([line("navy", "Chelsea in Navy")], { sourceId: "card-token", tenderType: "SQUARE_CARD" });

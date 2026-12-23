@@ -5,6 +5,8 @@
  * Run: npx tsx scripts/verify-bag-counts.ts
  */
 import assert from "assert";
+import { initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
 import { deleteOrder, lockBagsForRegister, registerBagProblem, undoDonation } from "../server/bagCounts";
 import { bagsTaken, fieldsToPutBack, putBackOffer, putBackResult } from "../src/lib/orderBags";
 import { isItemPublished } from "../src/lib/publishedFilter";
@@ -229,6 +231,23 @@ async function onTheServer() {
   const navy = (over: any = {}) => ({ id: "navy", name: "Chelsea in Navy", price: 140, status: "Available", stock: 1, Current_Stock: 1, current_stock: 1, ...over });
   const rust = (over: any = {}) => ({ id: "rust", name: "Sam Clutch in Rust", price: 45, status: "Available", stock: 3, Current_Stock: 3, current_stock: 3, ...over });
   const counts = (b: any) => [b.stock, b.Current_Stock, b.current_stock];
+
+  // ---- The database in memory refuses what the real one refuses ----
+  // The real one is asked here with no project behind it: it looks at the record, and nothing is sent.
+  const app = initializeApp({ projectId: "checks" }, "checks");
+  const [full, ...withGaps] = [{ a: 1, b: null, c: [1, { d: "x" }] }, { a: 1, b: undefined }, { a: { b: undefined } }, { a: [{ b: undefined }] }, { a: [undefined] }];
+  for (const leaveOut of [false, true]) {
+    const real = getFirestore(app, `checks-${leaveOut}`);
+    const memory = memoryDb();
+    for (const db of [real, memory.db]) db.settings({ ignoreUndefinedProperties: leaveOut });
+    for (const record of [full, ...withGaps]) {
+      const takes = [
+        await (async () => real.batch().set(real.doc("orders/x"), record))().then(() => true, () => false),
+        await memory.db.runTransaction(async (transaction: any) => transaction.set(memory.db.collection("orders").doc("x"), record)).then(() => true, () => false)
+      ];
+      assert.deepStrictEqual(takes, record === full || leaveOut ? [true, true] : [false, false], JSON.stringify([leaveOut, record]));
+    }
+  }
 
   // ---- A register sale ----
   const line = (item: any, quantity = 1) => ({ item, quantity });
