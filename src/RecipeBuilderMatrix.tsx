@@ -5,6 +5,7 @@ import { DEFAULT_SAM_CLUTCH_IMAGE } from "./lib/constants";
 import { isItemPublished } from "./lib/publishedFilter";
 import { dollars } from "./lib/money";
 import { renameSize, sizeCalled, startingSize, withoutSize } from "./lib/bagSizes";
+import { firstChoice } from "./lib/customStyles";
 import { Camera, Pencil, Tag, Trash2 } from "lucide-react";
 
 export interface MaterialItem {
@@ -60,6 +61,8 @@ export interface RecipeItem {
   notes?: string;
   tags?: string[];
   variationPhotos?: Record<string, string>;
+  /** Its prices were saved here, so they are the shop's. Before that, prices typed here didn't reach the shop. */
+  ownPrices?: boolean;
   baselineSkeinsByVariation?: Record<string, number>;
   variationDimensions?: Record<string, string>; // Internal workshop dimensions per variation slot (admin-only)
   yarnVariants?: Array<{
@@ -134,8 +137,11 @@ export const DEFAULT_HANDLE_TAGS: HandleTagItem[] = [
 ];
 
 export interface RecipeBuilderMatrixProps {
+  /** The styles with the prices customers pay. */
   recipes: RecipeItem[];
   materials?: MaterialItem[];
+  /** The shop's list isn't here yet, and `recipes` is what this device kept from last time. */
+  isLoading?: boolean;
   /**
    * Changes or adds one recipe, or deletes it when `changes` is null. The page shows that at once, saves it, and
    * says `done` or why it wasn't saved. The answer is false when it wasn't, and null when a later change to the
@@ -250,9 +256,13 @@ async function keepAsVariation(recipe: RecipeItem) {
   }
 }
 
+/** Handles and straps are kept among the styles, but customers don't order them by themselves. */
+const isHandle = (category?: string) => /handle|strap/i.test(category || "");
+
 export function RecipeBuilderMatrix({
   recipes,
   materials = [],
+  isLoading = false,
   onSave,
   showToast,
 }: RecipeBuilderMatrixProps) {
@@ -463,6 +473,10 @@ export function RecipeBuilderMatrix({
 
   // Open Master Recipe & Variation Photos Modal
   const handleOpenEditModal = (recipe: RecipeItem) => {
+    if (isLoading) {
+      showToast("Your styles are still loading. Try again in a moment.", "error");
+      return;
+    }
     try {
       setEditingRecipe(recipe);
       setEditName(recipe.name || "");
@@ -475,20 +489,20 @@ export function RecipeBuilderMatrix({
       } else {
         setEditCategory(recipe.category || "Bags");
       }
-      setEditRetail(typeof recipe.retailPrice === "number" ? recipe.retailPrice : parseFloat(String(recipe.retailPrice || 95)) || 95);
+      setEditRetail(Number(recipe.retailPrice) || 0);
       setEditSurcharge(Number(recipe.surcharge) || 0);
       setEditHook(recipe.hookSize || "7.0mm");
       setEditDimensions(recipe.dimensions || "");
       setEditDescription(recipe.description || "");
       setEditCoverImageOverride(recipe.coverImageOverride || "");
-      setEditDefaultVariation(recipe.defaultVariation || "");
+      setEditDefaultVariation(firstChoice(recipe.yarnVariants || [])?.name || recipe.defaultVariation || "");
       setEditIsProductionReady(isItemPublished(recipe));
       
       let primary = (typeof recipe.imageUrl === "string" && recipe.imageUrl.trim() !== "") ? recipe.imageUrl : "";
       
-      // Load existing variation photos safely
-      const photos: Record<string, string> = cleanPhotosRecord(recipe.variationPhotos);
-
+      // Every size the shop offers, in the shop's order, with its photo
+      const sizes = (recipe.yarnVariants || []).map((size): [string, string] => [size.name, size.imageUrl || ""]);
+      const photos: Record<string, string> = cleanPhotosRecord({ ...Object.fromEntries(sizes), ...recipe.variationPhotos });
 
       setEditPrimaryImage(primary);
       setEditGalleryImages(Array.isArray(recipe.galleryImages) && recipe.galleryImages.length > 0 ? [...recipe.galleryImages] : (primary ? [primary] : []));
@@ -722,6 +736,15 @@ export function RecipeBuilderMatrix({
       };
     });
 
+    // What customers can order has a price
+    if (editIsProductionReady && !isHandle(editCategory)) {
+      const unpriced = [{ name: "", retailPrice: editRetail }, ...generatedVariants].find((each) => !(each.retailPrice > 0));
+      if (unpriced) {
+        showToast(unpriced.name ? `Add a price for "${unpriced.name}" first.` : "Add a price first.", "error");
+        return;
+      }
+    }
+
     const updatedRecipe: RecipeItem = {
       ...editingRecipe,
       name: editName.trim(),
@@ -740,6 +763,7 @@ export function RecipeBuilderMatrix({
       baselineSkeinsByVariation: { ...editVariationSkeins },
       variationDimensions: { ...editVariationDimensions },
       yarnVariants: generatedVariants,
+      ownPrices: true,
       isMasterRecipe: true,
       isProductionReady: editIsProductionReady,
       isDraft: !editIsProductionReady,
@@ -759,12 +783,16 @@ export function RecipeBuilderMatrix({
     setSaving(false);
     if (saved === false) return;
     setEditingRecipe(null);
-    if (updatedRecipe.category === "Handle" || updatedRecipe.category === "Strap") void keepAsVariation(updatedRecipe);
+    if (isHandle(updatedRecipe.category)) void keepAsVariation(updatedRecipe);
   };
 
   // Shows this one recipe in the shop, or hides it
   const handleToggleProductionReady = (recipe: RecipeItem) => {
     const live = !isItemPublished(recipe);
+    if (live && !isHandle(recipe.category) && !recipe.retailPrice) {
+      showToast(`Add a price for "${recipe.name}" first.`, "error");
+      return;
+    }
     void onSave(
       recipe.id,
       { isProductionReady: live, isDraft: !live, isHidden: false, status: live ? "Live" : "Draft" },
@@ -953,9 +981,7 @@ export function RecipeBuilderMatrix({
       }
 
       const totalCOGS = rawYarnCost + rawHardwareCost;
-      const retail = typeof recipe.retailPrice === "number"
-        ? recipe.retailPrice
-        : parseFloat(String(recipe.retailPrice || 0)) || 140;
+      const retail = Number(recipe.retailPrice) || 0;
 
       const grossProfit = Math.max(0, retail - totalCOGS);
       const marginPct = retail > 0 ? (grossProfit / retail) * 100 : 0;
@@ -1269,10 +1295,10 @@ export function RecipeBuilderMatrix({
                   {/* Retail */}
                   <td className="p-3 text-right">
                     <div className="font-bold text-stone-900 text-sm">
-                      {dollars(row.retail)}
+                      {row.retail > 0 ? dollars(row.retail) : "No price yet"}
                     </div>
                     <div className="text-[9px] text-stone-400 mt-1 flex flex-col items-end gap-0.5 font-sans font-medium">
-                      <span>Base: {dollars(row.retail - (row.recipe.surcharge ? parseFloat(String(row.recipe.surcharge)) || 0 : 0))}</span>
+                      {row.retail > 0 && <span>Base: {dollars(row.retail - (row.recipe.surcharge ? parseFloat(String(row.recipe.surcharge)) || 0 : 0))}</span>}
                       {row.recipe.surcharge && parseFloat(String(row.recipe.surcharge)) > 0 ? <span className="text-amber-600">Surcharge: +{dollars(parseFloat(String(row.recipe.surcharge)) || 0)}</span> : null}
                     </div>
                   </td>
@@ -1280,7 +1306,7 @@ export function RecipeBuilderMatrix({
                   {/* Margin % */}
                   <td className="p-3 text-right">
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px]">
-                      {row.marginPct.toFixed(1)}%
+                      {row.retail > 0 ? `${row.marginPct.toFixed(1)}%` : "–"}
                     </span>
                   </td>
 

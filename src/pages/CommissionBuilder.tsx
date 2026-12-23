@@ -7,15 +7,15 @@ import { optimizeCloudinaryUrl } from '../utils/cloudinary';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
-import { isItemPublished } from '../lib/publishedFilter';
 import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
 import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
 import TermsNotice from '../components/shop/TermsNotice';
-import { hasRealPhoto, withRealPhotos } from '../lib/realPhotos';
-import { isExtraCostYarn, yarnSurchargeFor } from '../lib/yarnPricing';
+import { withoutThe } from '../lib/customStyles';
+import { amountOf, isExtraCostYarn, yarnSurchargeFor } from '../lib/yarnPricing';
+import { shortDollars } from '../lib/money';
 import { joinWaitlist } from '../lib/waitlist';
 import { buildPhotoLibrary, chelseaVariantOf, featuresIn, modelOf, photosInColour, pickPreviewPhoto, previewCaption, type BagFeature, type PreviewChoice } from '../lib/previewPhotos';
 
@@ -33,7 +33,6 @@ export interface SilhouetteVariant {
   yarnQuantity?: number;
   description?: string;
   badge?: string;
-  isDefault?: boolean;
 }
 
 export interface BaseSilhouette {
@@ -489,93 +488,25 @@ interface CommissionBuilderProps {
   initialModelName?: string;
 }
 
-// Helper to strictly evaluate whether a recipe is an active LIVE bag in the studio catalog
-function isLiveBagRecipe(r: any): boolean {
-  if (!isItemPublished(r)) return false;
-  if (!r.name && !r.modelName) return false;
-  if (r.category && r.category !== "Bags" && !r.modelName) return false;
-
-  const n = String(r.name || r.modelName).toLowerCase().trim();
-  if (n === "top handle" || n === "braided handle" || n.includes("strap only") || n.includes("handle only")) return false;
-  if (n.includes("- test") || n.includes("old") || n.includes("test item")) return false;
-  // Standalone Chelsea Mini and Chelsea Double are selected in Step 2 (Chelsea Variation) after picking Chelsea
-  if (n === "chelsea mini" || n === "the chelsea mini" || n === "chelsea double" || n === "the chelsea double") return false;
-  if (r.retailPrice !== undefined && Number(r.retailPrice) <= 5) return false;
-
-  return true;
-}
-
-// Convert a live studio recipe into a BaseSilhouette matching exact recipe list names and specs
+/** A style from the shop's list. Its sizes are named and priced as the studio set them, with the one to start with first. */
 function convertRecipeToSilhouette(r: any): BaseSilhouette {
-  const rName = String(r.name || r.modelName || '').trim().replace(/^The\s+/i, '');
-  const lower = rName.toLowerCase();
-  const isSam = lower.includes('clutch') || lower.includes('sam');
-  const isChelsea = lower.includes('chelsea');
+  const rName = String(r.name || '');
+  const isSam = /clutch|sam/i.test(rName);
 
   const photo = r.imageUrl || r.photoUrl || r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos)[0] : '') || FALLBACK_BAG_IMAGE;
 
-  let variants: SilhouetteVariant[] | undefined = undefined;
-  const rawVariants = (Array.isArray(r.yarnVariants) && r.yarnVariants.length > 0
-    ? r.yarnVariants
-    : (Array.isArray(r.variants) && r.variants.length > 0 ? r.variants : [])
-  ).filter(isItemPublished);
-
-  if (isChelsea) {
-    const regVar = rawVariants.find((v: any) => {
-      const vn = String(v.name || '').toLowerCase().trim();
-      return vn === 'regular' || vn === 'chelsea' || vn === 'the chelsea' || vn.includes('regular');
-    });
-    const miniVar = rawVariants.find((v: any) => String(v.name || '').toLowerCase().includes('mini'));
-    const doubleVar = rawVariants.find((v: any) => String(v.name || '').toLowerCase().includes('double'));
-
-    variants = [
-      {
-        id: regVar?.id || 'var_chelsea_regular',
-        name: 'Chelsea',
-        retailPrice: Number(regVar?.retailPrice) || 80,
-        imageUrl: regVar?.imageUrl || String(photo),
-        yarnQuantity: regVar?.yarnQuantity,
-        description: regVar?.description ? String(regVar.description).trim() : undefined,
-        badge: regVar?.badge ? String(regVar.badge).trim() : undefined,
-        isDefault: true
-      },
-      {
-        id: doubleVar?.id || 'var_chelsea_double',
-        name: 'Chelsea Double',
-        retailPrice: Number(doubleVar?.retailPrice) || 180,
-        imageUrl: doubleVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789692017/IMG_2318.jpg',
-        yarnQuantity: doubleVar?.yarnQuantity,
-        description: doubleVar?.description ? String(doubleVar.description).trim() : undefined,
-        badge: doubleVar?.badge ? String(doubleVar.badge).trim() : undefined,
-        isDefault: false
-      },
-      {
-        id: miniVar?.id || 'var_chelsea_mini',
-        name: 'Chelsea Mini',
-        retailPrice: Number(miniVar?.retailPrice) || 60,
-        imageUrl: miniVar?.imageUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789815160/IMG_2433.jpg',
-        yarnQuantity: miniVar?.yarnQuantity,
-        description: miniVar?.description ? String(miniVar.description).trim() : undefined,
-        badge: miniVar?.badge ? String(miniVar.badge).trim() : undefined,
-        isDefault: false
-      }
-    ];
-  } else if (rawVariants.length > 0) {
-    variants = rawVariants.map((v: any) => {
-      const vName = String(v.name || '').trim().replace(/^The\s+/i, '');
-      const vImg = v.imageUrl || String(photo);
-      return {
-        id: v.id || `var_${vName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
-        name: vName,
-        retailPrice: Number(v.retailPrice) || Number(r.retailPrice) || 80,
-        imageUrl: vImg,
+  const sizes: any[] = r.yarnVariants || [];
+  const variants: SilhouetteVariant[] | undefined = sizes.length
+    ? sizes.map((v) => ({
+        id: v.id,
+        name: v.name,
+        retailPrice: v.retailPrice,
+        imageUrl: v.imageUrl || String(photo),
         yarnQuantity: v.yarnQuantity,
         description: v.description ? String(v.description).trim() : undefined,
-        badge: v.badge ? String(v.badge).trim() : undefined,
-        isDefault: Boolean(v.isDefault)
-      };
-    });
-  }
+        badge: v.badge ? String(v.badge).trim() : undefined
+      }))
+    : undefined;
 
   const variationPhotos: Record<string, string> = {};
   if (r.variationPhotos && typeof r.variationPhotos === 'object') {
@@ -611,7 +542,7 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
     id: r.id,
     name: rName,
     badge: r.collection || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
-    price: parseFloat(String(r.retailPrice || r.startingPrice)) || 80,
+    price: r.retailPrice,
     specs: r.dimensions || r.specs || 'Handcrafted • Tension-calibrated cord weave',
     description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas studio.',
     image: String(photo),
@@ -622,9 +553,23 @@ function convertRecipeToSilhouette(r: any): BaseSilhouette {
   };
 }
 
-function buildSilhouettesFromLiveRecipes(recipes: any[]): BaseSilhouette[] {
-  const live = recipes.filter(isLiveBagRecipe);
-  return live.map(convertRecipeToSilhouette);
+/** A yarn colour from the shop's list. */
+function yarnFromList(y: any): YarnMaterial {
+  const name = String(y.name || '').trim();
+  const clean = name.toLowerCase();
+  const hexInfo = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')] || { hex: '#D8C7B5' };
+  return {
+    id: y.id,
+    name,
+    brand: 'Studio Yarn',
+    surcharge: yarnSurchargeFor(y),
+    isPremium: isExtraCostYarn(y),
+    stock: y.inStock ? 5 : 0,
+    hex: y.hex && y.hex !== '#7A5D33' ? y.hex : hexInfo.hex,
+    isAnimalPrint: Boolean(y.isAnimalPrint || hexInfo.isAnimalPrint || clean.includes('leopard')),
+    imageUrl: y.imageUrl || undefined,
+    unitCost: 7.00
+  };
 }
 
 /** "Chelsea Mini" stays as is; "Sam Clutch" + "Top Handles" becomes "Sam Clutch — Top Handles". */
@@ -657,64 +602,25 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             const fee = Number(data.data.shippingFee ?? data.data.shippingPrice);
             if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
           }
-          const adminPrices = data?.data?.pricing || data?.data?.startingPricing;
-          const rawSilhouettes = Array.isArray(data?.data?.silhouettes)
-            ? data.data.silhouettes
-            : [];
-          let liveSilhouettes = buildSilhouettesFromLiveRecipes(rawSilhouettes);
+          // Sold and archived bags too: every real photo helps show what a custom bag can look like.
+          const bags = data?.data?.allReadyMadeBags || data?.data?.readyMadeBags;
+          if (Array.isArray(bags)) setReadyMadeCatalogBags(bags);
+          const percent = Number(data?.data?.depositPercent);
+          if (percent > 0 && percent <= 100) setDepositPercent(percent);
 
-          if (adminPrices) {
-            liveSilhouettes = liveSilhouettes.map(s => {
-              const low = s.name.toLowerCase();
-              let newPrice = s.price;
-              if (low.includes('mini') && adminPrices.chelseaMini !== undefined) newPrice = Number(adminPrices.chelseaMini) || s.price;
-              else if (low.includes('double') && adminPrices.chelseaDouble !== undefined) newPrice = Number(adminPrices.chelseaDouble) || s.price;
-              else if (low.includes('clutch') && adminPrices.samClutch !== undefined) newPrice = Number(adminPrices.samClutch) || s.price;
-              else if (low.includes('ella') && adminPrices.ellaB !== undefined) newPrice = Number(adminPrices.ellaB) || s.price;
-              else if (low.includes('chelsea') && adminPrices.chelsea !== undefined) newPrice = Number(adminPrices.chelsea) || s.price;
-
-              const updatedVariants = s.variants ? s.variants.map(v => {
-                const vLow = v.name.toLowerCase();
-                let vp = v.retailPrice;
-                if (vLow.includes('mini') && adminPrices.chelseaMini !== undefined) vp = Number(adminPrices.chelseaMini) || v.retailPrice;
-                else if (vLow.includes('double') && adminPrices.chelseaDouble !== undefined) vp = Number(adminPrices.chelseaDouble) || v.retailPrice;
-                else if ((vLow.includes('ella') || low.includes('ella')) && adminPrices.ellaB !== undefined) vp = Number(adminPrices.ellaB) || v.retailPrice;
-                else if ((vLow.includes('clutch') || vLow === 'standard' || vLow.includes('pouch')) && adminPrices.samClutch !== undefined) vp = Number(adminPrices.samClutch) || v.retailPrice;
-                else if ((vLow.includes('chelsea') || vLow === 'regular') && adminPrices.chelsea !== undefined) vp = Number(adminPrices.chelsea) || v.retailPrice;
-                return { ...v, retailPrice: vp };
-              }) : s.variants;
-
-              return { ...s, price: newPrice, variants: updatedVariants };
-            });
+          const yarns: YarnMaterial[] = (data?.data?.palette || []).map(yarnFromList);
+          if (yarns.length > 0) {
+            setAvailableYarns(yarns);
+            setSelectedYarn(
+              (chosen) => yarns.find((y) => y.id === chosen.id) || yarns.find((y) => y.name.toLowerCase() === chosen.name.toLowerCase()) || yarns[0]
+            );
           }
 
-          setAvailableSilhouettes(liveSilhouettes);
+          const styles: BaseSilhouette[] = (data?.data?.silhouettes || []).map(convertRecipeToSilhouette);
+          setAvailableSilhouettes(styles);
           setIsCatalogLoaded(true);
-          setCatalogState(liveSilhouettes.length > 0 ? "ready" : "empty");
-
-          if (liveSilhouettes.length > 0) {
-            setSelectedModel(prev => {
-              const fresh = liveSilhouettes.find(m =>
-                m.id === prev.id ||
-                m.name.toLowerCase() === prev.name.toLowerCase() ||
-                m.name.toLowerCase().replace(/^the\s+/, '') === prev.name.toLowerCase().replace(/^the\s+/, '')
-              ) || liveSilhouettes[0];
-              if (fresh.variants && fresh.variants.length > 0) {
-                setSelectedVariant(curV => {
-                  if (!curV) return fresh.variants!.find(v => v.isDefault) || fresh.variants![0];
-                  const matchV = fresh.variants!.find(v =>
-                    v.id === curV.id ||
-                    v.name.toLowerCase() === curV.name.toLowerCase() ||
-                    v.name.toLowerCase().replace(/^the\s+/, '') === curV.name.toLowerCase().replace(/^the\s+/, '')
-                  );
-                  return matchV || fresh.variants![0];
-                });
-              } else {
-                setSelectedVariant(null);
-              }
-              return fresh;
-            });
-          }
+          setCatalogState(styles.length > 0 ? "ready" : "empty");
+          if (styles.length > 0) handleModelSelect(styles[0]);
         })
         .catch(err => {
           console.warn("Could not load dynamic recipes in CommissionBuilder:", err);
@@ -732,17 +638,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return [...availableSilhouettes].sort((a, b) => a.price - b.price);
   }, [availableSilhouettes]);
 
-  const [selectedModel, setSelectedModel] = useState<BaseSilhouette>(() => {
-    return availableSilhouettes[0] || EMPTY_PLACEHOLDER_MODEL;
-  });
-
-  const [selectedVariant, setSelectedVariant] = useState<SilhouetteVariant | null>(() => {
-    const initModel = availableSilhouettes[0];
-    if (initModel?.variants && initModel.variants.length > 0) {
-      return initModel.variants.find(v => v.isDefault) || initModel.variants[0];
-    }
-    return null;
-  });
+  const [selectedModel, setSelectedModel] = useState<BaseSilhouette>(EMPTY_PLACEHOLDER_MODEL);
+  const [selectedVariant, setSelectedVariant] = useState<SilhouetteVariant | null>(null);
 
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
   const [dynamicSteps, setDynamicSteps] = useState<DynamicStep[]>([]);
@@ -751,14 +648,11 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   const [stepSelections, setStepSelections] = useState<Record<string, string | string[]>>({});
   const [availableYarns, setAvailableYarns] = useState<YarnMaterial[]>(STUDIO_YARN_CATALOG);
   const [readyMadeCatalogBags, setReadyMadeCatalogBags] = useState<any[]>([]);
-  const [selectedColor, setSelectedColor] = useState<string>(() => {
-    const beige = STUDIO_YARN_CATALOG.find(y => y.name.toLowerCase().includes('beige'));
-    return beige ? beige.name : STUDIO_YARN_CATALOG[0].name;
-  });
   const [selectedYarn, setSelectedYarn] = useState<YarnMaterial>(() => {
     const beige = STUDIO_YARN_CATALOG.find(y => y.name.toLowerCase().includes('beige'));
     return beige || STUDIO_YARN_CATALOG[0];
   });
+  const selectedColor = selectedYarn.name;
   const [fiberCategoryFilter, setFiberCategoryFilter] = useState<'all' | 'standard' | 'premium'>('all');
   const [activeGalleryAngleIndex, setActiveGalleryAngleIndex] = useState<number>(-1);
   // A real photo picked from "This colour on our bags" (cleared whenever a choice changes)
@@ -1239,36 +1133,20 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     const variationParam = params.get('variation') || params.get('var') || params.get('size');
     if (modelParam) {
       if (!isCatalogLoaded) return;
-      const cleanParam = decodeURIComponent(modelParam).toLowerCase().trim();
-      const matched = sortedSilhouettes.find((m) => {
-        const nameLower = m.name.toLowerCase();
-        const idLower = m.id.toLowerCase();
-        return (
-          nameLower === cleanParam ||
-          idLower === cleanParam ||
-          (cleanParam.includes('clutch') && (idLower.includes('clutch') || nameLower.includes('clutch'))) ||
-          (cleanParam.includes('chelsea') && (idLower.includes('chelsea') || nameLower.includes('chelsea'))) ||
-          (cleanParam.includes('ella') && (idLower.includes('ella') || nameLower.includes('ella')))
-        );
-      });
+      const cleanParam = withoutThe(decodeURIComponent(modelParam)).toLowerCase();
+      const family = ['clutch', 'chelsea', 'ella'].find((word) => cleanParam.includes(word));
+      const matched =
+        sortedSilhouettes.find((m) => m.name.toLowerCase() === cleanParam || m.id.toLowerCase() === cleanParam) ||
+        sortedSilhouettes.find((m) => family && `${m.id} ${m.name}`.toLowerCase().includes(family));
       if (matched) {
         setUnavailableModelRequested(false);
         setSelectedModel(matched);
-        if (matched.variants && matched.variants.length > 0) {
-          const varSearch = (variationParam || cleanParam).toLowerCase();
-          if (varSearch.includes('mini')) {
-            const vMini = matched.variants.find(v => v.name.toLowerCase().includes('mini'));
-            if (vMini) setSelectedVariant(vMini);
-          } else if (varSearch.includes('double')) {
-            const vDouble = matched.variants.find(v => v.name.toLowerCase().includes('double'));
-            if (vDouble) setSelectedVariant(vDouble);
-          } else {
-            const vReg = matched.variants.find(v => v.name.toLowerCase().includes('regular') || v.isDefault) || matched.variants[0];
-            if (vReg) setSelectedVariant(vReg);
-          }
-        } else {
-          setSelectedVariant(null);
-        }
+        const sizes = matched.variants || [];
+        const wanted = withoutThe(variationParam || cleanParam).toLowerCase();
+        const kind = ['mini', 'double'].find((word) => wanted.includes(word));
+        setSelectedVariant(
+          sizes.find((v) => v.name.toLowerCase() === wanted) || sizes.find((v) => kind && v.name.toLowerCase().includes(kind)) || sizes[0] || null
+        );
         // Parameter-Based Routing (Skip Step 1): Advance user directly to Step 2
         if (!hasAutoAdvancedRef.current) {
           hasAutoAdvancedRef.current = true;
@@ -1410,7 +1288,6 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             const normalized: DynamicStep[] = sortedRaw.map((st: any) => {
               let options = (st.options || []).filter((opt: any) => opt && opt.name).map((opt: any) => {
                 const optLower = String(opt.name || '').toLowerCase();
-                const isICord = optLower.includes('i cord') || optLower.includes('i-cord');
                 let img = opt.imageUrl || undefined;
                 if (!img && (optLower.includes('pu leatherette') || optLower.includes('leatherette'))) {
                   img = 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789697571/IMG_2401.jpg';
@@ -1418,7 +1295,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                 return {
                   id: opt.id || opt.name,
                   name: opt.name,
-                  surcharge: isICord ? 0 : (Number(opt.surcharge) || 0),
+                  surcharge: amountOf(opt.surcharge),
                   description: opt.description || undefined,
                   imageUrl: img,
                   badge: opt.badge || undefined,
@@ -1451,63 +1328,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     loadSteps();
   }, []);
 
-  // Fetch live yarn materials from the atelier catalog
-  useEffect(() => {
-    async function loadYarnMaterials() {
-      try {
-        const res = await fetch('/api/public/catalog');
-        if (res.ok) {
-          const json = await res.json();
-          // Sold and archived bags too: every real photo helps show what a custom bag can look like.
-          const catalogBags = json?.data?.allReadyMadeBags || json?.data?.readyMadeBags;
-          if (Array.isArray(catalogBags)) {
-            setReadyMadeCatalogBags(withRealPhotos(catalogBags).filter(hasRealPhoto));
-          }
-          if (typeof json?.data?.depositPercent === 'number' && json.data.depositPercent > 0 && json.data.depositPercent <= 100) {
-            setDepositPercent(json.data.depositPercent);
-          }
-          const publicPalette = json?.data?.palette;
-          if (Array.isArray(publicPalette) && publicPalette.length > 0) {
-            const filtered = publicPalette.filter((y: any) => {
-              const n = String(y.name || '').trim().toLowerCase();
-              return !n.startsWith('chelsea -') && !n.startsWith('sam -') && !n.includes('ready-made');
-            });
-            const mapped: YarnMaterial[] = filtered.map((y: any) => {
-              let name = String(y.name || '').trim();
-              if (name.toLowerCase() === 'golden yellow') name = 'Golden Yellow';
-              const clean = name.toLowerCase();
-              const hexInfo = YARN_COLOR_MAP[clean] || YARN_COLOR_MAP[clean.replace(/\s*\(p\)/i, '')] || { hex: '#D8C7B5' };
-              const resolvedHex = (y.hex && y.hex !== '#7A5D33') ? y.hex : hexInfo.hex;
-              const surcharge = yarnSurchargeFor({ ...y, name });
-              const isPremium = isExtraCostYarn({ ...y, name });
-              return {
-                id: y.id,
-                name,
-                brand: 'Studio Yarn',
-                surcharge,
-                isPremium,
-                stock: y.inStock ? 5 : 0,
-                hex: resolvedHex,
-                isAnimalPrint: Boolean(y.isAnimalPrint || hexInfo.isAnimalPrint || name.toLowerCase().includes('leopard')),
-                imageUrl: y.imageUrl || undefined,
-                unitCost: 7.00
-              };
-            });
-            setAvailableYarns(mapped);
-            return;
-          }
-        }
-      } catch (err) {
-        console.warn('Error loading live yarn materials from public catalog:', err);
-      }
-    }
-    loadYarnMaterials();
-  }, []);
-
   // ?colour= from "Make me one like this": preselect the closest matching yarn once the palette is loaded
   const colourParamAppliedRef = useRef(false);
   useEffect(() => {
-    if (colourParamAppliedRef.current || availableYarns.length === 0) return;
+    if (colourParamAppliedRef.current || catalogState !== 'ready') return;
     const params = new URLSearchParams(location.search);
     const wanted = String(params.get('colour') || params.get('color') || '').toLowerCase().trim();
     if (!wanted) return;
@@ -1515,49 +1339,17 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       availableYarns.find((y) => y.name.toLowerCase() === wanted) ||
       availableYarns.find((y) => y.name.toLowerCase().includes(wanted) || wanted.includes(y.name.toLowerCase()));
     colourParamAppliedRef.current = true;
-    if (match) {
-      setSelectedColor(match.name);
-      setSelectedYarn(match);
-    }
-  }, [availableYarns, location.search]);
-
-  // Keep selectedYarn synchronized with availableYarns
-  useEffect(() => {
-    if (availableYarns.length > 0) {
-      const match = availableYarns.find(y => y.name.toLowerCase() === selectedColor.toLowerCase()) || availableYarns[0];
-      setSelectedYarn(match);
-    }
-  }, [availableYarns, selectedColor]);
+    if (match) setSelectedYarn(match);
+  }, [catalogState, availableYarns, location.search]);
 
   // Calculate order total with direct variant retail price and yarn surcharge
   const { totalSurcharge, selectedBreakdown } = useMemo(() => {
-    let sum = 0;
-    const breakdown: { title: string; name: string; price: number }[] = [];
-
-    activeSteps.forEach((step) => {
-      const sel = stepSelections[step.id];
-      if (!sel) return;
-
-      if (typeof sel === 'string') {
-        const opt = step.options.find((o) => o.id === sel);
-        if (opt) {
-          const val = parseFloat(String(opt.surcharge)) || 0;
-          sum += val;
-          breakdown.push({ title: step.title, name: opt.name, price: val });
-        }
-      } else if (Array.isArray(sel)) {
-        sel.forEach((subId) => {
-          const opt = step.options.find((o) => o.id === subId);
-          if (opt) {
-            const val = parseFloat(String(opt.surcharge)) || 0;
-            sum += val;
-            breakdown.push({ title: step.title, name: opt.name, price: val });
-          }
-        });
-      }
-    });
-
-    return { totalSurcharge: sum, selectedBreakdown: breakdown };
+    const breakdown = activeSteps.flatMap((step) =>
+      step.options
+        .filter((opt) => [stepSelections[step.id]].flat().includes(opt.id))
+        .map((opt) => ({ stepId: step.id, optionId: opt.id, title: step.title, name: opt.name, price: opt.surcharge }))
+    );
+    return { totalSurcharge: breakdown.reduce((sum, { price }) => sum + price, 0), selectedBreakdown: breakdown };
   }, [activeSteps, stepSelections]);
 
   const [depositPercent, setDepositPercent] = useState<number>(() => {
@@ -1581,9 +1373,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return () => window.removeEventListener('hc_deposit_percent_updated', onDepositUpdated);
   }, []);
 
-  const localBasePrice = (selectedModel.variants && selectedModel.variants.length > 0 && selectedVariant)
-    ? selectedVariant.retailPrice
-    : (parseFloat(String(selectedModel.price)) || 80);
+  const localBasePrice = selectedVariant ? selectedVariant.retailPrice : selectedModel.price;
 
   // "Chelsea", "Chelsea Double" or "Chelsea (Regular)": never the same name twice.
   const styleDisplayName = (() => {
@@ -1593,8 +1383,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     if (variant.toLowerCase().includes(model.toLowerCase())) return variant;
     return `${model} (${variant})`;
   })();
-  const localYarnSurcharge = selectedYarn ? selectedYarn.surcharge : 0;
-  const localFullTotal = localBasePrice + totalSurcharge + localYarnSurcharge;
+  const localFullTotal = localBasePrice + totalSurcharge + selectedYarn.surcharge;
   const localTotalInvestment = Math.max(0, localFullTotal - (discount?.amountOff || 0));
 
   const [serverTotals, setServerTotals] = useState<{
@@ -1606,30 +1395,32 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     depositRequired: number;
     remainingBalance: number;
     depositPercent?: number;
-    discountCode?: string;
-    fullPieceTotal?: number;
-    discountAmount?: number;
+    fullPieceTotal: number;
+    discountAmount: number;
     discountError?: string;
+    /** The choices these totals are for. */
+    choice: string;
   } | null>(null);
 
+  const choice = JSON.stringify({
+    styleId: selectedModel.id,
+    baseModel: selectedModel.name,
+    variation: selectedVariant?.name || '',
+    yarnId: selectedYarn.id,
+    selectedColor,
+    selectedBreakdown,
+    discountCode: discount?.code || '',
+    // The email it was applied with; checkout checks the one in the form before charging.
+    customerEmail: discount?.email || ''
+  });
+
   useEffect(() => {
+    if (!selectedModel.id) return;
     let isCancelled = false;
     fetch('/api/commission/calculate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: selectedModel.name,
-        baseModel: selectedModel.name,
-        variation: selectedVariant?.name || '',
-        yarnId: selectedYarn?.id || '',
-        selectedColor,
-        yarnSurcharge: localYarnSurcharge,
-        selectedBreakdown,
-        payFull,
-        discountCode: discount?.code || '',
-        // The email it was applied with; checkout checks the one in the form before charging.
-        customerEmail: discount?.email || ''
-      })
+      body: choice
     })
       .then((res) => res.json())
       .then((json) => {
@@ -1639,7 +1430,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             setDiscount(null);
             setDiscountNotice(`${discount.code} was removed: ${json.data.discountError}`);
           }
-          setServerTotals(json.data);
+          setServerTotals({ ...json.data, choice });
           if (
             typeof json.data.depositPercent === 'number' &&
             json.data.depositPercent > 0 &&
@@ -1653,24 +1444,15 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     return () => {
       isCancelled = true;
     };
-  }, [selectedModel.name, selectedVariant?.name, selectedYarn?.id, selectedColor, localYarnSurcharge, selectedBreakdown, payFull, discount]);
+  }, [choice]);
 
-  // Server totals only count once they match the code that's applied (or not) right now.
-  const freshTotals = serverTotals && (serverTotals.discountCode || '') === (discount?.code || '') ? serverTotals : null;
-  const effectiveDepositPercent =
-    serverTotals?.depositPercent && serverTotals.depositPercent > 0
-      ? serverTotals.depositPercent
-      : depositPercent;
-  const effectiveBasePrice = serverTotals ? serverTotals.basePrice : localBasePrice;
-  const yarnSurcharge = serverTotals ? serverTotals.yarnSurcharge : localYarnSurcharge;
-  const totalInvestment = freshTotals ? freshTotals.totalPieceInvestment : localTotalInvestment;
-  const depositOptionAmount = Math.round(totalInvestment * (effectiveDepositPercent / 100) * 100) / 100;
-  const localDepositAmount = payFull ? totalInvestment : depositOptionAmount;
-  const depositAmount = payFull
-    ? totalInvestment
-    : freshTotals
-    ? freshTotals.depositRequired
-    : localDepositAmount;
+  // The server's totals count only for the choices they were worked out for. Until they are here, the page adds up the same prices itself.
+  const totals = serverTotals?.choice === choice ? serverTotals : null;
+  const effectiveBasePrice = totals ? totals.basePrice : localBasePrice;
+  const yarnSurcharge = totals ? totals.yarnSurcharge : selectedYarn.surcharge;
+  const totalInvestment = totals ? totals.totalPieceInvestment : localTotalInvestment;
+  const depositOptionAmount = totals ? totals.depositRequired : Math.round(totalInvestment * (depositPercent / 100) * 100) / 100;
+  const depositAmount = payFull ? totalInvestment : depositOptionAmount;
   const remainingBalanceAmount = Math.max(
     0,
     Math.round((totalInvestment - depositAmount) * 100) / 100
@@ -1855,10 +1637,10 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         {/* All Variations Grid - Fully Visible Simultaneously */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 w-full">
           {selectedModel.variants.map((variant) => {
-            const isSelected = selectedVariant?.id === variant.id || selectedVariant?.name === variant.name;
+            const isSelected = selectedVariant?.name === variant.name;
             return (
               <button
-                key={variant.id}
+                key={variant.name}
                 type="button"
                 onClick={() => {
                   setSelectedVariant(variant);
@@ -1906,8 +1688,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     </div>
                   )}
 
-                  {/* Non-colliding Title and Price Badge */}
-                  <div className="flex items-start justify-between gap-3 mb-2">
+                  {/* The price goes under the name where there is no room beside it */}
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 mb-2">
                     <h3 className="font-serif text-xl sm:text-2xl font-light text-[#1C1814] leading-tight">
                       {variant.name}
                     </h3>
@@ -1942,7 +1724,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         </div>
       </div>
     );
-  }, [selectedModel.variants, selectedVariant?.id, selectedVariant?.name, selectedModel.fallbackImage, selectedModel.galleryImages]);
+  }, [selectedModel.variants, selectedVariant?.name, selectedModel.fallbackImage, selectedModel.galleryImages]);
 
   const displayedYarns = useMemo(() => {
     let list = availableYarns;
@@ -1958,13 +1740,12 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
   // Memoized color swatches to optimize T-Shirt Yarn Palette render with standard and premium yarns
   const memoizedColorSwatches = useMemo(() => {
     return displayedYarns.map((yarn) => {
-      const isSelected = selectedColor.toLowerCase() === yarn.name.toLowerCase();
+      const isSelected = selectedYarn.id === yarn.id;
       return (
         <button
           key={yarn.id || yarn.name}
           type="button"
           onClick={() => {
-            setSelectedColor(yarn.name);
             setSelectedYarn(yarn);
             setActiveGalleryAngleIndex(-1);
             setVariantImageOverride(null);
@@ -1999,7 +1780,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
             <div className="flex flex-col items-center gap-0.5">
               {yarn.isPremium ? (
                 <span className="text-[10px] sm:text-xs uppercase tracking-wider font-semibold text-[#92400E] bg-amber-50 px-2 py-0.5 rounded-full border border-amber-300">
-                  +${yarn.surcharge.toFixed(0)}
+                  +{shortDollars(yarn.surcharge)}
                 </span>
               ) : (
                 <span className="text-[10px] sm:text-xs tracking-wide font-medium text-[#6B5D4F] px-2 py-0.5">
@@ -2012,7 +1793,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         </button>
       );
     });
-  }, [displayedYarns, selectedColor]);
+  }, [displayedYarns, selectedYarn.id]);
 
   // Mount Square Web Payments SDK dynamically on checkout step with strict lifecycle teardown
   const activeCardRef = useRef<any>(null);
@@ -2189,11 +1970,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     setActiveGalleryAngleIndex(-1);
     setVariantImageOverride(null);
     setStepSelections({});
-    if (model.variants && model.variants.length > 0) {
-      setSelectedVariant(model.variants.find(v => v.isDefault) || model.variants[0]);
-    } else {
-      setSelectedVariant(null);
-    }
+    setSelectedVariant(model.variants?.[0] || null);
   };
 
   const chooseVariant = (variant: SilhouetteVariant) => {
@@ -2381,6 +2158,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         customerName: `${customerInfo.firstName} ${customerInfo.lastName}`.trim(),
         customerEmail: customerInfo.email.trim(),
         model: fullBagName,
+        styleId: selectedModel.id,
         baseModel: selectedModel.name,
         variation: variantTitle || null,
         bagName: `Custom Commission: ${fullBagName}`,
@@ -2391,7 +2169,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         amountPaid: depositAmount,
         remainingBalance: remainingBalanceAmount,
         balanceDue: remainingBalanceAmount,
-        depositPercent: effectiveDepositPercent,
+        depositPercent,
         color: selectedColor,
         selectedColor,
         yarnId: selectedYarn?.id || null,
@@ -2482,6 +2260,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         customerName: `${patronFirst} ${patronLast}`.trim(),
         customerEmail: patronEmail,
         model: fullBagName,
+        styleId: selectedModel.id,
         baseModel: selectedModel.name,
         variation: variantTitle || null,
         bagName: `Custom Commission: ${fullBagName}`,
@@ -2492,7 +2271,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
         amountPaid: depositAmount,
         remainingBalance: remainingBalanceAmount,
         balanceDue: remainingBalanceAmount,
-        depositPercent: effectiveDepositPercent,
+        depositPercent,
         color: selectedColor,
         selectedColor,
         yarnId: selectedYarn?.id || null,
@@ -2973,7 +2752,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                   <div className="flex justify-between items-center text-xs gap-2">
                     <span className="text-[#1C1814]/80 font-medium shrink-0">Style:</span>
                     <span className="font-semibold text-[#1C1814] truncate text-right">
-                      {styleDisplayName} {selectedVariant ? `($${effectiveBasePrice.toFixed(0)})` : ''}
+                      {styleDisplayName} {selectedVariant ? `(${shortDollars(effectiveBasePrice)})` : ''}
                     </span>
                   </div>
 
@@ -3076,7 +2855,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <span className="truncate">
                         {payFull
                           ? 'Due today (paid in full)'
-                          : `Due today (${effectiveDepositPercent}% deposit)`}
+                          : `Due today (${depositPercent}% deposit)`}
                       </span>
                       <span className="font-mono text-sm font-bold shrink-0 whitespace-nowrap">${depositAmount.toFixed(2)}</span>
                     </div>
@@ -3089,7 +2868,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <p className="text-[11px] text-[#1C1814]/75 font-normal leading-snug">
                       {payFull
                         ? 'Paying 100% in full today ($0 balance due upon completion). Free shipping or Dallas studio pickup · Ships in 3–5 business days'
-                        : `Pay ${effectiveDepositPercent}% now to start your bag; the rest is due when it's ready. Free shipping or Dallas studio pickup · Ships in 3–5 business days`}
+                        : `Pay ${depositPercent}% now to start your bag; the rest is due when it's ready. Free shipping or Dallas studio pickup · Ships in 3–5 business days`}
                     </p>
                   </div>
                 </div>
@@ -3181,7 +2960,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         return {
                           key: model.id,
                           title: model.name,
-                          price: hasPrice ? `from $${model.price.toFixed(0)}` : 'Price coming soon',
+                          price: hasPrice ? `from ${shortDollars(model.price)}` : 'Price coming soon',
                           image: model.image,
                           selected: selectedModel.id === model.id,
                           disabled: !hasPrice,
@@ -3228,7 +3007,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                 </h3>
                                 {hasPrice ? (
                                   <span className="text-[15px] text-[#1C1814] whitespace-nowrap">
-                                    from ${model.price.toFixed(0)}
+                                    from {shortDollars(model.price)}
                                   </span>
                                 ) : (
                                   <span className="text-xs text-stone-500 whitespace-nowrap">
@@ -3279,11 +3058,11 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
                       {renderPhoneChoices(
                         (selectedModel.variants || []).map((variant) => ({
-                          key: variant.id,
+                          key: variant.name,
                           title: variant.name,
-                          price: typeof variant.retailPrice === 'number' && variant.retailPrice > 0 ? `$${variant.retailPrice.toFixed(0)}` : 'Price coming soon',
+                          price: typeof variant.retailPrice === 'number' && variant.retailPrice > 0 ? shortDollars(variant.retailPrice) : 'Price coming soon',
                           image: variant.imageUrl,
-                          selected: selectedVariant?.id === variant.id || selectedVariant?.name === variant.name,
+                          selected: selectedVariant?.name === variant.name,
                           onSelect: () => chooseVariant(variant)
                         }))
                       )}
@@ -3747,7 +3526,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       <p className="text-xs sm:text-sm text-[#1C1814]/85 font-normal leading-relaxed mt-2">
                         {payFull
                           ? `Paying in full today ($${depositAmount.toFixed(2)}).`
-                          : `Pay ${effectiveDepositPercent}% now ($${depositAmount.toFixed(2)}) to start your bag; the rest is due when it’s finished.`}{' '}
+                          : `Pay ${depositPercent}% now ($${depositAmount.toFixed(2)}) to start your bag; the rest is due when it’s finished.`}{' '}
                         We crochet it in 5–7 business days, then ship it free or you pick it up in Dallas.
                       </p>
                     </div>
@@ -3755,7 +3534,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                     <div className="space-y-1">
                       <DiscountCodeField
                         kind="custom"
-                        subtotal={serverTotals?.fullPieceTotal ?? localFullTotal}
+                        subtotal={totals ? totals.fullPieceTotal : localFullTotal}
                         applied={discount}
                         email={customerInfo.email}
                         onEmailChange={(email) => setCustomerInfo((prev) => ({ ...prev, email }))}
@@ -3766,7 +3545,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                       />
                       {discount && (
                         <p className="text-[13px] text-[#4A4037]" data-testid="custom-discount-line">
-                          Discount: −${(serverTotals?.discountAmount ?? discount.amountOff).toFixed(2)}. New total ${totalInvestment.toFixed(2)}.
+                          Discount: −${(totals ? totals.discountAmount : discount.amountOff).toFixed(2)}. New total ${totalInvestment.toFixed(2)}.
                         </p>
                       )}
                       {discountNotice && <p className="text-[13px] text-red-800" role="alert">{discountNotice}</p>}
@@ -3790,7 +3569,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           }`}
                         >
                           <div className="flex items-center justify-between font-mono text-xs font-bold text-[#1C1814]">
-                            <span>Pay {effectiveDepositPercent}% now</span>
+                            <span>Pay {depositPercent}% now</span>
                             <span className="text-[#7A5D33]">${depositOptionAmount.toFixed(2)}</span>
                           </div>
                           <p className="text-[11px] text-[#1C1814]/75 mt-1">
@@ -3847,7 +3626,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                         <span>
                           {payFull
                             ? 'Due today (paid in full)'
-                            : `Due today (${effectiveDepositPercent}% deposit)`}
+                            : `Due today (${depositPercent}% deposit)`}
                         </span>
                         <span className="font-mono text-sm font-bold">${depositAmount.toFixed(2)}</span>
                       </div>

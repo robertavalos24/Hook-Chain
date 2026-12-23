@@ -103,7 +103,6 @@ const SHOP: Record<string, unknown> = {
   "discountCodes/OLD": { code: "OLD", type: "percent", value: 10, appliesTo: "all", minSubtotal: 0, maxUses: 0, uses: 0, expiresOn: "", active: false, note: "", customerEmail: "", createdAt: "2026-11-01T10:00:00.000Z" },
   "settings/general": { depositPercent: 35, storeName: "Hook & Chain" },
   "settings/priceBuilder": { hourlyRate: 18, rushFee: 33 },
-  "settings/pricing": { chelsea: 155 },
   "settings/story": { makerPhotoUrl: PHOTO, testimonials: [{ id: "t1", name: "Ana", text: "Lovely" }] },
   "settings/hero": { imageUrl: PHOTO, title: "Chelsea in Navy" },
   "settings/socials": { instagram: "https://www.instagram.com/hookandchain", pinterest: "https://pinterest.com/hookandchain" },
@@ -178,7 +177,6 @@ const SAVES: Save[] = [
   ["the first photo", "POST", "/api/config/hero", { imageUrl: PHOTO, title: "Ella B" }, "settings/hero"],
   ["the story", "POST", "/api/config/story", { makerPhotoUrl: PHOTO, testimonials: [] }, "settings/story"],
   ["the deposit", "POST", "/api/config/general", { depositPercent: 40 }, "settings/general"],
-  ["prices", "POST", "/api/config/pricing", { chelsea: 150 }, "settings/pricing"],
   ["the price builder", "POST", "/api/config/price-builder", { hourlyRate: 20 }, "settings/general settings/priceBuilder"],
   ["add an order step", "POST", "/api/commission-steps", { id: "s3", title: "Tassel", options: [] }, "commissionSteps/s3"],
   ["add an order step from an older page, which gives it no id", "POST", "/api/commission-steps", { title: "Tassel", options: [] }, "commissionSteps/new_1"],
@@ -209,13 +207,13 @@ const SAVES: Save[] = [
 const LISTS = [
   "/api/db/state", "/api/orders", "/api/bookkeeping", "/api/donations", "/api/materials", "/api/bags", "/api/recipes", "/api/markets", "/api/reviews",
   "/api/admin/reviewed-order-ids", "/api/quotes", "/api/config/socials", "/api/config/hero", "/api/config/story", "/api/config/shipping", "/api/config/general",
-  "/api/config/pricing", "/api/config/price-builder", "/api/commission-steps", "/api/variations", "/api/waitlists", "/api/leather-pieces",
+  "/api/config/price-builder", "/api/commission-steps", "/api/variations", "/api/waitlists", "/api/leather-pieces",
   "/api/leather-preorders", "/api/leather-signups", "/api/crochet-signups", "/api/discount-codes", "/api/db/backups"
 ];
 /** What customers read. The shop stays open while the records can't be read. */
 const PAGES = [
   "/api/public/catalog?_t=1", "/api/public/reviews", "/api/public/markets", "/api/public/leather-pieces", "/api/commission-steps",
-  "/api/config/socials", "/api/config/hero", "/api/config/story", "/api/config/shipping", "/api/config/pricing"
+  "/api/config/socials", "/api/config/hero", "/api/config/story", "/api/config/shipping"
 ];
 
 type Reply = { status: number; body: any };
@@ -267,11 +265,11 @@ const readsLast = async (shop: Record<string, unknown>) => {
   await visited();
   await tell({ seed: shop });
 };
-/** Every entry of every list in these pages, as it is shown. Not its price: before the settings are read, that is the usual one. */
+/** Every entry of every list in these pages, as it is shown. */
 const entries = (pages: Texts) => {
   const found: string[] = [];
   const lookInto = (value: any): void => {
-    if (value?.id) found.push(JSON.stringify({ ...value, retailPrice: undefined, startingPrice: undefined }));
+    if (value?.id) found.push(JSON.stringify(value));
     if (value && typeof value === "object") Object.values(value).forEach(lookInto);
   };
   Object.values(pages).forEach((page) => lookInto(JSON.parse(page)));
@@ -454,12 +452,6 @@ async function run() {
     check(!off.length, `${what}: ${off.join(", ")} shows what is no longer in the records`);
   }
 
-  await tell({ seed: SHOP });
-
-  // ---- Older prices are kept under other names ----
-  await tell({ seed: { ...SHOP, "settings/pricing": { chelseaBase: 165, ella: 95 } } });
-  const { chelsea, ellaB } = (await ask("GET", "/api/config/pricing")).body.data;
-  check(chelsea === 165 && ellaB === 95, `older prices are read as ${chelsea} and ${ellaB}`);
   await tell({ seed: SHOP });
 
   // ---- The About page's photo and quotes come from the records ----
@@ -685,7 +677,7 @@ async function run() {
     ["buying a bag", "/api/ready-made/checkout", forBag, ["materials", "discountCodes"], true],
     ["paying for a bag on Square's page", "/api/ready-made/checkout-session", forBag, ["materials", "discountCodes"], true],
     ["ordering a bag again", "/api/ready-made/remake-checkout", forBag, ["materials", "discountCodes"]],
-    ["a custom order", "/api/commission/checkout", madeToOrder, ["materials", "discountCodes", "settings"]]
+    ["a custom order", "/api/commission/checkout", madeToOrder, ["recipes", "materials", "commissionSteps", "discountCodes", "settings"]]
   ];
   for (const [what, at, body, looksUp, keepsTheBag] of CHECKOUTS) {
     const pay = async (trouble: Record<string, unknown>, typed: Fields = {}) => {
@@ -736,7 +728,7 @@ async function run() {
   const price = await preview();
   await tell({ refuseReads: true });
   const priceInOutage = await preview();
-  check(saidYes(price) && price.body.data.finalOrderTotal === 155, `a custom Chelsea costs ${price.body.data?.finalOrderTotal}`);
+  check(saidYes(price) && price.body.data.finalOrderTotal === 140, `a custom Chelsea costs ${price.body.data?.finalOrderTotal}`);
   check(alike(priceInOutage) === alike(price), `the price preview, when nothing can be read: ${JSON.stringify(priceInOutage.body).slice(0, 160)}`);
 
   // ---- A pay link is only made for a sale that is saved ----

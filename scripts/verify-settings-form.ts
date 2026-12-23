@@ -157,6 +157,8 @@ for (const [sentence, part, typed] of problems) {
 const [backToDollars] = normalizePriceBuilderConfig({ addOns: [{ name: "Fringe", price: 10, type: "flat", pricingType: "percent" }] }).addOns;
 assert.deepEqual([backToDollars.type, backToDollars.pricingType], ["flat", "flat"], "an add-on can go back from a percentage to dollars");
 assert.equal(normalizePriceBuilderConfig({ addOns: [{ name: "Fringe", price: 10, pricingType: "percent" }] }).addOns[0].type, "percent", "an older add-on keeps its percentage");
+const quoted = normalizePriceBuilderConfig({}, [{ name: "Bucket Bag", retailPrice: 0 }, { name: "Tote", retailPrice: 120 }]).bagStyles;
+assert.deepEqual(["Bucket Bag", "Tote"].map((name) => quoted.find((style) => style.name === name)?.basePrice), [null, 120], "a style without a price has none in a quote either");
 // These always come back on the list, with their usual price. The page offers no button that takes them off
 assert.deepEqual(["Ella B", " chelsea mini", "Tote", "My own"].map((name) => isShopStyle(name, [{ name: "Tote" }])), [true, true, true, false]);
 

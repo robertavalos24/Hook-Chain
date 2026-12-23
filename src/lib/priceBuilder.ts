@@ -260,7 +260,7 @@ export function normalizePriceBuilderConfig(
       const key = cleanName.toLowerCase();
       if (!styleMap.has(key)) {
         const recipePrice = parseNullableNumber(
-          r.retailPrice ?? r.targetPrice ?? r.price
+          r.retailPrice || r.targetPrice || r.price
         );
         const recipeHours = parseNullableNumber(
           r.estimatedHours ?? r.laborHours ?? r.hours

@@ -18,7 +18,7 @@ export function isAlwaysIncludedYarn(name: unknown): boolean {
 }
 
 /** An amount in dollars, to the cent. Empty, text or below zero counts as $0. */
-function dollars(amount: unknown): number {
+export function amountOf(amount: unknown): number {
   const n = Number(amount);
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
 }
@@ -29,7 +29,7 @@ function dollars(amount: unknown): number {
  */
 export function savedSurcharge(material: YarnPriceFields | null | undefined): number {
   if (!material) return 0;
-  return dollars(material.surcharge || material.retailSurcharge || material.premiumSurcharge);
+  return amountOf(material.surcharge || material.retailSurcharge || material.premiumSurcharge);
 }
 
 /**
@@ -37,7 +37,7 @@ export function savedSurcharge(material: YarnPriceFields | null | undefined): nu
  * amount typed is the amount customers pay, whichever name is read.
  */
 export function surchargeFields(amount: unknown): { surcharge: number; retailSurcharge: number; premiumSurcharge: number } {
-  const charge = dollars(amount);
+  const charge = amountOf(amount);
   return { surcharge: charge, retailSurcharge: charge, premiumSurcharge: charge };
 }
 
