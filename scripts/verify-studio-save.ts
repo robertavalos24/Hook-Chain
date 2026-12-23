@@ -184,6 +184,10 @@ async function main() {
   assert.equal(whyNotSaved({ status: 0, body: null }, OTHERWISE), OTHERWISE, "a request that never arrived gets the screen's sentence");
   assert.equal(whyNotSaved({ status: 400, body: { error: "   " } }, OTHERWISE), OTHERWISE, "an empty sentence is not passed on");
   assert.equal(whyNotSaved({ status: 400, body: {} }, OTHERWISE), OTHERWISE, "a refusal without a sentence gets the screen's sentence");
+  assert.equal(whyNotSaved({ status: 400, body: { error: { code: 7 } } }, OTHERWISE), OTHERWISE, "a reason that is not a sentence is not shown");
+  for (const status of [404, 502]) {
+    assert.equal(whyNotSaved({ status, body: { error: "Not found" } }, OTHERWISE), OTHERWISE, `a save refused with ${status} gets the screen's sentence`);
+  }
 
   // What the owner is told when an email to a customer did not go out. On those addresses the shop has a
   // plain sentence for everything the owner can act on: something to put right first (400 or 409), an
