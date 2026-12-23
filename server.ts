@@ -69,7 +69,9 @@ import {
 } from "./server/leatherPreorders";
 import { listCrochetSignups, readCrochetSignup, saveCrochetSignup } from "./server/crochetSignups";
 import { MAX_PREORDER_LIMIT,readPreorderLimit } from "./src/lib/preorders";
-import { orderMaterial } from "./src/lib/saleMaterial";
+import { orderLines, orderMaterial } from "./src/lib/saleMaterial";
+import { CUSTOM_DEPOSIT } from "./src/lib/registerSale";
+import { SQUARE_NOTE, shopsOwnNote } from "./src/lib/squareNotes";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagPageLeadPhoto, bagPagePhotoProps } from "./src/utils/cloudinary";
 import { bagDetails } from "./src/lib/bagDetails";
@@ -7321,7 +7323,7 @@ function isCustomCommissionOrder(order: any): boolean {
   if (!order || typeof order !== "object") return false;
   const idStr = String(order.id || order.orderId || "").toLowerCase();
   const srcStr = String(order.source || order.origin || order.orderType || "").toLowerCase();
-  if (idStr.startsWith("comm_") || srcStr.includes("commission") || srcStr.includes("custom")) {
+  if (idStr.startsWith("comm_") || srcStr.includes("commission") || srcStr.includes("custom") || order.orderType === CUSTOM_DEPOSIT) {
     return true;
   }
   if (order.customizations || order.selectedBreakdown || order.chelseaVariation || order.baseModel) {
@@ -7345,7 +7347,7 @@ async function resolveOrderBagPhotoUrl(order: any): Promise<string> {
     }
   }
 
-  const bagId = String(order?.bagId || order?.recipeId || (Array.isArray(order?.items) && order.items[0]?.id) || "").trim();
+  const bagId = String(order?.bagId || order?.recipeId || orderLines(order)[0]?.id || "").trim();
   const bagName = String(order?.bagName || order?.model || order?.baseModel || "").replace(/^The\s+/i, "").trim().toLowerCase();
 
   try {
@@ -7421,6 +7423,8 @@ export async function notifyStudioOfNewOrder(order: {
   customerPhone?: string;
   deliveryMethod?: string;
   shippingAddress?: string;
+  /** The customer has the bag already. */
+  inPerson?: boolean;
   amountPaid?: number;
   total?: number;
   giftNote?: string;
@@ -7451,7 +7455,7 @@ export async function notifyStudioOfNewOrder(order: {
       ["Customer", String(order.customerName || "")],
       ["Email", String(order.customerEmail || "")],
       ["Phone", String(order.customerPhone || "")],
-      ["Delivery", isPickup ? "Pickup in Dallas (they'll message you to choose a time)" : "Shipping"],
+      ["Delivery", order.inPerson ? "" : isPickup ? "Pickup in Dallas (they'll message you to choose a time)" : order.deliveryMethod ? "Shipping" : "Not chosen yet. Ask if they'd like it shipped or want to pick it up."],
       ["Ship to", isPickup ? "" : String(order.shippingAddress || "")],
       ["Paid", paid],
       ["Gift", order.isGift ? (order.giftNote ? `Yes. Note: "${order.giftNote}"` : "Yes, no note") : ""],
@@ -9572,6 +9576,7 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
   }
 
   let finalStock = -1;
+  let countedBefore = false;
 
   // 1. Atomic Firestore transaction: Lock and decrement stock, abort if stock <= 0
   if (db && bagId) {
@@ -9580,7 +9585,10 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
       const txRef = db.collection("squareTransactions").doc(transactionId);
 
       await db.runTransaction(async (transaction: any) => {
-        const bagSnap = await transaction.get(bagRef);
+        // Square repeats a notice it got no answer to, and by then this server may have started afresh.
+        const [bagSnap, txSnap] = await Promise.all([transaction.get(bagRef), transaction.get(txRef)]);
+        countedBefore = txSnap.exists;
+        if (countedBefore) return;
         if (!bagSnap.exists) {
           console.warn(`[Firestore Transaction] Bag document ${bagId} not found in materials collection.`);
           return;
@@ -9610,11 +9618,12 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
           inventoryDecremented: true
         });
       });
-      console.log(`[Firestore Transaction] Successfully decremented stock for ${bagId} to ${finalStock}.`);
+      if (!countedBefore) console.log(`[Firestore Transaction] Successfully decremented stock for ${bagId} to ${finalStock}.`);
     } catch (firestoreErr: any) {
       console.error(`[Firestore Transaction Error]`, firestoreErr.message);
     }
   }
+  if (countedBefore) return { success: true, decremented: false };
 
   // 2. Synchronize local database.json storage
   try {
@@ -9924,14 +9933,16 @@ app.post('/api/square/webhook', async (req, res) => {
       return res.status(400).json({ error: 'Invalid webhook payload' });
     }
 
-    let parsedItemName = 'Handcrafted Artisan Bag';
+    let parsedItemName = '';
     let parsedAmount = 0;
     let tenderType = 'CARD';
     let buyerEmail = '';
     let buyerName = '';
     let buyerPhone = '';
     let shippingAddress = '';
-    let deliveryMethod = 'shipping';
+    let deliveryMethod = '';
+    let fromShopPage = false;
+    let inPerson = false;
     let shippingFee = 0;
     let isGift = false;
     let giftNote = '';
@@ -9944,6 +9955,7 @@ app.post('/api/square/webhook', async (req, res) => {
     let note = '';
     let isPaymentCompleted = false;
     let paymentStatus = '';
+    const takenByTheShop = { success: true, processed: false, message: 'Saved where the payment was taken' };
 
     if (event.type === 'payment.updated' || event.type === 'payment.created') {
       const payment = event.data?.object?.payment || event.data?.object;
@@ -9952,6 +9964,8 @@ app.post('/api/square/webhook', async (req, res) => {
         if (String(payment.reference_id || '').startsWith(LEATHER_ORDER_PREFIX)) {
           return res.json({ success: true, processed: false, message: 'Handled by the leather checkout' });
         }
+        if (shopsOwnNote(payment.note)) return res.json(takenByTheShop);
+        inPerson = payment.application_details?.square_product === 'SQUARE_POS';
         transactionId = payment.id || transactionId;
         orderId = payment.order_id || '';
         if (payment.reference_id) {
@@ -10014,6 +10028,10 @@ app.post('/api/square/webhook', async (req, res) => {
         if (orderResp.ok) {
           const orderData = await orderResp.json();
           const ord = orderData.order;
+          // Square may keep the register's note on the sale's line instead of on the payment.
+          if (ord?.line_items?.some((line: any) => shopsOwnNote(line?.note) || shopsOwnNote(line?.name))) {
+            return res.json(takenByTheShop);
+          }
           if (ord) {
             if (ord.reference_id && !linkedStudioOrderId) {
               linkedStudioOrderId = String(ord.reference_id).trim();
@@ -10024,7 +10042,10 @@ app.post('/api/square/webhook', async (req, res) => {
             if (ord.metadata?.paymentType) {
               paymentTypeMeta = String(ord.metadata.paymentType).trim();
             }
-            if (ord.metadata?.bagId) bagId = ord.metadata.bagId;
+            if (ord.metadata?.bagId) {
+              bagId = ord.metadata.bagId;
+              fromShopPage = true;
+            }
             if (ord.metadata?.bagName) parsedItemName = ord.metadata.bagName;
             if (ord.metadata?.customerName) buyerName = ord.metadata.customerName;
             if (ord.metadata?.customerEmail) buyerEmail = ord.metadata.customerEmail;
@@ -10214,6 +10235,9 @@ app.post('/api/square/webhook', async (req, res) => {
     let decrementResult: { success: boolean; decremented: boolean; currentStock?: number; error?: string } = { success: true, decremented: false, currentStock: -1 };
     if (isPaymentCompleted) {
       const webhookOrderId = updatedStudioOrder?.id || linkedStudioOrderId || `sq_order_${transactionId}`;
+      // Taken in Square alone: nobody has asked about delivery, and in the Square app the customer has the bag.
+      const inSquareAlone = !matchedStudioOrder && !fromShopPage;
+      const soldInPerson = inSquareAlone && inPerson;
       if (!matchedStudioOrder && bagId) {
         console.log(`[Square Webhook] Confirmed payment for transaction ${transactionId}. Initiating atomic inventory lock on bag ${bagId}...`);
         decrementResult = await atomicDecrementBagStock(bagId, transactionId, {
@@ -10240,6 +10264,7 @@ app.post('/api/square/webhook', async (req, res) => {
             customerPhone: buyerPhone,
             deliveryMethod,
             shippingAddress,
+            inPerson: soldInPerson,
             amountPaid: parsedAmount,
             total: parsedAmount,
             isGift,
@@ -10267,12 +10292,14 @@ app.post('/api/square/webhook', async (req, res) => {
             customerEmail: targetEmail,
             customerPhone: buyerPhone || matchedStudioOrder?.customerPhone || '',
             shippingAddress: shippingAddress || matchedStudioOrder?.shippingAddress || '',
-            deliveryMethod: deliveryMethod || matchedStudioOrder?.deliveryMethod || 'shipping',
+            deliveryMethod: deliveryMethod || matchedStudioOrder?.deliveryMethod || '',
+            ...(inSquareAlone ? { origin: 'Square' } : {}),
+            ...(soldInPerson ? { inPerson: true } : {}),
             isGift,
             giftNote,
             giftFee: isGift ? GIFT_FEE : 0,
-            // "Paid & Complete" means delivered or picked up, so a new payment is "Paid In Full".
-            status: 'Paid In Full',
+            // "Paid & Complete" means delivered or picked up, so any other new payment is "Paid In Full".
+            status: soldInPerson ? 'Paid & Complete' : 'Paid In Full',
             createdAt: new Date().toISOString()
           }
         }).catch(err => console.warn('[Square Webhook Confirmation Email Notice]:', err));
@@ -10295,7 +10322,8 @@ app.post('/api/square/webhook', async (req, res) => {
       syncedToClient: false
     };
 
-    recentSquareSales.unshift(newSale);
+    // Only once it went through: otherwise the notice that it did would be taken for a repeat of an earlier one.
+    if (isPaymentCompleted) recentSquareSales.unshift(newSale);
     if (recentSquareSales.length > 50) recentSquareSales.pop();
 
     res.json({
@@ -10539,7 +10567,7 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
         },
         location_id: config.locationId,
         buyer_email_address: (commissionOrder.customerEmail && commissionOrder.customerEmail.includes("@")) ? commissionOrder.customerEmail.trim() : undefined,
-        note: `Hook & Chain Bespoke Commission: ${commissionOrder.customerName || "Patron"} (${cleanModelName})`
+        note: `${SQUARE_NOTE.custom} ${commissionOrder.customerName || "Patron"} (${cleanModelName})`
       })
     });
 
@@ -10863,7 +10891,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
         },
         location_id: config.locationId,
         buyer_email_address: (customerEmail && customerEmail.includes("@")) ? customerEmail.trim() : undefined,
-        note: `Hook & Chain ready-made: ${String(bagData.name || bagName || "Artisan Bag").replace(/^The\s+/i, "")} (${customerName || "Patron"})`
+        note: `${SQUARE_NOTE.readyMade} ${String(bagData.name || bagName || "Artisan Bag").replace(/^The\s+/i, "")} (${customerName || "Patron"})`
       })
     });
 
@@ -11238,7 +11266,7 @@ app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, r
         amount_money: { amount: Math.round(total * 100), currency: "USD" },
         location_id: config.locationId,
         buyer_email_address: email,
-        note: `Hook & Chain made again: ${bagName} (${String(customerName || "").trim() || "Customer"})`
+        note: `${SQUARE_NOTE.madeAgain} ${bagName} (${String(customerName || "").trim() || "Customer"})`
       })
     });
     const sqData = await sqResponse.json();
@@ -11669,7 +11697,7 @@ app.post("/api/pos/invoice", requireAdminAuth, async (req, res) => {
           },
           location_id: config.locationId,
           buyer_email_address: (orderDetails.customerEmail && orderDetails.customerEmail.includes("@")) ? orderDetails.customerEmail.trim() : undefined,
-          note: `Hook & Chain Digital Wallet: ${productName}`
+          note: `${SQUARE_NOTE.wallet} ${productName}`
         })
       });
       const sqData = await sqResponse.json();
@@ -11799,6 +11827,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
     let paymentId: string | null = null;
     let receiptUrl: string = "";
     const saleMaterial = orderMaterial({ items: cart });
+    const orderId = `pos_order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
     // 1. Process Live Square Payment if sourceId token is provided
     if (sourceId) {
@@ -11828,7 +11857,8 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
           },
           location_id: config.locationId,
           buyer_email_address: (customerEmail && customerEmail.includes("@")) ? customerEmail.trim() : undefined,
-          note: `Hook & Chain POS Sale: ${customerName || "Walk-up Patron"}`
+          reference_id: orderId,
+          note: `${SQUARE_NOTE.typedCard} ${customerName || "Walk-up Patron"}`
         })
       });
 
@@ -11842,9 +11872,34 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
       receiptUrl = sqData.payment?.receipt_url || "";
     }
 
-    const orderId = `pos_order_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const timestamp = new Date().toISOString();
     let decrementedItems: any[] = [];
+    const soldAtMarket = marketId && marketId !== "studio-in-person" ? String(marketId) : null;
+    const soldFrom = origin || (soldAtMarket ? "Market_POS" : "Studio_In_Person");
+    const sale = {
+      id: orderId,
+      orderId,
+      items: cart.map(c => ({
+        id: c.item.id,
+        name: c.item.name,
+        quantity: c.quantity,
+        price: c.item.retailPrice || c.item.price || 0,
+        ...(c.item.material === "leather" ? { material: "leather" } : {})
+      })),
+      ...(saleMaterial === "crochet" ? {} : { material: saleMaterial }),
+      totalAmount: Number(amount),
+      status: "Paid & Complete",
+      origin: soldFrom,
+      tenderType: sourceId ? "SQUARE_CARD" : (tenderType || "CASH"),
+      paymentId: paymentId || undefined,
+      receiptUrl: receiptUrl || undefined,
+      marketId: soldAtMarket,
+      marketName: marketName || (soldFrom === "Studio_In_Person" ? "Dallas Atelier Studio (In-Person)" : null),
+      customerName: customerName || "Walk-up Customer",
+      customerEmail: customerEmail || "",
+      createdAt: timestamp,
+      updatedAt: timestamp
+    };
 
     // 2. The bags come off and the sale is written down in one step: all of it is saved, or nothing
     await db.runTransaction(async (transaction: any) => {
@@ -11852,15 +11907,11 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
       // Leather bags are kept apart from the crochet ones; read here, marked sold below.
       const markLeatherSold = await lockLeatherForRegister(db, transaction, cart);
 
-      const resolvedOrigin = origin || (marketId && marketId !== 'studio-in-person' ? "Market_POS" : "Studio_In_Person");
-      const resolvedMarketName = marketName || (resolvedOrigin === "Studio_In_Person" ? "Dallas Atelier Studio (In-Person)" : null);
-      const resolvedMarketId = (marketId && marketId !== 'studio-in-person') ? String(marketId) : null;
-
       // 3b. Read active market document before any writes (Firestore requires all reads before writes)
       let marketRef: any = null;
       let marketSnap: any = null;
-      if (resolvedMarketId) {
-        marketRef = db.collection("markets").doc(resolvedMarketId);
+      if (soldAtMarket) {
+        marketRef = db.collection("markets").doc(soldAtMarket);
         marketSnap = await transaction.get(marketRef);
       }
 
@@ -11868,31 +11919,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
       decrementedItems = [...takeBags(timestamp), ...markLeatherSold(orderId, timestamp)];
 
       // 3d. Atomic Order Receipt Write
-      const orderRef = db.collection("orders").doc(orderId);
-      transaction.set(orderRef, {
-        id: orderId,
-        orderId,
-        items: cart.map(c => ({
-          id: c.item.id,
-          name: c.item.name,
-          quantity: c.quantity,
-          price: c.item.retailPrice || c.item.price || 0,
-          ...(c.item.material === "leather" ? { material: "leather" } : {})
-        })),
-        ...(saleMaterial === "crochet" ? {} : { material: saleMaterial }),
-        totalAmount: Number(amount),
-        status: "Paid & Complete",
-        origin: resolvedOrigin,
-        tenderType: sourceId ? "SQUARE_CARD" : (tenderType || "CASH"),
-        paymentId: paymentId || undefined,
-        receiptUrl: receiptUrl || undefined,
-        marketId: resolvedMarketId,
-        marketName: resolvedMarketName,
-        customerName: customerName || "Walk-up Customer",
-        customerEmail: customerEmail || "",
-        createdAt: timestamp,
-        updatedAt: timestamp
-      });
+      transaction.set(db.collection("orders").doc(orderId), sale);
 
       // 3e. Atomically increment Market Bags Sold & Gross Revenue in Firestore
       if (marketRef && marketSnap && marketSnap.exists) {
@@ -11933,21 +11960,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
         }
       }
       if (!Array.isArray(localDb.orders)) localDb.orders = [];
-      localDb.orders.unshift({
-        id: orderId,
-        orderId,
-        items: cart.map(c => ({ id: c.item.id, name: c.item.name, quantity: c.quantity, price: c.item.retailPrice || c.item.price || 0, ...(c.item.material === "leather" ? { material: "leather" } : {}) })),
-        ...(saleMaterial === "crochet" ? {} : { material: saleMaterial }),
-        totalAmount: Number(amount),
-        status: "Paid & Complete",
-        origin: "Market_POS",
-        tenderType: sourceId ? "SQUARE_CARD" : (tenderType || "CASH"),
-        paymentId,
-        receiptUrl,
-        customerName: customerName || "Walk-up Customer",
-        customerEmail: customerEmail || "",
-        createdAt: timestamp
-      });
+      localDb.orders.unshift(sale);
       await saveStoredDatabase(localDb);
     } catch (syncErr: any) {
       console.warn("Local DB sync notice:", syncErr.message);
@@ -11977,31 +11990,8 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
 
     // 6. Single Authoritative Order Confirmation Email (Transaction Claim -> Send After Commit -> Status Update)
     if (customerEmail && customerEmail.includes("@")) {
-      await sendOrderConfirmationEmailOnce({
-        orderId,
-        paymentId: paymentId || undefined,
-        trigger: "auto",
-        fallbackOrderData: {
-          id: orderId,
-          orderId,
-          paymentId: paymentId || undefined,
-          customerName: customerName || "Walk-up Patron",
-          customerEmail: customerEmail.trim(),
-          amountPaid: Number(amount),
-          total: Number(amount),
-          totalAmount: Number(amount),
-          status: "Paid & Complete",
-          deliveryMethod: "pickup",
-          bagName: cart[0]?.item?.name || "Handcrafted Atelier Piece",
-          items: cart.map(c => ({
-            name: c.item?.name || "Handcrafted Atelier Piece",
-            quantity: c.quantity || 1,
-            price: c.item?.retailPrice || c.item?.price || 0,
-            ...(c.item?.material === "leather" ? { material: "leather" } : {})
-          })),
-          createdAt: timestamp
-        }
-      }).catch(rErr => console.warn("[POS Confirmation Email Notice]:", rErr));
+      await sendOrderConfirmationEmailOnce({ orderId, paymentId: paymentId || undefined, trigger: "auto" })
+        .catch(rErr => console.warn("[POS Confirmation Email Notice]:", rErr));
     }
 
     res.json({
@@ -12023,7 +12013,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
 // ==========================================
 const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
   try {
-    const { cartItems, totalAmount, customerDetails, orderType, notes } = req.body;
+    const { cartItems, totalAmount, customerDetails, orderType, notes, inPerson, marketId, marketName } = req.body;
     const amountVal = Number(totalAmount) || 0;
     if (amountVal <= 0) {
       return res.status(400).json({ error: "Invalid payment amount." });
@@ -12052,6 +12042,10 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
           orderId,
           orderType: orderType || "Remote Commission / Market Invoice",
           origin: "Remote_Invoice",
+          // Opened on the register for a customer who is there: once it's paid, it counts as sold there.
+          ...(inPerson === true
+            ? { inPerson: true, marketId: marketId && marketId !== "studio-in-person" ? String(marketId) : null, marketName: marketName || null }
+            : {}),
           status: "Pending_Payment",
           totalAmount: amountVal,
           items: Array.isArray(cartItems) ? cartItems : [],
@@ -12068,34 +12062,22 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
       }
     }
 
-    // 2. Prepare Line Items for Square Payment Links API
-    let lineItems: any[] = [];
-    if (Array.isArray(cartItems) && cartItems.length > 0) {
-      lineItems = cartItems.map((c: any) => {
-        const itemName = c.item?.name || c.name || "Artisan Bespoke Piece";
-        const itemQty = Math.max(1, Number(c.quantity) || 1);
-        const itemPrice = Number(c.item?.retailPrice || c.item?.price || c.price || amountVal);
-        return {
-          name: `${itemName} - Hook & Chain`,
-          quantity: String(itemQty),
-          base_price_money: {
-            amount: Math.round((itemPrice) * 100),
-            currency: "USD"
-          }
-        };
-      });
-    } else {
-      lineItems = [
-        {
-          name: "Bespoke Commission / Hook & Chain",
+    // 2. What Square charges is the total the seller saw: each bag at its price, less the discount given.
+    // A deposit, a bag without a price or a total above the prices is one line for the whole total.
+    const usd = (cents: number) => ({ amount: cents, currency: "USD" });
+    const totalCents = Math.round(amountVal * 100);
+    const lines = orderLines({ items: cartItems }).map((line) => ({ ...line, cents: Math.round(line.price * 100) }));
+    const discountCents = lines.reduce((sum, line) => sum + line.cents * line.quantity, 0) - totalCents;
+    const isDeposit = orderType === CUSTOM_DEPOSIT;
+    const byBag = !isDeposit && lines.length > 0 && lines.every((line) => line.cents > 0) && discountCents >= 0;
+    const allNames = lines.map((line) => line.name || "Artisan Bespoke Piece").join(", ").slice(0, 480);
+    const lineItems = byBag
+      ? lines.map((line) => ({ name: `${line.name || "Artisan Bespoke Piece"} - Hook & Chain`, quantity: String(line.quantity), base_price_money: usd(line.cents) }))
+      : [{
+          name: `${isDeposit ? "Deposit: " : ""}${allNames || "Bespoke Commission"} - Hook & Chain`,
           quantity: "1",
-          base_price_money: {
-            amount: Math.round(amountVal * 100),
-            currency: "USD"
-          }
-        }
-      ];
-    }
+          base_price_money: usd(totalCents)
+        }];
 
     // 3. Call Square Payment Links API (/v2/online-checkout/payment-links)
     const idempotencyKey = `inv_sq_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -12111,6 +12093,9 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
         order: {
           location_id: config.locationId,
           line_items: lineItems,
+          ...(byBag && discountCents > 0
+            ? { discounts: [{ uid: "register", name: "Discount", type: "FIXED_AMOUNT", amount_money: usd(discountCents), scope: "ORDER" }] }
+            : {}),
           metadata: {
             firebaseOrderId: orderId
           }

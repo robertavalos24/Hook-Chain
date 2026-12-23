@@ -65,6 +65,7 @@ import {
   isSaleFinishedElsewhere,
   listInWords,
   mayHaveChargedCard,
+  NO_MARKET_NAME,
   paidMessage,
   pendingSaleDiscount,
   pendingSaleMode,
@@ -77,10 +78,13 @@ import {
   saleCountLabel,
   saleErrorInWords,
   payLinkReason,
+  payLinkRequest,
+  registerPlace,
   saleTotals,
   soldLines,
   soldOutCount,
   splitBagName,
+  squareAppNote,
   squareErrorInWords,
   stockAfterSale,
   toggleBagInSale,
@@ -186,16 +190,7 @@ export const mapFirestoreBagToItem = (b: any): BagItem => {
 };
 
 export interface StudioRemoteInvoiceProps {
-  cartData: {
-    cartItems: any[];
-    totalAmount: number;
-    customerDetails: {
-      name: string;
-      email: string;
-    };
-    orderType: string;
-    notes?: string;
-  };
+  cartData: ReturnType<typeof payLinkRequest>;
   /** The register's own notice. `sticky` keeps it on screen until it is dismissed. */
   showToast: (msg: string, sticky?: boolean) => void;
 }
@@ -364,7 +359,7 @@ export const MarketsRegisterManager: React.FC<{
 }) => {
   // Where you're selling: at a market, or at the studio
   const [registerMode, setRegisterMode] = useState<"market" | "studio">("market");
-  const [marketName, setMarketName] = useState<string>(startMarket?.name || "Dallas Atelier Market");
+  const [marketName, setMarketName] = useState<string>(startMarket?.name || NO_MARKET_NAME);
   const [marketId, setMarketId] = useState<string>(startMarket?.id || "market-local");
   const [markets, setMarkets] = useState<StudioMarket[]>([]);
   // The picker lists today's market first, then what is coming up, then what is over.
@@ -625,6 +620,7 @@ export const MarketsRegisterManager: React.FC<{
   // What the customer is charged
   const totals = useMemo(() => saleTotals(cart, customDiscount), [cart, customDiscount]);
   const cartTotal = totals.total;
+  const saleNow = { cart, total: cartTotal, mode: registerMode, marketId, marketName, customerName, customerEmail, isDeposit };
   const countLabel = saleCountLabel(cart);
   // The switch only changes which bags are shown. A sale can hold both kinds.
   const shelf = useMemo(
@@ -872,9 +868,7 @@ export const MarketsRegisterManager: React.FC<{
     say(trimmed ? "Return address saved." : "Back to the usual return address.");
   };
 
-  const posOrderNotes = useMemo(() => {
-    return "Hook & Chain Pop-up: " + cart.map(c => `${c.quantity}x ${c.item.name}`).join(", ");
-  }, [cart]);
+  const posOrderNotes = useMemo(() => squareAppNote(cart), [cart]);
 
   const iosDeepLinkUrl = useMemo(() => {
     return buildSquareIosDeepLink({
@@ -1020,16 +1014,7 @@ export const MarketsRegisterManager: React.FC<{
     if (cart.length === 0 || !totals.canCharge) return;
     setPaymentError(null);
     const now = Date.now();
-    const record = pendingSaleRecord({
-      cart,
-      total: cartTotal,
-      mode: registerMode,
-      marketId,
-      marketName,
-      customerName,
-      customerEmail,
-      now
-    });
+    const record = pendingSaleRecord({ ...saleNow, now });
     handedSale.current = { record, stored: writeStored(PENDING_SALE_KEY, JSON.stringify(record)) };
     if (launch === "app") {
       setAwaitingSince(now);
@@ -1047,7 +1032,7 @@ export const MarketsRegisterManager: React.FC<{
       amountInCents: Math.round(record.cartTotal * 100),
       clientId: squareClientId,
       callbackUrl: posCallbackUrl,
-      notes: "Hook & Chain Pop-up: " + record.cart.map((c) => `${c.quantity}x ${c.item.name}`).join(", ")
+      notes: squareAppNote(record.cart)
     };
     triggerTopLevelDeepLink(checkIsAndroid() ? buildSquareAndroidDeepLink(link) : buildSquareIosDeepLink(link));
   };
@@ -1133,25 +1118,7 @@ export const MarketsRegisterManager: React.FC<{
       const res = await fetch("/api/square/create-payment-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cartItems: cart.map(c => ({
-            item: {
-              id: c.item.id,
-              name: c.item.name,
-              ...(c.item.material ? { material: c.item.material } : {}),
-              retailPrice: c.item.retailPrice ?? c.item.price ?? 0,
-              price: c.item.retailPrice ?? c.item.price ?? 0
-            },
-            quantity: c.quantity
-          })),
-          totalAmount: cartTotal,
-          customerDetails: {
-            name: customerName.trim() || "Patron",
-            email: customerEmail.trim() || ""
-          },
-          orderType: isDeposit ? "Bespoke Commission Deposit" : (registerMode === "market" ? "Pop-Up Market Remote Sale" : "Studio In-Person Sale"),
-          notes: registerMode === "market" ? `Market: ${marketName}` : "Dallas Atelier Studio Direct (In-Person)"
-        })
+        body: JSON.stringify(payLinkRequest(saleNow, true))
       });
 
       const responseText = await res.text();
@@ -1214,8 +1181,7 @@ export const MarketsRegisterManager: React.FC<{
           tenderType: "SQUARE_CARD",
           sourceId,
           origin: registerMode === "market" ? "Market_POS" : "Studio_In_Person",
-          marketId: registerMode === "market" ? marketId : "studio-in-person",
-          marketName: registerMode === "market" ? marketName : "Dallas Atelier Studio (In-Person)",
+          ...registerPlace(registerMode, marketId, marketName),
           customerName: customerName.trim() || "Walk-up Patron",
           customerEmail: customerEmail.trim() || ""
         })
@@ -2148,25 +2114,7 @@ export const MarketsRegisterManager: React.FC<{
             {helpOpen === "remote" && (
               <div className="reg-panel">
                 <StudioRemoteInvoice
-                  cartData={{
-                    cartItems: cart.map(c => ({
-                      item: {
-                        id: c.item.id,
-                        name: c.item.name,
-                        ...(c.item.material ? { material: c.item.material } : {}),
-                        retailPrice: c.item.retailPrice ?? c.item.price ?? 0,
-                        price: c.item.retailPrice ?? c.item.price ?? 0
-                      },
-                      quantity: c.quantity
-                    })),
-                    totalAmount: cartTotal,
-                    customerDetails: {
-                      name: customerName.trim() || "Patron",
-                      email: customerEmail.trim() || ""
-                    },
-                    orderType: isDeposit ? "Bespoke Commission Deposit" : "Pop-Up Market Remote Sale",
-                    notes: `Market: ${marketName}`
-                  }}
+                  cartData={payLinkRequest(saleNow, false)}
                   showToast={say}
                 />
               </div>

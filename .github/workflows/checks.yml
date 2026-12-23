@@ -68,6 +68,9 @@ jobs:
       - name: Entries in the books stay what they are
         run: npm run test:books
 
+      - name: Register sales, pay links and Square's notices of a payment
+        run: npm run test:square-payments
+
       - name: Shipping label helpers
         run: npm run test:shipping-label
 

@@ -1,6 +1,6 @@
 /**
  * Starts the built server (dist/server.cjs) with a database in memory, for the checks that go through it.
- * It can't reach the live database, Square or any mailbox. Run `npm run build` first.
+ * It can't reach the live database, Square or any mailbox: see memoryServer.cjs. Run `npm run build` first.
  */
 import assert from "assert";
 import { fork } from "child_process";
@@ -12,7 +12,8 @@ import path from "path";
 const PIN = "24681357";
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-export async function startStudioServer(port: number) {
+/** `settings` are extra environment settings, such as a made-up Square token to switch card payments on. */
+export async function startStudioServer(port: number, settings: Record<string, string> = {}) {
   const root = process.cwd();
   const base = `http://127.0.0.1:${port}`;
   // An empty folder of its own: no settings for the live database in it, and the server's own copy goes here.
@@ -20,7 +21,7 @@ export async function startStudioServer(port: number) {
   const server = fork(path.join(root, "dist/server.cjs"), [], {
     cwd: room,
     execArgv: ["--require", createRequire(import.meta.url).resolve("tsx/cjs"), "--require", path.join(root, "scripts/memoryServer.cjs")],
-    env: { PATH: process.env.PATH, NODE_ENV: "production", PORT: String(port), ADMIN_PIN: PIN, GOOGLE_CLOUD_PROJECT: "checks", METADATA_SERVER_DETECTION: "none" },
+    env: { PATH: process.env.PATH, NODE_ENV: "production", PORT: String(port), ADMIN_PIN: PIN, GOOGLE_CLOUD_PROJECT: "checks", METADATA_SERVER_DETECTION: "none", ...settings },
     silent: true
   });
   let log = "";
@@ -69,6 +70,7 @@ export async function startStudioServer(port: number) {
   }
 
   return {
+    base,
     ask,
     tell,
     /** What is saved under a path such as "materials/navy". */

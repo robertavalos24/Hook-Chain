@@ -36,8 +36,12 @@ import {
   followBagList,
   listInWords,
   registerBagList,
-  payLinkReason
+  payLinkReason,
+  payLinkRequest,
+  registerPlace,
+  squareAppNote
 } from "../src/lib/registerSale";
+import { shopsOwnNote } from "../src/lib/squareNotes";
 
 const ella = { id: "b1", name: "Ella B - Pore Green", price: 100, retailPrice: 100, stock: 1 };
 const sam = { id: "b2", name: "Sam Clutch - Black", price: 110, retailPrice: 110, stock: 1 };
@@ -209,6 +213,51 @@ assert.strictEqual(isSaleFinishedElsewhere({ at: 500 }, 1000), false, "an older 
 assert.strictEqual(isSaleFinishedElsewhere(null, 1000), false);
 assert.strictEqual(isSaleFinishedElsewhere({ at: 2000 }, null), false, "this tab is not waiting on Square");
 assert.strictEqual(isSaleFinishedElsewhere({ at: "soon" }, 1000), false);
+
+// Where a sale is filed: under the market, or as made in the studio.
+assert.deepStrictEqual(registerPlace("market", "mkt_1", "Oak Lawn Pop-Up"), { marketId: "mkt_1", marketName: "Oak Lawn Pop-Up" });
+assert.deepStrictEqual(registerPlace("studio", "mkt_1", "Oak Lawn Pop-Up"), { marketId: "studio-in-person", marketName: "Dallas Atelier Studio (In-Person)" });
+
+// A pay link asks for the total on the screen, with every bag, its price and how many of it.
+const linkSale = {
+  cart: [{ item: { ...ella, material: "leather" }, quantity: 1 }, { item: { id: "b9", name: "Chelsea - Navy", price: 140 }, quantity: 2 }],
+  total: 360,
+  mode: "market" as const,
+  marketId: "mkt_1",
+  marketName: "Oak Lawn Pop-Up",
+  customerName: " Ana Ruiz ",
+  customerEmail: " ana@example.com ",
+  isDeposit: false
+};
+const linkAsked = {
+  cartItems: [
+    { item: { id: "b1", name: "Ella B - Pore Green", material: "leather", retailPrice: 100, price: 100 }, quantity: 1 },
+    { item: { id: "b9", name: "Chelsea - Navy", retailPrice: 140, price: 140 }, quantity: 2 }
+  ],
+  totalAmount: 360,
+  customerDetails: { name: "Ana Ruiz", email: "ana@example.com" },
+  orderType: "Pop-Up Market Remote Sale",
+  notes: "Market: Oak Lawn Pop-Up"
+};
+assert.deepStrictEqual(payLinkRequest(linkSale, true), { ...linkAsked, inPerson: true, marketId: "mkt_1", marketName: "Oak Lawn Pop-Up" });
+assert.deepStrictEqual(payLinkRequest(linkSale, false), linkAsked, "a customer who isn't there didn't buy it at the market");
+// In the studio, and with nothing typed in about the customer.
+const studioLink = payLinkRequest({ ...linkSale, mode: "studio", customerName: " ", customerEmail: " " }, true);
+assert.deepStrictEqual(
+  [studioLink.customerDetails, studioLink.orderType, studioLink.notes, studioLink.marketId, studioLink.marketName],
+  [{ name: "Patron", email: "" }, "Studio In-Person Sale", "Dallas Atelier Studio Direct (In-Person)", "studio-in-person", "Dallas Atelier Studio (In-Person)"]
+);
+const sentFromStudio = payLinkRequest({ ...linkSale, mode: "studio" }, false);
+assert.deepStrictEqual(
+  [sentFromStudio.orderType, sentFromStudio.notes, "inPerson" in sentFromStudio, "marketName" in sentFromStudio],
+  ["Pop-Up Market Remote Sale", "", false, false],
+  "a link sent from the studio names no market"
+);
+for (const isHere of [true, false]) assert.strictEqual(payLinkRequest({ ...linkSale, isDeposit: true }, isHere).orderType, "Bespoke Commission Deposit");
+
+// What the Square app shows about the sale. The start tells Square's notice of it from other payments.
+assert.strictEqual(squareAppNote([{ item: ella, quantity: 1 }, { item: leopard, quantity: 2 }]), "Hook & Chain Pop-up: 1x Ella B - Pore Green, 2x Chelsea - Leopard");
+assert.ok(shopsOwnNote(squareAppNote([{ item: ella, quantity: 1 }])));
 
 // The sale handed to the Square app is kept on this device, with the time it was handed over.
 const now = Date.parse("2026-12-21T18:00:00Z");
