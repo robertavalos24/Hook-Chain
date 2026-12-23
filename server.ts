@@ -36,7 +36,7 @@ import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from ".
 import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
 import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeCustomerEmail, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
-import { cleanLeatherPieceInput, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
+import { cleanLeatherPieceInput, publicLeatherFields, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
 import {
   LEATHER_ORDER_PREFIX,
   leatherRegisterProblem,
@@ -9319,12 +9319,6 @@ async function listLeatherPieces(): Promise<any[]> {
   return sortLeatherPieces(list.filter((p) => p && p.id));
 }
 
-const publicLeatherFields = (p: any) => ({
-  id: p.id, name: p.name, size: p.size || "", colour: p.colour || "", details: p.details || "",
-  price: p.price, photos: Array.isArray(p.photos) ? p.photos : [], status: p.status,
-  ...(takesPreorders(p) ? { preorder: true, preorderReady: p.preorderReady } : {})
-});
-
 const leatherCheckoutLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   max: 20,
@@ -9645,10 +9639,13 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
       if (isCheckoutHoldActive(existing)) piece.checkoutHold = existing.checkoutHold;
       if (existing.soldOrderId) piece.soldOrderId = existing.soldOrderId;
       if (existing.soldAt) piece.soldAt = existing.soldAt;
+      // A page opened before these boxes existed doesn't send them, and must not clear them.
       if (piece.preorder === undefined && existing.preorder !== undefined) {
         piece.preorder = existing.preorder;
         piece.preorderReady = existing.preorderReady || "";
       }
+      if (piece.cost === undefined) piece.cost = existing.cost ?? null;
+      if (piece.hours === undefined) piece.hours = existing.hours ?? null;
     }
     const db = getFirestoreInstance();
     if (db) {
