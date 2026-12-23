@@ -169,7 +169,7 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
                 <AlertCircle size={15} className="text-amber-600" />
                 {lowStockCount} material{lowStockCount === 1 ? " is" : "s are"} short for open orders
               </span>
-              <span className="text-xs text-[#7A5D33]">Open Materials</span>
+              <span className="text-xs text-[#7A5D33]">Open Yarn colours &amp; supplies</span>
             </button>
           )}
 

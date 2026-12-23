@@ -19,11 +19,34 @@ import {
   normalizePriceBuilderConfig,
 } from "./lib/priceBuilder";
 import { getAdminAuthHeaders } from "./components/OrderPaymentActions";
+import { NOT_SAVED, createChangeQueue, readAnswer } from "./lib/studioSave";
+import { STARTER_ORDER_STEPS } from "./lib/starterOrderSteps";
+
+/**
+ * What the home page shows when the first photo's caption or badge is left blank. Customers read
+ * these, so they are shop wording, not admin wording.
+ */
+const BLANK_CAPTION = "Bespoke Silhouette";
+const BLANK_BADGE = "Signature Heirloom";
 
 export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const [activeTab, setActiveTab] = useState("general");
   const [isSaving, setIsSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [toastIsProblem, setToastIsProblem] = useState(false);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Shows one message at the bottom of Settings. A problem looks different and stays up longer. */
+  const say = (text: string, tone: "ok" | "problem" = "ok") => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(text);
+    setToastIsProblem(tone === "problem");
+    toastTimer.current = setTimeout(() => setToast(null), tone === "problem" ? 7000 : 3500);
+  };
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+  /** Remembers a value in this browser. A full or blocked browser store must not stop a save. */
+  const keepOnThisDevice = (key: string, value: string) => {
+    try { localStorage.setItem(key, value); } catch (_) {}
+  };
   const [optionImageError, setOptionImageError] = useState<string | null>(null);
   const [handleImageError, setHandleImageError] = useState<string | null>(null);
   
@@ -68,39 +91,40 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       .catch(() => {});
   }, []);
 
+  /**
+   * The one hourly rate. It is typed on the Prices tab; when that box is empty, the rate saved
+   * before stays. The same number goes to both places the shop keeps it.
+   */
+  const hourlyRateToSave = (cfg: PriceBuilderConfig = priceBuilderConfig): number | null => {
+    if (cfg.hourlyRate !== null && cfg.hourlyRate !== undefined && Number.isFinite(Number(cfg.hourlyRate))) {
+      return Number(cfg.hourlyRate);
+    }
+    const before = Number(laborRate);
+    return Number.isFinite(before) && before > 0 ? before : null;
+  };
+
   const handleSavePriceBuilderConfig = async (cfgToSave?: PriceBuilderConfig) => {
     const basePayload = cfgToSave || priceBuilderConfig;
-    const payload = {
-      ...basePayload,
-      hourlyRate:
-        basePayload.hourlyRate !== null && basePayload.hourlyRate !== undefined
-          ? basePayload.hourlyRate
-          : Number(laborRate) || null,
-    };
+    const payload = { ...basePayload, hourlyRate: hourlyRateToSave(basePayload) };
     setIsSavingPriceBuilder(true);
-    try {
-      const res = await fetch("/api/config/price-builder", {
+    const answer = await readAnswer(
+      fetch("/api/config/price-builder", {
         method: "POST",
         headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (res.ok && data?.data) {
-        setPriceBuilderConfig(data.data);
-        if (data.data.hourlyRate !== null && data.data.hourlyRate !== undefined) {
-          setLaborRate(Number(data.data.hourlyRate));
-          localStorage.setItem("hc_labor_rate", String(data.data.hourlyRate));
-        }
-        setToast("✓ Custom-Item Pricing & Add-Ons saved to Firestore!");
-      } else {
-        setToast("Error saving pricing settings: " + (data?.error || "Unknown error"));
-      }
-    } catch (err: any) {
-      setToast("Error saving pricing settings: " + (err.message || "Network error"));
-    } finally {
-      setIsSavingPriceBuilder(false);
-      setTimeout(() => setToast(null), 3000);
+      })
+    );
+    setIsSavingPriceBuilder(false);
+    if (!answer.ok || !answer.body?.data) {
+      say("Your prices and add-ons weren't saved. Check your connection and try again.", "problem");
+      return;
     }
+    setPriceBuilderConfig(answer.body.data);
+    if (answer.body.data.hourlyRate !== null && answer.body.data.hourlyRate !== undefined) {
+      setLaborRate(Number(answer.body.data.hourlyRate));
+      keepOnThisDevice("hc_labor_rate", String(answer.body.data.hourlyRate));
+    }
+    say("Prices and add-ons saved.");
   };
 
   // Storefront First Photo & Hero Lookbook State
@@ -227,56 +251,6 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     hc_email_res_reminder: true
   });
 
-  // Expanded Email Template Editor State
-  const [expandedTemplateId, setExpandedTemplateId] = useState<string | null>(null);
-  const [emailTemplates, setEmailTemplates] = useState<{ [key: string]: { subject: string; body: string; description: string } }>({
-    hc_email_placed: {
-      description: "Triggered immediately when customer submits commission or order inquiry.",
-      subject: "🧶 Hook & Chain - Order Received (#{order_number})",
-      body: `Hi {customer_name},\n\nThank you for placing your order with Hook & Chain! We are thrilled to handcrafted your customized piece.\n\nORDER SUMMARY:\n• Order Reference: #{order_number}\n• Item: {item_name}\n• Details: {item_details}\n• Fulfillment: {fulfillment_method}\n\nWe take pride in every single stitch. We will automatically notify you as soon as we begin crocheting your item!\n\nWarmly,\nHook & Chain Handcrafted Studio`
-    },
-    hc_email_crocheting: {
-      description: "Sent when artisan starts working on the item at the craft table.",
-      subject: "🪡 Hook & Chain - Your item is on the hook! (#{order_number})",
-      body: `Hi {customer_name},\n\nExciting news! We have pulled your yarn and started crocheting your handcrafted item (#{order_number}).\n\nEach stitch is carefully crafted by hand. We will share another update once quality inspection is complete!\n\nWith care,\nHook & Chain Studio`
-    },
-    hc_email_completed: {
-      description: "Triggered when crafting finishes and final touches/hardware are attached.",
-      subject: "✨ Hook & Chain - Your piece is finished! (#{order_number})",
-      body: `Hi {customer_name},\n\nYour custom handcrafted piece (#{order_number}) has officially left the workshop table and passed our final quality inspection!\n\nWe are now preparing your order for packaging and fulfillment.\n\nWarmly,\nHook & Chain Studio`
-    },
-    hc_email_shipped: {
-      description: "Dispatched with live tracking link when tracking number is entered.",
-      subject: "📦 Hook & Chain - Your order is on its way! (#{order_number})",
-      body: `Hi {customer_name},\n\nYour package is packed with care and shipped! Here are your shipping details:\n\n• Carrier: {carrier}\n• Tracking Number: {tracking_number}\n• Direct Tracking Link: {tracking_link}\n\nPlease allow 24-48 hours for the postal carrier to scan and update transit progress.\n\nWarmly,\nHook & Chain Studio`
-    },
-    hc_email_pickup: {
-      description: "Sent for Dallas studio pickup orders when item is ready.",
-      subject: "📍 Hook & Chain - Ready for Dallas Studio Pickup (#{order_number})",
-      body: `Hi {customer_name},\n\nYour handcrafted item is boxed up and ready for Dallas studio pickup!\n\nPickup Address & Hours:\n• Studio: Hook & Chain Handcrafted Studio\n• Reference: Order #{order_number}\n\nPlease reply to this email to coordinate your preferred pickup window.\n\nWarmly,\nHook & Chain Studio`
-    },
-    hc_email_review: {
-      description: "Follow-up survey and photo request sent after confirmed delivery.",
-      subject: "⭐ How do you love your Hook & Chain piece? (#{order_number})",
-      body: `Hi {customer_name},\n\nWe hope you are loving your new handcrafted Hook & Chain piece!\n\nAs an independent artisan, customer reviews and photos mean the world to us. If you have a quick moment, we would love to see a photo of your bag in action!\n\nThank you for supporting handcrafted craft,\nHook & Chain Handcrafted Studio`
-    },
-    hc_email_delayed: {
-      description: "Optional courtesy notice if specialty yarn or high queue requires more time.",
-      subject: "⏳ Hook & Chain - Order Crafting Window Update (#{order_number})",
-      body: `Hi {customer_name},\n\nWe wanted to share a quick update regarding your handcrafted piece (#{order_number}).\n\nTo ensure our meticulous quality standards, your order will require a few additional days at the craft table. Thank you for your patience and appreciation for handmade artisan goods!\n\nWarmly,\nHook & Chain Studio`
-    },
-    hc_email_care_guide: {
-      description: "Care and washing instructions for artisan T-shirt yarn (polyester blend).",
-      subject: "🧺 Artisan Care Guide for your Hook & Chain bag",
-      body: `Hi {customer_name},\n\nHere is your official Hook & Chain artisan care guide to keep your bag looking pristine:\n\n1. Spot clean with a damp cloth and mild soap.\n2. Reshape and lay flat to air dry; never tumble dry.\n3. Keep metal chains and hardware away from direct moisture.\n\nEnjoy your handmade bag!\n\nHook & Chain Studio`
-    },
-    hc_email_res_reminder: {
-      description: "Reminder sent before a temporary ready-made reservation hold expires.",
-      subject: "⏰ Hook & Chain - Your Ready-Made bag hold is waiting",
-      body: `Hi {customer_name},\n\nYour temporary cart hold for your ready-made Hook & Chain piece is still reserved. Unclaimed reservation holds are returned to active studio stock automatically after the hold window expires.\n\nComplete your order to guarantee your piece!\n\nHook & Chain Studio`
-    }
-  });
-
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Our Story & Reviews State
@@ -318,38 +292,29 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
   const handleSaveStory = async () => {
     setIsSaving(true);
-    try {
-      try {
-        localStorage.setItem("hc_maker_photo_url", makerPhotoUrl);
-        localStorage.setItem("hc_testimonials", JSON.stringify(testimonials));
-      } catch (_) {}
-
-      const adminToken = sessionStorage.getItem('hc_admin_token') || '';
-      const authHeaders: Record<string, string> = {
-        'Content-Type': 'application/json',
-        ...(adminToken ? { 'Authorization': `Bearer ${adminToken}`, 'x-admin-token': adminToken } : {})
-      };
-
-      const res = await fetch("/api/config/story", {
+    const adminToken = sessionStorage.getItem('hc_admin_token') || '';
+    const authHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(adminToken ? { 'Authorization': `Bearer ${adminToken}`, 'x-admin-token': adminToken } : {})
+    };
+    const answer = await readAnswer(
+      fetch("/api/config/story", {
         method: "POST",
         headers: authHeaders,
         body: JSON.stringify({
           makerPhotoUrl: makerPhotoUrl.trim(),
           testimonials: testimonials
         })
-      });
-
-      if (res.ok) {
-        setToast("Our Story photo & reviews saved to server!");
-      } else {
-        setToast("Saved in studio local cache.");
-      }
-    } catch (err) {
-      setToast("Saved to local studio settings.");
-    } finally {
-      setIsSaving(false);
-      setTimeout(() => setToast(null), 3000);
+      })
+    );
+    setIsSaving(false);
+    if (!answer.ok) {
+      say("The About page wasn't saved. Check your connection and try again.", "problem");
+      return;
     }
+    keepOnThisDevice("hc_maker_photo_url", makerPhotoUrl);
+    keepOnThisDevice("hc_testimonials", JSON.stringify(testimonials));
+    say("About page saved.");
   };
 
   const [studioRecipes, setStudioRecipes] = useState<any[]>(() => {
@@ -391,12 +356,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   // Available Base Bag Models - Dynamically enriched from the Recipe Master List
   const baseBagModels = useMemo(() => {
     const defaultModels = [
-      { id: "Chelsea Regular", name: "Chelsea (Regular)", price: "$80", desc: "Flagship everyday tote - original silhouette" },
-      { id: "Chelsea Mini", name: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder bag for essentials" },
-      { id: "Chelsea Double", name: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market tote for heavy duty" },
-      { id: "Sam Clutch", name: "Sam Clutch", price: "$80", desc: "Handheld evening clutch with top or inlay handle" },
-      { id: "Ella B", name: "Ella B", price: "$80", desc: "Artisan Studio bespoke shoulder silhouette" },
-      { id: "Custom Bag", name: "Custom shape", price: "$85+", desc: "Your own pattern, made to the customer's request" }
+      { id: "Chelsea Regular", name: "Chelsea (Regular)", desc: "Everyday tote" },
+      { id: "Chelsea Mini", name: "Chelsea Mini", desc: "Smaller Chelsea" },
+      { id: "Chelsea Double", name: "Chelsea Double", desc: "Larger Chelsea" },
+      { id: "Sam Clutch", name: "Sam Clutch", desc: "Clutch, with or without a handle" },
+      { id: "Ella B", name: "Ella B", desc: "Shoulder bag" },
+      { id: "Custom Bag", name: "Custom shape", desc: "Your own pattern, made to the customer's request" }
     ];
 
     if (!Array.isArray(studioRecipes) || studioRecipes.length === 0) {
@@ -432,8 +397,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         merged.push({
           id: r.id,
           name: rName,
-          price: r.retailPrice ? `$${Number(r.retailPrice).toFixed(0)}` : "$80+",
-          desc: r.collection ? `${r.collection} Master Silhouette` : "Atelier Master Recipe silhouette"
+          desc: "From your custom order styles"
         });
       }
     }
@@ -489,14 +453,6 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       if (localStorage.getItem("hc_owner_notification_emails")) {
         const parsed = JSON.parse(localStorage.getItem("hc_owner_notification_emails")!);
         setOwnerEmails(Array.isArray(parsed) ? parsed.join(", ") : parsed);
-      }
-
-      // Email templates
-      const storedTemplates = localStorage.getItem("hc_email_templates");
-      if (storedTemplates) {
-        try {
-          setEmailTemplates(prev => ({ ...prev, ...JSON.parse(storedTemplates) }));
-        } catch {}
       }
 
       // Material Categories & Handle Styles
@@ -693,27 +649,36 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
   const handleRunServerBackup = async () => {
     setIsRunningBackup(true);
-    try {
-      const res = await fetch("/api/db/backups/create", {
+    const answer = await readAnswer(
+      fetch("/api/db/backups/create", {
         method: "POST",
         headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ trigger: "manual" })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        await refreshRecentBackups();
-        setToast(`Full Firestore backup saved (${data.filename})`);
-        setTimeout(() => setToast(null), 3000);
-      } else {
-        setToast(data.error || "Could not create server backup");
-        setTimeout(() => setToast(null), 3000);
+      })
+    );
+    if (answer.ok && answer.body?.success) {
+      // Show the new backup straight away from the answer, then re-read the list in the background.
+      const made = answer.body;
+      if (made.filename) {
+        const createdAt = made.createdAt || new Date().toISOString();
+        setRecentBackups(prev => [
+          {
+            filename: made.filename,
+            createdAt,
+            sizeBytes: Number(made.sizeBytes) || 0,
+            trigger: "manual",
+            storageLocation: made.storageLocation || ""
+          },
+          ...prev.filter(b => b.filename !== made.filename)
+        ]);
+        setLastBackupAt(made.lastBackupAt || createdAt);
       }
-    } catch (err: any) {
-      setToast("Could not create server backup");
-      setTimeout(() => setToast(null), 3000);
-    } finally {
-      setIsRunningBackup(false);
+      say("Backup saved.");
+      void refreshRecentBackups();
+    } else {
+      say("The backup wasn't made. Check your connection and try again.", "problem");
     }
+    setIsRunningBackup(false);
   };
 
   const handleDownloadServerBackup = async (filename: string) => {
@@ -732,11 +697,9 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      setToast(`Downloaded ${filename}`);
-      setTimeout(() => setToast(null), 2500);
+      say("Backup downloaded.");
     } catch (_) {
-      setToast("Failed to download backup file");
-      setTimeout(() => setToast(null), 2500);
+      say("That backup couldn't be downloaded. Check your connection and try again.", "problem");
     }
   };
 
@@ -755,149 +718,225 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     setter(updated);
   };
 
+  // The steps as the screen shows them right now, for taps that land before the screen redraws.
+  const stepsRef = useRef<CommissionStepItem[]>([]);
+  useEffect(() => { stepsRef.current = commissionSteps; }, [commissionSteps]);
+  const stepChanges = useRef(createChangeQueue<CommissionStepItem>()).current;
+  const stepOrderChanges = useRef(createChangeQueue<string[]>()).current;
+  const [isAddingStep, setIsAddingStep] = useState(false);
+  const [stepToDelete, setStepToDelete] = useState<CommissionStepItem | null>(null);
+  const [askAboutExampleSteps, setAskAboutExampleSteps] = useState(false);
+  const [isAddingExampleSteps, setIsAddingExampleSteps] = useState(false);
+
+  /** Shows these steps and keeps this device's copy in line with what is shown. */
+  const showSteps = (steps: CommissionStepItem[]) => {
+    stepsRef.current = steps;
+    setCommissionSteps(steps);
+    keepOnThisDevice("hc_commission_steps", JSON.stringify(steps));
+    window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: steps }));
+  };
+
+  /**
+   * Shows a change to one step straight away, saves it, and puts the step back if it was not saved.
+   * Answers true when saved, false when not, and null when a later change to the same step is still
+   * on its way (that one reports).
+   */
+  const saveStepChange = async (
+    stepId: string,
+    changed: CommissionStepItem,
+    body: Record<string, unknown>,
+    done?: string
+  ): Promise<boolean | null> => {
+    const before = stepsRef.current.find(s => s.id === stepId);
+    if (!before) return false;
+    showSteps(stepsRef.current.map(s => (s.id === stepId ? changed : s)));
+    const result = await stepChanges(stepId, { before, after: changed }, async () => {
+      const answer = await readAnswer(
+        fetch(`/api/commission-steps/${stepId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        })
+      );
+      // The server also says when its own copy took the change but the shop's records did not.
+      return answer.ok && answer.body?.firestoreStatus !== "failed";
+    });
+    if (!result.done) return null;
+    if ('putBack' in result) {
+      const lastSaved = result.putBack;
+      showSteps(stepsRef.current.map(s => (s.id === stepId ? lastSaved : s)));
+      say(NOT_SAVED, "problem");
+      return false;
+    }
+    if (done) say(done);
+    return true;
+  };
+
   const handleCreateStep = async () => {
-    if (!newStepTitle.trim()) {
-      setToast("Please enter a step title.");
-      setTimeout(() => setToast(null), 2500);
+    const title = newStepTitle.trim();
+    if (!title) {
+      say("Give the step a name first.", "problem");
       return;
     }
-    try {
-      const orderIndex = commissionSteps.length;
-      const targetBagsToSave = (newStepTargetBags.length === 0 || newStepTargetBags.includes("all")) 
-        ? (activeRecipeFilter !== "all" ? [activeRecipeFilter] : ["all"]) 
-        : newStepTargetBags;
+    if (isAddingStep) return;
+    const targetBagsToSave = (newStepTargetBags.length === 0 || newStepTargetBags.includes("all"))
+      ? (activeRecipeFilter !== "all" ? [activeRecipeFilter] : ["all"])
+      : newStepTargetBags;
 
-      const res = await fetch("/api/commission-steps", {
+    setIsAddingStep(true);
+    const answer = await readAnswer(
+      fetch("/api/commission-steps", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: newStepTitle.trim(),
+          title,
           description: newStepDesc.trim(),
           targetBags: targetBagsToSave,
           targetBag: targetBagsToSave[0] || "all",
           selectionType: newStepType,
           isRequired: newStepRequired,
-          order: orderIndex,
+          order: stepsRef.current.length,
           options: []
         })
-      });
-      const data = await res.json();
-      if (data.success && data.data) {
-        const updated = [...commissionSteps, data.data];
-        setCommissionSteps(updated);
-        localStorage.setItem("hc_commission_steps", JSON.stringify(updated));
-        window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: updated }));
-        setNewStepTitle("");
-        setNewStepDesc("");
-        setNewStepTargetBags(["all"]);
-        setNewStepType("single");
-        setNewStepRequired(true);
-        setToast(`Created commission step "${data.data.title}"!`);
-        setTimeout(() => setToast(null), 2500);
-      }
-    } catch (e: any) {
-      console.error("Failed to create commission step:", e);
-      setToast("Error: " + (e.message || "Failed to create step"));
-      setTimeout(() => setToast(null), 3000);
+      })
+    );
+    setIsAddingStep(false);
+    if (!answer.ok || !answer.body?.data) {
+      say(`Step "${title}" wasn't added. Check your connection and try again.`, "problem");
+      return;
     }
+    showSteps([...stepsRef.current, answer.body.data]);
+    setNewStepTitle("");
+    setNewStepDesc("");
+    setNewStepTargetBags(["all"]);
+    setNewStepType("single");
+    setNewStepRequired(true);
+    say(`Step "${answer.body.data.title || title}" added.`);
   };
 
-  const handleMoveStep = async (index: number, direction: "up" | "down") => {
-    const targetIdx = direction === "up" ? index - 1 : index + 1;
-    if (targetIdx < 0 || targetIdx >= commissionSteps.length) return;
-
-    const reordered = [...commissionSteps];
-    const temp = reordered[index];
-    reordered[index] = reordered[targetIdx];
-    reordered[targetIdx] = temp;
-
-    const updated = reordered.map((s, idx) => ({ ...s, order: idx }));
-    setCommissionSteps(updated);
-    localStorage.setItem("hc_commission_steps", JSON.stringify(updated));
-    window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: updated }));
-
-    try {
-      await fetch("/api/commission-steps/reorder", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          stepOrders: updated.map(s => ({ id: s.id, order: s.order }))
+  /** Adds the three example steps, one at a time, and says how many really were added. */
+  const handleAddExampleSteps = async () => {
+    setAskAboutExampleSteps(false);
+    if (isAddingExampleSteps) return;
+    setIsAddingExampleSteps(true);
+    let added = 0;
+    for (const example of STARTER_ORDER_STEPS) {
+      const answer = await readAnswer(
+        fetch("/api/commission-steps", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(example)
         })
-      });
-      setToast("Step order updated.");
-      setTimeout(() => setToast(null), 1500);
-    } catch (e) {
-      console.error("Failed to reorder steps:", e);
+      );
+      if (answer.ok && answer.body?.data) {
+        added += 1;
+        showSteps([...stepsRef.current, answer.body.data]);
+      }
+    }
+    setIsAddingExampleSteps(false);
+    const all = STARTER_ORDER_STEPS.length;
+    if (added === all) {
+      say("Example steps added. Change the options and prices to match what you offer.");
+    } else if (added === 0) {
+      say("The example steps weren't added. Check your connection and try again.", "problem");
+    } else {
+      say(`Only ${added} of the ${all} example steps were added. Check your connection, then add the missing ones yourself.`, "problem");
     }
   };
 
-  const handleDeleteStep = async (stepId: string) => {
-    if (!confirm("Are you sure you want to delete this custom commission step?")) return;
-    try {
-      await fetch(`/api/commission-steps/${stepId}`, { method: "DELETE" });
-      const updated = commissionSteps.filter(s => s.id !== stepId).map((s, idx) => ({ ...s, order: idx }));
-      setCommissionSteps(updated);
-      localStorage.setItem("hc_commission_steps", JSON.stringify(updated));
-      window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: updated }));
-      setToast("Commission step deleted.");
-      setTimeout(() => setToast(null), 2000);
-    } catch (e) {
-      console.error("Failed to delete step:", e);
+  /** The two steps trade places: the one that was tapped and the one shown next to it. */
+  const handleMoveStep = async (stepId: string, swapWithId?: string) => {
+    if (!swapWithId) return;
+    const current = stepsRef.current;
+    const from = current.findIndex(s => s.id === stepId);
+    const to = current.findIndex(s => s.id === swapWithId);
+    if (from < 0 || to < 0) return;
+
+    const reordered = [...current];
+    reordered[from] = current[to];
+    reordered[to] = current[from];
+    const updated = reordered.map((s, idx) => ({ ...s, order: idx }));
+    showSteps(updated);
+
+    const result = await stepOrderChanges(
+      "order",
+      { before: current.map(s => s.id), after: updated.map(s => s.id) },
+      async () => {
+        const answer = await readAnswer(
+          fetch("/api/commission-steps/reorder", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              stepOrders: updated.map(s => ({ id: s.id, order: s.order }))
+            })
+          })
+        );
+        return answer.ok;
+      }
+    );
+    if (!result.done) return;
+    if ('putBack' in result) {
+      const savedOrder = result.putBack;
+      const shown = stepsRef.current;
+      const inSavedOrder = savedOrder
+        .map(id => shown.find(s => s.id === id))
+        .filter((s): s is CommissionStepItem => Boolean(s));
+      const others = shown.filter(s => !savedOrder.includes(s.id));
+      showSteps([...inSavedOrder, ...others].map((s, idx) => ({ ...s, order: idx })));
+      say("The new step order wasn't saved, so the steps are back where they were. Check your connection and try again.", "problem");
+      return;
     }
+    say("Step order saved.");
+  };
+
+  const handleDeleteStep = async (step: CommissionStepItem) => {
+    setStepToDelete(null);
+    const answer = await readAnswer(fetch(`/api/commission-steps/${step.id}`, { method: "DELETE" }));
+    if (!answer.ok) {
+      say(`Step "${step.title}" wasn't deleted. Check your connection and try again.`, "problem");
+      return;
+    }
+    showSteps(stepsRef.current.filter(s => s.id !== step.id).map((s, idx) => ({ ...s, order: idx })));
+    say(`Step "${step.title}" deleted.`);
   };
 
   const handleUpdateStepMeta = async (stepId: string) => {
-    const target = commissionSteps.find(s => s.id === stepId);
-    if (!target || !editStepTitle.trim()) return;
+    const target = stepsRef.current.find(s => s.id === stepId);
+    if (!target) return;
+    const title = editStepTitle.trim();
+    if (!title) {
+      say("Give the step a name first.", "problem");
+      return;
+    }
 
     const bagsToSave = (editStepTargetBags.length === 0 || editStepTargetBags.includes("all"))
       ? ["all"]
       : editStepTargetBags;
-
-    const updatedSteps = commissionSteps.map(s => s.id === stepId ? {
-      ...s,
-      title: editStepTitle.trim(),
+    const changes = {
+      title,
       description: editStepDesc.trim(),
       targetBags: bagsToSave,
       targetBag: bagsToSave[0] || "all"
-    } : s);
-    setCommissionSteps(updatedSteps);
-    localStorage.setItem("hc_commission_steps", JSON.stringify(updatedSteps));
-    window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: updatedSteps }));
-
-    try {
-      await fetch(`/api/commission-steps/${stepId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: editStepTitle.trim(),
-          description: editStepDesc.trim(),
-          targetBags: bagsToSave,
-          targetBag: bagsToSave[0] || "all"
-        })
-      });
-      setEditingStepId(null);
-      setToast("Step details saved.");
-      setTimeout(() => setToast(null), 2000);
-    } catch (e) {
-      console.error("Failed to update step:", e);
-    }
+    };
+    const saved = await saveStepChange(stepId, { ...target, ...changes }, changes, `Step "${title}" saved.`);
+    // When it was not saved, the form stays open with what was typed.
+    if (saved !== false) setEditingStepId(null);
   };
 
   const handleAddOptionToStep = async (stepId: string) => {
-    if (!newOptionName.trim()) {
-      setToast("Please enter an option name.");
-      setTimeout(() => setToast(null), 2000);
+    const name = newOptionName.trim();
+    if (!name) {
+      say("Give the option a name first.", "problem");
       return;
     }
-    const targetStep = commissionSteps.find(s => s.id === stepId);
+    const targetStep = stepsRef.current.find(s => s.id === stepId);
     if (!targetStep) return;
 
     const imgCheck = validateDirectImageUrl(newOptionImage);
     if (!imgCheck.isValid) {
-      setOptionImageError(imgCheck.errorMessage || "Invalid image format.");
-      setToast(imgCheck.errorMessage || "Base64 data prohibited.");
-      setTimeout(() => setToast(null), 4000);
+      const why = imgCheck.errorMessage || "That doesn't look like a photo link. It should start with https://.";
+      setOptionImageError(why);
+      say(why, "problem");
       return;
     }
     setOptionImageError(null);
@@ -905,7 +944,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
     const newOpt: CommissionOptionItem = {
       id: `opt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      name: newOptionName.trim(),
+      name,
       surcharge: parseFloat(newOptionSurcharge) || 0,
       imageUrl: resolvedImg,
       badge: newOptionBadge.trim() || undefined,
@@ -913,86 +952,71 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     };
 
     const updatedOptions = [...(targetStep.options || []), newOpt];
-    const updatedSteps = commissionSteps.map(s => s.id === stepId ? { ...s, options: updatedOptions } : s);
-    setCommissionSteps(updatedSteps);
-    localStorage.setItem("hc_commission_steps", JSON.stringify(updatedSteps));
-    window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: updatedSteps }));
-
-    try {
-      await fetch(`/api/commission-steps/${stepId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ options: updatedOptions })
-      });
-      setNewOptionName("");
-      setNewOptionSurcharge("");
-      setNewOptionImage("");
-      setNewOptionBadge("");
-      setActiveStepForOption(null);
-      setToast(`Option "${newOpt.name}" added!`);
-      setTimeout(() => setToast(null), 2500);
-    } catch (e) {
-      console.error("Failed to add option:", e);
-    }
+    const saved = await saveStepChange(
+      stepId,
+      { ...targetStep, options: updatedOptions },
+      { options: updatedOptions },
+      `Option "${name}" added.`
+    );
+    // When it was not saved, the form stays open with what was typed.
+    if (saved === false) return;
+    setNewOptionName("");
+    setNewOptionSurcharge("");
+    setNewOptionImage("");
+    setNewOptionBadge("");
+    setActiveStepForOption(null);
   };
 
   const handleDeleteOptionFromStep = async (stepId: string, optionId: string) => {
-    const targetStep = commissionSteps.find(s => s.id === stepId);
+    const targetStep = stepsRef.current.find(s => s.id === stepId);
     if (!targetStep) return;
+    const leaving = (targetStep.options || []).find(o => o.id === optionId);
+    if (!leaving) return;
 
     const updatedOptions = (targetStep.options || []).filter(o => o.id !== optionId);
-    const updatedSteps = commissionSteps.map(s => s.id === stepId ? { ...s, options: updatedOptions } : s);
-    setCommissionSteps(updatedSteps);
-    localStorage.setItem("hc_commission_steps", JSON.stringify(updatedSteps));
-    window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: updatedSteps }));
-
-    try {
-      await fetch(`/api/commission-steps/${stepId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ options: updatedOptions })
-      });
-    } catch (e) {
-      console.error("Failed to delete option:", e);
-    }
+    await saveStepChange(
+      stepId,
+      { ...targetStep, options: updatedOptions },
+      { options: updatedOptions },
+      `Option "${leaving.name}" deleted.`
+    );
   };
 
+  /** A switched-off option still shows to customers, greyed out, with a wait list they can join. */
   const handleToggleOptionActive = async (stepId: string, optionId: string) => {
-    const targetStep = commissionSteps.find(s => s.id === stepId);
+    const targetStep = stepsRef.current.find(s => s.id === stepId);
     if (!targetStep) return;
+    const option = (targetStep.options || []).find(o => o.id === optionId);
+    if (!option) return;
 
-    const updatedOptions = (targetStep.options || []).map(o => o.id === optionId ? { ...o, isActive: !o.isActive } : o);
-    const updatedSteps = commissionSteps.map(s => s.id === stepId ? { ...s, options: updatedOptions } : s);
-    setCommissionSteps(updatedSteps);
-    localStorage.setItem("hc_commission_steps", JSON.stringify(updatedSteps));
-    window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: updatedSteps }));
-
-    try {
-      await fetch(`/api/commission-steps/${stepId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ options: updatedOptions })
-      });
-    } catch (e) {
-      console.error("Failed to toggle option:", e);
-    }
+    const wasAvailable = option.isActive !== false;
+    const updatedOptions = (targetStep.options || []).map(o => o.id === optionId ? { ...o, isActive: !wasAvailable } : o);
+    await saveStepChange(
+      stepId,
+      { ...targetStep, options: updatedOptions },
+      { options: updatedOptions },
+      wasAvailable
+        ? `"${option.name}" is now marked not available. Customers see it greyed out and can join its wait list.`
+        : `"${option.name}" is now available to customers.`
+    );
   };
 
   const handleSelectDefaultBaseBag = (modelName: string) => {
     setDefaultBaseBag(modelName);
-    localStorage.setItem("hc_default_base_bag", modelName);
+    keepOnThisDevice("hc_default_base_bag", modelName);
     window.dispatchEvent(new CustomEvent("hc_default_base_bag_changed", { detail: modelName }));
-    setToast(`Default base bag set to "${modelName}" (Shown first)`);
-    setTimeout(() => setToast(null), 3000);
+    const shownName = baseBagModels.find(b => b.id === modelName)?.name || modelName;
+    say(`"${shownName}" is now picked first when you add a bag on this device.`);
   };
 
   // Curated Presets & Catalog Photos for the Storefront First Photo
+  // `name` is what this list shows you. `title` and `badge` are what customers read on the home page.
   const studioHeroPresets = useMemo(() => {
     const list = [
       {
         id: "sam-clutch-linen",
-        name: "Sam Clutch — Natural Linen (Top Handle)",
-        category: "Foundational Heirloom",
+        name: "Sam Clutch in beige, with handle",
+        category: "",
         badge: "Heirloom #01",
         title: "Sam Clutch in Natural Linen",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
@@ -1000,17 +1024,17 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       },
       {
         id: "sam-clutch-sand",
-        name: "Sam Clutch — Soft Sand (Envelope Pouch)",
-        category: "Signature Evening Envelope",
+        name: "Sam Clutch in dark green",
+        category: "",
         badge: "Foundational Heirloom",
-        title: "Sam Clutch in Soft Sand",
+        title: "Sam Clutch in Dark Green",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg",
         fallback: FALLBACK_BAG_IMAGE
       },
       {
         id: "chelsea-beige",
-        name: "Chelsea — Natural Linen Structured Tote",
-        category: "Flagship Structured Tote",
+        name: "Chelsea in beige",
+        category: "",
         badge: "Patron Favorite",
         title: "Chelsea in Natural Linen",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg",
@@ -1018,8 +1042,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       },
       {
         id: "chelsea-leopard",
-        name: "Chelsea — Leopard Jacquard Edition",
-        category: "Patron Favorite Edition",
+        name: "Chelsea in leopard",
+        category: "",
         badge: "Studio Showcase",
         title: "Chelsea in Leopard Edition",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg",
@@ -1027,8 +1051,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       },
       {
         id: "sam-clutch-minimal",
-        name: "Sam Clutch — Pure Ribbing (No Handle)",
-        category: "Handheld Evening Envelope",
+        name: "Sam Clutch in beige, no handle",
+        category: "",
         badge: "Artisan Heirloom",
         title: "Sam Clutch in Raw Texture",
         imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg",
@@ -1043,8 +1067,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         if (photo && !list.some(item => item.imageUrl === photo)) {
           list.push({
             id: `recipe-${r.id}`,
-            name: `${r.name} (Atelier Recipe)`,
-            category: r.modelType || "Atelier Silhouette",
+            name: String(r.name),
+            category: "From your custom order styles",
             badge: r.collection || "Catalog Feature",
             title: `${r.name} Handcrafted Silhouette`,
             imageUrl: photo,
@@ -1057,7 +1081,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     return list;
   }, [studioRecipes]);
 
-  const handleSelectHeroPreset = (preset: {
+  type FirstPhotoChoice = {
     id: string;
     name: string;
     category: string;
@@ -1065,230 +1089,228 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     title: string;
     imageUrl: string;
     fallback?: string;
-  }) => {
-    setHeroImageUrl(preset.imageUrl);
-    setHeroTitle(preset.title);
-    setHeroBadge(preset.badge);
-    setHeroFallbackImage(preset.fallback || FALLBACK_BAG_IMAGE);
+  };
+  type FirstPhoto = { imageUrl: string; title: string; badge: string; fallbackImage: string };
+
+  const asFirstPhoto = (choice: FirstPhotoChoice): FirstPhoto => ({
+    imageUrl: choice.imageUrl,
+    title: choice.title,
+    badge: choice.badge,
+    fallbackImage: choice.fallback || FALLBACK_BAG_IMAGE
+  });
+  /** The first photo as the form has it now. */
+  const firstPhotoInForm = (): FirstPhoto => ({
+    imageUrl: heroImageUrl.trim(),
+    title: heroTitle.trim() || BLANK_CAPTION,
+    badge: heroBadge.trim() || BLANK_BADGE,
+    fallbackImage: heroFallbackImage.trim() || FALLBACK_BAG_IMAGE
+  });
+  const showInForm = (photo: FirstPhoto) => {
+    setHeroImageUrl(photo.imageUrl);
+    setHeroTitle(photo.title);
+    setHeroBadge(photo.badge);
+    setHeroFallbackImage(photo.fallbackImage);
     setHeroImageError(null);
-    setHeroTestSuccess(true);
-    setToast(`Selected "${preset.name}". Click "Save First Photo Now" below to publish!`);
-    setTimeout(() => setToast(null), 3000);
+  };
+  const sendFirstPhoto = (photo: FirstPhoto) =>
+    readAnswer(
+      fetch("/api/config/hero", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(photo)
+      })
+    );
+  /** Remembers the saved first photo in this browser and tells an open shop page about it. */
+  const firstPhotoWasSaved = (photo: FirstPhoto) => {
+    keepOnThisDevice("hc_hero_showcase", JSON.stringify(photo));
+    window.dispatchEvent(new CustomEvent("hc_hero_updated", { detail: photo }));
   };
 
-  const handleApplyHeroImmediately = (preset: {
-    id: string;
-    name: string;
-    category: string;
-    badge: string;
-    title: string;
-    imageUrl: string;
-    fallback?: string;
-  }) => {
-    setHeroImageUrl(preset.imageUrl);
-    setHeroTitle(preset.title);
-    setHeroBadge(preset.badge);
-    setHeroFallbackImage(preset.fallback || FALLBACK_BAG_IMAGE);
-    setHeroImageError(null);
+  /** Puts a listed photo in the preview. Nothing is saved yet. */
+  const handleSelectHeroPreset = (preset: FirstPhotoChoice) => {
+    showInForm(asFirstPhoto(preset));
     setHeroTestSuccess(true);
-    
-    const heroData = {
-      imageUrl: preset.imageUrl,
-      title: preset.title,
-      badge: preset.badge,
-      fallbackImage: preset.fallback || FALLBACK_BAG_IMAGE
+    say(`"${preset.name}" is in the preview. Press "Save first photo" to use it.`);
+  };
+
+  /** Saves a listed photo as the first photo straight away. */
+  const handleApplyHeroImmediately = async (preset: FirstPhotoChoice) => {
+    if (isSavingHero) return;
+    const formBefore: FirstPhoto = {
+      imageUrl: heroImageUrl,
+      title: heroTitle,
+      badge: heroBadge,
+      fallbackImage: heroFallbackImage
     };
-    localStorage.setItem("hc_hero_showcase", JSON.stringify(heroData));
-    window.dispatchEvent(new CustomEvent("hc_hero_updated", { detail: heroData }));
-
-    fetch("/api/config/hero", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(heroData)
-    }).catch(console.warn);
-
-    setToast(`✓ Storefront first photo set to "${preset.name}"!`);
-    setTimeout(() => setToast(null), 3500);
+    const photo = asFirstPhoto(preset);
+    showInForm(photo);
+    setHeroTestSuccess(true);
+    setIsSavingHero(true);
+    const answer = await sendFirstPhoto(photo);
+    setIsSavingHero(false);
+    if (!answer.ok) {
+      showInForm(formBefore);
+      say("The first photo wasn't changed. Check your connection and try again.", "problem");
+      return;
+    }
+    firstPhotoWasSaved(photo);
+    say(`First photo saved. Customers now see "${preset.name}" first on the home page.`);
   };
 
   const handleSaveHeroDirect = async () => {
     const valResult = validateDirectImageUrl(heroImageUrl.trim(), false);
     if (!valResult.isValid) {
-      setHeroImageError(valResult.errorMessage || "Please provide a valid image URL.");
+      setHeroImageError(valResult.errorMessage || "Add a photo link.");
       return;
     }
+    if (isSavingHero) return;
     setHeroImageError(null);
     setIsSavingHero(true);
-
-    const heroData = {
-      imageUrl: heroImageUrl.trim(),
-      title: heroTitle.trim() || "Bespoke Silhouette",
-      badge: heroBadge.trim() || "Signature Heirloom",
-      fallbackImage: heroFallbackImage.trim() || FALLBACK_BAG_IMAGE
-    };
-
-    localStorage.setItem("hc_hero_showcase", JSON.stringify(heroData));
-    window.dispatchEvent(new CustomEvent("hc_hero_updated", { detail: heroData }));
-
-    try {
-      const res = await fetch("/api/config/hero", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(heroData)
-      });
-      const data = await res.json();
-      if (data.success) {
-        setToast("✓ Storefront first photo published and saved successfully!");
-      } else {
-        setToast("Saved locally (server sync noticed)");
-      }
-    } catch (err) {
-      setToast("Saved locally across browser tabs!");
-    } finally {
-      setIsSavingHero(false);
-      setTimeout(() => setToast(null), 3500);
+    const photo = firstPhotoInForm();
+    const answer = await sendFirstPhoto(photo);
+    setIsSavingHero(false);
+    if (!answer.ok) {
+      say("The first photo wasn't saved. Check your connection and try again.", "problem");
+      return;
     }
+    firstPhotoWasSaved(photo);
+    say("First photo saved. Customers see it first on the home page.");
   };
 
-  const handleSave = () => {
+  /**
+   * "Save settings" saves every tab. Each part is sent on its own, one after another and in the
+   * order they were always sent, and the message names any part the server did not take.
+   */
+  const handleSave = async () => {
+    if (isSaving) return;
     setIsSaving(true);
-    setTimeout(() => {
-      // General
-      localStorage.setItem("hc_store_name", storeName);
-      localStorage.setItem("hc_commission_deposit_percent", depositPercent.toString());
-      localStorage.setItem("hc_labor_rate", laborRate.toString());
-      localStorage.setItem("hc_max_commission_slots", maxCommissionSlots.toString());
-      localStorage.setItem("hc_accepting_commissions", acceptingCommissions.toString());
-      localStorage.setItem("hc_tax_rate", taxRate.toString());
 
-      // Default base bag
-      localStorage.setItem("hc_default_base_bag", defaultBaseBag);
-      localStorage.setItem("hc_material_categories", JSON.stringify(materialCategories));
+    // Remembered in this browser, as before.
+    keepOnThisDevice("hc_store_name", storeName);
+    keepOnThisDevice("hc_max_commission_slots", maxCommissionSlots.toString());
+    keepOnThisDevice("hc_accepting_commissions", acceptingCommissions.toString());
+    keepOnThisDevice("hc_tax_rate", taxRate.toString());
+    keepOnThisDevice("hc_default_base_bag", defaultBaseBag);
+    keepOnThisDevice("hc_material_categories", JSON.stringify(materialCategories));
+    keepOnThisDevice("hc_preferred_carrier", preferredCarrier);
+    keepOnThisDevice("hc_studio_website_url", studioWebsiteUrl);
+    keepOnThisDevice("hc_auto_send_shipped_email", autoSendShippedEmail.toString());
+    keepOnThisDevice("hc_auto_send_review_email", autoSendReviewEmail.toString());
+    keepOnThisDevice("hc_auto_restock_minutes", autoRestockMinutes.toString());
+    keepOnThisDevice("hc_reservation_hold_days", reservationHoldDays.toString());
+    const emailsArray = ownerEmails.split(",").map(e => e.trim()).filter(Boolean);
+    keepOnThisDevice("hc_owner_notification_emails", JSON.stringify(emailsArray));
+    Object.entries(emailToggles).forEach(([k, v]) => keepOnThisDevice(k, v.toString()));
 
-      const token = sessionStorage.getItem("hc_admin_token");
-      fetch("/api/config/general", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          storeName,
-          depositPercent: Number(depositPercent) || 50,
-          laborRate: Number(laborRate) || 20,
-          maxCommissionSlots: Number(maxCommissionSlots) || 5,
-          acceptingCommissions,
-          defaultBaseBag
-        })
-      }).catch(err => console.warn("Notice: Failed to sync general settings to server:", err));
-      window.dispatchEvent(new CustomEvent("hc_deposit_percent_updated", { detail: Number(depositPercent) || 50 }));
+    const json = { "Content-Type": "application/json" };
+    const send = (url: string, headers: Record<string, string>, body: unknown) =>
+      readAnswer(fetch(url, { method: "POST", headers, body: JSON.stringify(body) }));
 
-      // Social Media Profiles
-      const socialData = {
-        instagram: socialInstagram.trim(),
-        tiktok: socialTiktok.trim(),
-        etsy: socialEtsy.trim() || "https://www.etsy.com/shop/HookandChainStudio",
-        pinterest: socialPinterest.trim(),
-        facebook: socialFacebook.trim(),
-        handle: socialHandle.trim()
-      };
-      localStorage.setItem("hc_studio_socials", JSON.stringify(socialData));
-      window.dispatchEvent(new CustomEvent("hc_socials_updated", { detail: socialData }));
-
-      fetch("/api/config/socials", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(socialData)
-      }).catch(err => console.warn("Notice: Failed to sync socials to server:", err));
-
-      // Storefront First Photo / Hero Showcase
-      const heroData = {
-        imageUrl: heroImageUrl.trim(),
-        title: heroTitle.trim() || "Bespoke Silhouette",
-        badge: heroBadge.trim() || "Signature Heirloom",
-        fallbackImage: heroFallbackImage.trim() || FALLBACK_BAG_IMAGE
-      };
-      localStorage.setItem("hc_hero_showcase", JSON.stringify(heroData));
-      window.dispatchEvent(new CustomEvent("hc_hero_updated", { detail: heroData }));
-
-      fetch("/api/config/hero", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(heroData)
-      }).catch(err => console.warn("Notice: Failed to sync hero photo config to server:", err));
-
-      // Shipping & Fulfillment rules (shipping fee saved directly to server / Firestore)
-      localStorage.setItem("hc_preferred_carrier", preferredCarrier);
-      localStorage.setItem("hc_studio_website_url", studioWebsiteUrl);
-      localStorage.setItem("hc_auto_send_shipped_email", autoSendShippedEmail.toString());
-      localStorage.setItem("hc_auto_send_review_email", autoSendReviewEmail.toString());
-      localStorage.setItem("hc_auto_restock_minutes", autoRestockMinutes.toString());
-      localStorage.setItem("hc_reservation_hold_days", reservationHoldDays.toString());
-
-      // Emails
-      const emailsArray = ownerEmails.split(",").map(e => e.trim()).filter(Boolean);
-      localStorage.setItem("hc_owner_notification_emails", JSON.stringify(emailsArray));
-
-      Object.entries(emailToggles).forEach(([k, v]) => {
-        localStorage.setItem(k, v.toString());
-      });
-
-      localStorage.setItem("hc_email_templates", JSON.stringify(emailTemplates));
-
-      // Global context & custom events sync
-      if ((window as any).__appContext) {
-        if ((window as any).__appContext.setCommissionDepositPercent) (window as any).__appContext.setCommissionDepositPercent(depositPercent);
-        if ((window as any).__appContext.setMaxCommissionSlots) (window as any).__appContext.setMaxCommissionSlots(maxCommissionSlots);
-        if ((window as any).__appContext.setAcceptingCommissions) (window as any).__appContext.setAcceptingCommissions(acceptingCommissions);
-        if ((window as any).__appContext.setStandardShippingFee) (window as any).__appContext.setStandardShippingFee(standardShippingFee);
-        if ((window as any).__appContext.setFreeShippingThreshold) (window as any).__appContext.setFreeShippingThreshold(0);
+    // Shop basics. The hourly rate is the one from the Prices tab, so both places get the same number.
+    const rate = hourlyRateToSave();
+    const token = sessionStorage.getItem("hc_admin_token");
+    const general = await send(
+      "/api/config/general",
+      { ...json, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      {
+        storeName,
+        depositPercent: Number(depositPercent) || 50,
+        laborRate: rate !== null ? rate : Number(laborRate) || 20,
+        maxCommissionSlots: Number(maxCommissionSlots) || 5,
+        acceptingCommissions,
+        defaultBaseBag
       }
+    );
+    if (general.ok) {
+      keepOnThisDevice("hc_commission_deposit_percent", depositPercent.toString());
+      keepOnThisDevice("hc_labor_rate", String(rate !== null ? rate : laborRate));
+      if (rate !== null) setLaborRate(rate);
+      window.dispatchEvent(new CustomEvent("hc_deposit_percent_updated", { detail: Number(depositPercent) || 50 }));
+    }
 
-      window.dispatchEvent(new CustomEvent("hc_default_base_bag_changed", { detail: defaultBaseBag }));
-      window.dispatchEvent(new CustomEvent("hc_settings_updated", { detail: { standardShippingFee, freeShippingThreshold: 0, preferredCarrier, defaultBaseBag } }));
+    // Social links
+    const socialData = {
+      instagram: socialInstagram.trim(),
+      tiktok: socialTiktok.trim(),
+      etsy: socialEtsy.trim() || "https://www.etsy.com/shop/HookandChainStudio",
+      pinterest: socialPinterest.trim(),
+      facebook: socialFacebook.trim(),
+      handle: socialHandle.trim()
+    };
+    const socials = await send("/api/config/socials", json, socialData);
+    if (socials.ok) {
+      keepOnThisDevice("hc_studio_socials", JSON.stringify(socialData));
+      window.dispatchEvent(new CustomEvent("hc_socials_updated", { detail: socialData }));
+    }
 
-      // Save App Version to Backend
-      fetch("/api/config/version", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version: appVersion })
-      }).catch(console.warn);
+    // First photo
+    const photo = firstPhotoInForm();
+    const firstPhoto = await sendFirstPhoto(photo);
+    if (firstPhoto.ok) firstPhotoWasSaved(photo);
 
-      // Sync shipping parameters and story to server with admin auth headers
-      const adminToken = sessionStorage.getItem('hc_admin_token') || '';
-      const authHeaders: Record<string, string> = {
-        'Content-Type': 'application/json',
-        ...(adminToken ? { 'Authorization': `Bearer ${adminToken}`, 'x-admin-token': adminToken } : {})
-      };
+    // Two values that no longer show in Settings are sent as they are, so nothing about them changes.
+    await send("/api/config/version", json, { version: appVersion });
+    const adminToken = sessionStorage.getItem('hc_admin_token') || '';
+    const authHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(adminToken ? { 'Authorization': `Bearer ${adminToken}`, 'x-admin-token': adminToken } : {})
+    };
+    await send("/api/config/shipping", authHeaders, {
+      standardShippingFee: Number(standardShippingFee),
+      freeShippingThreshold: 0
+    });
 
-      fetch("/api/config/shipping", {
-        method: "POST",
-        headers: authHeaders,
-        body: JSON.stringify({
-          standardShippingFee: Number(standardShippingFee),
-          freeShippingThreshold: 0
-        })
-      }).catch(console.warn);
+    // About page
+    const story = await send("/api/config/story", authHeaders, {
+      makerPhotoUrl: makerPhotoUrl.trim(),
+      testimonials: testimonials
+    });
+    if (story.ok) {
+      keepOnThisDevice("hc_maker_photo_url", makerPhotoUrl);
+      keepOnThisDevice("hc_testimonials", JSON.stringify(testimonials));
+    }
 
-      fetch("/api/config/story", {
-        method: "POST",
-        headers: authHeaders,
-        body: JSON.stringify({
-          makerPhotoUrl: makerPhotoUrl.trim(),
-          testimonials: testimonials
-        })
-      }).catch(console.warn);
+    // Prices and add-ons
+    const prices = await send(
+      "/api/config/price-builder",
+      getAdminAuthHeaders({ "Content-Type": "application/json" }),
+      { ...priceBuilderConfig, hourlyRate: rate }
+    );
 
-      fetch("/api/config/price-builder", {
-        method: "POST",
-        headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify(priceBuilderConfig)
-      }).catch(console.warn);
+    // Other open parts of the admin hear about the new values, as before.
+    if ((window as any).__appContext) {
+      if ((window as any).__appContext.setCommissionDepositPercent) (window as any).__appContext.setCommissionDepositPercent(depositPercent);
+      if ((window as any).__appContext.setMaxCommissionSlots) (window as any).__appContext.setMaxCommissionSlots(maxCommissionSlots);
+      if ((window as any).__appContext.setAcceptingCommissions) (window as any).__appContext.setAcceptingCommissions(acceptingCommissions);
+      if ((window as any).__appContext.setStandardShippingFee) (window as any).__appContext.setStandardShippingFee(standardShippingFee);
+      if ((window as any).__appContext.setFreeShippingThreshold) (window as any).__appContext.setFreeShippingThreshold(0);
+    }
+    window.dispatchEvent(new CustomEvent("hc_default_base_bag_changed", { detail: defaultBaseBag }));
+    window.dispatchEvent(new CustomEvent("hc_settings_updated", { detail: { standardShippingFee, freeShippingThreshold: 0, preferredCarrier, defaultBaseBag } }));
 
-      setIsSaving(false);
-      setToast("All settings & fulfillment rules saved successfully!");
-      setTimeout(() => setToast(null), 3000);
-    }, 500);
+    setIsSaving(false);
+    const parts = [
+      { name: "shop basics", saved: general.ok },
+      { name: "social links", saved: socials.ok },
+      { name: "first photo", saved: firstPhoto.ok },
+      { name: "About page", saved: story.ok },
+      { name: "prices and add-ons", saved: prices.ok },
+    ];
+    const notSaved = parts.filter(part => !part.saved).map(part => part.name);
+    if (notSaved.length === 0) {
+      say("Settings saved.");
+      return;
+    }
+    if (notSaved.length === parts.length) {
+      say("Your settings weren't saved. Check your connection and try again.", "problem");
+      return;
+    }
+    const photoLinkWorks = validateDirectImageUrl(heroImageUrl.trim(), false).isValid;
+    if (notSaved.length === 1 && !firstPhoto.ok && !photoLinkWorks) {
+      say("The first photo wasn't saved because its photo link can't be used. Fix the link on the First photo tab and save again. Everything else was saved.", "problem");
+      return;
+    }
+    say(`Not saved: ${notSaved.join(", ")}. Everything else was saved. Check your connection and try again.`, "problem");
   };
 
   const handleExportBackup = () => {
@@ -1319,7 +1341,6 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       },
       ownerNotificationEmails: ownerEmails.split(",").map(e => e.trim()).filter(Boolean),
       emailToggles,
-      emailTemplates,
       materials: materialsList
     };
 
@@ -1342,8 +1363,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       .then(() => refreshRecentBackups())
       .catch(() => {});
 
-    setToast("Studio backup JSON exported successfully!");
-    setTimeout(() => setToast(null), 3000);
+    say("Settings file downloaded.");
   };
 
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1353,9 +1373,19 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     reader.onload = (event) => {
       try {
         const data = JSON.parse(event.target?.result as string);
+        const looksLikeSettings = data && typeof data === "object" && !Array.isArray(data) &&
+          (data.depositPercent !== undefined || data.laborRate !== undefined || data.storeName !== undefined || data.shipping !== undefined);
+        if (!looksLikeSettings) {
+          say('That isn\'t a settings file from this page. Choose a file you downloaded with "Download settings file".', "problem");
+          return;
+        }
         if (data.storeName) setStoreName(data.storeName);
         if (data.depositPercent !== undefined) setDepositPercent(Number(data.depositPercent));
-        if (data.laborRate !== undefined) setLaborRate(Number(data.laborRate));
+        if (data.laborRate !== undefined && Number.isFinite(Number(data.laborRate))) {
+          // The hourly rate shows on the Prices tab, so the loaded number goes there too.
+          setLaborRate(Number(data.laborRate));
+          setPriceBuilderConfig(prev => ({ ...prev, hourlyRate: Number(data.laborRate) }));
+        }
         if (data.maxCommissionSlots !== undefined) setMaxCommissionSlots(Number(data.maxCommissionSlots));
         if (data.acceptingCommissions !== undefined) setAcceptingCommissions(Boolean(data.acceptingCommissions));
         if (data.defaultBaseBag) setDefaultBaseBag(data.defaultBaseBag);
@@ -1375,14 +1405,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
           localStorage.setItem("hc_materials", JSON.stringify(data.materials));
           window.dispatchEvent(new CustomEvent("hc_materials_updated", { detail: data.materials }));
         }
-        if (data.emailTemplates) {
-          setEmailTemplates(prev => ({ ...prev, ...data.emailTemplates }));
-        }
-
-        setToast("Backup JSON loaded! Click 'Save Settings' to commit.");
-        setTimeout(() => setToast(null), 3500);
+        say('Settings file loaded. Press "Save settings" to keep these values.');
       } catch (err) {
-        console.warn("Failed to parse backup JSON file: " + String(err));
+        console.warn("Could not read the settings file: " + String(err));
+        say('That file couldn\'t be read. Choose a file you downloaded with "Download settings file".', "problem");
       }
     };
     reader.readAsText(file);
@@ -1390,16 +1416,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
   };
 
   const tabs = [
-    { id: "general", label: "General", icon: <Settings size={16} /> },
-    { id: "price_builder", label: "Pricing & Add-Ons", icon: <Layers size={16} /> },
-    { id: "hero", label: "Storefront First Photo", icon: <Eye size={16} /> },
-    { id: "story", label: "Our Story & Reviews", icon: <Heart size={16} /> },
-    { id: "commission_steps", label: "Commission Steps", icon: <Sliders size={16} /> },
-    { id: "shipping", label: "Shipping & Fulfillment", icon: <Truck size={16} /> },
-    { id: "alerts", label: "Alerts & Templates", icon: <Bell size={16} /> },
-    { id: "pos", label: "POS & Checkout", icon: <CreditCard size={16} /> },
-    { id: "materials", label: "Material Categories", icon: <Package size={16} /> },
-    { id: "system", label: "System Backup", icon: <HardDrive size={16} /> },
+    { id: "general", label: "Shop basics", icon: <Settings size={16} /> },
+    { id: "price_builder", label: "Prices and add-ons", icon: <Layers size={16} /> },
+    { id: "hero", label: "First photo", icon: <Eye size={16} /> },
+    { id: "story", label: "About page", icon: <Heart size={16} /> },
+    { id: "commission_steps", label: "Custom order steps", icon: <Sliders size={16} /> },
+    { id: "system", label: "Backups", icon: <HardDrive size={16} /> },
   ];
 
   return (
@@ -1436,7 +1458,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         }
       `}</style>
       <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-0 sm:p-4">
-        <div className="w-full max-w-4xl bg-stone-100 rounded-2xl shadow-2xl overflow-hidden flex flex-col hc-modal-container max-h-[92vh]">
+        <div data-testid="settings-hub" className="w-full max-w-4xl bg-stone-100 rounded-2xl shadow-2xl overflow-hidden flex flex-col hc-modal-container max-h-[92vh]">
           
           {/* Header */}
           <div className="px-6 py-4 bg-white border-b border-stone-200 flex items-center justify-between shrink-0">
@@ -1446,11 +1468,13 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
               </div>
               <div>
                 <h2 className="text-lg font-black text-stone-900 tracking-tight">Settings</h2>
-                <p className="text-xs text-stone-500 font-medium">Shop details, shipping and the defaults new orders start with.</p>
+                <p className="text-xs text-stone-500 font-medium">Prices, the home page photo, the About page, custom order steps and backups.</p>
               </div>
             </div>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Close settings"
               className="w-8 h-8 flex items-center justify-center rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 transition-colors cursor-pointer"
             >
               <X size={18} />
@@ -1463,6 +1487,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
               {tabs.map((t) => (
                 <button
                   key={t.id}
+                  data-testid={`settings-tab-${t.id}`}
                   onClick={() => setActiveTab(t.id)}
                   className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold transition-colors whitespace-nowrap cursor-pointer text-left ${
                     activeTab === t.id
@@ -1475,31 +1500,23 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                 </button>
               ))}
               
-              <div className="mt-auto pt-3 border-t border-stone-100 hidden sm:block">
-                <div className="p-2.5 bg-amber-50/60 rounded-xl border border-amber-200/50">
-                  <div className="flex items-center gap-1.5 text-amber-900 text-[11px] font-bold">
-                    <Star size={12} className="text-amber-600 fill-amber-500" />
-                    <span>Active Default Bag:</span>
-                  </div>
-                  <p className="text-xs font-black text-stone-800 mt-1 truncate">{defaultBaseBag}</p>
-                </div>
-              </div>
+              
             </div>
 
             {/* Tab Content */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="max-w-3xl mx-auto space-y-6">
                 
-                {/* 0. PRICING & ADD-ONS TAB (Saved in Firestore settings/priceBuilder) */}
+                {/* Prices and add-ons */}
                 {activeTab === "price_builder" && (
                   <div className="space-y-6 animate-fadeIn" data-testid="settings-pricing-section">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h3 className="text-lg font-black text-stone-900">
-                          Pricing Settings (Bag Styles, Add-Ons & Studio Fees)
+                          Prices and add-ons
                         </h3>
                         <p className="text-xs text-stone-500">
-                          Saved directly to Firestore (<code className="">settings/priceBuilder</code>). Powers the Custom-Item Price Builder & Quotes.
+                          These prices fill in the Quote a price screen.
                         </p>
                       </div>
                       <button
@@ -1510,7 +1527,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-400 text-xs font-bold flex items-center gap-2 cursor-pointer"
                       >
                         <Check size={14} />
-                        <span>{isSavingPriceBuilder ? "Saving..." : "Save Pricing Settings"}</span>
+                        <span>{isSavingPriceBuilder ? "Saving…" : "Save prices and add-ons"}</span>
                       </button>
                     </div>
 
@@ -1519,17 +1536,17 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                         <div>
                           <h4 className="text-sm font-black text-stone-900">
-                            Labor &amp; Hourly Rate Settings
+                            Your hourly rate
                           </h4>
                           <p className="text-xs text-stone-500">
-                            Used in the Price Builder &amp; Quotes: Labor cost = Estimated hours &times; Hourly rate ($/hr).
+                            A quote&apos;s labor cost is the hours a bag takes, times this rate.
                           </p>
                         </div>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">
-                            Hourly rate ($/hr)
+                          <label htmlFor="settings-hourly-rate" className="block text-xs font-bold text-stone-700 mb-1">
+                            Hourly rate
                           </label>
                           <div className="relative">
                             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">$</span>
@@ -1552,12 +1569,16 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                     parsed !== null && Number.isFinite(parsed) ? parsed : null,
                                 });
                               }}
-                              placeholder="Fill in $/hr (e.g. 20)"
+                              placeholder="e.g. 20"
+                              id="settings-hourly-rate"
                               data-testid="settings-hourly-rate-input"
                               className="w-full pl-7 pr-12 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                             />
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400">/hr</span>
                           </div>
+                          {(priceBuilderConfig.hourlyRate === null || priceBuilderConfig.hourlyRate === undefined) && (
+                            <p className="text-[11px] text-stone-500 mt-1">With this box empty, the rate you saved before stays in use.</p>
+                          )}
                         </div>
                         <div className="pt-1 sm:pt-4">
                           <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
@@ -1575,10 +1596,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             />
                             <div>
                               <span className="block text-xs font-bold text-stone-900">
-                                Include labor in price by default
+                                Include labor in the price of a new quote
                               </span>
                               <span className="block text-[11px] text-stone-500">
-                                Can also be toggled per quote or order in the Price Builder.
+                                You can switch this on or off for each quote.
                               </span>
                             </div>
                           </label>
@@ -1591,10 +1612,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                         <div>
                           <h4 className="text-sm font-black text-stone-900">
-                            1. Bag Style Base Prices &amp; Estimated Hours
+                            Bag styles
                           </h4>
                           <p className="text-xs text-stone-500">
-                            Sam Clutch ($80), Ella B ($80), Chelsea, Chelsea Double, and catalog styles with default crafting hours.
+                            The starting price of each style and the hours it takes to make.
                           </p>
                         </div>
                       </div>
@@ -1614,9 +1635,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
                               }}
                               className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-semibold text-stone-900"
-                              placeholder="Style Name"
+                              placeholder="Style name"
+                              aria-label="Style name"
                             />
-                            <div className="flex items-center gap-1" title="Base Price ($)">
+                            <div className="flex items-center gap-1" title="Starting price">
                               <span className="text-xs text-stone-500">$</span>
                               <input
                                 type="number"
@@ -1633,11 +1655,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   };
                                   setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
                                 }}
-                                placeholder="Blank"
+                                placeholder="Price"
                                 className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                               />
                             </div>
-                            <div className="flex items-center gap-1" title="Estimated Hours">
+                            <div className="flex items-center gap-1" title="Hours to make">
                               <input
                                 type="number"
                                 step="0.25"
@@ -1672,6 +1694,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               }}
                               className="p-2 text-stone-400 hover:text-red-600 rounded-lg"
                               title="Remove style"
+                              aria-label={`Remove the style ${style.name}`}
                             >
                               <Trash2 size={15} />
                             </button>
@@ -1685,7 +1708,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           type="text"
                           value={newBuilderStyleName}
                           onChange={(e) => setNewBuilderStyleName(e.target.value)}
-                          placeholder="New bag style name (e.g., Mini Tote)"
+                          placeholder="New style name, such as Mini Tote"
                           data-testid="new-bag-style-name"
                           className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
@@ -1695,7 +1718,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           min="0"
                           value={newBuilderStylePrice}
                           onChange={(e) => setNewBuilderStylePrice(e.target.value)}
-                          placeholder="Base price ($)"
+                          placeholder="Starting price"
                           data-testid="new-bag-style-price"
                           className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
@@ -1705,7 +1728,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           min="0"
                           value={newBuilderStyleHours}
                           onChange={(e) => setNewBuilderStyleHours(e.target.value)}
-                          placeholder="Est. hours"
+                          placeholder="Hours"
                           data-testid="new-bag-style-hours"
                           className="w-24 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
@@ -1747,7 +1770,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Plus size={14} />
-                          <span>Add Style</span>
+                          <span>Add style</span>
                         </button>
                       </div>
                     </div>
@@ -1756,10 +1779,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="border-b border-stone-100 pb-3">
                         <h4 className="text-sm font-black text-stone-900">
-                          2. Custom Add-Ons List &amp; Estimated Hours
+                          Add-ons
                         </h4>
                         <p className="text-xs text-stone-500">
-                          Each add-on has a name, price (leave blank if not set), flat $ or % of base, and default estimated hours.
+                          Each add-on has a name, a price (dollars, or a percentage of the bag&apos;s starting price) and the extra hours it takes. Leave the price blank if you haven&apos;t set one.
                         </p>
                       </div>
 
@@ -1779,6 +1802,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               }}
                               className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-stone-900"
                               placeholder="Add-on name"
+                              aria-label="Add-on name"
                             />
                             <input
                               type="number"
@@ -1795,7 +1819,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 };
                                 setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
                               }}
-                              placeholder="Blank"
+                              placeholder="Price"
                               className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                             />
                             <select
@@ -1810,10 +1834,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               }}
                               className="px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-semibold text-stone-700"
                             >
-                              <option value="flat">Flat ($)</option>
-                              <option value="percent">% of Base</option>
+                              <option value="flat">Dollars</option>
+                              <option value="percent">% of bag price</option>
                             </select>
-                            <div className="flex items-center gap-1" title="Estimated Hours for Add-On">
+                            <div className="flex items-center gap-1" title="Extra hours">
                               <input
                                 type="number"
                                 step="0.25"
@@ -1848,6 +1872,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               }}
                               className="p-2 text-stone-400 hover:text-red-600 rounded-lg"
                               title="Remove add-on"
+                              aria-label={`Remove the add-on ${addon.name}`}
                             >
                               <Trash2 size={15} />
                             </button>
@@ -1861,7 +1886,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           type="text"
                           value={newBuilderAddOnName}
                           onChange={(e) => setNewBuilderAddOnName(e.target.value)}
-                          placeholder="New add-on name (e.g., tassel charm)"
+                          placeholder="New add-on name, such as tassel charm"
                           data-testid="new-addon-name"
                           className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
@@ -1871,7 +1896,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           min="0"
                           value={newBuilderAddOnPrice}
                           onChange={(e) => setNewBuilderAddOnPrice(e.target.value)}
-                          placeholder="Price (or blank)"
+                          placeholder="Price"
                           data-testid="new-addon-price"
                           className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
@@ -1884,8 +1909,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           }
                           className="px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-semibold"
                         >
-                          <option value="flat">Flat ($)</option>
-                          <option value="percent">% of Base</option>
+                          <option value="flat">Dollars</option>
+                          <option value="percent">% of bag price</option>
                         </select>
                         <input
                           type="number"
@@ -1893,7 +1918,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           min="0"
                           value={newBuilderAddOnHours}
                           onChange={(e) => setNewBuilderAddOnHours(e.target.value)}
-                          placeholder="Est. hrs"
+                          placeholder="Hours"
                           data-testid="new-addon-hours"
                           className="w-20 px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
@@ -1934,7 +1959,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                           <Plus size={14} />
-                          <span>Add Add-On</span>
+                          <span>Add add-on</span>
                         </button>
                       </div>
                     </div>
@@ -1943,16 +1968,16 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="border-b border-stone-100 pb-3">
                         <h4 className="text-sm font-black text-stone-900">
-                          3. Optional Studio Service Fees
+                          Extra fees
                         </h4>
                         <p className="text-xs text-stone-500">
-                          Optional Rush Fee and Custom-Design Fee available to toggle in the Price Builder. Leave blank if not set.
+                          A rush fee and a custom design fee you can add to a quote. Leave one blank if you don&apos;t charge it.
                         </p>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                           <label className="block text-xs font-bold text-stone-700 mb-1">
-                            Rush Fee ($)
+                            Rush fee
                           </label>
                           <input
                             type="number"
@@ -1973,14 +1998,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   parsed !== null && Number.isFinite(parsed) ? parsed : null,
                               });
                             }}
-                            placeholder="Blank (not set)"
+                            placeholder="Not set"
                             data-testid="settings-rush-fee-input"
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm"
                           />
                         </div>
                         <div>
                           <label className="block text-xs font-bold text-stone-700 mb-1">
-                            Custom-Design Fee ($)
+                            Custom design fee
                           </label>
                           <input
                             type="number"
@@ -2001,7 +2026,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   parsed !== null && Number.isFinite(parsed) ? parsed : null,
                               });
                             }}
-                            placeholder="Blank (not set)"
+                            placeholder="Not set"
                             data-testid="settings-custom-design-fee-input"
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm"
                           />
@@ -2011,158 +2036,139 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                   </div>
                 )}
 
-                {/* 1. GENERAL TAB */}
+                {/* Shop basics */}
                 {activeTab === "general" && (
                   <div className="space-y-6 animate-fadeIn">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-black text-stone-900">General Studio Defaults</h3>
-                      <span className="text-xs text-stone-500">Global configurations</span>
+                    <h3 className="text-lg font-black text-stone-900">Shop basics</h3>
+
+                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs">
+                      <label htmlFor="settings-deposit-percent" className="block text-sm font-bold text-stone-900">
+                        Deposit on custom orders
+                      </label>
+                      <p className="text-xs text-stone-500 mt-0.5 mb-3">
+                        The share of the price a customer pays up front when they place a custom order. Use a number from 1 to 100.
+                      </p>
+                      <div className="relative w-32">
+                        <input
+                          id="settings-deposit-percent"
+                          data-testid="settings-deposit-percent"
+                          type="number"
+                          min="1"
+                          max="100"
+                          value={depositPercent}
+                          onChange={(e) => setDepositPercent(Number(e.target.value))}
+                          className="w-full py-2 pl-3 pr-8 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        />
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">%</span>
+                      </div>
                     </div>
 
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
-                      <div>
-                        <label className="block text-xs font-bold text-stone-700 mb-1">Store Name</label>
-                        <input type="text" value={storeName} onChange={(e) => setStoreName(e.target.value)} className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">Default Deposit (%)</label>
-                          <div className="relative">
-                            <input type="number" min="0" max="100" value={depositPercent} onChange={(e) => setDepositPercent(Number(e.target.value))} className="w-full py-2 pl-3 pr-8 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
-                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">%</span>
-                          </div>
-                          <p className="text-[10px] text-stone-500 mt-1">Upfront deposit required to start handcrafted commissions.</p>
+                      <div className="flex items-center gap-2 pb-3 border-b border-stone-100">
+                        <div className="w-7 h-7 rounded-lg bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
+                          <Share2 size={15} />
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">Labor Rate ($/hr)</label>
-                          <div className="relative">
-                            <input type="number" min="0" value={laborRate} onChange={(e) => setLaborRate(Number(e.target.value))} className="w-full py-2 pl-8 pr-3 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">$</span>
-                          </div>
-                          <p className="text-[10px] text-stone-500 mt-1">Hourly bench fee used in COGS and recipe matrix calculations.</p>
+                          <h4 className="text-sm font-bold text-stone-900">Social links</h4>
+                          <p className="text-xs text-stone-500">Customers see these at the bottom of every page and on the Contact page.</p>
                         </div>
-                      </div>
-                      
-                      <hr className="border-stone-100 my-2" />
-                      
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">Max Commission Slots</label>
-                          <input type="number" min="0" value={maxCommissionSlots} onChange={(e) => setMaxCommissionSlots(Number(e.target.value))} className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
-                          <p className="text-[10px] text-stone-500 mt-1">Maximum orders you can take at once. Waitlist handles overflow.</p>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">Public Intake Status</label>
-                          <button 
-                            type="button" 
-                            onClick={() => setAcceptingCommissions(!acceptingCommissions)}
-                            className={`w-full py-2 px-3 rounded-lg font-bold text-sm cursor-pointer shadow-xs transition-all ${
-                              acceptingCommissions ? "bg-emerald-600 hover:bg-emerald-500 text-white" : "bg-stone-300 hover:bg-stone-400 text-stone-700"
-                            }`}
-                          >
-                            {acceptingCommissions ? "✓ Open (Accepting)" : "✕ Closed (Paused)"}
-                          </button>
-                          <p className="text-[10px] text-stone-500 mt-1">Toggle whether customers can submit custom commission requests.</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Social Media & Atelier Links Card */}
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
-                      <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-                        <div className="flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-lg bg-[#7A5D33]/10 text-[#7A5D33] flex items-center justify-center">
-                            <Share2 size={15} />
-                          </div>
-                          <div>
-                            <h4 className="text-sm font-bold text-stone-900">Social Media &amp; Public Studio Profiles</h4>
-                            <p className="text-[10px] text-stone-500">Configure your official social media channels, links, and public display handle.</p>
-                          </div>
-                        </div>
-                        <span className="text-[10px] text-[#7A5D33] bg-[#7A5D33]/10 px-2.5 py-0.5 rounded-full font-bold">
-                          Live In Footer
-                        </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                         <div>
-                          <label className="block font-bold text-stone-700 mb-1">
-                            Instagram URL or Handle *
+                          <label htmlFor="settings-social-instagram" className="block font-bold text-stone-700 mb-1">
+                            Instagram link or name
                           </label>
-                          <div className="relative">
-                            <input 
-                              type="text" 
-                              value={socialInstagram} 
-                              onChange={(e) => setSocialInstagram(e.target.value)} 
-                              placeholder="e.g. https://www.instagram.com/hook_an_chain or @hook_an_chain" 
-                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
-                            />
-                          </div>
-                          <p className="text-[10px] text-stone-500 mt-1">
-                            Directs the "Instagram" link across your homepage and studio footer.
-                          </p>
-                        </div>
-
-                        <div>
-                          <label className="block font-bold text-stone-700 mb-1">
-                            Display Handle
-                          </label>
-                          <input 
-                            type="text" 
-                            value={socialHandle} 
-                            onChange={(e) => setSocialHandle(e.target.value)} 
-                            placeholder="e.g. @hook_an_chain" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
-                          />
-                          <p className="text-[10px] text-stone-500 mt-1">
-                            Brand identifier shown on receipts and printed tag cards.
-                          </p>
-                        </div>
-
-                        <div>
-                          <label className="block font-bold text-stone-700 mb-1">
-                            TikTok URL (Optional)
-                          </label>
-                          <input 
-                            type="text" 
-                            value={socialTiktok} 
-                            onChange={(e) => setSocialTiktok(e.target.value)} 
-                            placeholder="e.g. https://www.tiktok.com/@hookandchain2" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
+                          <input
+                            id="settings-social-instagram"
+                            type="text"
+                            value={socialInstagram}
+                            onChange={(e) => setSocialInstagram(e.target.value)}
+                            placeholder="https://www.instagram.com/hook_an_chain or @hook_an_chain"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                           />
                         </div>
 
                         <div>
-                          <label className="block font-bold text-stone-700 mb-1">
-                            Etsy URL (Optional)
+                          <label htmlFor="settings-social-handle" className="block font-bold text-stone-700 mb-1">
+                            Instagram name to show
                           </label>
-                          <input 
-                            type="text" 
-                            value={socialEtsy} 
-                            onChange={(e) => setSocialEtsy(e.target.value)} 
-                            placeholder="e.g. https://www.etsy.com/shop/HookandChainStudio" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
+                          <input
+                            id="settings-social-handle"
+                            type="text"
+                            value={socialHandle}
+                            onChange={(e) => setSocialHandle(e.target.value)}
+                            placeholder="@hook_an_chain"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                           />
+                          <p className="text-[11px] text-stone-500 mt-1">Shown next to the word Instagram.</p>
                         </div>
 
                         <div>
-                          <label className="block font-bold text-stone-700 mb-1">
-                            Pinterest URL (Optional)
+                          <label htmlFor="settings-social-tiktok" className="block font-bold text-stone-700 mb-1">
+                            TikTok link
                           </label>
-                          <input 
-                            type="text" 
-                            value={socialPinterest} 
-                            onChange={(e) => setSocialPinterest(e.target.value)} 
-                            placeholder="e.g. https://pinterest.com/yourhandle" 
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]" 
+                          <input
+                            id="settings-social-tiktok"
+                            type="text"
+                            value={socialTiktok}
+                            onChange={(e) => setSocialTiktok(e.target.value)}
+                            placeholder="https://www.tiktok.com/@hookandchain2"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                           />
+                          <p className="text-[11px] text-stone-500 mt-1">With this box empty, the shop&apos;s usual TikTok link is shown.</p>
+                        </div>
+
+                        <div>
+                          <label htmlFor="settings-social-etsy" className="block font-bold text-stone-700 mb-1">
+                            Etsy link
+                          </label>
+                          <input
+                            id="settings-social-etsy"
+                            type="text"
+                            value={socialEtsy}
+                            onChange={(e) => setSocialEtsy(e.target.value)}
+                            placeholder="https://www.etsy.com/shop/HookandChainStudio"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
+                          />
+                          <p className="text-[11px] text-stone-500 mt-1">With this box empty, the shop&apos;s usual Etsy link is shown.</p>
+                        </div>
+
+                        <div>
+                          <label htmlFor="settings-social-pinterest" className="block font-bold text-stone-700 mb-1">
+                            Pinterest link
+                          </label>
+                          <input
+                            id="settings-social-pinterest"
+                            type="text"
+                            value={socialPinterest}
+                            onChange={(e) => setSocialPinterest(e.target.value)}
+                            placeholder="https://www.pinterest.com/yourname"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
+                          />
+                          <p className="text-[11px] text-stone-500 mt-1">With this box empty, no Pinterest link is shown.</p>
+                        </div>
+
+                        <div>
+                          <label htmlFor="settings-social-facebook" className="block font-bold text-stone-700 mb-1">
+                            Facebook link
+                          </label>
+                          <input
+                            id="settings-social-facebook"
+                            type="text"
+                            value={socialFacebook}
+                            onChange={(e) => setSocialFacebook(e.target.value)}
+                            placeholder="https://www.facebook.com/yourpage"
+                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
+                          />
+                          <p className="text-[11px] text-stone-500 mt-1">With this box empty, no Facebook link is shown.</p>
                         </div>
                       </div>
 
                       {socialInstagram && (
                         <div className="pt-2 flex items-center justify-between text-[11px] text-stone-600 bg-[#FAF8F5] p-2.5 rounded-lg border border-stone-200">
                           <span className="truncate">
-                            Current active Instagram link: <strong className="text-stone-900">{socialInstagram.startsWith("http") ? socialInstagram : `https://instagram.com/${socialInstagram.replace(/^@/, "")}`}</strong>
+                            Your Instagram link: <strong className="text-stone-900">{socialInstagram.startsWith("http") ? socialInstagram : `https://instagram.com/${socialInstagram.replace(/^@/, "")}`}</strong>
                           </span>
                           <a
                             href={socialInstagram.startsWith("http") ? socialInstagram : `https://instagram.com/${socialInstagram.replace(/^@/, "")}`}
@@ -2170,160 +2176,67 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             rel="noopener noreferrer"
                             className="text-[#7A5D33] hover:underline font-bold shrink-0 ml-2"
                           >
-                            Test Link &rarr;
+                            Open it
                           </a>
                         </div>
                       )}
                     </div>
 
-                    {/* Default Base Bag Selection Card */}
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <h4 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                            <Star size={16} className="text-amber-500 fill-amber-500" />
-                            Default Base Bag Silhouette (Shown First)
-                          </h4>
-                          <p className="text-xs text-stone-500 mt-0.5">
-                            Choose which base bag model is selected and displayed first by default in the Ready-Made Builder and Commission intake.
-                          </p>
-                        </div>
-                        <span className="text-[11px] font-black px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                          {defaultBaseBag}
-                        </span>
+                      <div>
+                        <h4 className="text-sm font-bold text-stone-900">Bag picked first when you add a ready-made bag</h4>
+                        <p className="text-xs text-stone-500 mt-0.5">
+                          The add-a-bag form opens with this style already picked and lists it first. This is remembered on this device only, and changes as soon as you tap a style.
+                        </p>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                         {baseBagModels.map((bag) => {
                           const isSelected = defaultBaseBag === bag.id;
                           return (
-                            <div
+                            <button
+                              type="button"
                               key={bag.id}
+                              aria-pressed={isSelected}
                               onClick={() => handleSelectDefaultBaseBag(bag.id)}
-                              className={`p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-1 relative ${
+                              className={`p-3.5 rounded-xl border transition-all cursor-pointer text-left flex items-center justify-between gap-2 ${
                                 isSelected
                                   ? "border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/20 shadow-xs"
                                   : "border-stone-200 hover:border-amber-300 bg-stone-50/60"
                               }`}
                             >
-                              <div className="flex items-center justify-between">
-                                <span className="font-black text-stone-900 text-sm">{bag.name}</span>
-                                <span className="text-xs font-extrabold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">{bag.price}</span>
-                              </div>
-                              <p className="text-[11px] text-stone-500 leading-tight">{bag.desc}</p>
-                              <div className="flex items-center justify-between mt-1 pt-1 border-t border-stone-100">
-                                <span className={`text-[10px] font-bold ${isSelected ? "text-amber-900" : "text-stone-400"}`}>
-                                  {isSelected ? "★ Shown First by Default" : "Click to set as default"}
+                              <span className="min-w-0">
+                                <span className="block font-black text-stone-900 text-sm">{bag.name}</span>
+                                <span className="block text-[11px] text-stone-500 leading-tight mt-0.5">{bag.desc}</span>
+                              </span>
+                              {isSelected && (
+                                <span className="flex items-center gap-1 text-[11px] font-bold text-amber-900 shrink-0">
+                                  <CheckCircle2 size={14} className="text-amber-600" />
+                                  Picked first
                                 </span>
-                                {isSelected && <CheckCircle2 size={14} className="text-amber-600" />}
-                              </div>
-                            </div>
+                              )}
+                            </button>
                           );
                         })}
                       </div>
                     </div>
-
-                    {/* Storefront First Photo Shortcut Card */}
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <h4 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                            <Eye size={16} className="text-[#7A5D33]" />
-                            Storefront First Photo (Homepage Lookbook Hero)
-                          </h4>
-                          <p className="text-xs text-stone-500 mt-0.5">
-                            The primary heirloom photo customers see first upon visiting the studio.
-                          </p>
-                        </div>
-                        <span className="text-[11px] font-black px-2.5 py-1 rounded-full bg-[#7A5D33]/10 text-[#7A5D33] border border-[#7A5D33]/20">
-                          {heroBadge || 'Heirloom #01'}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-3 rounded-xl bg-stone-50 border border-stone-200">
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <div className="w-16 h-12 rounded-lg overflow-hidden border border-stone-200 shrink-0 bg-stone-100 relative shadow-2xs">
-                            <img
-                              src={heroImageUrl}
-                              alt="Current Storefront First Photo"
-                              className="w-full h-full object-cover"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).src = heroFallbackImage; }}
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <h5 className="text-xs font-bold text-stone-900 truncate">
-                              {heroTitle || 'Sam Clutch in Natural Linen'}
-                            </h5>
-                            <p className="text-[10px] text-stone-500 truncate mt-0.5">
-                              {heroImageUrl}
-                            </p>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab("hero")}
-                          className="px-3.5 py-2 rounded-lg bg-stone-900 hover:bg-[#7A5D33] text-white text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer flex items-center gap-1.5 self-stretch sm:self-auto justify-center"
-                        >
-                          <Camera size={14} />
-                          <span>Choose / Change Photo &rarr;</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Catalog & Inventory Notice Card */}
-                    <div className="bg-stone-50 border border-stone-200 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-900 flex items-center justify-center shrink-0 mt-0.5">
-                          <ShoppingBag size={16} />
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold text-stone-900">Ready-Made Bags & Materials Notice</div>
-                          <p className="text-[11px] text-stone-500 mt-0.5">
-                            Ready-made bags are added and managed directly in the <strong>Ready-Made Shop</strong> catalog, while raw materials live in the <strong>Materials</strong> workbench. Settings Hub is reserved exclusively for studio rules, global defaults, and email templates.
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          window.location.hash = "#admin/ready-made";
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-bold hover:bg-stone-800 transition-colors shrink-0 cursor-pointer flex items-center gap-1.5 self-end sm:self-center"
-                      >
-                        <span>Go to Ready-Made Shop</span>
-                        <ArrowRight size={13} />
-                      </button>
-                    </div>
                   </div>
                 )}
 
-                {/* 1.2 STOREFRONT FIRST PHOTO TAB */}
+                {/* First photo */}
                 {activeTab === "hero" && (
                   <div className="space-y-6 animate-fadeIn">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-200">
                       <div>
                         <h3 className="text-lg font-black text-stone-900 flex items-center gap-2">
                           <Eye size={20} className="text-[#7A5D33]" />
-                          <span>Storefront First Photo &amp; Homepage Lookbook</span>
+                          <span>First photo</span>
                         </h3>
                         <p className="text-xs text-stone-500 mt-0.5">
-                          Choose what patrons see first upon landing on Hook &amp; Chain. Select any signature heirloom below, pick from your live catalog, or paste a new photo URL at will.
+                          The photo customers see first on the home page. Pick one below, or paste a link to another photo.
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const defaultPreset = studioHeroPresets[0];
-                          if (defaultPreset) handleSelectHeroPreset(defaultPreset);
-                        }}
-                        className="px-3 py-1.5 text-xs font-medium text-stone-600 hover:text-stone-900 border border-stone-200 hover:border-stone-300 rounded-lg bg-white shrink-0 self-start sm:self-auto flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                      >
-                        <RotateCcw size={13} />
-                        <span>Reset to Studio Default</span>
-                      </button>
-                    </div>
+                      </div>
 
                     {/* Live Preview & Active Configuration Card */}
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -2331,12 +2244,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       {/* Left: Exact Visual Patron Preview */}
                       <div className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-4 shadow-xs space-y-3">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-stone-700 flex items-center gap-1.5">
-                            <Sparkles size={14} className="text-[#7A5D33]" />
-                            Live Patron View
-                          </span>
-                          <span className="text-[10px] text-[#7A5D33] bg-[#7A5D33]/10 px-2 py-0.5 rounded-full font-bold">
-                            Hero Showcase Card
+                          <span className="text-xs font-bold text-stone-700">
+                            How it looks on the home page
                           </span>
                         </div>
 
@@ -2354,57 +2263,58 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             }}
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-stone-950/75 via-transparent to-transparent pointer-events-none" />
-                          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white drop-shadow-md">
+                          <div data-customer-preview className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white drop-shadow-md">
                             <span className="font-serif italic text-sm sm:text-base font-light truncate max-w-[65%]">
-                              {heroTitle || 'Bespoke Silhouette'}
+                              {heroTitle.trim() || BLANK_CAPTION}
                             </span>
                             <span className="text-[10px] bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/30 font-semibold shrink-0">
-                              {heroBadge || 'Heirloom'}
+                              {heroBadge.trim() || BLANK_BADGE}
                             </span>
                           </div>
                         </div>
 
-                        <div className="text-[11px] text-stone-500 bg-[#FAF8F5] p-2.5 rounded-lg border border-stone-200 flex items-center justify-between">
-                          <span>Previewing: <strong className="text-stone-800">{heroTitle}</strong></span>
-                          <span className="text-[#7A5D33] font-bold">4:3 Ratio</span>
-                        </div>
+                        <p className="text-[11px] text-stone-500">
+                          This preview changes as you type. Customers see the change once you save.
+                        </p>
                       </div>
 
                       {/* Right: Custom Photo & Metadata Inputs */}
                       <div className="lg:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 shadow-xs space-y-4">
                         <h4 className="text-sm font-bold text-stone-900 border-b border-stone-100 pb-2">
-                          Photo Settings &amp; Overlay Caption
+                          Photo and caption
                         </h4>
 
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">
-                            Direct Image URL *
+                          <label htmlFor="settings-first-photo-link" className="block text-xs font-bold text-stone-700 mb-1">
+                            Photo link
                           </label>
                           <div className="relative">
                             <input
                               type="text"
+                              id="settings-first-photo-link"
+                              data-testid="first-photo-link"
                               value={heroImageUrl}
                               onChange={(e) => {
                                 setHeroImageUrl(e.target.value);
                                 setHeroImageError(null);
                                 setHeroTestSuccess(false);
                               }}
-                              placeholder="e.g. https://res.cloudinary.com/k8ue88kp/image/upload/..."
+                              placeholder="https://res.cloudinary.com/..."
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
                           </div>
                           {heroImageError && (
-                            <p className="text-xs text-red-600 mt-1 font-medium">{heroImageError}</p>
+                            <p data-testid="first-photo-link-problem" role="alert" className="text-xs text-red-700 mt-1 font-medium">{heroImageError}</p>
                           )}
                           <p className="text-[11px] text-stone-500 mt-1">
-                            Paste a Cloudinary or direct image link. <em>Base64 strings are prohibited to safeguard studio performance.</em>
+                            Paste a link to the photo. It should start with https://.
                           </p>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
                             <label className="block text-xs font-bold text-stone-700 mb-1">
-                              Headline / Caption
+                              Caption
                             </label>
                             <input
                               type="text"
@@ -2413,27 +2323,27 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               placeholder="e.g. Sam Clutch in Natural Linen"
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
-                            <p className="text-[10px] text-stone-400 mt-1">Appears in serif italic type over the image.</p>
+                            <p className="text-[11px] text-stone-500 mt-1">Shown over the photo. Left blank, customers see <span data-customer-preview>&ldquo;{BLANK_CAPTION}&rdquo;</span>.</p>
                           </div>
 
                           <div>
                             <label className="block text-xs font-bold text-stone-700 mb-1">
-                              Badge / Collection Tag
+                              Small label
                             </label>
                             <input
                               type="text"
                               value={heroBadge}
                               onChange={(e) => setHeroBadge(e.target.value)}
-                              placeholder="e.g. Heirloom #01 or Patron Favorite"
+                              placeholder="e.g. Customer favorite"
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
-                            <p className="text-[10px] text-stone-400 mt-1">Appears in uppercase mono badge on bottom right.</p>
+                            <p className="text-[11px] text-stone-500 mt-1">Shown beside the caption. Left blank, customers see <span data-customer-preview>&ldquo;{BLANK_BADGE}&rdquo;</span>.</p>
                           </div>
                         </div>
 
                         <div>
                           <label className="block text-xs font-bold text-stone-700 mb-1">
-                            Fallback Local Image Path
+                            Backup photo
                           </label>
                           <input
                             type="text"
@@ -2442,24 +2352,26 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             placeholder={DEFAULT_SAM_CLUTCH_IMAGE}
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                           />
+                          <p className="text-[11px] text-stone-500 mt-1">Shown if the first photo can&apos;t load.</p>
                         </div>
 
                         <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
                           <button
                             type="button"
                             onClick={handleSaveHeroDirect}
+                            data-testid="settings-save-first-photo"
                             disabled={isSavingHero}
                             className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold text-xs transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                           >
                             {isSavingHero ? (
                               <>
                                 <RefreshCw size={14} className="animate-spin" />
-                                <span>Publishing...</span>
+                                <span>Saving…</span>
                               </>
                             ) : (
                               <>
                                 <Check size={14} />
-                                <span>Save &amp; Publish First Photo Now</span>
+                                <span>Save first photo</span>
                               </>
                             )}
                           </button>
@@ -2468,20 +2380,19 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                     </div>
 
-                    {/* Quick Selection Presets & Catalog Gallery */}
+                    {/* Photos to pick from */}
                     <div className="bg-white border border-stone-200 rounded-2xl p-5 shadow-xs space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-2 border-b border-stone-100">
                         <div>
                           <h4 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-                            <Star size={16} className="text-amber-500 fill-amber-500" />
-                            <span>Choose from Studio Heirlooms &amp; Bag Catalog</span>
+                            <span>Pick a photo</span>
                           </h4>
                           <p className="text-xs text-stone-500">
-                            Click any bag below to change the storefront first photo at will. Choose &ldquo;1-Click Publish&rdquo; for instant activation!
+                            &ldquo;Preview&rdquo; shows a photo above without saving it. &ldquo;Use this photo&rdquo; saves it as the first photo straight away.
                           </p>
                         </div>
                         <span className="text-[11px] text-stone-500">
-                          {studioHeroPresets.length} available photos
+                          {studioHeroPresets.length} photos
                         </span>
                       </div>
 
@@ -2507,42 +2418,43 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 {isCurrentlySelected && (
                                   <div className="absolute top-2 right-2 bg-[#7A5D33] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1">
                                     <Check size={11} />
-                                    <span>Active</span>
+                                    <span>In the preview</span>
                                   </div>
                                 )}
-                                <div className="absolute bottom-1.5 left-1.5 right-1.5 bg-black/60 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded truncate">
-                                  {preset.badge}
-                                </div>
                               </div>
 
                               <div className="min-w-0">
-                                <h5 className="font-bold text-xs text-stone-900 truncate">
+                                <h5 className="font-bold text-xs text-stone-900 leading-snug">
                                   {preset.name}
                                 </h5>
-                                <p className="text-[11px] text-stone-500 truncate mt-0.5">
-                                  {preset.category}
-                                </p>
+                                {preset.category && (
+                                  <p className="text-[11px] text-stone-500 truncate mt-0.5">
+                                    {preset.category}
+                                  </p>
+                                )}
                               </div>
 
                               <div className="pt-2 border-t border-stone-100 flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => handleSelectHeroPreset(preset)}
-                                  className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer text-center ${
+                                  aria-pressed={isCurrentlySelected}
+                                  className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer text-center min-h-[36px] ${
                                     isCurrentlySelected
                                       ? "bg-[#7A5D33] text-white"
                                       : "bg-white hover:bg-stone-100 text-stone-800 border border-stone-200"
                                   }`}
                                 >
-                                  {isCurrentlySelected ? "✓ Selected" : "Preview & Edit"}
+                                  Preview
                                 </button>
                                 <button
                                   type="button"
-                                  title="Immediately set this bag photo live on storefront"
+                                  data-testid={`first-photo-use-${preset.id}`}
+                                  disabled={isSavingHero}
                                   onClick={() => handleApplyHeroImmediately(preset)}
-                                  className="py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer bg-stone-900 hover:bg-[#7A5D33] text-white whitespace-nowrap"
+                                  className="py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer bg-stone-900 hover:bg-[#7A5D33] text-white whitespace-nowrap min-h-[36px] disabled:opacity-50"
                                 >
-                                  1-Click Publish
+                                  Use this photo
                                 </button>
                               </div>
                             </div>
@@ -2554,47 +2466,48 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                   </div>
                 )}
 
-                {/* 1.3 OUR STORY & REVIEWS TAB */}
+                {/* About page */}
                 {activeTab === "story" && (
                   <div className="space-y-8 animate-fadeIn">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-200">
                       <div>
                         <h3 className="text-lg font-black text-stone-900 flex items-center gap-2">
                           <Heart size={20} className="text-[#7A5D33]" />
-                          <span>Our Story Maker Photo &amp; Reviews</span>
+                          <span>About page</span>
                         </h3>
                         <p className="text-xs text-stone-500 mt-0.5">
-                          Set your artisan maker portrait placeholder and manage patron testimonials displayed on the /about story page.
+                          The photo of the maker and the customer quotes shown on the About page.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={handleSaveStory}
+                        data-testid="settings-save-story"
                         disabled={isSaving}
                         className="px-4 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
                       >
                         <Check size={14} />
-                        <span>Save Story &amp; Reviews</span>
+                        <span>Save About page</span>
                       </button>
                     </div>
 
-                    {/* Section 1: Maker Photo Placeholder */}
+                    {/* Photo of the maker */}
                     <div className="p-5 bg-white rounded-2xl border border-stone-200 shadow-2xs space-y-4">
                       <div className="flex items-center gap-2">
                         <Camera size={16} className="text-[#7A5D33]" />
                         <h4 className="text-sm font-black text-stone-900">
-                          Maker Photo Placeholder
+                          Photo of the maker
                         </h4>
                       </div>
                       <p className="text-xs text-stone-600 leading-relaxed">
-                        Displayed in the editorial card alongside the &ldquo;Our Story&rdquo; narrative on /about. Enter any direct image URL (Cloudinary, AWS, etc.).
+                        Shown beside your story on the About page. Paste a link to the photo.
                       </p>
 
                       <div className="flex flex-col sm:flex-row gap-4 items-start">
                         <div className="w-28 h-36 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 shrink-0 relative shadow-inner">
                           <img
                             src={makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg'}
-                            alt="Maker Preview"
+                            alt="Preview of the maker photo"
                             className="w-full h-full object-cover"
                             onError={(e) => {
                               const img = e.currentTarget;
@@ -2608,53 +2521,54 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                         <div className="flex-1 space-y-3 w-full">
                           <div>
-                            <label className="block text-xs font-bold text-stone-700 mb-1">
-                              Maker Photo Image URL
+                            <label htmlFor="settings-maker-photo-link" className="block text-xs font-bold text-stone-700 mb-1">
+                              Photo link
                             </label>
                             <input
+                              id="settings-maker-photo-link"
                               type="url"
                               value={makerPhotoUrl}
                               onChange={(e) => setMakerPhotoUrl(e.target.value)}
-                              placeholder={`https://res.cloudinary.com/... or ${DEFAULT_SAM_CLUTCH_IMAGE}`}
+                              placeholder="https://res.cloudinary.com/..."
                               className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white focus:outline-none focus:border-[#7A5D33]"
                             />
                           </div>
 
                           <div className="flex flex-wrap gap-2 pt-1">
-                            <span className="text-[11px] font-bold text-stone-500 self-center">Presets:</span>
+                            <span className="text-[11px] font-bold text-stone-500 self-center">Or use a bag photo:</span>
                             <button
                               type="button"
                               onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg')}
                               className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
                             >
-                              Dallas Studio Table
+                              Sam Clutch in beige
                             </button>
                             <button
                               type="button"
                               onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg')}
                               className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
                             >
-                              Sam Clutch Natural
+                              Sam Clutch in dark green
                             </button>
                             <button
                               type="button"
                               onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg')}
                               className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
                             >
-                              Chelsea Artisan Tote
+                              Chelsea in leopard
                             </button>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* Section 2: Patron Reviews & Testimonials Area */}
+                    {/* Customer quotes */}
                     <div className="p-5 bg-white rounded-2xl border border-stone-200 shadow-2xs space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Quote size={16} className="text-[#7A5D33]" />
                           <h4 className="text-sm font-black text-stone-900">
-                            Patron Reviews &amp; Testimonials Area
+                            Customer quotes
                           </h4>
                         </div>
                         <button
@@ -2671,21 +2585,21 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           className="px-3 py-1.5 bg-stone-900 hover:bg-stone-800 text-amber-400 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
                         >
                           <Plus size={14} />
-                          <span>Add Review / Testimonial</span>
+                          <span>Add a quote</span>
                         </button>
                       </div>
 
                       <div className="p-3 bg-amber-50/70 border border-amber-200/60 rounded-xl text-xs text-amber-950 flex items-start gap-2">
                         <Info size={15} className="text-amber-700 shrink-0 mt-0.5" />
                         <span>
-                          <strong>Visibility rule:</strong> If empty, the reviews section is automatically hidden on the storefront /about page. When testimonials are added, they appear under &ldquo;Words From Our Collectors&rdquo;.
+                          Quotes show near the bottom of the About page. With no quotes here, that part of the page is hidden. These are separate from the reviews customers send in, which are on the Reviews screen.
                         </span>
                       </div>
 
                       {testimonials.length === 0 ? (
                         <div className="py-8 text-center border-2 border-dashed border-stone-200 rounded-xl space-y-2">
-                          <p className="text-xs text-stone-500 font-medium">No customer testimonials currently published.</p>
-                          <p className="text-[11px] text-stone-400">Click &ldquo;Add Review / Testimonial&rdquo; above to publish your first collector quote.</p>
+                          <p className="text-xs text-stone-500 font-medium">No quotes yet.</p>
+                          <p className="text-[11px] text-stone-500">Use &ldquo;Add a quote&rdquo; to add the first one.</p>
                         </div>
                       ) : (
                         <div className="space-y-4">
@@ -2696,7 +2610,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             >
                               <div className="flex items-center justify-between border-b border-stone-200/80 pb-2">
                                 <span className="text-xs font-bold text-stone-700">
-                                  Review #{idx + 1}
+                                  Quote {idx + 1}
                                 </span>
                                 <button
                                   type="button"
@@ -2704,7 +2618,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                     setTestimonials(testimonials.filter((_, i) => i !== idx));
                                   }}
                                   className="text-stone-400 hover:text-red-600 transition-colors p-1 rounded hover:bg-white cursor-pointer"
-                                  title="Remove testimonial"
+                                  title="Remove this quote"
+                                  aria-label={`Remove quote ${idx + 1}`}
                                 >
                                   <Trash2 size={14} />
                                 </button>
@@ -2713,7 +2628,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                   <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                                    Patron Name / Initials *
+                                    Customer&apos;s name or initials
                                   </label>
                                   <input
                                     type="text"
@@ -2730,7 +2645,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                                 <div>
                                   <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                                    Optional Photo URL (Avatar or Bag)
+                                    Photo link (optional)
                                   </label>
                                   <input
                                     type="url"
@@ -2740,7 +2655,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                       updated[idx] = { ...updated[idx], photoUrl: e.target.value };
                                       setTestimonials(updated);
                                     }}
-                                    placeholder="https://... (Optional)"
+                                    placeholder="https://..."
                                     className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#7A5D33]"
                                   />
                                 </div>
@@ -2748,7 +2663,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                               <div>
                                 <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                                  Review / Quote Text *
+                                  What they said
                                 </label>
                                 <textarea
                                   rows={2}
@@ -2758,7 +2673,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                     updated[idx] = { ...updated[idx], quote: e.target.value };
                                     setTestimonials(updated);
                                   }}
-                                  placeholder="&quot;The craftsmanship is breathtaking. The tension of the T-shirt yarn holds its silhouette perfectly...&quot;"
+                                  placeholder="e.g. I carry it everywhere. The stitching is beautiful."
                                   className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#7A5D33] resize-y"
                                 />
                               </div>
@@ -2770,104 +2685,40 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                   </div>
                 )}
 
-                {/* 1.5 COMMISSION STEPS TAB */}
+                {/* Custom order steps */}
                 {activeTab === "commission_steps" && (
                   <div className="space-y-6 animate-fadeIn">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
-                        <h3 className="text-lg font-black text-stone-900">Bespoke Commission Ordering Steps</h3>
+                        <h3 className="text-lg font-black text-stone-900">Custom order steps</h3>
                         <p className="text-xs text-stone-500 mt-0.5">
-                          Customize your ordering workflow on the fly. Add bottom styles, handles, French sequence, or any combination without cluttering your website with photos.
+                          What a customer is asked when they order a custom bag, in this order. Each step has options to pick from, and an option can add to the price.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
                         {commissionSteps.length === 0 && (
                           <button
                             type="button"
-                            onClick={async () => {
-                              try {
-                                const defaults = [
-                                  {
-                                    title: "Bottom Style & Silhouette",
-                                    description: "Choose the structural base and silhouette for your bespoke piece.",
-                                    selectionType: "single",
-                                    isRequired: true,
-                                    order: 0,
-                                    options: [
-                                      { id: "opt_base_oval", name: "Oval Flat Bottom", surcharge: 0, badge: "Classic", isActive: true },
-                                      { id: "opt_base_box", name: "Reinforced Box Base", surcharge: 15, badge: "Structured", isActive: true },
-                                      { id: "opt_base_round", name: "Rounded Bucket Bottom", surcharge: 10, isActive: true }
-                                    ]
-                                  },
-                                  {
-                                    title: "Handle & Strap Selection",
-                                    description: "Select your preferred carry method and strap craftsmanship.",
-                                    selectionType: "single",
-                                    isRequired: true,
-                                    order: 1,
-                                    options: [
-                                      { id: "opt_handle_oval", name: "Inlaid Oval Hand-Carry", surcharge: 0, badge: "Signature", isActive: true },
-                                      { id: "opt_handle_shoulder", name: "Thick Hand-Crocheted Shoulder Strap", surcharge: 25, isActive: true },
-                                      { id: "opt_handle_rope", name: "Braided Rope Cord", surcharge: 15, isActive: true },
-                                      { id: "opt_handle_chain", name: "Detachable Artisan Chain", surcharge: 20, isActive: true }
-                                    ]
-                                  },
-                                  {
-                                    title: "French Accents & Embellishments",
-                                    description: "Combine optional surface accents, sequins, and artisan finishes.",
-                                    selectionType: "multi",
-                                    isRequired: false,
-                                    order: 2,
-                                    options: [
-                                      { id: "opt_acc_none", name: "Clean Minimalist (No Embellishments)", surcharge: 0, isActive: true },
-                                      { id: "opt_acc_sequins", name: "French Sequin Paillettes (Hand-Strung)", surcharge: 20, badge: "Artisan", isActive: true },
-                                      { id: "opt_acc_fringe", name: "Bohemian Edge Fringe", surcharge: 15, isActive: true },
-                                      { id: "opt_acc_charms", name: "Handcrafted Stitch Charms", surcharge: 10, isActive: true }
-                                    ]
-                                  }
-                                ];
-
-                                for (const def of defaults) {
-                                  const res = await fetch("/api/commission-steps", {
-                                    method: "POST",
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify(def)
-                                  });
-                                  const json = await res.json();
-                                  if (json.success && json.data) {
-                                    setCommissionSteps(prev => [...prev, json.data]);
-                                  }
-                                }
-                                setToast("Loaded starter steps! You can edit, reorder, or delete anytime.");
-                                setTimeout(() => setToast(null), 3000);
-                              } catch (err) {
-                                console.error("Failed to load starter steps", err);
-                              }
-                            }}
-                            className="px-3 py-1.5 bg-amber-100 text-amber-900 rounded-lg text-xs font-bold hover:bg-amber-200 transition-colors cursor-pointer"
+                            data-testid="add-example-steps"
+                            disabled={isAddingExampleSteps}
+                            onClick={() => setAskAboutExampleSteps(true)}
+                            className="px-3 py-1.5 bg-amber-100 text-amber-900 rounded-lg text-xs font-bold hover:bg-amber-200 transition-colors cursor-pointer disabled:opacity-50 min-h-[36px]"
                           >
-                            + Load Starter Steps
+                            {isAddingExampleSteps ? "Adding…" : "Add example steps"}
                           </button>
                         )}
                       </div>
                     </div>
 
-                    {/* Recipe / Bag Silhouette Filter Bar */}
+                    {/* Show the steps for one bag */}
                     <div className="bg-stone-50 border border-stone-200 rounded-2xl p-4 space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-black text-stone-900">
-                              Artisan Bag Recipe Filter
-                            </span>
-                            {activeRecipeFilter !== "all" && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
-                                Filtered: {baseBagModels.find(b => b.id === activeRecipeFilter)?.name || activeRecipeFilter}
-                              </span>
-                            )}
-                          </div>
+                          <span className="text-xs font-black text-stone-900">
+                            Show the steps for
+                          </span>
                           <p className="text-[11px] text-stone-500 mt-0.5">
-                            Switch between bag offerings to customize handles, bottoms, and options specific to each silhouette.
+                            Pick a bag to see only the steps its customers are asked.
                           </p>
                         </div>
                       </div>
@@ -2875,6 +2726,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <button
                           type="button"
+                          data-testid="step-filter-all"
+                          aria-pressed={activeRecipeFilter === "all"}
                           onClick={() => {
                             setActiveRecipeFilter("all");
                             setNewStepTargetBags(["all"]);
@@ -2885,12 +2738,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               : "bg-white border border-stone-200 text-stone-600 hover:bg-stone-100"
                           }`}
                         >
-                          All Offerings (Universal)
+                          All bags
                         </button>
                         {baseBagModels.map(model => (
                           <button
                             key={model.id}
                             type="button"
+                            data-testid={`step-filter-${model.id}`}
+                            aria-pressed={activeRecipeFilter === model.id}
                             onClick={() => {
                               setActiveRecipeFilter(model.id);
                               setNewStepTargetBags([model.id]);
@@ -2902,52 +2757,54 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             }`}
                           >
                             <span>{model.name}</span>
-                            <span className="text-[10px] opacity-70">({model.price})</span>
                           </button>
                         ))}
                       </div>
                     </div>
 
-                    {/* Step Creator Card */}
+                    {/* Add a step */}
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
                       <div className="flex items-center gap-2">
                         <div className="w-7 h-7 rounded-lg bg-stone-900 text-white flex items-center justify-center font-bold text-xs">
                           +
                         </div>
                         <div>
-                          <h4 className="text-sm font-bold text-stone-900">Add New Ordering Step</h4>
-                          <p className="text-xs text-stone-500">Create a stage in the bespoke builder (e.g. Bottom Style, French Sequins, Custom Lining).</p>
+                          <h4 className="text-sm font-bold text-stone-900">Add a step</h4>
+                          <p className="text-xs text-stone-500">For example: bottom style, handle or lining.</p>
                         </div>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                          <label className="block text-[11px] font-bold text-stone-700 mb-1">Step Title</label>
+                          <label htmlFor="settings-new-step-name" className="block text-[11px] font-bold text-stone-700 mb-1">Step name</label>
                           <input 
                             type="text" 
+                            id="settings-new-step-name"
+                            data-testid="step-title-input"
                             value={newStepTitle}
                             onChange={(e) => setNewStepTitle(e.target.value)}
-                            placeholder="e.g. Bottom Style / French Sequins"
+                            placeholder="e.g. Bottom style"
                             className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-sm font-bold text-stone-800 outline-none focus:border-stone-400"
                           />
                         </div>
                         <div>
-                          <label className="block text-[11px] font-bold text-stone-700 mb-1">Customer Selection Rule</label>
+                          <label htmlFor="settings-new-step-picks" className="block text-[11px] font-bold text-stone-700 mb-1">How many options can a customer pick?</label>
                           <select 
+                            id="settings-new-step-picks"
                             value={newStepType}
                             onChange={(e) => setNewStepType(e.target.value as "single" | "multi")}
                             className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-sm font-bold text-stone-800 outline-none focus:border-stone-400 cursor-pointer"
                           >
-                            <option value="single">Single Choice (Customer picks one)</option>
-                            <option value="multi">Multi-Choice (Customer can combine multiple)</option>
+                            <option value="single">One</option>
+                            <option value="multi">More than one</option>
                           </select>
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                          Target Bag Silhouette(s) <span className="text-[10px] text-stone-500 font-normal normal-case">(Select multiple or Universal to apply across all)</span>
-                        </label>
+                        <span className="block text-[11px] font-bold text-stone-700 mb-1">
+                          Which bags is this step for? <span className="text-[11px] text-stone-500 font-normal">(pick one or more)</span>
+                        </span>
                         <div className="flex flex-wrap gap-1.5 mt-1">
                           <button
                             type="button"
@@ -2958,7 +2815,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 : "bg-stone-50 text-stone-700 border-stone-200 hover:border-stone-400"
                             }`}
                           >
-                            ✨ Universal (All Bags)
+                            All bags
                           </button>
                           {baseBagModels.map(m => {
                             const isSelected = !newStepTargetBags.includes("all") && newStepTargetBags.includes(m.id);
@@ -2973,7 +2830,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                     : "bg-stone-50 text-stone-700 border-stone-200 hover:border-stone-400"
                                 }`}
                               >
-                                {isSelected ? "✓ " : ""}{m.name} ({m.price})
+                                {m.name}
                               </button>
                             );
                           })}
@@ -2981,12 +2838,13 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-bold text-stone-700 mb-1">Customer Guidance Note (Optional)</label>
+                        <label htmlFor="settings-new-step-note" className="block text-[11px] font-bold text-stone-700 mb-1">Note for the customer (optional)</label>
                         <input 
                           type="text" 
+                          id="settings-new-step-note"
                           value={newStepDesc}
                           onChange={(e) => setNewStepDesc(e.target.value)}
-                          placeholder="e.g. Select your bottom shape, or combine fringe and sequins"
+                          placeholder="e.g. Pick the shape of the base"
                           className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-xs text-stone-700 outline-none focus:border-stone-400"
                         />
                       </div>
@@ -2999,16 +2857,18 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             onChange={(e) => setNewStepRequired(e.target.checked)}
                             className="rounded border-stone-300 text-stone-900 focus:ring-stone-500 w-4 h-4"
                           />
-                          <span>Required Step (Customer must select before proceeding)</span>
+                          <span>The customer must answer this step</span>
                         </label>
 
                         <button 
                           type="button"
+                          data-testid="step-add"
+                          disabled={isAddingStep}
                           onClick={handleCreateStep}
                           className="px-4 py-2 bg-stone-900 text-white rounded-xl text-xs font-bold hover:bg-stone-800 transition-colors cursor-pointer flex items-center gap-1.5"
                         >
                           <Plus size={14} />
-                          <span>Create Step</span>
+                          <span>{isAddingStep ? "Adding…" : "Add step"}</span>
                         </button>
                       </div>
                     </div>
@@ -3037,12 +2897,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <div className="text-center py-10 bg-stone-50 border border-dashed border-stone-300 rounded-xl p-6">
                               <Sliders className="mx-auto text-stone-400 mb-2" size={28} />
                               <div className="font-bold text-stone-800 text-sm">
-                                {activeRecipeFilter === "all" ? "No Commission Steps Configured Yet" : `No Steps specifically assigned to "${baseBagModels.find(b => b.id === activeRecipeFilter)?.name || activeRecipeFilter}"`}
+                                {activeRecipeFilter === "all" ? "No steps yet" : `No steps for "${baseBagModels.find(b => b.id === activeRecipeFilter)?.name || activeRecipeFilter}"`}
                               </div>
                               <p className="text-xs text-stone-500 max-w-sm mx-auto mt-1 mb-4">
                                 {activeRecipeFilter === "all" 
-                                  ? 'Add your custom steps above or click "Load Starter Steps" to automatically set up Bottom Styles, Handle Options, and French Accents.'
-                                  : 'Create a new step above and select this silhouette in Target Bag Silhouette(s), or switch to "All Offerings".'}
+                                  ? 'Add your first step above, or use "Add example steps" to start from three examples you can change.'
+                                  : 'Add a step above and pick this bag for it, or choose "All bags" to see every step.'}
                               </p>
                             </div>
                           );
@@ -3051,13 +2911,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         return filteredSteps.map((stepItem, stepIdx) => (
                           <div 
                             key={stepItem.id}
+                            data-testid={`step-row-${stepItem.id}`}
                             className="bg-white border border-stone-200 rounded-xl overflow-hidden shadow-xs"
                           >
                             {/* Step Header */}
                             <div className="p-4 bg-stone-50/80 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                               <div className="flex items-start sm:items-center gap-3">
                                 <div className="w-8 h-8 rounded-lg bg-stone-900 text-white flex items-center justify-center text-xs font-black shrink-0">
-                                  #{stepIdx + 1}
+                                  {stepIdx + 1}
                                 </div>
                                 <div>
                                   <div className="flex items-center gap-2 flex-wrap">
@@ -3073,7 +2934,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                         if (bags.includes("all") || bags.length === 0) {
                                           return (
                                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">
-                                              All Bags (Universal)
+                                              All bags
                                             </span>
                                           );
                                         }
@@ -3090,7 +2951,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                         ? 'bg-purple-100 text-purple-800' 
                                         : 'bg-blue-100 text-blue-800'
                                     }`}>
-                                      {stepItem.selectionType === 'multi' ? 'Multi-Choice' : 'Single-Choice'}
+                                      {stepItem.selectionType === 'multi' ? 'Pick several' : 'Pick one'}
                                     </span>
                                     {stepItem.isRequired ? (
                                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
@@ -3112,9 +2973,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               <div className="flex items-center gap-1.5 self-end sm:self-center">
                                 <button
                                   type="button"
-                                  onClick={() => handleMoveStep(stepIdx, "up")}
+                                  data-testid={`step-up-${stepItem.id}`}
+                                  onClick={() => handleMoveStep(stepItem.id, filteredSteps[stepIdx - 1]?.id)}
                                   disabled={stepIdx === 0}
-                                  title="Move Up in Ordering Process"
+                                  title="Move up"
+                                  aria-label={`Move the step ${stepItem.title} up`}
                                   className={`p-1.5 rounded-lg border text-xs ${
                                     stepIdx === 0 
                                       ? "text-stone-300 border-stone-200 cursor-not-allowed" 
@@ -3125,9 +2988,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleMoveStep(stepIdx, "down")}
+                                  data-testid={`step-down-${stepItem.id}`}
+                                  onClick={() => handleMoveStep(stepItem.id, filteredSteps[stepIdx + 1]?.id)}
                                   disabled={stepIdx === filteredSteps.length - 1}
-                                  title="Move Down in Ordering Process"
+                                  title="Move down"
+                                  aria-label={`Move the step ${stepItem.title} down`}
                                   className={`p-1.5 rounded-lg border text-xs ${
                                     stepIdx === filteredSteps.length - 1
                                       ? "text-stone-300 border-stone-200 cursor-not-allowed" 
@@ -3159,8 +3024,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteStep(stepItem.id)}
-                                  title="Delete Step"
+                                  data-testid={`step-delete-${stepItem.id}`}
+                                  onClick={() => setStepToDelete(stepItem)}
+                                  title="Delete step"
+                                  aria-label={`Delete the step ${stepItem.title}`}
                                   className="p-1.5 rounded-lg border border-stone-200 text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                                 >
                                   <Trash2 size={14} />
@@ -3173,30 +3040,32 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               <div className="p-4 bg-amber-50/40 border-b border-stone-200 space-y-3">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <div>
-                                    <label className="block text-[10px] font-bold text-stone-600 mb-1">Step Title</label>
+                                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Step name</label>
                                     <input 
                                       type="text"
                                       value={editStepTitle}
                                       onChange={(e) => setEditStepTitle(e.target.value)}
-                                      placeholder="Step Title"
+                                      placeholder="Step name"
+                                      aria-label="Step name"
                                       className="w-full bg-white border border-stone-300 rounded-lg px-3 py-1.5 text-xs font-bold text-stone-900"
                                     />
                                   </div>
                                   <div>
-                                    <label className="block text-[10px] font-bold text-stone-600 mb-1">Guidance Note</label>
+                                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Note for the customer</label>
                                     <input 
                                       type="text"
                                       value={editStepDesc}
                                       onChange={(e) => setEditStepDesc(e.target.value)}
-                                      placeholder="Customer Guidance Note"
+                                      placeholder="Note for the customer"
+                                      aria-label="Note for the customer"
                                       className="w-full bg-white border border-stone-300 rounded-lg px-3 py-1.5 text-xs text-stone-700"
                                     />
                                   </div>
                                 </div>
                                 <div>
-                                  <label className="block text-[10px] font-bold text-stone-600 mb-1">
-                                    Target Bag Silhouette(s) <span className="text-stone-400 font-normal normal-case">(Click to select multiple bags, or Universal for all)</span>
-                                  </label>
+                                  <span className="block text-[11px] font-bold text-stone-600 mb-1">
+                                    Which bags is this step for? <span className="text-stone-500 font-normal">(pick one or more)</span>
+                                  </span>
                                   <div className="flex flex-wrap gap-1.5 mt-1">
                                     <button
                                       type="button"
@@ -3207,7 +3076,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                           : "bg-white text-stone-700 border-stone-200 hover:border-stone-400"
                                       }`}
                                     >
-                                      ✨ Universal (All Bags)
+                                      All bags
                                     </button>
                                     {baseBagModels.map(m => {
                                       const isSelected = !editStepTargetBags.includes("all") && editStepTargetBags.includes(m.id);
@@ -3222,7 +3091,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                               : "bg-white text-stone-700 border-stone-200 hover:border-stone-400"
                                           }`}
                                         >
-                                          {isSelected ? "✓ " : ""}{m.name}
+                                          {m.name}
                                         </button>
                                       );
                                     })}
@@ -3241,7 +3110,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                     onClick={() => handleUpdateStepMeta(stepItem.id)}
                                     className="px-3 py-1 text-xs font-bold bg-stone-900 text-white rounded-lg hover:bg-stone-800 cursor-pointer"
                                   >
-                                    Save Changes
+                                    Save step
                                   </button>
                                 </div>
                               </div>
@@ -3251,7 +3120,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <div className="p-4 space-y-3">
                               <div className="flex items-center justify-between">
                                 <span className="text-xs font-bold text-stone-600">
-                                  Options & Variations ({stepItem.options?.length || 0})
+                                  Options ({stepItem.options?.length || 0})
                                 </span>
                                 <button
                                   type="button"
@@ -3259,7 +3128,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   className="text-xs font-bold text-stone-900 hover:text-amber-800 flex items-center gap-1 cursor-pointer"
                                 >
                                   <Plus size={13} />
-                                  <span>Add Option</span>
+                                  <span>Add an option</span>
                                 </button>
                               </div>
 
@@ -3271,7 +3140,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                       type="text" 
                                       value={newOptionName}
                                       onChange={(e) => setNewOptionName(e.target.value)}
-                                      placeholder="Option Name (e.g. French Sequins, Oval Base)"
+                                      placeholder="Option name, such as Oval base"
+                                      aria-label="Option name"
                                       className="bg-white border border-stone-200 rounded-lg px-3 py-1.5 text-xs font-bold text-stone-800 outline-none"
                                     />
                                     <div className="relative">
@@ -3280,7 +3150,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                         type="number" 
                                         value={newOptionSurcharge}
                                         onChange={(e) => setNewOptionSurcharge(e.target.value)}
-                                        placeholder="Surcharge (0 for included)"
+                                        placeholder="Extra cost (0 if included)"
+                                        aria-label="Extra cost in dollars"
                                         step="any"
                                         min="0"
                                         className="w-full bg-white border border-stone-200 rounded-lg pl-6 pr-2 py-1.5 text-xs font-bold text-stone-800 outline-none"
@@ -3290,7 +3161,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                       type="text" 
                                       value={newOptionBadge}
                                       onChange={(e) => setNewOptionBadge(e.target.value)}
-                                      placeholder="Badge (e.g. Signature, Popular)"
+                                      placeholder="Small label, such as Popular (optional)"
+                                      aria-label="Small label (optional)"
                                       className="bg-white border border-stone-200 rounded-lg px-3 py-1.5 text-xs text-stone-700 outline-none"
                                     />
                                   </div>
@@ -3303,12 +3175,13 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                           const val = e.target.value;
                                           setNewOptionImage(val);
                                           if (val.trim().startsWith("data:image/") || val.includes(";base64,")) {
-                                            setOptionImageError("Base64 images are strictly prohibited. Paste a direct http://, https://, or Cloudinary URL.");
+                                            setOptionImageError("That is a photo pasted as data, which the shop can't use. Paste a link to the photo instead (it starts with https://).");
                                           } else {
                                             setOptionImageError(null);
                                           }
                                         }}
-                                        placeholder={`Direct Image URL or Cloudinary path (${CLOUDINARY_CLOUD_NAME})`}
+                                        placeholder="Photo link (optional)"
+                                        aria-label="Photo link (optional)"
                                         className={`flex-1 bg-white border ${optionImageError ? "border-rose-400 bg-rose-50/40" : "border-stone-200"} rounded-lg px-3 py-1.5 text-xs text-stone-700 outline-none`}
                                       />
                                       <button 
@@ -3316,7 +3189,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                         onClick={() => handleAddOptionToStep(stepItem.id)}
                                         className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-bold hover:bg-stone-800 cursor-pointer shrink-0"
                                       >
-                                        Save Option
+                                        Add option
                                       </button>
                                     </div>
                                     {optionImageError && (
@@ -3332,7 +3205,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               {/* Rendered Options */}
                               {(!stepItem.options || stepItem.options.length === 0) ? (
                                 <p className="text-xs text-stone-400 italic py-2">
-                                  No options in this step yet. Click "+ Add Option" above to add choices.
+                                  No options yet. Use &ldquo;Add an option&rdquo; to give customers something to pick.
                                 </p>
                               ) : (
                                 <div className="space-y-2">
@@ -3382,7 +3255,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                                               return (
                                                 <span
-                                                  title={`${count} patron${count === 1 ? '' : 's'} on waitlist for this variation`}
+                                                  title={`${count} ${count === 1 ? 'customer is' : 'customers are'} on the wait list for this option`}
                                                   className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition-colors ${
                                                     count > 0 
                                                       ? 'bg-amber-50 text-amber-900 border-amber-300 ring-1 ring-amber-200' 
@@ -3390,7 +3263,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                                   }`}
                                                 >
                                                   <Users size={10} className={count > 0 ? 'text-amber-700' : 'text-stone-400'} />
-                                                  <span>{count} waitlisted</span>
+                                                  <span>{count} waiting</span>
                                                 </span>
                                               );
                                             })()}
@@ -3402,28 +3275,31 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                         <button
                                           type="button"
                                           role="switch"
-                                          aria-checked={opt.isActive}
+                                          aria-checked={opt.isActive !== false}
+                                          data-testid={`option-toggle-${opt.id}`}
                                           onClick={() => handleToggleOptionActive(stepItem.id, opt.id)}
-                                          title={opt.isActive ? "Option is Active for customers (Click to Hide)" : "Option is Hidden from customers (Click to Activate)"}
+                                          title={opt.isActive !== false ? "Customers can pick this option. Tap to mark it not available." : "Customers see this option greyed out and can join its wait list. Tap to make it available."}
                                           className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-stone-200/60 transition-all cursor-pointer border border-stone-200/80 bg-white"
                                         >
-                                          <span className={`text-[10px] font-extrabold ${opt.isActive ? 'text-amber-800' : 'text-stone-400'}`}>
-                                            {opt.isActive ? "Active" : "Hidden"}
+                                          <span className={`text-[11px] font-extrabold ${opt.isActive !== false ? 'text-amber-800' : 'text-stone-500'}`}>
+                                            {opt.isActive !== false ? "Available" : "Not available"}
                                           </span>
                                           <span className={`relative inline-flex h-4 w-7 shrink-0 rounded-full transition-colors duration-200 ease-in-out ${
-                                            opt.isActive ? 'bg-amber-500' : 'bg-stone-300'
+                                            opt.isActive !== false ? 'bg-amber-500' : 'bg-stone-300'
                                           }`}>
                                             <span className={`inline-block h-3 w-3 m-0.5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
-                                              opt.isActive ? 'translate-x-3' : 'translate-x-0'
+                                              opt.isActive !== false ? 'translate-x-3' : 'translate-x-0'
                                             }`} />
                                           </span>
                                         </button>
 
                                         <button 
                                           type="button"
+                                          data-testid={`option-delete-${opt.id}`}
                                           onClick={() => handleDeleteOptionFromStep(stepItem.id, opt.id)}
                                           className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                                           title="Delete option"
+                                          aria-label={`Delete the option ${opt.name}`}
                                         >
                                           <Trash2 size={14} />
                                         </button>
@@ -3440,869 +3316,129 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                   </div>
                 )}
 
-                {/* 2. SHIPPING & FULFILLMENT TAB */}
-                {activeTab === "shipping" && (
-                  <div className="space-y-6 animate-fadeIn">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-lg font-black text-stone-900 flex items-center gap-2">
-                          <Truck size={20} className="text-amber-600" />
-                          Shipping & Fulfillment Parameters
-                        </h3>
-                        <p className="text-xs text-stone-500 mt-0.5">
-                          Configure flat rate shipping, carrier detection, tracking links, and Dallas studio pickup rules.
-                        </p>
-                      </div>
-                      <span className="bg-sky-500/10 text-sky-700 text-xs px-2.5 py-1 rounded-full font-bold border border-sky-500/20">
-                        ${standardShippingFee.toFixed(2)} Flat Rate
-                      </span>
-                    </div>
-
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">
-                            Standard Flat Rate Shipping Fee ($)
-                          </label>
-                          <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">$</span>
-                            <input 
-                              type="number" 
-                              min="0" 
-                              step="0.50" 
-                              value={standardShippingFee} 
-                              onChange={(e) => setStandardShippingFee(Math.max(0, parseFloat(e.target.value) || 0))} 
-                              placeholder="0.00" 
-                              className="w-full py-2 pl-8 pr-3 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" 
-                            />
-                          </div>
-                          <p className="text-[11px] text-stone-500 mt-1">
-                            Applied to customer orders when insured shipping is selected.
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-stone-100">
-                        <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">
-                            Default Carrier
-                          </label>
-                          <select 
-                            value={preferredCarrier} 
-                            onChange={(e) => setPreferredCarrier(e.target.value)} 
-                            className="w-full py-2 px-3 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
-                          >
-                            <option value="Auto-Detect">Auto-Detect from Tracking Number</option>
-                            <option value="USPS">USPS (United States Postal Service)</option>
-                            <option value="UPS">UPS (United Parcel Service)</option>
-                            <option value="FedEx">FedEx</option>
-                            <option value="DHL">DHL Express</option>
-                            <option value="Local Pickup">Local Studio Pickup Only</option>
-                          </select>
-                          <p className="text-[11px] text-stone-500 mt-1">
-                            When entering tracking codes (9400..., 1Z...), the system auto-detects USPS, UPS, FedEx, or DHL tracking URLs.
-                          </p>
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">
-                            Studio Website / Base URL
-                          </label>
-                          <input 
-                            type="url" 
-                            value={studioWebsiteUrl} 
-                            onChange={(e) => setStudioWebsiteUrl(e.target.value)} 
-                            placeholder="https://hookandchain.co" 
-                            className="w-full py-2 px-3 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" 
-                          />
-                          <p className="text-[11px] text-stone-500 mt-1">
-                            Used for customer parcel tracking links and photo review portals sent in fulfillment emails.
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Automated Fulfillment Triggers */}
-                      <div className="pt-3 border-t border-stone-100 space-y-3">
-                        <h4 className="text-xs font-bold text-stone-700">
-                          Automated Fulfillment Triggers & Restock Rules
-                        </h4>
-
-                        <div className="flex items-center justify-between p-3.5 rounded-xl bg-stone-50 border border-stone-200">
-                          <div className="pr-4">
-                            <div className="font-bold text-sm text-stone-900">
-                              Auto-Send "Your Item Is On Its Way!" Tracking Email
-                            </div>
-                            <p className="text-xs text-stone-500 mt-0.5">
-                              Automatically dispatches the branded shipping confirmation with carrier detection and parcel tracking as soon as a tracking number is saved.
-                            </p>
-                          </div>
-                          <button 
-                            type="button" 
-                            onClick={() => setAutoSendShippedEmail(!autoSendShippedEmail)}
-                            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                              autoSendShippedEmail ? "bg-emerald-600" : "bg-stone-300"
-                            }`}
-                          >
-                            <span 
-                              className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow-xs transition-all ${
-                                autoSendShippedEmail ? "left-6" : "left-1"
-                              }`}
-                            />
-                          </button>
-                        </div>
-
-                        <div className="flex items-center justify-between p-3.5 rounded-xl bg-stone-50 border border-stone-200">
-                          <div className="pr-4">
-                            <div className="font-bold text-sm text-stone-900">
-                              Post-Delivery Review & Photo Request Automation
-                            </div>
-                            <p className="text-xs text-stone-500 mt-0.5">
-                              Automatically sends the customer a photo upload and review invitation upon confirmed delivery.
-                            </p>
-                          </div>
-                          <button 
-                            type="button" 
-                            onClick={() => setAutoSendReviewEmail(!autoSendReviewEmail)}
-                            className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                              autoSendReviewEmail ? "bg-emerald-600" : "bg-stone-300"
-                            }`}
-                          >
-                            <span 
-                              className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow-xs transition-all ${
-                                autoSendReviewEmail ? "left-6" : "left-1"
-                              }`}
-                            />
-                          </button>
-                        </div>
-
-                        <div className="flex items-center justify-between p-3.5 rounded-xl bg-stone-50 border border-stone-200">
-                          <div className="pr-4">
-                            <div className="font-bold text-sm text-stone-900">
-                              Unclaimed Reservation Auto-Restock Timer
-                            </div>
-                            <p className="text-xs text-stone-500 mt-0.5">
-                              Minutes before an unclaimed ready-made cart hold is automatically released back to live shop stock.
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <input 
-                              type="number" min="0" 
-                              max="60" 
-                              value={autoRestockMinutes} 
-                              onChange={(e) => setAutoRestockMinutes(Math.max(1, Number(e.target.value) || 10))} 
-                              className="w-16 py-1 px-2 text-sm font-bold text-center bg-white border border-stone-300 rounded-md"
-                            />
-                            <span className="text-xs text-stone-500 font-medium">min</span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between p-3.5 rounded-xl bg-stone-50 border border-stone-200">
-                          <div className="pr-4">
-                            <div className="font-bold text-sm text-stone-900">
-                              Studio Pickup Reservation Hold Duration
-                            </div>
-                            <p className="text-xs text-stone-500 mt-0.5">
-                              Days an online ready-made heirloom reservation is held at the Dallas studio before pickup expires.
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <input 
-                              type="number" min="1" 
-                              max="30" 
-                              value={reservationHoldDays} 
-                              onChange={(e) => setReservationHoldDays(Math.max(1, Math.min(30, Number(e.target.value) || 5)))} 
-                              className="w-16 py-1 px-2 text-sm font-bold text-center bg-white border border-stone-300 rounded-md"
-                            />
-                            <span className="text-xs text-stone-500 font-medium">days</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 3. ALERTS & TEMPLATES TAB */}
-                {/* 4. ALERTS & TEMPLATES TAB */}
-                {activeTab === "alerts" && (
-                  <div className="space-y-6 animate-fadeIn">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-lg font-black text-stone-900">Alerts & Email Templates</h3>
-                        <p className="text-xs text-stone-500">Owner order notifications, customer triggers, and editable templates.</p>
-                      </div>
-                    </div>
-
-                    {/* Owner Notifications */}
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
-                      <div>
-                        <label className="block text-xs font-bold text-stone-700 mb-1">
-                          Owner Order Notification Emails (comma separated)
-                        </label>
-                        <input 
-                           type="text" 
-                           value={ownerEmails} 
-                           onChange={(e) => setOwnerEmails(e.target.value)} 
-                           placeholder="e.g. you@example.com, hello@hookandchain.co" 
-                           className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" 
-                        />
-                        <p className="text-[10px] text-stone-500 mt-1.5 font-medium">
-                          Receive instant email notifications whenever a customer submits a commission inquiry, cart hold, or direct purchase.
-                        </p>
-                      </div>
-                      <div className="pt-1 flex items-center gap-3">
-                        <button 
-                           type="button"
-                           onClick={async () => {
-                             const emails = ownerEmails.split(",").map(e => e.trim()).filter(Boolean);
-                             if (emails.length === 0) return console.warn("Please enter at least one email address first.");
-                             try {
-                               await fetch("/api/email/send", {
-                                 method: "POST",
-                                 headers: { "Content-Type": "application/json" },
-                                 body: JSON.stringify({
-                                   to: emails,
-                                   subject: "🧶 [Hook & Chain Test] Order Notification System Active",
-                                   text: "This is a test notification confirming that your Hook & Chain owner alert pipeline is fully operational."
-                                 })
-                               });
-                               setToast("Test notification dispatched to owner email!");
-                               setTimeout(() => setToast(null), 3000);
-                             } catch (e) {
-                               console.warn("Error sending test email: " + String(e));
-                             }
-                           }}
-                           className="flex items-center gap-1.5 px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors"
-                        >
-                           <Send size={13} /> Send Test Alert
-                        </button>
-                        <span className="text-[11px] text-stone-400">Verifies your outgoing notification delivery</span>
-                      </div>
-                    </div>
-
-                    {/* Customer Automation Toggles */}
-                    <div className="space-y-3">
-                      <h4 className="text-sm font-bold text-stone-900">Customer Automations & Triggers</h4>
-                      <div className="bg-white border border-stone-200 rounded-xl shadow-xs divide-y divide-stone-100 overflow-hidden">
-                        {[
-                          { id: 'hc_email_placed', label: 'Order Placed (Receipt & Summary)' },
-                          { id: 'hc_email_crocheting', label: 'Crafting Started (On The Hook)' },
-                          { id: 'hc_email_completed', label: 'Order Completed (Quality Inspected)' },
-                          { id: 'hc_email_shipped', label: 'Order Shipped (Tracking & Carrier Link)' },
-                          { id: 'hc_email_pickup', label: 'Ready for Local Studio Pickup' },
-                          { id: 'hc_email_review', label: 'Post-Delivery Review & Photo Request' },
-                          { id: 'hc_email_delayed', label: 'Order Delay Notice (Extended Window)' },
-                          { id: 'hc_email_care_guide', label: 'Artisan Bag Care Guide' },
-                          { id: 'hc_email_res_reminder', label: 'Ready-Made Reservation Hold Reminder' }
-                        ].map(toggle => (
-                          <div key={toggle.id} className="p-3.5 flex items-center justify-between hover:bg-stone-50 transition-colors">
-                            <div>
-                              <span className="text-sm font-bold text-stone-800">{toggle.label}</span>
-                              <p className="text-[11px] text-stone-400 mt-0.5">{emailTemplates[toggle.id]?.description}</p>
-                            </div>
-                            <button 
-                              type="button" 
-                              onClick={() => setEmailToggles(prev => ({ ...prev, [toggle.id]: !(prev as any)[toggle.id] }))}
-                              className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
-                                (emailToggles as any)[toggle.id] ? "bg-amber-500" : "bg-stone-300"
-                              }`}
-                            >
-                              <span 
-                                className={`absolute top-1 w-4 h-4 rounded-full bg-white shadow-xs transition-all ${
-                                  (emailToggles as any)[toggle.id] ? "left-6" : "left-1"
-                                }`}
-                              />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Email Template Editor Accordion */}
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                          <FileText size={16} className="text-amber-600" />
-                          Email Template Content & Message Customizer
-                        </h4>
-                        <span className="text-[11px] text-stone-500">Supports dynamic placeholders</span>
-                      </div>
-
-                      <div className="p-3 bg-amber-50/70 border border-amber-200/60 rounded-lg text-xs text-amber-900 flex items-start gap-2">
-                        <Info size={16} className="text-amber-600 shrink-0 mt-0.5" />
-                        <div>
-                          <strong>Supported Variables:</strong> <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{customer_name}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{order_number}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{carrier}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{tracking_number}"}</code>, <code className="bg-white/80 px-1 py-0.5 rounded text-[11px]">{"{tracking_link}"}</code>
-                        </div>
-                      </div>
-
-                      <div className="bg-white border border-stone-200 rounded-xl shadow-xs divide-y divide-stone-100 overflow-hidden">
-                        {Object.entries(emailTemplates).map(([key, tmpl]) => {
-                          const isExpanded = expandedTemplateId === key;
-                          return (
-                            <div key={key} className="transition-colors">
-                              <div 
-                                onClick={() => setExpandedTemplateId(isExpanded ? null : key)}
-                                className="p-3.5 flex items-center justify-between cursor-pointer hover:bg-stone-50 select-none"
-                              >
-                                <div className="flex items-center gap-2.5">
-                                  <div className="w-6 h-6 rounded-md bg-amber-100 text-amber-900 flex items-center justify-center font-bold text-xs">
-                                    <Mail size={13} />
-                                  </div>
-                                  <div>
-                                    <span className="text-sm font-bold text-stone-800">{tmpl.subject}</span>
-                                    <p className="text-[11px] text-stone-400 truncate max-w-sm sm:max-w-md">{tmpl.description}</p>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-2 text-stone-400">
-                                  <span className="text-xs font-medium hidden sm:inline">{isExpanded ? "Collapse" : "Edit Template"}</span>
-                                  {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                </div>
-                              </div>
-
-                              {isExpanded && (
-                                <div className="p-4 bg-stone-50/70 border-t border-stone-100 space-y-3 animate-fadeIn">
-                                  <div>
-                                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Subject Line</label>
-                                    <input 
-                                      type="text" 
-                                      value={tmpl.subject} 
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        setEmailTemplates(prev => ({
-                                          ...prev,
-                                          [key]: { ...prev[key], subject: val }
-                                        }));
-                                      }}
-                                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
-                                    />
-                                  </div>
-
-                                  <div>
-                                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Message Body</label>
-                                    <textarea 
-                                      rows={6}
-                                      value={tmpl.body} 
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        setEmailTemplates(prev => ({
-                                          ...prev,
-                                          [key]: { ...prev[key], body: val }
-                                        }));
-                                      }}
-                                      className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-500 leading-relaxed"
-                                    />
-                                  </div>
-
-                                  <div className="flex items-center justify-between pt-1">
-                                    <span className="text-[11px] text-stone-500">Auto-saved upon clicking 'Save Settings'.</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setToast(`Sample preview for "${tmpl.subject}" ready!`);
-                                        setTimeout(() => setToast(null), 2500);
-                                      }}
-                                      className="text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 px-3 py-1.5 rounded-md transition-colors"
-                                    >
-                                      Preview Variables
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 5. POS & CHECKOUT TAB */}
-                {activeTab === "pos" && (
-                  <div className="space-y-6 animate-fadeIn">
-                    <h3 className="text-lg font-black text-stone-900">POS & Checkout Settings</h3>
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
-                      <div>
-                        <label className="block text-xs font-bold text-stone-700 mb-1">Sales Tax Rate (%)</label>
-                        <div className="relative">
-                          <input 
-                            type="number" 
-                            step="0.01" 
-                            min="0"
-                            value={taxRate} 
-                            onChange={(e) => setTaxRate(Number(e.target.value))} 
-                            className="w-full py-2 pl-3 pr-8 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" 
-                          />
-                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">%</span>
-                        </div>
-                        <p className="text-[11px] text-stone-500 mt-1">Applied during in-person artisan market sales and storefront customer checkouts.</p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 6. SYSTEM BACKUP TAB */}
-                                {/* 5. MATERIAL CATEGORIES TAB */}
-                {activeTab === "materials" && (
-                  <div className="space-y-6 animate-fadeIn">
-                    <h3 className="text-lg font-black text-stone-900">Material Categories</h3>
-                    
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
-                      <div className="text-sm text-stone-600">
-                        Manage the categories available when adding new materials. These categories are automatically used by the Bag Builder to organize your inventory.
-                      </div>
-                      
-                      <div className="flex gap-2">
-                        <input 
-                          type="text" 
-                          value={newCategory} 
-                          onChange={(e) => setNewCategory(e.target.value)}
-                          onKeyDown={(e) => {
-                             if (e.key === "Enter" && newCategory.trim()) {
-                               setMaterialCategories([...materialCategories, newCategory.trim()]);
-                               setNewCategory("");
-                             }
-                          }}
-                          placeholder="Add new category (e.g. Sparkly Add-ons)"
-                          className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-4 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400"
-                        />
-                        <button 
-                          onClick={() => {
-                            if (newCategory.trim()) {
-                              setMaterialCategories([...materialCategories, newCategory.trim()]);
-                              setNewCategory("");
-                            }
-                          }}
-                          className="px-4 py-2 bg-stone-900 text-white rounded-xl text-sm font-bold hover:bg-stone-800 transition-colors"
-                        >
-                          Add
-                        </button>
-                      </div>
-
-                      <div className="space-y-2 mt-4">
-                        {materialCategories.map((cat, idx) => (
-                          <div key={idx} className="flex items-center justify-between p-3 bg-stone-50 border border-stone-200 rounded-xl">
-                            <span className="text-sm font-bold text-stone-700">{cat}</span>
-                            <button 
-                              onClick={() => {
-                                setMaterialCategories(materialCategories.filter((_, i) => i !== idx));
-                              }}
-                              className="text-stone-400 hover:text-rose-500 transition-colors p-1"
-                              disabled={cat === "Yarn" || cat === "Ready-Made Items"}
-                              title={cat === "Yarn" || cat === "Ready-Made Items" ? "System category cannot be deleted" : "Delete category"}
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <h4 className="text-sm font-bold text-stone-900">Commission Handle & Strap Variations</h4>
-                          <p className="text-xs text-stone-500 mt-0.5">Manage the handle options and surcharges presented to customers in the Commission Customizer.</p>
-                        </div>
-                      </div>
-                        
-                      <div className="flex flex-col gap-2">
-                        <div className="flex gap-2 items-center">
-                          <input 
-                            type="text" 
-                            value={newHandleName} 
-                            onChange={(e) => setNewHandleName(e.target.value)}
-                            placeholder="Handle Name (e.g. Braided Rope Strap)"
-                            className="flex-1 bg-stone-50 border border-stone-200 rounded-xl px-4 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400"
-                          />
-                          <div className="relative w-32">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-sm font-bold">$</span>
-                            <input 
-                              type="number" 
-                              value={newHandlePrice} 
-                              step="any"
-                              onChange={(e) => setNewHandlePrice(e.target.value)}
-                              placeholder="0"
-                              min="0"
-                              className="w-full bg-stone-50 border border-stone-200 rounded-xl pl-7 pr-3 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400"
-                            />
-                          </div>
-                          <button 
-                            type="button"
-                            onClick={() => {
-                              if (newHandleName.trim()) {
-                                if (newHandleImage.trim()) {
-                                  const imgCheck = validateDirectImageUrl(newHandleImage);
-                                  if (!imgCheck.isValid) {
-                                    setHandleImageError(imgCheck.errorMessage || "Base64 images are prohibited.");
-                                    setToast(imgCheck.errorMessage || "Base64 prohibited.");
-                                    setTimeout(() => setToast(null), 3500);
-                                    return;
-                                  }
-                                }
-                                setHandleImageError(null);
-                                const resolvedImg = newHandleImage.trim() ? validateDirectImageUrl(newHandleImage).sanitizedUrl : null;
-                                fetch("/api/variations", {
-                                  method: "POST",
-                                  headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({
-                                    name: newHandleName.trim(),
-                                    surcharge: parseFloat(newHandlePrice) || 0,
-                                    isActive: true,
-                                    imageUrl: resolvedImg
-                                  })
-                                })
-                                .then(res => res.json())
-                                .then(data => {
-                                  if(data.success && data.data) {
-                                    setCustomerHandleStyles([...customerHandleStyles, data.data]);
-                                    setNewHandleName("");
-                                    setNewHandlePrice("");
-                                    setNewHandleImage("");
-                                    setHandleImageError(null);
-                                    setToast(`Added strap style "${data.data.name}"`);
-                                    setTimeout(() => setToast(null), 2500);
-                                  }
-                                })
-                                .catch(err => console.error("Error adding variation:", err));
-                              }
-                            }}
-                            className="bg-stone-900 text-white rounded-xl px-4 py-2 text-sm font-bold hover:bg-stone-800 transition-colors shrink-0 cursor-pointer"
-                          >
-                            Add Strap
-                          </button>
-                        </div>
-                        <div className="space-y-1">
-                          <input 
-                            type="text" 
-                            value={newHandleImage} 
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setNewHandleImage(val);
-                              if (val.trim().startsWith("data:image/") || val.includes(";base64,")) {
-                                setHandleImageError("Base64 image data is strictly prohibited. Use a direct http://, https://, or Cloudinary URL.");
-                              } else {
-                                setHandleImageError(null);
-                              }
-                            }}
-                            placeholder="Image URL (Optional - direct http://, https://, or Cloudinary link)"
-                            className={`w-full bg-stone-50 border ${handleImageError ? "border-rose-400 bg-rose-50/40" : "border-stone-200"} rounded-xl px-4 py-2 text-sm font-bold text-stone-700 outline-none focus:border-stone-400`}
-                          />
-                          {handleImageError && (
-                            <p className="text-[11px] font-bold text-rose-600 flex items-center gap-1.5 pt-0.5">
-                              <AlertTriangle size={12} className="shrink-0 text-rose-500" />
-                              {handleImageError}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="space-y-2 mt-4">
-                        {customerHandleStyles.map((style) => (
-                          <div key={style.id} className="flex items-center justify-between p-3 bg-stone-50 border border-stone-200 rounded-xl">
-                            <div className="flex-1 flex items-center gap-4">
-                              <div className="flex-1">
-                                <span className="text-sm font-bold text-stone-800">{style.name}</span>
-                                <span className="ml-2 text-xs font-semibold px-2 py-0.5 rounded-md bg-stone-200 text-stone-700">
-                                  {style.surcharge > 0 ? `+${style.surcharge}` : "Included"}
-                                </span>
-                              </div>
-                              <label className="flex items-center gap-2 cursor-pointer mr-2">
-                                <span className="text-[10px] font-bold text-stone-500">
-                                  {style.isActive ? 'Active' : 'Hidden'}
-                                </span>
-                                <div className="relative inline-block w-10 h-6">
-                                  <input 
-                                    type="checkbox" 
-                                    className="peer sr-only" 
-                                    checked={style.isActive} 
-                                    onChange={(e) => {
-                                      const newActive = e.target.checked;
-                                      setCustomerHandleStyles(prev => prev.map(s => s.id === style.id ? { ...s, isActive: newActive } : s));
-                                      fetch(`/api/variations/${style.id}`, {
-                                        method: "PUT",
-                                        headers: { "Content-Type": "application/json" },
-                                        body: JSON.stringify({ isActive: newActive })
-                                      }).catch(err => console.error("Update failed", err));
-                                    }} 
-                                  />
-                                  <div className="w-10 h-6 bg-stone-200 rounded-full peer-checked:bg-amber-500 transition-colors"></div>
-                                  <div className="absolute top-1 left-1 bg-white w-4 h-4 rounded-full transition-transform peer-checked:translate-x-4"></div>
-                                </div>
-                              </label>
-                            </div>
-                            <button 
-                              type="button"
-                              onClick={() => {
-                                setCustomerHandleStyles(customerHandleStyles.filter(s => s.id !== style.id));
-                                fetch(`/api/variations/${style.id}`, { method: "DELETE" })
-                                  .catch(err => console.error("Delete failed", err));
-                              }}
-                              className="text-stone-400 hover:text-rose-500 transition-colors p-1 cursor-pointer"
-                              title="Delete handle style"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        ))}
-                        {customerHandleStyles.length === 0 && (
-                          <p className="text-xs text-stone-500 italic">No custom handle styles configured. Start adding variations above.</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 6. SYSTEM BACKUP TAB */}
+                {/* Backups */}
                 {activeTab === "system" && (
                   <div className="space-y-6 animate-fadeIn">
-                    <h3 className="text-lg font-black text-stone-900">System Configuration</h3>
-                    
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-stone-50 border border-stone-200 rounded-xl">
-                        <div>
-                          <div className="font-bold text-stone-900 text-sm flex items-center gap-1.5">
-                            Global App Version
-                          </div>
-                          <div className="text-xs text-stone-500 mt-1">
-                            This version is visible in your dashboard. It syncs with your Firebase config.
-                          </div>
-                        </div>
-                        <input
-                          type="text"
-                          value={appVersion}
-                          onChange={(e) => setAppVersion(e.target.value)}
-                          className="w-24 px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs font-bold text-center shrink-0"
-                          placeholder="e.g. v1.0.5"
-                        />
-                      </div>
-                    </div>
+                    <h3 className="text-lg font-black text-stone-900">Backups</h3>
 
-                    <h3 className="text-lg font-black text-stone-900">System Backup & Recovery</h3>
-                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-stone-50 border border-stone-200 rounded-xl">
-                        <div>
-                          <div className="font-bold text-stone-900 text-sm flex items-center gap-1.5">
-                            <Download size={16} className="text-amber-600" />
-                            Export Studio Data Backup
-                          </div>
-                          <div className="text-xs text-stone-500 mt-1">
-                            Downloads a full JSON archive of all settings, shipping rules, inventory, raw materials, and email templates.
-                          </div>
+                    <div
+                      data-testid="automatic-backups-section"
+                      className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-sm font-bold text-stone-900">Backups of the whole shop</h4>
+                          <p className="text-xs text-stone-500 mt-0.5 max-w-prose">
+                            A backup is a copy of your orders, yarn colours and supplies, custom order styles, bookkeeping, reviews and settings. The shop makes one by itself about once a day and keeps the last 14 days.
+                          </p>
+                          <p data-testid="last-backup-timestamp" className="text-xs text-stone-600 mt-2">
+                            Last backup:{" "}
+                            <strong className="text-stone-900">
+                              {lastBackupAt
+                                ? new Date(lastBackupAt).toLocaleString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                    hour: "numeric",
+                                    minute: "2-digit",
+                                  })
+                                : "none yet"}
+                            </strong>
+                          </p>
                         </div>
-                        <button 
-                          onClick={handleExportBackup}
-                          className="flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shrink-0"
+                        <button
+                          type="button"
+                          data-testid="run-manual-backup-btn"
+                          onClick={handleRunServerBackup}
+                          disabled={isRunningBackup}
+                          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 min-h-[40px]"
                         >
-                          <Download size={14} /> Export Backup
+                          <RefreshCw size={13} className={isRunningBackup ? "animate-spin" : ""} />
+                          <span>{isRunningBackup ? "Backing up…" : "Back up now"}</span>
                         </button>
                       </div>
 
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 bg-stone-50 border border-stone-200 rounded-xl">
-                        <div>
-                          <div className="font-bold text-stone-900 text-sm flex items-center gap-1.5">
-                            <Upload size={16} className="text-stone-600" />
-                            Restore Studio Backup
-                          </div>
-                          <div className="text-xs text-stone-500 mt-1">
-                            Load a previously saved Hook & Chain JSON backup to restore your configuration.
-                          </div>
+                      {recentBackups.length === 0 ? (
+                        <div className="py-4 text-center text-xs text-stone-500 bg-stone-50 rounded-lg border border-stone-200">
+                          No backups to show yet. Press &ldquo;Back up now&rdquo; to make one.
                         </div>
-                        <div>
-                          <input 
-                            type="file" 
-                            accept=".json" 
-                            ref={fileInputRef} 
-                            onChange={handleImportBackup} 
-                            className="hidden" 
-                          />
-                          <button 
-                            type="button" 
-                            onClick={() => fileInputRef.current?.click()}
-                            className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg text-xs font-bold cursor-pointer transition-colors shrink-0"
-                          >
-                            <Upload size={14} /> Choose File
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Automatic Daily Backups (Last 14 Days) */}
-                      <div
-                        data-testid="automatic-backups-section"
-                        className="p-4 bg-[#FAF8F5] border border-stone-200 rounded-xl space-y-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <div className="font-bold text-stone-900 text-sm flex items-center gap-2">
-                              <span>Automatic Daily Firestore Backups (Last 14 Days)</span>
-                            </div>
-                            <div
-                              data-testid="last-backup-timestamp"
-                              className="text-xs text-stone-600 mt-0.5"
-                            >
-                              Last backup:{" "}
-                              <strong className="text-stone-900">
-                                {lastBackupAt
-                                  ? new Date(lastBackupAt).toLocaleString("en-US", {
-                                      month: "short",
-                                      day: "numeric",
-                                      year: "numeric",
-                                      hour: "numeric",
-                                      minute: "2-digit",
-                                    })
-                                  : "Pending first snapshot"}
-                              </strong>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            data-testid="run-manual-backup-btn"
-                            onClick={handleRunServerBackup}
-                            disabled={isRunningBackup}
-                            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors disabled:opacity-50"
-                          >
-                            <RefreshCw size={13} className={isRunningBackup ? "animate-spin" : ""} />
-                            <span>{isRunningBackup ? "Backing up..." : "Run Backup Now"}</span>
-                          </button>
-                        </div>
-
-                        {recentBackups.length === 0 ? (
-                          <div className="py-4 text-center text-xs text-stone-500 bg-white rounded-lg border border-stone-200">
-                            No recent backups found. Click &ldquo;Run Backup Now&rdquo; or &ldquo;Export Backup&rdquo; to create one.
-                          </div>
-                        ) : (
-                          <div
-                            data-testid="recent-backups-list"
-                            className="max-h-60 overflow-y-auto divide-y divide-stone-200 bg-white rounded-lg border border-stone-200"
-                          >
-                            {recentBackups.map((bk) => (
+                      ) : (
+                        <div
+                          data-testid="recent-backups-list"
+                          className="max-h-60 overflow-y-auto divide-y divide-stone-200 bg-white rounded-lg border border-stone-200"
+                        >
+                          {recentBackups.map((bk) => {
+                            const madeOn = new Date(bk.createdAt).toLocaleString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                            });
+                            return (
                               <div
                                 key={bk.filename}
                                 data-testid={`backup-row-${bk.filename}`}
                                 className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                               >
                                 <div className="min-w-0">
-                                  <div className="font-bold text-stone-900 truncate">
-                                    {bk.filename}
-                                  </div>
+                                  <div className="font-bold text-stone-900">{madeOn}</div>
                                   <div className="text-[11px] text-stone-500">
-                                    {new Date(bk.createdAt).toLocaleString("en-US", {
-                                      month: "short",
-                                      day: "numeric",
-                                      year: "numeric",
-                                      hour: "numeric",
-                                      minute: "2-digit",
-                                    })}{" "}
-                                    &middot; {(Number(bk.sizeBytes || 0) / 1024).toFixed(1)} KB
+                                    {(Number(bk.sizeBytes || 0) / 1024).toFixed(1)} KB
                                   </div>
                                 </div>
                                 <button
                                   type="button"
                                   data-testid="download-backup-btn"
+                                  aria-label={`Download the backup from ${madeOn}`}
                                   onClick={() => handleDownloadServerBackup(bk.filename)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-[#7A5D33] text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-[#7A5D33] text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0 min-h-[36px]"
                                 >
                                   <Download size={12} />
                                   <span>Download</span>
                                 </button>
                               </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Collapsed Advanced Section for Test-Data Tools */}
-                      <details
-                        data-testid="settings-advanced-test-tools"
-                        className="group border border-stone-200 rounded-xl bg-stone-50/70 overflow-hidden"
-                      >
-                        <summary className="px-4 py-3 cursor-pointer flex items-center justify-between text-xs font-bold text-stone-700 hover:bg-stone-100 select-none">
-                          <span>Advanced &middot; Test-Data Maintenance Tools</span>
-                          <span className="text-[10px] text-stone-500 group-open:rotate-180 transition-transform">
-                            ▼
-                          </span>
-                        </summary>
-                        <div className="p-4 pt-2 border-t border-stone-200 space-y-2.5 bg-white text-xs">
-                          <p className="text-stone-500 text-[11px]">
-                            Use these tools to remove sandbox or test orders and records while keeping live studio orders untouched.
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <button
-                              type="button"
-                              data-testid="advanced-clear-sandbox-btn"
-                              onClick={async () => {
-                                try {
-                                  const res = await fetch("/api/db/clear-sandbox", {
-                                    method: "POST",
-                                    headers: getAdminAuthHeaders({ "Content-Type": "application/json" })
-                                  });
-                                  const d = await res.json();
-                                  setToast(
-                                    d.success
-                                      ? `Cleared ${d.clearedTestOrders ?? 0} sandbox test orders.`
-                                      : d.error || "Failed to clear sandbox"
-                                  );
-                                  setTimeout(() => setToast(null), 3000);
-                                } catch (_) {
-                                  setToast("Error clearing sandbox");
-                                  setTimeout(() => setToast(null), 3000);
-                                }
-                              }}
-                              className="px-3.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 font-bold text-xs cursor-pointer transition-colors"
-                            >
-                              Clear Sandbox Orders
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="advanced-purge-test-records-btn"
-                              onClick={async () => {
-                                try {
-                                  const res = await fetch("/api/db/purge-test-records", {
-                                    method: "POST",
-                                    headers: getAdminAuthHeaders({ "Content-Type": "application/json" })
-                                  });
-                                  const d = await res.json();
-                                  setToast(
-                                    d.success
-                                      ? `Purged test records (${d.removedCount ?? 0} removed).`
-                                      : d.error || "Failed to purge test records"
-                                  );
-                                  setTimeout(() => setToast(null), 3000);
-                                } catch (_) {
-                                  setToast("Error purging test records");
-                                  setTimeout(() => setToast(null), 3000);
-                                }
-                              }}
-                              className="px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 font-bold text-xs cursor-pointer transition-colors"
-                            >
-                              Purge Test Records
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="advanced-clean-test-sales-btn"
-                              onClick={async () => {
-                                try {
-                                  const res = await fetch("/api/orders/clean-test-sales", {
-                                    method: "POST",
-                                    headers: getAdminAuthHeaders({ "Content-Type": "application/json" })
-                                  });
-                                  const d = await res.json();
-                                  setToast(
-                                    d.success
-                                      ? `Cleaned test sales (${d.removed ?? 0} removed).`
-                                      : d.error || "Failed to clean test sales"
-                                  );
-                                  setTimeout(() => setToast(null), 3000);
-                                } catch (_) {
-                                  setToast("Error cleaning test sales");
-                                  setTimeout(() => setToast(null), 3000);
-                                }
-                              }}
-                              className="px-3.5 py-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 font-bold text-xs cursor-pointer transition-colors"
-                            >
-                              Clean Test Sales
-                            </button>
-                          </div>
+                            );
+                          })}
                         </div>
-                      </details>
+                      )}
+                    </div>
+
+                    <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4">
+                      <div>
+                        <h4 className="text-sm font-bold text-stone-900">Settings file</h4>
+                        <p className="text-xs text-stone-500 mt-0.5 max-w-prose">
+                          A small file with your deposit percentage, hourly rate and the bag picked first, plus the yarn colours and supplies list as this device last saw it. It is not a backup of the whole shop; the backups above are.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          data-testid="download-settings-file"
+                          onClick={handleExportBackup}
+                          className="flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors min-h-[40px]"
+                        >
+                          <Download size={14} /> Download settings file
+                        </button>
+                        <input
+                          type="file"
+                          accept=".json"
+                          ref={fileInputRef}
+                          onChange={handleImportBackup}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          data-testid="load-settings-file"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg text-xs font-bold cursor-pointer transition-colors min-h-[40px]"
+                        >
+                          <Upload size={14} /> Load a settings file
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-stone-500 max-w-prose">
+                        Loading a file fills in this screen and replaces the yarn colours and supplies list this device remembers. Nothing is saved until you press &ldquo;Save settings&rdquo;.
+                      </p>
                     </div>
                   </div>
                 )}
@@ -4311,33 +3447,136 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-4 bg-stone-50 border-t border-stone-200 flex items-center justify-between shrink-0">
-            <div>
+          <div className="px-4 sm:px-6 py-4 bg-stone-50 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="min-w-0 flex-1">
               {toast && (
-                <span className="text-emerald-800 font-bold text-xs bg-emerald-100 border border-emerald-300 px-3 py-1.5 rounded-lg animate-fadeIn flex items-center gap-1.5">
-                  <CheckCircle2 size={14} /> {toast}
+                <span
+                  data-testid="settings-message"
+                  data-tone={toastIsProblem ? "error" : "ok"}
+                  role={toastIsProblem ? "alert" : "status"}
+                  className={`font-bold text-xs px-3 py-1.5 rounded-lg animate-fadeIn flex items-start gap-1.5 border ${
+                    toastIsProblem
+                      ? "text-rose-900 bg-rose-50 border-rose-300"
+                      : "text-emerald-800 bg-emerald-100 border-emerald-300"
+                  }`}
+                >
+                  {toastIsProblem
+                    ? <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                    : <CheckCircle2 size={14} className="shrink-0 mt-0.5" />}
+                  <span>{toast}</span>
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 shrink-0 ml-auto">
               <button
+                type="button"
                 onClick={onClose}
-                className="px-4 py-2 text-stone-600 hover:text-stone-900 font-bold text-xs cursor-pointer"
+                className="px-4 py-2 text-stone-600 hover:text-stone-900 font-bold text-xs cursor-pointer min-h-[40px]"
               >
                 Close
               </button>
               <button
+                type="button"
                 onClick={handleSave}
+                data-testid="settings-save"
                 disabled={isSaving}
                 className="flex items-center gap-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white px-6 py-2.5 rounded-xl font-bold text-sm transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isSaving && <RefreshCw size={16} className="animate-spin" />}
-                Save Settings
+                Save settings
               </button>
             </div>
           </div>
         </div>
       </div>
+
+      {stepToDelete && (
+        <div
+          className="fixed inset-0 z-[100000] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setStepToDelete(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-step-title"
+            className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-stone-200 p-6 flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="delete-step-title" className="font-serif text-lg font-bold text-stone-900 mb-3">
+              Delete the step &ldquo;{stepToDelete.title}&rdquo;?
+            </h3>
+            <div className="bg-stone-50 rounded-xl p-3.5 border border-stone-200 text-xs text-stone-700 mb-5 leading-relaxed space-y-2">
+              <p>
+                {(stepToDelete.options?.length || 0) > 0
+                  ? `Customers will no longer be asked this when they order a custom bag, and its ${stepToDelete.options.length === 1 ? "one option goes" : `${stepToDelete.options.length} options go`} with it.`
+                  : "Customers will no longer be asked this when they order a custom bag."}
+              </p>
+              <p className="font-semibold text-stone-900">This can&apos;t be undone.</p>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-stone-100">
+              <button
+                type="button"
+                onClick={() => setStepToDelete(null)}
+                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100 border border-stone-200 transition-colors cursor-pointer min-h-[44px]"
+              >
+                Keep the step
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-delete-step"
+                onClick={() => handleDeleteStep(stepToDelete)}
+                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer shadow-xs min-h-[44px]"
+              >
+                Delete step
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {askAboutExampleSteps && (
+        <div
+          className="fixed inset-0 z-[100000] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setAskAboutExampleSteps(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="example-steps-title"
+            className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-stone-200 p-6 flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="example-steps-title" className="font-serif text-lg font-bold text-stone-900 mb-3">
+              Add example steps?
+            </h3>
+            <div className="bg-stone-50 rounded-xl p-3.5 border border-stone-200 text-xs text-stone-700 mb-5 leading-relaxed space-y-2">
+              <p>
+                This adds {STARTER_ORDER_STEPS.length} steps to the custom order page: {STARTER_ORDER_STEPS.map((step) => step.title).join(", ")}.
+              </p>
+              <p>
+                Customers see them straight away, with made-up options and prices such as &ldquo;{STARTER_ORDER_STEPS[0].options[1].name}&rdquo; for ${STARTER_ORDER_STEPS[0].options[1].surcharge} extra. Change them to what you really offer, or delete the ones you don&apos;t need.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-stone-100">
+              <button
+                type="button"
+                onClick={() => setAskAboutExampleSteps(false)}
+                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100 border border-stone-200 transition-colors cursor-pointer min-h-[44px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-add-example-steps"
+                onClick={handleAddExampleSteps}
+                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-stone-900 hover:bg-stone-800 text-white transition-colors cursor-pointer shadow-xs min-h-[44px]"
+              >
+                Add example steps
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

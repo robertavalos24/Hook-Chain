@@ -3,6 +3,7 @@ import { getAuth, signInWithCustomToken, signOut, onAuthStateChanged } from 'fir
 import appletConfig from '../../firebase-applet-config.json';
 import { DEFAULT_SAM_CLUTCH_IMAGE } from './constants';
 import { applyOrderPaymentFields } from './orderPayments';
+import { readAnswer } from './studioSave';
 import { 
   initializeFirestore, 
   getFirestore, 
@@ -860,17 +861,17 @@ export async function deleteFirestoreBookkeepingRecord(id: string): Promise<bool
  * Permanently purges all operating expenses via admin server endpoint
  */
 export async function clearAllFirestoreExpenses(): Promise<number> {
-  try {
-    const res = await fetch('/api/expenses/clear-all', {
-      method: 'POST',
-      headers: getClientAdminHeaders()
-    });
-    const data = await res.json().catch(() => ({}));
-    triggerAdminDataRefresh();
-    return Number(data?.deletedCount || 0);
-  } catch (_) {
-    return 0;
+  const res = await fetch('/api/expenses/clear-all', {
+    method: 'POST',
+    headers: getClientAdminHeaders()
+  });
+  const data = await res.json().catch(() => ({}));
+  // Fails loudly when the server did not clear them, so the page never reports a clear that did not happen.
+  if (!res.ok || data?.success === false) {
+    throw new Error(data?.error || `Could not clear expenses (${res.status})`);
   }
+  triggerAdminDataRefresh();
+  return Number(data?.deletedCount || 0);
 }
 
 /**
@@ -898,9 +899,10 @@ export async function updateFirestoreBookkeepingRecord(id: string, updates: Part
 }
 
 /**
- * Adds or updates a bookkeeping record via admin server endpoint
+ * Adds or updates a bookkeeping record via admin server endpoint.
+ * `saved` is true only when the server took it, so the page can say plainly when it did not.
  */
-export async function addFirestoreBookkeepingRecord(record: Partial<BookkeepingRecord>): Promise<string> {
+export async function addFirestoreBookkeepingRecord(record: Partial<BookkeepingRecord>): Promise<{ id: string; saved: boolean }> {
   const id = record.id || `bk_${Date.now()}`;
   try {
     const timestamp = new Date().toISOString();
@@ -916,16 +918,16 @@ export async function addFirestoreBookkeepingRecord(record: Partial<BookkeepingR
       category: record.category || 'expense',
       receiptStatus: record.receiptStatus || 'Completed'
     };
-    await fetch('/api/bookkeeping', {
+    const res = await fetch('/api/bookkeeping', {
       method: 'POST',
       headers: getClientAdminHeaders(),
       body: JSON.stringify(payload)
     });
     triggerAdminDataRefresh();
-    return id;
+    return { id, saved: res.ok };
   } catch (err: any) {
     console.warn('[Server Sync] Failed to add bookkeeping record:', err);
-    return id;
+    return { id, saved: false };
   }
 }
 
@@ -1027,7 +1029,7 @@ function normalizeStudioMarket(id: string, data: any): StudioMarket {
   return {
     ...d,
     id,
-    name: d.name || 'Artisan Market',
+    name: d.name || 'Market with no name',
     status: d.status || 'upcoming',
     startDate: d.startDate || '',
     endDate: d.endDate || '',
@@ -1122,31 +1124,38 @@ export function subscribeToMarkets(
 }
 
 /**
- * Adds or updates a market via admin server endpoint
+ * Adds a market through the shop's server. `saved` is true only when the server said yes;
+ * `market` is then the market as the server stored it.
  */
-export async function addFirestoreMarket(data: Partial<StudioMarket>): Promise<string> {
+export async function addFirestoreMarket(
+  data: Partial<StudioMarket>
+): Promise<{ id: string; saved: boolean; market: StudioMarket | null }> {
   const id = data.id || `mkt_${Date.now()}`;
   try {
     const timestamp = new Date().toISOString();
     const cleanData = sanitizeFirestoreData({
       ...data,
       id,
-      name: (data.name || 'New Market').trim(),
+      name: String(data.name || '').trim(),
       status: data.status || 'upcoming',
       boothFee: Number(data.boothFee) || 0,
       createdAt: data.createdAt || timestamp,
       updatedAt: timestamp
     });
-    await fetch('/api/markets', {
-      method: 'POST',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify(cleanData)
-    });
+    const answer = await readAnswer(
+      fetch('/api/markets', {
+        method: 'POST',
+        headers: getClientAdminHeaders(),
+        body: JSON.stringify(cleanData)
+      })
+    );
+    if (!answer.ok) return { id, saved: false, market: null };
     triggerAdminDataRefresh();
-    return id;
+    const stored = answer.body?.data && typeof answer.body.data === 'object' ? answer.body.data : cleanData;
+    return { id, saved: true, market: normalizeStudioMarket(String(stored.id || id), stored) };
   } catch (err: any) {
     console.warn('[Server Sync] Failed to add market:', err);
-    return id;
+    return { id, saved: false, market: null };
   }
 }
 
@@ -1159,13 +1168,15 @@ export async function updateFirestoreMarket(id: string, updates: Partial<StudioM
       ...updates,
       updatedAt: new Date().toISOString()
     });
-    const res = await fetch(`/api/markets/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify(cleanUpdates)
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
+    const answer = await readAnswer(
+      fetch(`/api/markets/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        headers: getClientAdminHeaders(),
+        body: JSON.stringify(cleanUpdates)
+      })
+    );
+    if (answer.ok) triggerAdminDataRefresh();
+    return answer.ok;
   } catch (err: any) {
     console.warn(`[Server Sync] Failed to update market ${id}:`, err);
     return false;
@@ -1177,12 +1188,14 @@ export async function updateFirestoreMarket(id: string, updates: Partial<StudioM
  */
 export async function deleteFirestoreMarket(id: string): Promise<boolean> {
   try {
-    const res = await fetch(`/api/markets/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: getClientAdminHeaders()
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
+    const answer = await readAnswer(
+      fetch(`/api/markets/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: getClientAdminHeaders()
+      })
+    );
+    if (answer.ok) triggerAdminDataRefresh();
+    return answer.ok;
   } catch (err: any) {
     console.warn(`[Server Sync] Failed to delete market ${id}:`, err);
     return false;

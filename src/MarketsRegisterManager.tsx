@@ -42,6 +42,8 @@ import {
   readyMadePieceStock
 } from "./lib/readyMadeStock";
 import { useBodyScrollLock } from "./lib/useBodyScrollLock";
+import { readReply } from "./lib/studioSave";
+import { dallasToday, pickRegisterMarket, sortStudioMarkets } from "./lib/publicMarkets";
 import {
   LAST_SALE_KEY,
   PENDING_SALE_KEY,
@@ -71,6 +73,7 @@ import {
   readSquareReturn,
   saleCountLabel,
   saleErrorInWords,
+  payLinkReason,
   saleTotals,
   soldLines,
   soldOutCount,
@@ -186,7 +189,8 @@ export interface StudioRemoteInvoiceProps {
     orderType: string;
     notes?: string;
   };
-  showToast: (msg: string) => void;
+  /** The register's own notice. `sticky` keeps it on screen until it is dismissed. */
+  showToast: (msg: string, sticky?: boolean) => void;
 }
 
 /** "Customer not here?": makes a pay link to text or email. The order is saved as waiting for payment. */
@@ -202,23 +206,20 @@ export const StudioRemoteInvoice: React.FC<StudioRemoteInvoiceProps> = ({ cartDa
     }
     setIsGenerating(true);
     try {
-      const response = await fetch('/api/square/create-payment-link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cartData),
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.url) {
-        throw new Error(data.error || "");
+      const reply = await readReply(
+        fetch('/api/square/create-payment-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cartData),
+        })
+      );
+      if (reply.ok && reply.body?.url) {
+        setPaymentLink(reply.body.url);
+        showToast("Pay link made. The order is saved as waiting for payment.");
+        return;
       }
-
-      setPaymentLink(data.url);
-      showToast("Pay link made. The order is saved as waiting for payment.");
-    } catch (error: any) {
-      console.error('Link Generation Failed:', error);
-      const reason = error?.message ? saleErrorInWords(error.message) : "Try again in a moment.";
-      showToast(`The pay link could not be made. ${reason}`);
+      // A link that was not made stays on screen until dismissed, so it is not missed mid-sale.
+      showToast(`The pay link could not be made. ${payLinkReason(reply)}`, true);
     } finally {
       setIsGenerating(false);
     }
@@ -346,18 +347,23 @@ export const MarketsRegisterManager: React.FC<{
   soldOutReadyMadeBags?: any[];
   /** Fetches the bags afresh. Called after every saved sale and by "Refresh bags". */
   onRefreshBags?: () => void | Promise<void>;
+  /** The market to start on, when the register was opened from that market's card. */
+  startMarket?: { id: string; name: string } | null;
 }> = ({
   onExit,
   catalogMaterials = NO_BAGS,
   activeReadyMadeBags = NO_BAGS,
   soldOutReadyMadeBags = NO_BAGS,
-  onRefreshBags
+  onRefreshBags,
+  startMarket = null
 }) => {
   // Where you're selling: at a market, or at the studio
   const [registerMode, setRegisterMode] = useState<"market" | "studio">("market");
-  const [marketName, setMarketName] = useState<string>("Dallas Atelier Market");
-  const [marketId, setMarketId] = useState<string>("market-local");
+  const [marketName, setMarketName] = useState<string>(startMarket?.name || "Dallas Atelier Market");
+  const [marketId, setMarketId] = useState<string>(startMarket?.id || "market-local");
   const [markets, setMarkets] = useState<StudioMarket[]>([]);
+  // The picker lists today's market first, then what is coming up, then what is over.
+  const marketsInOrder = useMemo(() => sortStudioMarkets(markets), [markets]);
 
   // "New market" sheet
   const [isQuickAddMarketOpen, setIsQuickAddMarketOpen] = useState(false);
@@ -499,7 +505,7 @@ export const MarketsRegisterManager: React.FC<{
 
   const refreshBags = useCallback(async (announce: boolean) => {
     if (announce && !navigator.onLine) {
-      say("You're offline, so the bags could not be refreshed.");
+      say("You're offline, so the bags could not be refreshed.", true);
       return;
     }
     try {
@@ -507,7 +513,7 @@ export const MarketsRegisterManager: React.FC<{
       else await syncBags();
       if (announce) say("Bags refreshed.");
     } catch (_) {
-      if (announce) say("The bags could not be refreshed. Check the connection.");
+      if (announce) say("The bags could not be refreshed. Check the connection.", true);
     }
   }, [onRefreshBags, syncBags, say]);
 
@@ -517,15 +523,14 @@ export const MarketsRegisterManager: React.FC<{
       (firestoreMarkets) => {
         if (Array.isArray(firestoreMarkets) && firestoreMarkets.length > 0) {
           setMarkets(firestoreMarkets);
-          // If no market is picked yet, pick the first active or upcoming one
+          // If no market is picked yet, start on today's, else the next one coming up. A market's own
+          // "upcoming" label is not enough: one that is long over can still carry it.
           setMarketId((prevId) => {
             const exists = firestoreMarkets.some((m) => String(m.id) === String(prevId));
             if (!exists || prevId === "market-local") {
-              const activeOrUpcoming =
-                firestoreMarkets.find((m) => m.status === "active" || m.status === "confirmed" || m.status === "upcoming") ||
-                firestoreMarkets[0];
-              setMarketName(activeOrUpcoming.name);
-              return activeOrUpcoming.id;
+              const first = pickRegisterMarket(firestoreMarkets) || firestoreMarkets[0];
+              setMarketName(first.name);
+              return first.id;
             }
             return prevId;
           });
@@ -566,21 +571,28 @@ export const MarketsRegisterManager: React.FC<{
     if (!quickMarketName.trim()) return;
     setIsSavingQuickMarket(true);
     try {
-      const newId = await addFirestoreMarket({
+      const added = await addFirestoreMarket({
         name: quickMarketName.trim(),
         venueAddress: quickMarketLocation.trim(),
         location: quickMarketLocation.trim(),
         status: 'active',
-        startDate: new Date().toISOString().split('T')[0]
+        startDate: dallasToday()
       });
-      setMarketId(newId);
-      setMarketName(quickMarketName.trim());
-      say(`${quickMarketName.trim()} added. Sales are now saved under it.`);
+      const newMarket = added.market;
+      if (!added.saved || !newMarket) {
+        // Nothing was stored, so the sale stays where it was and the typed name stays in the box.
+        say("The market wasn't added. Check your connection and try again.", true);
+        return;
+      }
+      setMarkets((current) => (current.some((m) => String(m.id) === String(newMarket.id)) ? current : [...current, newMarket]));
+      setMarketId(newMarket.id);
+      setMarketName(newMarket.name);
+      say(`${newMarket.name} added. Sales are now saved under it.`);
       setQuickMarketName('');
       setQuickMarketLocation('');
       setIsQuickAddMarketOpen(false);
     } catch (err: any) {
-      say("The market could not be added. Check the connection and try again.");
+      say("The market wasn't added. Check your connection and try again.", true);
     } finally {
       setIsSavingQuickMarket(false);
     }
@@ -1142,13 +1154,13 @@ export const MarketsRegisterManager: React.FC<{
 
     try {
       if (!posCardInstance) {
-        throw new Error("Square secure card field is initializing. Please wait a moment.");
+        throw new Error("The card box is still loading. Wait a moment, then try again.");
       }
       const tokenResult = await posCardInstance.tokenize();
       if (tokenResult.status !== "OK") {
         const errMsg = tokenResult.errors
           ? tokenResult.errors.map((err: any) => err.message).join(" ")
-          : `Tokenization failed: ${tokenResult.status}`;
+          : "The card couldn't be read. Check the card details and try again.";
         throw new Error(errMsg);
       }
       const sourceId: string = tokenResult.token;
@@ -1477,7 +1489,7 @@ export const MarketsRegisterManager: React.FC<{
               }}
             >
               {!markets.some((m) => String(m.id) === String(marketId)) && <option value={marketId}>{marketName}</option>}
-              {markets.map((m) => (
+              {marketsInOrder.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
                 </option>
@@ -2029,7 +2041,7 @@ export const MarketsRegisterManager: React.FC<{
                   <summary>Advanced set-up</summary>
                   <p>
                     After a sale, Square sends you back to this web address. It has to match the one saved in your
-                    Square developer account, under Point of Sale API.
+                    Square developer account, on the page called “Point of Sale API”.
                   </p>
                   <div className="reg-addr">{posCallbackUrl}</div>
                   <div className="reg-chips">
@@ -2357,7 +2369,7 @@ export const MarketsRegisterManager: React.FC<{
               </button>
             </div>
             <p className="reg-hint">
-              It has to match the address saved in your Square developer account, under Point of Sale API.
+              It has to match the address saved in your Square developer account, on the page called “Point of Sale API”.
             </p>
 
             <details className="reg-fold">

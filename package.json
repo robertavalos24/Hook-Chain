@@ -28,7 +28,13 @@
     "test:register-sale": "tsx scripts/verify-register-sale.ts",
     "test:production-board": "tsx scripts/verify-production-board.ts",
     "test:order-rows": "tsx scripts/verify-order-rows.ts",
-    "test:order-save": "tsx scripts/verify-order-save-rules.ts"
+    "test:order-save": "tsx scripts/verify-order-save-rules.ts",
+    "test:admin-wording": "tsx scripts/verify-admin-wording.ts",
+    "test:studio-save": "tsx scripts/verify-studio-save.ts",
+    "test:sign-in-watch": "tsx scripts/verify-sign-in-watch.ts",
+    "test:studio-markets": "tsx scripts/verify-studio-markets.ts",
+    "test:bag-shape": "tsx scripts/verify-bag-shape.ts",
+    "test:yarn-bag-cost": "tsx scripts/verify-yarn-bag-cost.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

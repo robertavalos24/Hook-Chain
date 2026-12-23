@@ -36,44 +36,44 @@ function getActionBadge(action: OrderActivityAction): {
   switch (action) {
     case 'status_change':
       return {
-        label: 'Status Move',
+        label: 'Status changed',
         badgeClass: 'bg-sky-50 text-sky-900 border-sky-200',
         icon: <CheckCircle2 size={11} className="text-sky-700" />,
       };
     case 'payment_added':
       return {
-        label: 'Payment Added',
+        label: 'Payment added',
         badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-200',
         icon: <DollarSign size={11} className="text-emerald-700" />,
       };
     case 'payment_edited':
       return {
-        label: 'Payment Edited',
+        label: 'Payment changed',
         badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
         icon: <Pencil size={11} className="text-amber-700" />,
       };
     case 'payment_deleted':
       return {
-        label: 'Payment Deleted',
+        label: 'Payment deleted',
         badgeClass: 'bg-rose-50 text-rose-900 border-rose-200',
         icon: <Trash2 size={11} className="text-rose-700" />,
       };
     case 'balance_link_sent':
       return {
-        label: 'Balance Link Sent',
+        label: 'Balance link made',
         badgeClass: 'bg-teal-50 text-teal-900 border-teal-200',
         icon: <Link2 size={11} className="text-[#7A5D33]" />,
       };
     case 'order_created':
       return {
-        label: 'Order Created',
+        label: 'Order created',
         badgeClass: 'bg-stone-100 text-stone-800 border-stone-200',
         icon: <FileText size={11} className="text-stone-600" />,
       };
     case 'details_edited':
     default:
       return {
-        label: 'Details Edited',
+        label: 'Details changed',
         badgeClass: 'bg-purple-50 text-purple-900 border-purple-200',
         icon: <Pencil size={11} className="text-purple-700" />,
       };
@@ -120,16 +120,16 @@ export const OrderActivityTimeline: React.FC<OrderActivityTimelineProps> = ({
         <span
           data-testid="activity-log-readonly-badge"
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px]"
-          title="Server-authored audit trail. Admin-only and cannot be edited."
+          title="Kept by the shop's records. Only you can see it, and it can't be changed."
         >
           <Lock size={9} />
-          <span>Admin-only &middot; Read-only</span>
+          <span>Private, can&apos;t be changed</span>
         </span>
       </div>
 
       {sortedEntries.length === 0 ? (
         <div className="py-3 text-center text-[11px] text-stone-500 bg-white rounded-lg border border-stone-200/70">
-          No activity entries recorded yet. Status moves, payment updates, balance links, and detail edits appear here automatically.
+          Nothing here yet. Status changes, payments, balance links and edits are listed here as they happen.
         </div>
       ) : (
         <div
@@ -245,11 +245,11 @@ function getMessageTypeLabel(type: OrderMessageType): string {
     case 'receipt':
       return 'Receipt';
     case 'review_request':
-      return 'Review Request';
+      return 'Review request';
     case 'shipping':
-      return 'On Its Way';
+      return 'On its way';
     case 'balance_link':
-      return 'Balance Link';
+      return 'Balance link';
     case 'quote':
       return 'Quote';
     default:
@@ -271,7 +271,7 @@ function getMessageStatusBadge(status: OrderMessageStatus): {
       };
     case 'copied by admin':
       return {
-        label: 'copied by admin',
+        label: 'Link copied',
         badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
         icon: <Copy size={10} className="text-amber-700" />,
       };
@@ -310,13 +310,13 @@ export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
         </div>
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-100 text-stone-500 border border-stone-200 text-[9.5px]">
           <Lock size={9} />
-          <span>Customer Message Log</span>
+          <span>Sent to the customer</span>
         </span>
       </div>
 
       {sortedEntries.length === 0 ? (
         <div className="py-3 text-center text-[11px] text-stone-500 bg-white rounded-lg border border-stone-200/70">
-          No customer messages logged yet. Receipts, review requests, shipping updates, balance links, and quotes appear here automatically.
+          No messages yet. Receipts, review requests, shipping updates, balance links and quotes are listed here as they are sent.
         </div>
       ) : (
         <div
@@ -366,7 +366,7 @@ export const OrderMessagesTimeline: React.FC<OrderActivityTimelineProps> = ({
                   data-testid="message-log-recipient"
                   className="mt-1 text-[10px] text-stone-500"
                 >
-                  Recipient: <span className="text-stone-800">{msg.recipient || 'Patron'}</span>
+                  Sent to: <span className="text-stone-800">{msg.recipient || 'not recorded'}</span>
                 </div>
               </div>
             );

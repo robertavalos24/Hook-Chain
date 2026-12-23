@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Check, Star } from "lucide-react";
 import { getAdminAuthHeaders } from "./OrderPaymentActions";
+import { readReply, whyNotSaved, whyNotSent } from "../lib/studioSave";
 import type { ReviewReminder } from "../lib/reviewReminders";
 
 interface ReviewReminderListProps {
@@ -33,38 +34,27 @@ export default function ReviewReminderList({ reminders, onOpenOrder, onHandled }
     if (!window.confirm(`Email ${firstName} (${item.email}) a review request for their ${item.bagName}?`)) return;
     setBusy({ id: item.id, action: "send" });
     setError(item.id, "");
-    try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(item.id)}/review-request`, {
-        method: "POST",
-        headers: getAdminAuthHeaders(),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) throw new Error(data.error || "The review request didn’t send.");
+    const answer = await readReply(
+      fetch(`/api/orders/${encodeURIComponent(item.id)}/review-request`, { method: "POST", headers: getAdminAuthHeaders() })
+    );
+    if (answer.ok) {
       setSentIds((prev) => new Set(prev).add(item.id));
       window.setTimeout(() => onHandled(item.id), 1500);
-    } catch (err: any) {
-      setError(item.id, err?.message || "The review request didn’t send.");
-    } finally {
-      setBusy(null);
+    } else {
+      setError(item.id, whyNotSent(answer, "The review request wasn’t sent. Check your connection and try again."));
     }
+    setBusy(null);
   };
 
   const skip = async (item: ReviewReminder) => {
     setBusy({ id: item.id, action: "skip" });
     setError(item.id, "");
-    try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(item.id)}/review-reminder-skip`, {
-        method: "POST",
-        headers: getAdminAuthHeaders(),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) throw new Error(data.error || "Couldn't hide that reminder. Try again.");
-      onHandled(item.id);
-    } catch (err: any) {
-      setError(item.id, err?.message || "Couldn't hide that reminder. Try again.");
-    } finally {
-      setBusy(null);
-    }
+    const answer = await readReply(
+      fetch(`/api/orders/${encodeURIComponent(item.id)}/review-reminder-skip`, { method: "POST", headers: getAdminAuthHeaders() })
+    );
+    if (answer.ok) onHandled(item.id);
+    else setError(item.id, whyNotSaved(answer, "That reminder wasn’t hidden. Check your connection and try again."));
+    setBusy(null);
   };
 
   const shown = showAll ? reminders : reminders.slice(0, SHOWN_AT_FIRST);

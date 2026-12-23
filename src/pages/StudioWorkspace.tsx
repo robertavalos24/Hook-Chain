@@ -120,6 +120,10 @@ import {
   getAdminAuthHeaders,
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
+import { NOT_SAVED, createChangeQueue, savedAnyWay } from '../lib/studioSave';
+import { bagSummary } from '../lib/bagShape';
+import { savedSurcharge, surchargeFields, yarnSurchargeFor } from '../lib/yarnPricing';
+import { shortDollars, yarnBagCosts } from '../lib/yarnBagCost';
 import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
 import { ShippingLabelModal } from '../components/ShippingLabelModal';
 import OrderNextStepButton from '../components/OrderNextStepButton';
@@ -149,6 +153,7 @@ import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
 import ReviewRequestList from '../components/ReviewRequestList';
+import SignInRanOutNotice from '../components/SignInRanOutNotice';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 import MoreMenu from '../components/MoreMenu';
 
@@ -319,8 +324,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   // The register opens over the whole admin; its back arrow returns to the screen you left.
   const screenBeforeRegister = useRef<typeof activeTab>('dashboard');
-  const openRegister = () => {
+  // The market the register starts on when it is opened from that market's card; otherwise it picks today's.
+  const [registerStartMarket, setRegisterStartMarket] = useState<{ id: string; name: string } | null>(null);
+  const openRegister = (market?: { id: string; name: string }) => {
     if (activeTab !== 'pos') screenBeforeRegister.current = activeTab;
+    setRegisterStartMarket(market && market.id ? { id: String(market.id), name: String(market.name || '') } : null);
     setActiveTab('pos');
     setIsMobileNavOpen(false);
   };
@@ -401,6 +409,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // Add Material Modal State
   const [isAddMaterialModalOpen, setIsAddMaterialModalOpen] = useState(false);
+  const [isAddingMaterial, setIsAddingMaterial] = useState(false);
   const [isEditMaterialModalOpen, setIsEditMaterialModalOpen] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState<any | null>(null);
 
@@ -673,8 +682,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     navigate('/home');
   };
 
-  // Synchronize a specific collection update to the server (with admin auth token)
-  const syncServerEntity = async (collection: string, id: string, data: any, action?: 'delete') => {
+  // One way of saving a change: the server's general save. Answers true only when the server took it.
+  // It shows no message of its own, so each button can say what really happened.
+  const syncServerEntity = async (collection: string, id: string, data: any, action?: 'delete'): Promise<boolean> => {
     try {
       const token = sessionStorage.getItem('hc_admin_token');
       const res = await fetch('/api/db/sync', {
@@ -685,13 +695,61 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         },
         body: JSON.stringify({ collection, id, data, action })
       });
-      if (!res.ok) throw new Error('Sync failed');
-      return true;
+      return res.ok;
     } catch (err) {
-      console.error(`Sync error on ${collection}:`, err);
-      showToast('Network notice: Local update applied, server sync pending.');
+      console.error(`Could not save ${collection}:`, err);
       return false;
     }
+  };
+
+  // The same for a recipe. `data` is what to add or change; null deletes the recipe.
+  const [changeRecipe] = useState(() => createChangeQueue<{ recipe: any; at: number }>());
+  const saveShownRecipeChange = async (id: string, data: any | null, done: string): Promise<boolean | null> => {
+    const at = recipes.findIndex(r => r.id === id);
+    const recipeBefore = at >= 0 ? recipes[at] : null;
+    const recipeAfter = data ? { ...(recipeBefore || {}), ...data, id } : null;
+    const show = (list: any[], shown: { recipe: any; at: number }) => {
+      const rest = list.filter(r => r.id !== id);
+      if (!shown.recipe) return rest;
+      const place = shown.at >= 0 ? Math.min(shown.at, rest.length) : rest.length;
+      return [...rest.slice(0, place), shown.recipe, ...rest.slice(place)];
+    };
+    setRecipes(prev => show(prev, { recipe: recipeAfter, at }));
+    const result = await changeRecipe(
+      String(id),
+      { before: { recipe: recipeBefore, at }, after: { recipe: recipeAfter, at } },
+      () => data
+        ? savedAnyWay(() => updateFirestoreRecipe(id, data), () => syncServerEntity('recipes', id, data))
+        : savedAnyWay(() => deleteFirestoreRecipe(id), () => syncServerEntity('recipes', id, null, 'delete'))
+    );
+    if (!result.done) return null;
+    if (!('putBack' in result)) {
+      showToast(done);
+      return true;
+    }
+    const lastSaved = result.putBack;
+    setRecipes(prev => show(prev, lastSaved));
+    showToast(NOT_SAVED, 'error');
+    return false;
+  };
+
+  // A change that shows at once (a stock count, a switch): several quick taps on one item are saved in
+  // order, and if the last one is not saved the item goes back to how it was last saved.
+  const [changeItem] = useState(() => createChangeQueue<any>());
+  const saveShownMaterialChange = async (
+    before: any,
+    updates: Record<string, any>,
+    ways: Array<() => Promise<unknown>>
+  ): Promise<boolean | null> => {
+    const id = before.id;
+    setMaterials(prev => prev.map(m => (m.id === id ? { ...m, ...updates } : m)));
+    const result = await changeItem(String(id), { before, after: { ...before, ...updates } }, () => savedAnyWay(...ways));
+    if (!result.done) return null;
+    if (!('putBack' in result)) return true;
+    const lastSaved = result.putBack;
+    setMaterials(prev => prev.map(m => (m.id === id ? lastSaved : m)));
+    showToast(NOT_SAVED, 'error');
+    return false;
   };
 
   // Orders Management Helpers
@@ -722,7 +780,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             ? applyOrderPaymentFields({ ...prev, ...savedOrder })
             : prev
         );
-        showToast(`Order status updated to "${newStatus}"`);
+        showToast(`Order is now "${orderStatusLabel(newStatus)}".`);
         return;
       }
     } catch (err) {
@@ -745,72 +803,74 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (target) {
       await syncServerEntity('orders', orderId, { ...target, status: newStatus });
     }
-    showToast(`Order status updated to "${newStatus}"`);
+    showToast(`Order is now "${orderStatusLabel(newStatus)}".`);
   };
 
-  // Save a new ready-made bag (full builder and quick add share this)
+  // Save a new ready-made bag (full builder and quick add share this).
+  // The pop-up stays open, with what was typed, until the bag is saved.
+  const savingNewBag = useRef(false);
   const saveNewReadyMadeBag = async (bag: any) => {
-    const id = `ready_made_${Date.now()}`;
-    const newBagItem = {
-      ...bag,
-      id,
-      category: 'Ready-Made Items',
-      retailType: 'ready-made',
-      productType: 'Ready-Made Item',
-      isReadyMade: true,
-      type: 'ready-made',
-      unit: 'bags',
-      stock: Number(bag.stockQty || bag.stock) || 1,
-      Current_Stock: Number(bag.stockQty || bag.stock) || 1,
-      retailPrice: Number(bag.salePrice || bag.retailPrice) || 0,
-      price: Number(bag.salePrice || bag.retailPrice) || 0,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-    const updated = [newBagItem, ...materials];
-    setMaterials(updated);
-    setIsReadyMadeModalOpen(false);
-    setIsQuickAddOpen(false);
+    if (savingNewBag.current) return;
+    savingNewBag.current = true;
     try {
-      await setFirestoreMaterial(id, newBagItem);
-      await syncServerEntity('materials', id, newBagItem);
-      showToast(`Ready-made piece "${newBagItem.name}" saved to Firestore.`);
-    } catch (err: any) {
-      console.error('Error saving ready-made bag to Firestore:', err);
-      await syncServerEntity('materials', id, newBagItem);
-      showToast(`Piece "${newBagItem.name}" saved locally with backup.`);
+      const id = `ready_made_${Date.now()}`;
+      const newBagItem = {
+        ...bag,
+        id,
+        category: 'Ready-Made Items',
+        retailType: 'ready-made',
+        productType: 'Ready-Made Item',
+        isReadyMade: true,
+        type: 'ready-made',
+        unit: 'bags',
+        stock: Number(bag.stockQty || bag.stock) || 1,
+        Current_Stock: Number(bag.stockQty || bag.stock) || 1,
+        retailPrice: Number(bag.salePrice || bag.retailPrice) || 0,
+        price: Number(bag.salePrice || bag.retailPrice) || 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      const saved = await savedAnyWay(
+        () => setFirestoreMaterial(id, newBagItem),
+        () => syncServerEntity('materials', id, newBagItem)
+      );
+      if (!saved) throw new Error(NOT_SAVED);
+      setMaterials(prev => [newBagItem, ...prev]);
+      setIsReadyMadeModalOpen(false);
+      setIsQuickAddOpen(false);
+      showToast(`"${newBagItem.name}" added to your ready-made bags.`);
+    } finally {
+      savingNewBag.current = false;
     }
   };
 
-  // Move Completed Order to Bookkeeping
+  // Move a finished order to bookkeeping
   const handleMoveOrderToBookkeeping = async (orderId: string) => {
-    try {
-      await updateFirestoreOrder(orderId, {
-        archivedToBookkeeping: true,
-        status: 'Paid & Complete'
-      });
-      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, archivedToBookkeeping: true, status: 'Paid & Complete' } : o));
-      showToast(`📁 Order #${orderId.slice(-6)} finalized and moved to Bookkeeping.`);
-    } catch (err: any) {
-      console.error('Error archiving order to bookkeeping:', err);
-      showToast(`❌ Failed to finalize order: ${err.message}`);
+    const saved = await updateFirestoreOrder(orderId, {
+      archivedToBookkeeping: true,
+      status: 'Paid & Complete'
+    });
+    if (!saved) {
+      showToast(`Order #${orderId.slice(-6)} wasn't moved to bookkeeping. Check your connection and try again.`, 'error');
+      return;
     }
+    setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, archivedToBookkeeping: true, status: 'Paid & Complete' } : o));
+    showToast(`Order #${orderId.slice(-6)} moved to bookkeeping.`);
   };
 
-  // Move Order back to active Orders queue from Bookkeeping
+  // Move an order back from bookkeeping to Orders
   const handleReopenOrder = async (orderId: string) => {
-    try {
-      await updateFirestoreOrder(orderId, {
-        archivedToBookkeeping: false,
-        status: 'Crocheting'
-      });
-      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, archivedToBookkeeping: false, status: 'Crocheting' } : o));
-      showToast(`🔄 Order #${orderId.slice(-6)} returned to active Orders queue.`);
-      setActiveTab('orders');
-    } catch (err: any) {
-      console.error('Error reopening order:', err);
-      showToast(`❌ Failed to move order back to queue: ${err.message}`);
+    const saved = await updateFirestoreOrder(orderId, {
+      archivedToBookkeeping: false,
+      status: 'Crocheting'
+    });
+    if (!saved) {
+      showToast(`Order #${orderId.slice(-6)} wasn't moved back to Orders. Check your connection and try again.`, 'error');
+      return;
     }
+    setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, archivedToBookkeeping: false, status: 'Crocheting' } : o));
+    showToast(`Order #${orderId.slice(-6)} is back in Orders.`);
+    setActiveTab('orders');
   };
 
   // Open Delete Confirmation Modal for Order
@@ -819,7 +879,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (found) {
       setOrderToDelete(found);
     } else {
-      setOrderToDelete({ id: orderId, orderId, customerName: customerName || 'Patron' });
+      setOrderToDelete({ id: orderId, orderId, customerName: customerName || 'No name' });
     }
   };
 
@@ -831,13 +891,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setIsDeletingOrder(true);
     try {
       // 1. Authenticated server DELETE /api/orders/:id (removes order + matching bookkeeping/tax entries via Admin SDK)
-      await fetch(`/api/orders/${encodeURIComponent(orderId)}?restoreInventory=${restoreInventoryOnDelete ? 'true' : 'false'}`, {
+      const serverDeleted = await fetch(`/api/orders/${encodeURIComponent(orderId)}?restoreInventory=${restoreInventoryOnDelete ? 'true' : 'false'}`, {
         method: 'DELETE',
         headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ restoreInventory: restoreInventoryOnDelete })
-      }).catch((sErr) => {
-        console.warn('Server delete call notice:', sErr);
-      });
+      }).then((res) => res.ok, () => false);
 
       // 2. Direct deleteDoc against Firestore order & matching bookkeeping collections
       const candidateBkIds = Array.from(
@@ -862,7 +920,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         )
       );
 
-      await Promise.allSettled([
+      const directDeletes = await Promise.allSettled([
         deleteDoc(doc(db, 'orders', orderId)),
         ...candidateBkIds.flatMap((bkId) => [
           deleteDoc(doc(db, 'bookkeeping', bkId)),
@@ -873,6 +931,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           deleteDoc(doc(db, 'Expenses', bkId)),
         ]),
       ]);
+
+      // Neither way removed the order: leave everything on screen as it is, and say so.
+      if (!serverDeleted && directDeletes[0].status !== 'fulfilled') {
+        showToast(`Order #${orderId} wasn't deleted. Check your connection and try again.`, 'error');
+        return;
+      }
 
       // 3. Record deleted bookkeeping IDs locally so derived rows in BookkeepingLedger are suppressed immediately
       try {
@@ -903,11 +967,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             String(r.orderId || '') !== orderId
         )
       );
-      showToast(`Order #${orderId} and its bookkeeping entry permanently deleted.`);
+      showToast(`Order #${orderId} deleted, along with its bookkeeping entry.`);
       setOrderToDelete(null);
     } catch (err: any) {
       console.error('Error deleting order:', err);
-      showToast(`Failed to delete order #${orderId}: ${err?.message || 'Error'}`);
+      showToast(`Order #${orderId} wasn't deleted. Check your connection and try again.`, 'error');
     } finally {
       setIsDeletingOrder(false);
     }
@@ -988,8 +1052,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         updatedAt: new Date().toISOString()
       });
 
-      // 1. Server atomic update FIRST so server compares previous Firestore state and appends activityLog entry
+      // 1. The server saves it first, so it can compare with what was there and note the change on the order
       let savedOrder = updates;
+      let saved = false;
       try {
         const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
           method: 'PUT',
@@ -1002,27 +1067,36 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         const data = await res.json().catch(() => ({}));
         if (res.ok && data?.order) {
           savedOrder = applyOrderPaymentFields(data.order);
-        } else {
-          const orderDocRef = doc(db, 'orders', orderId);
-          await updateDoc(orderDocRef, updates);
-          await syncServerEntity('orders', orderId, updates);
+          saved = true;
         }
       } catch (_) {
-        const orderDocRef = doc(db, 'orders', orderId);
-        await updateDoc(orderDocRef, updates);
-        await syncServerEntity('orders', orderId, updates);
+        // The other ways of saving, below, still get their turn.
+      }
+      if (!saved) {
+        saved = await savedAnyWay(
+          async () => {
+            await updateDoc(doc(db, 'orders', orderId), updates);
+            return true;
+          },
+          () => syncServerEntity('orders', orderId, updates)
+        );
+      }
+      if (!saved) {
+        // The pop-up stays open, with what was typed.
+        showToast(`Order #${orderId} wasn't saved. Check your connection and try again.`, 'error');
+        return;
       }
 
       // 2. Update client state immediately
       setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? savedOrder : o));
       setEditingOrder(savedOrder);
 
-      showToast(`Order #${orderId} successfully updated in Firestore.`);
+      showToast(`Order #${orderId} saved.`);
       setIsEditOrderModalOpen(false);
       setEditingOrder(null);
     } catch (err: any) {
-      console.error('Error updating order in Firestore:', err);
-      showToast(`Failed to update order: ${err?.message || 'Error'}`);
+      console.error('Error saving order details:', err);
+      showToast(`Order #${orderId} wasn't saved. Check your connection and try again.`, 'error');
     } finally {
       setIsSavingOrderEdit(false);
     }
@@ -1107,7 +1181,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const handleCreateManualOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualOrderForm.customerName.trim()) {
-      showToast('⚠️ Please provide a customer name.');
+      showToast("Add the customer's name first.", 'error');
       return;
     }
 
@@ -1217,30 +1291,39 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       updatedAt: orderTimestamp
     };
 
+    const notSaved = `The order for ${newOrderPayload.customerName} wasn't saved. Check your connection and try again.`;
     try {
-      // 1. Direct Firestore write if initialized
-      try {
-        const orderRef = doc(db, 'orders', generatedId);
-        await setDoc(orderRef, newOrderPayload);
-      } catch (fErr) {
-        console.warn('Firestore direct order create notice:', fErr);
+      let savedOrder: any = newOrderPayload;
+      const saved = await savedAnyWay(
+        // 1. Straight to the shop's records
+        async () => {
+          await setDoc(doc(db, 'orders', generatedId), newOrderPayload);
+          return true;
+        },
+        // 2. Through the server
+        async () => {
+          const token = sessionStorage.getItem('hc_admin_token');
+          const res = await fetch('/api/orders', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify(newOrderPayload)
+          });
+          if (!res.ok) return false;
+          const resJson = await res.json().catch(() => null);
+          if (resJson?.order) savedOrder = resJson.order;
+          return true;
+        }
+      );
+      if (!saved) {
+        // The form stays open, with what was typed, and no order is added to the list.
+        showToast(notSaved, 'error');
+        return;
       }
 
-      // 2. Server API write
-      const token = sessionStorage.getItem('hc_admin_token');
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify(newOrderPayload)
-      });
-
-      const resJson = res.ok ? await res.json() : null;
-      const savedOrder = resJson?.order || newOrderPayload;
-
-      // 3. Immediately prepend to local state
+      // 3. Show it at the top of the list
       setOrders(prev => [savedOrder, ...prev.filter(o => o.id !== savedOrder.id && o.orderId !== savedOrder.id)]);
       try {
         const cached = localStorage.getItem('hc_orders');
@@ -1248,14 +1331,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         localStorage.setItem('hc_orders', JSON.stringify([savedOrder, ...list.filter((o: any) => o.id !== savedOrder.id && o.orderId !== savedOrder.id)]));
       } catch (_) {}
 
-      showToast(`✅ Manual order created for ${savedOrder.customerName}.`);
+      showToast(`New order added for ${savedOrder.customerName}.`);
       setIsManualOrderModalOpen(false);
     } catch (err: any) {
-      console.error('Failed to create manual order:', err);
-      // Fallback local update
-      setOrders(prev => [newOrderPayload, ...prev]);
-      showToast('⚠️ Saved locally to queue. Syncing when connection is restored.');
-      setIsManualOrderModalOpen(false);
+      console.error('Could not add the order:', err);
+      showToast(notSaved, 'error');
     } finally {
       setIsCreatingManualOrder(false);
     }
@@ -1265,11 +1345,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setOrderToDelete(order);
   };
 
-  // Material Management Helpers (Firestore Single Source of Truth)
+  // Materials
   const handleCreateMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAddingMaterial) return;
     if (!newMaterial.name.trim()) {
-      alert('Please enter a material name.');
+      showToast('Add a name for the material first.', 'error');
       return;
     }
     const id = `mat_${Date.now()}`;
@@ -1279,16 +1360,26 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       stock: Number(newMaterial.stock) || 0,
       Current_Stock: Number(newMaterial.stock) || 0,
       unitCost: Number(newMaterial.unitCost) || 0,
-      retailSurcharge: Number(newMaterial.retailSurcharge) || 0,
-      premiumSurcharge: Number(newMaterial.retailSurcharge) || 0,
+      // Saved under every name the shop reads it by, so the amount typed is the amount customers pay.
+      ...surchargeFields(newMaterial.retailSurcharge),
       hex: newMaterial.hex || '#008080',
       color: newMaterial.color || newMaterial.name,
       lowStockThreshold: Number(newMaterial.lowStockThreshold) || 3,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
-    const updated = [materialRecord, ...materials];
-    setMaterials(updated);
+    // The pop-up stays open, with what was typed, until the material is saved.
+    setIsAddingMaterial(true);
+    const saved = await savedAnyWay(
+      () => setFirestoreMaterial(id, materialRecord),
+      () => syncServerEntity('materials', id, materialRecord)
+    );
+    setIsAddingMaterial(false);
+    if (!saved) {
+      showToast(NOT_SAVED, 'error');
+      return;
+    }
+    setMaterials(prev => [materialRecord, ...prev]);
     setIsAddMaterialModalOpen(false);
     setNewMaterial({
       name: '',
@@ -1304,18 +1395,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       hex: '#008080',
       lowStockThreshold: 3
     });
-
-    try {
-      // 1. Direct Firestore setDoc write
-      await setFirestoreMaterial(id, materialRecord);
-      // 2. Server persistence sync
-      await syncServerEntity('materials', id, materialRecord);
-      showToast(`Added "${materialRecord.name}" to Firestore & studio matrix.`);
-    } catch (err: any) {
-      console.error('Error saving material to Firestore:', err);
-      await syncServerEntity('materials', id, materialRecord);
-      showToast(`Saved "${materialRecord.name}" locally with server sync.`);
-    }
+    showToast(`"${materialRecord.name}" added to your materials.`);
   };
 
   const handleDeleteMaterial = (id: string, name: string) => {
@@ -1326,27 +1406,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (!materialToDelete) return;
     const { id, name } = materialToDelete;
     setIsDeletingMaterial(true);
-    try {
-      // 1. Direct Firestore deleteDoc single source of truth
-      await deleteFirestoreMaterial(id);
-
-      // 2. Synchronize deletion with server state and stored database
-      await syncServerEntity('materials', id, null, 'delete');
-      await fetch(`/api/materials/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
-
-      // 3. Immediately update client state
-      setMaterials(prev => prev.filter(m => m.id !== id));
-      showToast(`Material "${name}" permanently deleted from Firestore.`);
-    } catch (err: any) {
-      console.error('Error deleting material from Firestore:', err);
-      // Fallback
-      await syncServerEntity('materials', id, null, 'delete');
-      setMaterials(prev => prev.filter(m => m.id !== id));
-      showToast(`Material "${name}" deleted via server sync.`);
-    } finally {
-      setIsDeletingMaterial(false);
-      setMaterialToDelete(null);
+    const saved = await savedAnyWay(
+      () => deleteFirestoreMaterial(id),
+      () => syncServerEntity('materials', id, null, 'delete'),
+      () => fetch(`/api/materials/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((res) => res.ok)
+    );
+    setIsDeletingMaterial(false);
+    if (!saved) {
+      // The material stays in the list, and the question stays open to try again or cancel.
+      showToast(NOT_SAVED, 'error');
+      return;
     }
+    setMaterials(prev => prev.filter(m => m.id !== id));
+    setMaterialToDelete(null);
+    showToast(`"${name}" deleted from your materials.`);
   };
 
   // Open Edit Material Modal
@@ -1355,20 +1428,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setIsEditMaterialModalOpen(true);
   };
 
-  // Save Edited Material to Firestore and server
+  // Save an edited material. If nothing saved it, this fails on purpose: the edit pop-up then stays
+  // open, with what was typed, and shows the reason.
   const handleSaveEditedMaterial = async (updatedMaterial: any) => {
-    try {
-      await updateFirestoreMaterial(updatedMaterial.id, updatedMaterial);
-      await syncServerEntity('materials', updatedMaterial.id, updatedMaterial);
-      setMaterials(prev => prev.map(m => m.id === updatedMaterial.id ? { ...m, ...updatedMaterial } : m));
-      showToast(`Material "${updatedMaterial.name}" updated successfully.`);
-    } catch (err: any) {
-      console.error('Failed to update material in Firestore:', err);
-      // Fallback server sync
-      await syncServerEntity('materials', updatedMaterial.id, updatedMaterial);
-      setMaterials(prev => prev.map(m => m.id === updatedMaterial.id ? { ...m, ...updatedMaterial } : m));
-      showToast(`Material "${updatedMaterial.name}" updated via server sync.`);
-    }
+    const saved = await savedAnyWay(
+      () => updateFirestoreMaterial(updatedMaterial.id, updatedMaterial),
+      () => syncServerEntity('materials', updatedMaterial.id, updatedMaterial)
+    );
+    if (!saved) throw new Error(NOT_SAVED);
+    setMaterials(prev => prev.map(m => m.id === updatedMaterial.id ? { ...m, ...updatedMaterial } : m));
+    showToast(`"${updatedMaterial.name}" saved.`);
   };
 
   // Open Edit Ready-Made Bag Modal
@@ -1377,26 +1446,22 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setIsEditReadyMadeModalOpen(true);
   };
 
-  // Save Edited Ready-Made Bag to Firestore and server
+  // Save an edited ready-made bag. As with a material, it fails on purpose when nothing saved it, so
+  // the edit pop-up stays open with what was typed.
   const handleSaveEditedReadyMadeBag = async (rawUpdatedBag: any) => {
     const updatedBag = normalizePublishFields(rawUpdatedBag);
-    try {
-      await updateFirestoreMaterial(updatedBag.id, updatedBag);
-      await syncServerEntity('materials', updatedBag.id, updatedBag);
-      await fetch(`/api/materials/${encodeURIComponent(updatedBag.id)}`, {
+    const saved = await savedAnyWay(
+      () => updateFirestoreMaterial(updatedBag.id, updatedBag),
+      () => syncServerEntity('materials', updatedBag.id, updatedBag),
+      () => fetch(`/api/materials/${encodeURIComponent(updatedBag.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
         body: JSON.stringify(updatedBag)
-      }).catch(() => {});
-      setMaterials(prev => prev.map(m => m.id === updatedBag.id ? { ...m, ...updatedBag } : m));
-      showToast(`Ready-made piece "${updatedBag.name}" updated ($${Number(updatedBag.retailPrice || updatedBag.price || 0).toFixed(2)}).`);
-    } catch (err: any) {
-      console.error('Failed to update ready-made bag in Firestore:', err);
-      // Fallback server sync
-      await syncServerEntity('materials', updatedBag.id, updatedBag);
-      setMaterials(prev => prev.map(m => m.id === updatedBag.id ? { ...m, ...updatedBag } : m));
-      showToast(`Ready-made piece "${updatedBag.name}" updated via server sync.`);
-    }
+      }).then((res) => res.ok)
+    );
+    if (!saved) throw new Error(NOT_SAVED);
+    setMaterials(prev => prev.map(m => m.id === updatedBag.id ? { ...m, ...updatedBag } : m));
+    showToast(`"${updatedBag.name}" saved.`);
   };
 
   // Toggle Live / Draft Status for Ready-Made Bag
@@ -1412,22 +1477,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       updatedAt: new Date().toISOString()
     }, bag);
 
-    setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...updates } : m)));
-
-    try {
-      await updateFirestoreMaterial(bag.id, updates);
-      await syncServerEntity('materials', bag.id, updates);
-      await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
+    const saved = await saveShownMaterialChange(bag, updates, [
+      () => updateFirestoreMaterial(bag.id, updates),
+      () => syncServerEntity('materials', bag.id, updates),
+      () => fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
         body: JSON.stringify(updates)
-      }).catch(() => {});
-      showToast(nextPublished ? `"${bag.name}" is now Live on the public storefront.` : `"${bag.name}" set to Draft (hidden from public).`);
-    } catch (err: any) {
-      console.error('Error toggling ready-made bag draft status:', err);
-      await syncServerEntity('materials', bag.id, updates);
-      showToast(`Draft status updated via server sync.`);
-    }
+      }).then((res) => res.ok)
+    ]);
+    if (saved) showToast(nextPublished ? `"${bag.name}" is now showing in the shop.` : `"${bag.name}" is now hidden from the shop.`);
   };
 
   // Ready-Made Pieces Management (Donate & Delete)
@@ -1466,10 +1525,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       });
 
       setPieceToDelete(null);
-      showToast('Bag deleted');
+      showToast(`"${pieceToDelete.name}" deleted.`);
     } catch (err: any) {
       console.error('Error deleting ready-made piece:', err);
-      showToast(err?.message || 'Failed to delete bag');
+      showToast(`"${pieceToDelete.name}" wasn't deleted. Check your connection and try again.`, 'error');
     } finally {
       setIsDeletingPiece(false);
     }
@@ -1547,13 +1606,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       const stockQty = Number(targetBag.stock ?? targetBag.Current_Stock ?? 0);
       showToast(
         stockQty > 0
-          ? `Undo donation complete: "${targetBag.name}" returned to Active stock (${stockQty} in Studio) & public boutique.`
-          : `Undo donation complete: "${targetBag.name}" donation & write-off status cleared.`
+          ? `Donation undone. "${targetBag.name}" is back on sale with ${stockQty} ready to sell.`
+          : `Donation undone. "${targetBag.name}" has none ready to sell, so it shows as sold out.`
       );
       setBagToUndoDonation(null);
     } catch (err: any) {
       console.error('Error undoing ready-made donation:', err);
-      showToast(`Could not undo donation: ${err?.message || 'Error'}`);
+      showToast(`The donation of "${targetBag.name}" wasn't undone. Check your connection and try again.`, 'error');
     } finally {
       setIsUndoingDonation(false);
     }
@@ -1572,24 +1631,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       updatedAt: new Date().toISOString()
     };
 
-    // 1. Optimistic update
-    setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...updates } : m)));
-
-    // 2. Direct Firestore update
-    try {
-      await updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock);
-      await syncServerEntity('materials', bag.id, updates);
-      await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
+    const saved = await saveShownMaterialChange(bag, updates, [
+      () => updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock),
+      () => syncServerEntity('materials', bag.id, updates),
+      () => fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
         body: JSON.stringify(updates)
-      }).catch(() => {});
-      showToast(willPhaseOut ? `"${bag.name}" now shows as sold out.` : `"${bag.name}" is back on sale.`);
-    } catch (err: any) {
-      console.error('Error updating bag phase status:', err);
-      await syncServerEntity('materials', bag.id, updates);
-      showToast(`Piece status updated via server fallback.`);
-    }
+      }).then((res) => res.ok)
+    ]);
+    if (saved) showToast(willPhaseOut ? `"${bag.name}" now shows as sold out.` : `"${bag.name}" is back on sale.`);
   };
 
   // Quick Stock Adjustment for Ready-Made Piece
@@ -1605,43 +1656,27 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       updatedAt: new Date().toISOString()
     };
 
-    // 1. Optimistic update
-    setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...updates } : m)));
-
-    // 2. Firestore & server sync
-    try {
-      await updateFirestoreMaterialStock(bag.id, newStock);
-      await updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock);
-      await syncServerEntity('materials', bag.id, updates);
-      await fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
+    const saved = await saveShownMaterialChange(bag, updates, [
+      () => updateFirestoreMaterialStock(bag.id, newStock),
+      () => updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock),
+      () => syncServerEntity('materials', bag.id, updates),
+      () => fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
         body: JSON.stringify(updates)
-      }).catch(() => {});
-      showToast(`Updated "${bag.name}" stock to ${newStock}.`);
-    } catch (err: any) {
-      console.error('Error updating bag stock:', err);
-      await syncServerEntity('materials', bag.id, updates);
-      showToast(`Stock updated via fallback.`);
-    }
+      }).then((res) => res.ok)
+    ]);
+    if (saved) showToast(newStock === 0 ? `"${bag.name}" now shows as sold out.` : `"${bag.name}" now has ${newStock} ready to sell.`);
   };
 
   const handleUpdateMaterialStock = async (id: string, newStock: number) => {
     const safeStock = Math.max(0, Number(newStock) || 0);
-    // Optimistic local state update
-    setMaterials(prev => prev.map(m => (m.id === id ? { ...m, stock: safeStock, Current_Stock: safeStock } : m)));
-
-    try {
-      // 1. Direct Firestore updateDoc single source of truth
-      await updateFirestoreMaterialStock(id, safeStock);
-
-      // 2. Sync server database (only stock fields, never overwrite existing image fields)
-      await syncServerEntity('materials', id, { stock: safeStock, Current_Stock: safeStock });
-    } catch (err: any) {
-      console.error('Failed to update material stock in Firestore:', err);
-      await syncServerEntity('materials', id, { stock: safeStock, Current_Stock: safeStock });
-      showToast(`Stock updated; sync notice: ${err?.message || 'Warning'}`);
-    }
+    const stockFields = { stock: safeStock, Current_Stock: safeStock };
+    // Shown at once; put back if it could not be saved. Only the stock is sent, never the photo fields.
+    await saveShownMaterialChange(materials.find(m => m.id === id) ?? { id }, stockFields, [
+      () => updateFirestoreMaterialStock(id, safeStock),
+      () => syncServerEntity('materials', id, stockFields)
+    ]);
   };
 
   // Bookkeeping Handlers (Firestore Single Source of Truth)
@@ -1667,26 +1702,31 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       totalBill: Number(entry.amount) || 0,
       category: entry.category || 'donation',
       type: entry.category || 'donation',
-      description: entry.description || 'Fiscal Ledger Entry',
+      description: entry.description || 'Bookkeeping entry',
       receiptStatus: entry.receiptStatus || 'Completed',
       notes: entry.notes || '',
       selectedBagId: selectedBagId || undefined
     };
 
-    // 1. Direct Firestore write
-    await addFirestoreBookkeepingRecord(payload);
-
-    // 2. Server sync
-    await syncServerEntity('bookkeeping', id, payload);
+    // 1. Save the entry. If nothing saved it, this fails on purpose: the form on the bookkeeping page
+    // then stays open, with what was typed, and shows the reason.
     const token = sessionStorage.getItem('hc_admin_token');
-    await fetch('/api/bookkeeping', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify(payload)
-    }).catch(() => {});
+    const saved = await savedAnyWay(
+      () => addFirestoreBookkeepingRecord(payload).then((added) => added.saved),
+      () => syncServerEntity('bookkeeping', id, payload),
+      () => fetch('/api/bookkeeping', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(payload)
+      }).then((res) => res.ok)
+    );
+    if (!saved) throw new Error(NOT_SAVED);
+
+    // 2. For a donated bag: one fewer ready to sell, and a note of it among the orders
+    let bagCountSaved = true;
 
     if (isDonation) {
       await syncServerEntity('donations', id, payload).catch(() => {});
@@ -1706,21 +1746,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         const currentStock = targetBag ? Number(targetBag.stock ?? targetBag.Current_Stock ?? 0) : 0;
         const newStock = Math.max(0, currentStock - qtyToDeduct);
 
-        // Update local React inventory state immediately
-        setMaterials(prev => prev.map(m => {
-          if (m.id === selectedBagId) {
-            return { ...m, stock: newStock, Current_Stock: newStock, updatedAt: new Date().toISOString() };
-          }
-          return m;
-        }));
-
-        // Persist stock reduction to Firestore & backend
-        await updateFirestoreMaterialStock(selectedBagId, newStock).catch(err => {
-          console.warn('Failed to update Firestore bag stock for donation:', err);
-        });
-        if (targetBag) {
-          const updatedBag = { ...targetBag, stock: newStock, Current_Stock: newStock, updatedAt: new Date().toISOString() };
-          await syncServerEntity('materials', selectedBagId, updatedBag).catch(() => {});
+        // Save the new count, and show it only once it is saved
+        const updatedBag = targetBag
+          ? { ...targetBag, stock: newStock, Current_Stock: newStock, updatedAt: new Date().toISOString() }
+          : null;
+        bagCountSaved = await savedAnyWay(
+          () => updateFirestoreMaterialStock(selectedBagId, newStock),
+          () => (updatedBag ? syncServerEntity('materials', selectedBagId, updatedBag) : Promise.resolve(false))
+        );
+        if (bagCountSaved) {
+          setMaterials(prev => prev.map(m => {
+            if (m.id === selectedBagId) {
+              return { ...m, stock: newStock, Current_Stock: newStock, updatedAt: new Date().toISOString() };
+            }
+            return m;
+          }));
         }
 
         // Record a zero-revenue order with status 'Donated' in Orders ledger for audit trail
@@ -1756,33 +1796,40 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       return [payload, ...prev];
     });
 
+    if (!bagCountSaved) {
+      showToast(`Donation of "${payload.itemName}" added to your books, but the bag's "Ready to sell" count wasn't changed. Change it on the bag under Ready-made bags.`, 'error');
+      return;
+    }
     showToast(
       isDonation
-        ? `🎁 Charitable donation for "${payload.itemName}" saved to ledger & inventory updated.`
-        : `Bookkeeping record "${payload.eventName}" saved to Firestore.`
+        ? `Donation of "${payload.itemName}" added to your books.`
+        : `Entry "${payload.eventName}" added to your books.`
     );
   };
 
+  // Save an edited bookkeeping entry. It fails on purpose when nothing saved it, so the edit pop-up
+  // on the bookkeeping page stays open with what was typed and shows the reason.
   const handleUpdateBookkeepingRecord = async (id: string, updates: Partial<BookkeepingRecord>) => {
-    try {
-      // 1. Direct Firestore updateDoc single source of truth
-      await updateFirestoreBookkeepingRecord(id, updates);
-
-      // 2. Server sync
-      await syncServerEntity('bookkeeping', id, updates);
-      await fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
+    const saved = await savedAnyWay(
+      // Straight to the shop's records (older entries are kept under a second name)
+      async () => {
+        try {
+          await updateDoc(doc(db, 'bookkeeping', id), updates as any);
+        } catch (_) {
+          await updateDoc(doc(db, 'Bookkeeping', id), updates as any);
+        }
+        return true;
+      },
+      () => updateFirestoreBookkeepingRecord(id, updates),
+      () => syncServerEntity('bookkeeping', id, updates),
+      () => fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates)
-      }).catch(() => {});
-
-      // 3. Update state
-      setBookkeepingRecords(prev => prev.map(b => (b.id === id ? { ...b, ...updates } : b)));
-      showToast('Bookkeeping entry updated in Firestore.');
-    } catch (err: any) {
-      console.error('Failed to update bookkeeping record:', err);
-      showToast(`Failed to update record: ${err?.message || 'Error'}`);
-    }
+      }).then((res) => res.ok)
+    );
+    if (!saved) throw new Error(NOT_SAVED);
+    setBookkeepingRecords(prev => prev.map(b => (b.id === id ? { ...b, ...updates } : b)));
   };
 
   // Donation lookup map cross-referencing orders and bookkeeping records
@@ -2522,6 +2569,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <span>{toastMessage}</span>
         </div>
       )}
+      <SignInRanOutNotice />
 
       {/* Studio Sidebar Navigation (Compact Menu on Mobile, Sticky Sidebar on Desktop) */}
       <aside className="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-[#1C1917]/10 flex flex-col shrink-0 md:sticky md:top-0 md:h-screen md:overflow-hidden z-30">
@@ -2537,7 +2585,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="flex items-center gap-1.5">
             <button
               onClick={fetchStudioState}
-              title="Refresh Studio Database"
+              title="Refresh"
+              aria-label="Refresh"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center text-stone-400 hover:text-stone-800 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
             >
               <RefreshCw size={15} className={isLoading ? 'animate-spin text-[#7A5D33]' : ''} />
@@ -2617,7 +2666,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <button
                   type="button"
                   data-testid="open-register"
-                  onClick={openRegister}
+                  onClick={() => openRegister()}
                   className="w-full min-h-[48px] shrink-0 flex items-center justify-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#7A5D33] text-white text-[14px] font-medium hover:bg-[#1C1917] transition-colors cursor-pointer"
                 >
                   <CreditCard size={17} />
@@ -2733,7 +2782,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <span className="text-xs text-stone-500">Active orders</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
                   <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{activeOrders.length}</span>
-                  <span className="text-xs text-stone-400">in pipeline</span>
+                  <span className="text-xs text-stone-400">not finished yet</span>
                 </div>
               </div>
 
@@ -2854,16 +2903,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 ]);
                 fetchStudioState();
                 showToast(
-                  `✅ Created Order #${String(norm.id).slice(-6)} ($${Number(
+                  `Order #${String(norm.id).slice(-6)} created ($${Number(
                     norm.total
-                  ).toFixed(2)})`
+                  ).toFixed(2)}).`
                 );
               }}
               onQuoteSaved={(savedQuote) => {
                 showToast(
-                  `✅ Saved Quote #${String(savedQuote.id).slice(-6)} for ${
-                    savedQuote.customerName
-                  }`
+                  `Quote #${String(savedQuote.id).slice(-6)} saved ($${Number(
+                    savedQuote.breakdown?.finalTotal || 0
+                  ).toFixed(2)}).`
                 );
               }}
             />
@@ -2877,9 +2926,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 ]);
                 fetchStudioState();
                 showToast(
-                  `✅ Converted Quote to Order #${String(norm.id).slice(
+                  `Quote turned into order #${String(norm.id).slice(
                     -6
-                  )} — Deposit link ready!`
+                  )}. The deposit link is ready for you to send.`
                 );
               }}
             />
@@ -3019,7 +3068,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       data-testid="orders-search-input"
                       value={ordersSearch}
                       onChange={(e) => setOrdersSearch(e.target.value)}
-                      placeholder="Search customer name, email, order ID, bag name..."
+                      placeholder="Search name, email, order or bag"
                       className="w-full min-h-[44px] pl-8 pr-7 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                     {ordersSearch && (
@@ -3116,7 +3165,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             >
                               <td className="py-3.5 px-4">
                                 <div className="font-semibold text-stone-900">
-                                  {o.customerName || 'Anonymous Collector'}
+                                  {o.customerName || 'No name'}
                                 </div>
                                 <div className="text-[11px] text-stone-500">
                                   {o.customerEmail || o.customerContact || `#${o.id}`}
@@ -3457,7 +3506,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 <tr data-testid={`order-row-${o.id}`} className={`hover:bg-stone-50/80 transition-colors ${trackingOpen ? '[&>td]:pb-1.5' : ''}`}>
                                   <td className="py-3 pl-4 pr-3 max-w-[14.5rem]">
                                     <div className="flex items-baseline gap-2">
-                                      <span className="shrink-0 min-w-[2.25rem] text-stone-500 tabular-nums" title={`ID: ${o.id || o.orderId}`}>
+                                      <span className="shrink-0 min-w-[2.25rem] text-stone-500 tabular-nums" title={`Order ${o.id || o.orderId}`}>
                                         #{seqNumber}
                                       </span>
                                       <span className="min-w-0 font-semibold text-sm text-stone-900 break-words">{o.customerName || 'Customer'}</span>
@@ -3662,7 +3711,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <details className="group bg-white rounded-2xl border border-stone-200 shadow-xs">
               <summary className="list-none [&::-webkit-details-marker]:hidden min-h-[56px] px-5 sm:px-6 flex items-center justify-between gap-3 cursor-pointer select-none">
                 <span>
-                  <span className="block font-serif text-base text-[#1C1917]">All supplies, costs &amp; margins</span>
+                  <span className="block font-serif text-base text-[#1C1917]">All supplies, costs and profit margins</span>
                   <span className="block text-xs text-stone-500">Optional. Hardware, packaging and cost per bag, if you want to track them.</span>
                 </span>
                 <ChevronDown size={16} className="text-stone-500 transition-transform group-open:rotate-180 shrink-0" />
@@ -3677,7 +3726,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   className="px-4 py-2.5 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl text-xs flex items-center gap-2 self-start sm:self-auto transition-colors"
                 >
                   <Plus size={15} />
-                  <span>Add New Material</span>
+                  <span>Add a material</span>
                 </button>
               </div>
 
@@ -3689,7 +3738,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     type="text"
                     value={materialSearchQuery}
                     onChange={(e) => setMaterialSearchQuery(e.target.value)}
-                    placeholder="Search materials, colors, or brands..."
+                    placeholder="Search by name, colour or brand"
                     className="w-full pl-9 pr-4 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
@@ -3718,12 +3767,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-stone-200 text-xs text-stone-700 font-semibold">
-                      <th className="py-3 px-4">Material / Color</th>
-                      <th className="py-3 px-4">Category &amp; Brand</th>
-                      <th className="py-3 px-4">Current Stock</th>
-                      <th className="py-3 px-4">Unit COGS</th>
-                      <th className="py-3 px-4">Retail Surcharge</th>
-                      <th className="py-3 px-4">Bag COGS &amp; Margin</th>
+                      <th className="py-3 px-4">Material and colour</th>
+                      <th className="py-3 px-4">Category and brand</th>
+                      <th className="py-3 px-4">In stock</th>
+                      <th className="py-3 px-4">Cost each</th>
+                      <th className="py-3 px-4">Added to the price</th>
+                      <th className="py-3 px-4">Cost to make a bag, profit margin</th>
                       <th className="py-3 px-4">Supplier</th>
                       <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
@@ -3732,7 +3781,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     {filteredMaterials.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="py-8 text-center text-stone-600 font-serif font-medium">
-                          No matching materials found in this category.
+                          Nothing matches. Try another search or category.
                         </td>
                       </tr>
                     ) : (
@@ -3740,25 +3789,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         const shortageItem = lowStockMaterials.find(alert => alert.id === m.id);
                         const hasShortage = Boolean(shortageItem);
                         const unitCost = Number(m.unitCost || m.cost || 0);
-                        const surcharge = Number(m.retailSurcharge || m.premiumSurcharge || 0);
                         const isYarn = m.category === 'Yarn' || m.unit === 'skein';
-
-                        // Sam Clutch Economics
-                        const samYarnCogs = 1.8 * unitCost;
-                        const samTotalCogs = samYarnCogs + 5.41;
-                        const samRetail = 80 + surcharge;
-                        const samProfit = samRetail - samTotalCogs;
-                        const samMargin = samRetail > 0 ? (samProfit / samRetail) * 100 : 0;
-
-                        // Chelsea Economics
-                        const chelseaYarnCogs = 2.8 * unitCost;
-                        const chelseaTotalCogs = chelseaYarnCogs + 8.50;
-                        const chelseaRetail = 140 + surcharge;
-                        const chelseaProfit = chelseaRetail - chelseaTotalCogs;
-                        const chelseaMargin = chelseaRetail > 0 ? (chelseaProfit / chelseaRetail) * 100 : 0;
+                        // A yarn's extra charge follows the shop's own rule, so this list and the shop agree.
+                        const surcharge = isYarn ? yarnSurchargeFor(m) : savedSurcharge(m);
+                        // What a bag costs to make in this yarn, and what is left of the shop's own price for it.
+                        const bagCosts = isYarn ? yarnBagCosts(unitCost, surcharge, recipes) : [];
 
                         return (
-                          <tr key={m.id} className={`transition-colors ${hasShortage ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-stone-50/80'}`}>
+                          <tr key={m.id} data-testid={`material-row-${m.id}`} className={`transition-colors ${hasShortage ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-stone-50/80'}`}>
                             <td className="py-3 px-4">
                               <div className="flex items-center gap-2">
                                 {m.hex && (
@@ -3774,10 +3812,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   </span>
                                 )}
                               </div>
-                              {m.color && <div className="text-xs text-stone-700 font-medium">Color: {m.color}</div>}
+                              {m.color && <div className="text-xs text-stone-700 font-medium">Colour: {m.color}</div>}
                               {hasShortage && (
                                 <div className="text-[10px] text-amber-800 mt-0.5">
-                                  Need {shortageItem?.requiredForOrders} for {shortageItem?.orderCount} active order(s)
+                                  Need {shortageItem?.requiredForOrders} for open orders
                                 </div>
                               )}
                             </td>
@@ -3794,6 +3832,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   min={0}
                                   value={m.stock ?? 0}
                                   onChange={(e) => handleUpdateMaterialStock(m.id, Number(e.target.value))}
+                                  aria-label={`${m.name} in stock`}
+                                  data-testid={`material-stock-${m.id}`}
                                   className={`w-16 px-2 py-1 text-center border rounded-lg text-xs font-bold ${
                                     hasShortage
                                       ? 'border-rose-400 bg-rose-50 text-rose-700'
@@ -3812,23 +3852,23 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                             <td className="py-3 px-4 text-[11px]">
                               {isYarn ? (
                                 <div className="space-y-1">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-stone-500 font-sans">Sam:</span>
-                                    <span className="font-bold text-stone-800">${samTotalCogs.toFixed(2)} COG</span>
-                                    <span className={`px-1.5 py-0.5 rounded font-bold ${samMargin >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                                      {Math.round(samMargin)}%
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-stone-500 font-sans">Chelsea:</span>
-                                    <span className="font-bold text-stone-800">${chelseaTotalCogs.toFixed(2)} COG</span>
-                                    <span className={`px-1.5 py-0.5 rounded font-bold ${chelseaMargin >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                                      {Math.round(chelseaMargin)}%
-                                    </span>
-                                  </div>
+                                  {bagCosts.map((bag) => (
+                                    <div key={bag.shape} className="flex items-center justify-between gap-2">
+                                      <span className="text-stone-500">{bag.shape}</span>
+                                      <span className="font-bold text-stone-800">${bag.cost.toFixed(2)}</span>
+                                      {bag.price !== null && bag.margin !== null && (
+                                        <span
+                                          title={`Profit margin at a price of ${shortDollars(bag.price)}`}
+                                          className={`px-1.5 py-0.5 rounded font-bold ${bag.margin >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}
+                                        >
+                                          {Math.round(bag.margin)}%
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
                                 </div>
                               ) : (
-                                <span className="text-stone-700 font-sans italic text-xs font-medium">Hardware / Notion</span>
+                                <span className="text-stone-300">&mdash;</span>
                               )}
                             </td>
                             <td className="py-3 px-4">
@@ -3839,7 +3879,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   rel="noopener noreferrer"
                                   className="text-stone-500 hover:text-stone-900 flex items-center gap-1 text-[11px]"
                                 >
-                                  <span>Order Link</span>
+                                  <span>Reorder link</span>
                                   <ExternalLink size={12} />
                                 </a>
                               ) : (
@@ -3852,7 +3892,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   type="button"
                                   onClick={() => handleOpenEditMaterial(m)}
                                   className="p-1.5 text-stone-400 hover:text-[#7A5D33] rounded-lg hover:bg-emerald-50 transition-colors cursor-pointer"
-                                  title="Edit Material Specs"
+                                  title="Edit"
+                                  aria-label={`Edit ${m.name}`}
                                 >
                                   <Edit3 size={14} />
                                 </button>
@@ -3860,7 +3901,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   type="button"
                                   onClick={() => handleDeleteMaterial(m.id, m.name)}
                                   className="p-1.5 text-stone-300 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
-                                  title="Delete Material"
+                                  title="Delete"
+                                  aria-label={`Delete ${m.name}`}
                                 >
                                   <Trash2 size={14} />
                                 </button>
@@ -3896,31 +3938,23 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <RecipeBuilderMatrix
                 recipes={recipes}
                 materials={materials}
-                onUpdateRecipe={async (id, data) => {
-                  setRecipes(prev => {
-                    const exists = prev.some(r => r.id === id);
-                    if (exists) {
-                      return prev.map(r => r.id === id ? { ...r, ...data } : r);
-                    }
-                    return [...prev, { ...data, id }];
-                  });
-                  await updateFirestoreRecipe(id, data).catch(console.warn);
-                  await syncServerEntity('recipes', id, data);
-                  showToast('Master Recipe specifications updated.');
+                onUpdateRecipe={(recipeOrId: any, data?: any, done?: string) => {
+                  // The Recipes screen sends either an id with the changes, or a whole recipe.
+                  const id = typeof recipeOrId === 'string' ? recipeOrId : recipeOrId?.id;
+                  const changes = typeof recipeOrId === 'string' ? data : recipeOrId;
+                  if (!id || !changes) {
+                    showToast(NOT_SAVED, 'error');
+                    return Promise.resolve(false);
+                  }
+                  return saveShownRecipeChange(id, changes, done || 'Recipe saved.');
                 }}
-                onAddRecipe={async (newRecipe) => {
+                onAddRecipe={(newRecipe) => {
                   const id = newRecipe.id || `recipe-custom-${Date.now()}`;
-                  const payload = { ...newRecipe, id };
-                  setRecipes(prev => [...prev.filter(r => r.id !== id), payload]);
-                  await updateFirestoreRecipe(id, payload).catch(console.warn);
-                  await syncServerEntity('recipes', id, payload);
-                  showToast(`Master Recipe "${payload.name}" created.`);
+                  return saveShownRecipeChange(id, { ...newRecipe, id }, `Recipe "${newRecipe.name}" added.`);
                 }}
-                onDeleteRecipe={async (id) => {
-                  setRecipes(prev => prev.filter(r => r.id !== id));
-                  await deleteFirestoreRecipe(id).catch(console.warn);
-                  await syncServerEntity('recipes', id, null, 'delete');
-                  showToast('Master Recipe permanently deleted.');
+                onDeleteRecipe={(id) => {
+                  const name = recipes.find(r => r.id === id)?.name;
+                  return saveShownRecipeChange(id, null, name ? `Recipe "${name}" deleted.` : 'Recipe deleted.');
                 }}
               />
             </div>
@@ -4045,19 +4079,23 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 {filteredReadyMadeBags.length === 0 ? (
                   <div className="col-span-full py-16 text-center bg-stone-50/60 rounded-2xl border border-stone-200/80">
                     <div className="w-12 h-12 mx-auto rounded-2xl bg-white border border-stone-200 flex items-center justify-center text-xl mb-3">
-                      👜
+                      <ShoppingBag size={20} className="text-stone-400" aria-hidden="true" />
                     </div>
                     <h4 className="font-serif font-bold text-stone-900">
                       {readyMadeFilter === 'phased-out'
-                        ? 'No phased out bags in the studio archive.'
+                        ? 'No sold-out bags.'
                         : readyMadeFilter === 'active'
-                        ? 'No active ready-made bags in inventory.'
-                        : 'No ready-made bags cataloged.'}
+                        ? 'No bags for sale right now.'
+                        : readyMadeFilter === 'donated'
+                        ? 'No donated bags.'
+                        : 'No ready-made bags yet.'}
                     </h4>
                     <p className="text-xs text-stone-500 max-w-sm mx-auto mt-1 mb-4 font-sans">
                       {readyMadeFilter === 'phased-out'
-                        ? 'Items that reach 0 stock or are phased out will appear in this archive vault.'
-                        : 'Click "Build Ready-Made Item" to add a ready-made bag.'}
+                        ? 'Bags with none ready to sell, or marked sold out, show here.'
+                        : readyMadeFilter === 'donated'
+                        ? 'Bags you give away show here.'
+                        : 'Use "Add a bag" above to add one.'}
                     </p>
                     {readyMadeFilter !== 'all' && (
                       <button
@@ -4065,7 +4103,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         onClick={() => setReadyMadeFilter('all')}
                         className="px-3.5 py-1.5 rounded-xl text-xs text-stone-700 bg-white border border-stone-200 hover:bg-stone-50 cursor-pointer"
                       >
-                        View All Pieces ({readyMadeBags.length})
+                        Show all bags ({readyMadeBags.length})
                       </button>
                     )}
                   </div>
@@ -4078,6 +4116,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     return (
                       <div
                         key={bag.id}
+                        data-testid={`bag-card-${bag.id}`}
                         className={`bg-stone-50/70 border rounded-2xl p-4 flex flex-col justify-between transition-all ${
                           isPhased
                             ? 'border-stone-200/70 opacity-90 hover:opacity-100 bg-stone-100/50'
@@ -4146,7 +4185,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 return (
                                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-900/90 text-emerald-100 border border-white/20 backdrop-blur-xs shadow-2xs">
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                    <span>For sale · {stock} ready</span>
+                                    <span>For sale, {stock} ready</span>
                                   </span>
                                 );
                               })()}
@@ -4159,7 +4198,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 {bag.name}
                               </h4>
                               <p className="text-xs text-stone-500 mt-0.5">
-                                {[bag.baseModel, bag.handleStyle ? `${bag.handleStyle} handle` : ''].filter(Boolean).join(' · ')}
+                                {bagSummary(bag)}
                               </p>
 
                               {(() => {
@@ -4178,7 +4217,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <div className="text-stone-500 text-[10px] mt-0.5 flex items-center justify-between">
                                         <span>{donInfo?.date || (bag.donatedAt ? String(bag.donatedAt).split('T')[0] : 'Recorded')}</span>
                                         <span className="font-semibold text-amber-900">
-                                          ${Number(donInfo?.amount ?? bag.writeOffAmount ?? bag.retailPrice ?? bag.price ?? 0).toFixed(2)} FMV
+                                          ${Number(donInfo?.amount ?? bag.writeOffAmount ?? bag.retailPrice ?? bag.price ?? 0).toFixed(2)} value
                                         </span>
                                       </div>
                                     </div>
@@ -4187,7 +4226,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         type="button"
                                         onClick={() => setBagToUndoDonation(bag)}
                                         className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/80 hover:border-amber-400 transition-colors cursor-pointer shadow-2xs"
-                                        title="Undo donation and return this bag to normal Active stock"
+                                        title="Undo the donation and put this bag back on sale"
                                       >
                                         <RotateCcw size={12} className="text-amber-800" />
                                         <span>Undo donation</span>
@@ -4321,7 +4360,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               testId={`bag-more-menu-${bag.id}`}
                               items={[
                                 {
-                                  label: stock <= 0 ? 'Log a donation' : 'Donate this bag',
+                                  label: stock <= 0 ? 'Record a donation' : 'Donate this bag',
                                   icon: <Gift size={14} className="text-amber-700" />,
                                   onSelect: () => handleOpenDonateModal(bag),
                                 },
@@ -4348,7 +4387,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               isOpen={isReadyMadeModalOpen}
               onClose={() => setIsReadyMadeModalOpen(false)}
               inventory={materials}
-              onAddBag={saveNewReadyMadeBag}
+              onAddBag={(bag: any) => {
+                saveNewReadyMadeBag(bag).catch(() => showToast(NOT_SAVED, 'error'));
+              }}
             />
 
             {/* Ready-Made Donation Modal */}
@@ -4374,7 +4415,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   }
                   return m;
                 }));
-                showToast(`🎁 Donated ${qty}x piece(s) to ${eventName}. Ledger updated & zero-revenue order recorded.`);
+                showToast(`Donated ${qty} ${qty === 1 ? 'bag' : 'bags'} to ${eventName}. It's now in your books.`);
                 fetchStudioState();
               }}
             />
@@ -4397,7 +4438,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="p-6 sm:p-8 max-w-7xl">
             <StudioMarketsHub
               orders={orders}
-              onOpenPosWithMarket={() => openRegister()}
+              onOpenPosWithMarket={(id, name) => openRegister({ id, name })}
               showToast={showToast}
             />
           </div>
@@ -4410,6 +4451,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               orders={orders.filter((o) => !isDonationRow(o))}
               onOpenOrder={(order) => setEditOrderModalTarget(order)}
               onOrderUpdated={mergeUpdatedOrder}
+              showToast={showToast}
             />
             <StudioReviewsManager
               readyMadeBags={readyMadeBags}
@@ -4425,6 +4467,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {activeTab === 'pos' && (
           <MarketsRegisterManager
             onExit={() => setActiveTab(screenBeforeRegister.current)}
+            startMarket={registerStartMarket}
             catalogMaterials={materials}
             activeReadyMadeBags={activeReadyMadeBags}
             soldOutReadyMadeBags={phasedOutReadyMadeBags}
@@ -4502,7 +4545,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <button
               type="button"
               data-testid="open-register"
-              onClick={openRegister}
+              onClick={() => openRegister()}
               className="min-h-[60px] flex flex-col items-center justify-center gap-1 text-[11px] cursor-pointer text-[#7A5D33] font-semibold"
             >
               <CreditCard size={20} strokeWidth={1.8} />
@@ -4531,18 +4574,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <h3 className="font-serif font-bold text-lg text-stone-900">Add Raw Material to Matrix</h3>
+              <h3 className="font-serif font-bold text-lg text-stone-900">Add a material</h3>
               <button
+                type="button"
                 onClick={() => setIsAddMaterialModalOpen(false)}
+                title="Close"
+                aria-label="Close"
                 className="text-stone-400 hover:text-stone-800 text-sm font-bold"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleCreateMaterial} className="space-y-3.5 text-xs">
+            <form onSubmit={handleCreateMaterial} data-testid="add-material-form" className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-stone-700 mb-1 font-semibold">Material Name *</label>
+                <label className="block text-stone-700 mb-1 font-semibold">Name *</label>
                 <input
                   type="text"
                   required
@@ -4572,7 +4618,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
 
                 <div>
-                  <label className="block text-stone-700 mb-1 font-semibold">Unit of Measure</label>
+                  <label className="block text-stone-700 mb-1 font-semibold">Unit</label>
                   <input
                     type="text"
                     value={newMaterial.unit}
@@ -4617,7 +4663,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-3 gap-3 items-end">
                 <div>
                   <label className="block text-stone-700 mb-1 font-semibold">Stock</label>
                   <input
@@ -4630,7 +4676,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
 
                 <div>
-                  <label className="block text-stone-700 mb-1 font-semibold">Unit Cost ($)</label>
+                  <label className="block text-stone-700 mb-1 font-semibold">Cost per unit ($)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -4642,7 +4688,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
 
                 <div>
-                  <label className="block text-stone-700 mb-1 font-semibold">Surcharge ($)</label>
+                  <label className="block text-stone-700 mb-1 font-semibold">Extra charge to customers ($)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -4654,103 +4700,58 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
-              {/* LIVE BAG ECONOMICS & MARGIN CALCULATOR */}
-              {newMaterial.category === 'Yarn' && (
-                <div className="p-3 bg-stone-100/70 rounded-xl border border-stone-200 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-stone-600 font-bold">
-                      Bag Economics &amp; Margin Simulator
-                    </span>
-                    <span className="text-[10px] text-[#7A5D33] font-bold">
-                      ${Number(newMaterial.unitCost || 0).toFixed(2)}/skein &bull; +${Number(newMaterial.retailSurcharge || 0).toFixed(2)} tier
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    {/* Sam Clutch */}
-                    {(() => {
-                      const uCost = Number(newMaterial.unitCost) || 0;
-                      const surch = Number(newMaterial.retailSurcharge) || 0;
-                      const yarnCogs = 1.8 * uCost;
-                      const totalCogs = yarnCogs + 5.41;
-                      const retail = 80 + surch;
-                      const profit = retail - totalCogs;
-                      const margin = retail > 0 ? (profit / retail) * 100 : 0;
-                      return (
-                        <div className="bg-white p-2.5 rounded-lg border border-stone-200 shadow-2xs space-y-1">
+              {/* What a bag would cost to make in this yarn, at the shop's own prices */}
+              {newMaterial.category === 'Yarn' && (() => {
+                const bagCosts = yarnBagCosts(newMaterial.unitCost, newMaterial.retailSurcharge, recipes);
+                return (
+                  <div className="p-3 bg-stone-100/70 rounded-xl border border-stone-200 space-y-2">
+                    <p className="text-[11px] text-stone-700 font-bold">What a bag would cost in this yarn</p>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      {bagCosts.map((bag) => (
+                        <div key={bag.shape} className="bg-white p-2.5 rounded-lg border border-stone-200 shadow-2xs space-y-1">
                           <div className="flex justify-between font-serif font-bold text-stone-900">
-                            <span>Sam Clutch</span>
-                            <span>${retail.toFixed(0)}</span>
+                            <span>{bag.shape}</span>
+                            {bag.price !== null && <span>{shortDollars(bag.price)}</span>}
                           </div>
                           <div className="flex justify-between text-stone-500 text-[10px]">
-                            <span>Yarn (1.8 sk):</span>
-                            <span>${yarnCogs.toFixed(2)}</span>
+                            <span>Yarn, {bag.skeins} skeins</span>
+                            <span>${bag.yarn.toFixed(2)}</span>
                           </div>
                           <div className="flex justify-between text-stone-500 text-[10px]">
-                            <span>Hardware (Frame):</span>
-                            <span>$5.41</span>
+                            <span>Hardware</span>
+                            <span>${bag.hardware.toFixed(2)}</span>
                           </div>
                           <div className="flex justify-between font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
-                            <span>Total COG:</span>
-                            <span>${totalCogs.toFixed(2)}</span>
+                            <span>Cost to make</span>
+                            <span>${bag.cost.toFixed(2)}</span>
                           </div>
-                          <div className="flex justify-between font-bold text-[10px] pt-0.5">
-                            <span>Profit:</span>
-                            <span className={margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
-                              ${profit.toFixed(2)} ({margin.toFixed(0)}%)
-                            </span>
-                          </div>
+                          {bag.profit !== null && bag.margin !== null && (
+                            <div className="flex justify-between font-bold text-[10px] pt-0.5">
+                              <span>Profit</span>
+                              <span className={bag.margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
+                                {bag.profit < 0 ? '-' : ''}${Math.abs(bag.profit).toFixed(2)} ({bag.margin.toFixed(0)}%)
+                              </span>
+                            </div>
+                          )}
                         </div>
-                      );
-                    })()}
-
-                    {/* Chelsea */}
-                    {(() => {
-                      const uCost = Number(newMaterial.unitCost) || 0;
-                      const surch = Number(newMaterial.retailSurcharge) || 0;
-                      const yarnCogs = 2.8 * uCost;
-                      const totalCogs = yarnCogs + 8.50;
-                      const retail = 140 + surch;
-                      const profit = retail - totalCogs;
-                      const margin = retail > 0 ? (profit / retail) * 100 : 0;
-                      return (
-                        <div className="bg-white p-2.5 rounded-lg border border-stone-200 shadow-2xs space-y-1">
-                          <div className="flex justify-between font-serif font-bold text-stone-900">
-                            <span>Chelsea</span>
-                            <span>${retail.toFixed(0)}</span>
-                          </div>
-                          <div className="flex justify-between text-stone-500 text-[10px]">
-                            <span>Yarn (2.8 sk):</span>
-                            <span>${yarnCogs.toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between text-stone-500 text-[10px]">
-                            <span>Hardware:</span>
-                            <span>$8.50</span>
-                          </div>
-                          <div className="flex justify-between font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
-                            <span>Total COG:</span>
-                            <span>${totalCogs.toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between font-bold text-[10px] pt-0.5">
-                            <span>Profit:</span>
-                            <span className={margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
-                              ${profit.toFixed(2)} ({margin.toFixed(0)}%)
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })()}
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-stone-500">
+                      {bagCosts.some((bag) => bag.price === null)
+                        ? 'An estimate. Profit shows once the Sam Clutch and the Chelsea have a price under Custom order styles.'
+                        : 'An estimate, at your prices under Custom order styles.'}
+                    </p>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               <div>
-                <label className="block text-stone-700 mb-1 font-semibold">Supplier Re-Order URL</label>
+                <label className="block text-stone-700 mb-1 font-semibold">Reorder link</label>
                 <input
                   type="url"
                   value={newMaterial.link}
                   onChange={e => setNewMaterial({ ...newMaterial, link: e.target.value })}
-                  placeholder="https://amazon.com/dp/... or supplier shop link"
+                  placeholder="https://"
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
@@ -4765,9 +4766,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-medium transition-colors cursor-pointer"
+                  disabled={isAddingMaterial}
+                  className="min-h-[44px] px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-medium transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  Save Material
+                  {isAddingMaterial ? 'Saving…' : 'Save material'}
                 </button>
               </div>
             </form>
@@ -4785,11 +4787,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-red-700">
                 <AlertCircle size={20} />
-                <h3 className="font-serif font-bold text-lg text-stone-900">Delete Order</h3>
+                <h3 className="font-serif font-bold text-lg text-stone-900">Delete order</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setOrderToDelete(null)}
+                title="Close"
+                aria-label="Close"
                 className="text-stone-400 hover:text-stone-600 p-1 min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer"
               >
                 <X size={18} />
@@ -4805,7 +4809,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <span className="font-bold text-stone-900">
                   #{orderToDelete.id || orderToDelete.orderId}
                 </span>{' '}
-                ({orderToDelete.customerName || 'Patron'} &mdash; {orderToDelete.recipeName || orderToDelete.bagName || 'Heirloom Piece'})
+                ({orderToDelete.customerName || 'No name'}, {orderToDelete.recipeName || orderToDelete.bagName || 'bag'})
               </p>
 
               {(orderToDelete.bagId || orderToDelete.materialId || orderToDelete.tenderType === 'STUDIO_RESERVATION') && (
@@ -4819,10 +4823,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     />
                     <div>
                       <span className="font-semibold text-stone-800 block">
-                        Restore Ready-Made Bag Inventory (+1 Stock)
+                        Put the bag back on sale
                       </span>
                       <span className="text-[11px] text-stone-500 block mt-0.5">
-                        Put the bag ({orderToDelete.bagName || 'Reserved Bag'}) back to "Available" status in the boutique catalogue.
+                        {orderToDelete.bagName || 'The bag'} shows in the shop again, with its stock set to 1. If you have more than one, correct the count under Ready-made bags afterwards.
                       </span>
                     </div>
                   </label>
@@ -4849,7 +4853,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 {isDeletingOrder ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Deleting...</span>
+                    <span>Deleting…</span>
                   </>
                 ) : (
                   <>
@@ -4908,7 +4912,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 {isDeletingPiece ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Deleting...</span>
+                    <span>Deleting…</span>
                   </>
                 ) : (
                   <>
@@ -4929,7 +4933,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-amber-800">
                 <RotateCcw size={20} />
-                <h3 className="font-serif font-bold text-lg text-stone-900">Undo Donation</h3>
+                <h3 className="font-serif font-bold text-lg text-stone-900">Undo donation</h3>
               </div>
               <button
                 type="button"
@@ -4943,19 +4947,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             <div className="py-4 space-y-3 text-xs text-stone-600">
               <p>
-                Are you sure you want to undo the donation status for{' '}
+                Undo the donation of{' '}
                 <span className="font-bold text-stone-900 font-serif">
                   "{bagToUndoDonation.name}"
                 </span>
                 ?
               </p>
               <p className="text-stone-500">
-                This will clear the bag&apos;s donated and tax write-off fields so it returns to normal{' '}
-                <strong className="text-stone-800">Active</strong> stock (and shows in the public boutique if stock &gt; 0).
+                The bag goes back on sale, and shows in the shop if any are ready to sell.
               </p>
               <p className="text-stone-500">
-                Any matching donation entry in the tax write-off log linked to this exact bag ID (
-                <span className="text-stone-700">{bagToUndoDonation.id}</span>) will also be removed. Orders, prices, photos, and other bags will not be changed.
+                Its donation entry in your books is removed too. Orders, prices, photos and other bags stay as they are.
               </p>
             </div>
 
@@ -4977,12 +4979,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 {isUndoingDonation ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Restoring...</span>
+                    <span>Undoing…</span>
                   </>
                 ) : (
                   <>
                     <RotateCcw size={14} />
-                    <span>Confirm Undo Donation</span>
+                    <span>Undo donation</span>
                   </>
                 )}
               </button>
@@ -4998,7 +5000,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-red-700">
                 <AlertCircle size={20} />
-                <h3 className="font-serif font-bold text-lg text-stone-900">Delete Material</h3>
+                <h3 className="font-serif font-bold text-lg text-stone-900">Delete material</h3>
               </div>
               <button
                 type="button"
@@ -5011,14 +5013,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             <div className="py-4 space-y-3 text-xs text-stone-600">
               <p>
-                Are you sure you want to permanently delete material{' '}
+                Delete{' '}
                 <span className="font-bold text-stone-900">
                   "{materialToDelete.name}"
                 </span>{' '}
-                from Firestore inventory?
+                from your materials?
               </p>
               <p className="text-stone-500">
-                This will delete the item from the studio materials registry. This action cannot be undone.
+                This can&apos;t be undone.
               </p>
             </div>
 
@@ -5035,17 +5037,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 type="button"
                 onClick={handleConfirmDeleteMaterial}
                 disabled={isDeletingMaterial}
+                data-testid="confirm-delete-material"
                 className="px-5 py-2 bg-red-700 hover:bg-red-800 text-white rounded-xl font-medium transition-colors cursor-pointer flex items-center gap-2 text-xs"
               >
                 {isDeletingMaterial ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Removing...</span>
+                    <span>Deleting…</span>
                   </>
                 ) : (
                   <>
                     <Trash2 size={14} />
-                    <span>Permanently Delete</span>
+                    <span>Delete material</span>
                   </>
                 )}
               </button>
@@ -5106,8 +5109,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     onChange={(e) => setEditOrderForm({ ...editOrderForm, deliveryMethod: e.target.value })}
                     className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
-                    <option value="shipping">Standard Shipping</option>
-                    <option value="pickup">Studio Pickup (Oak Lawn 75219)</option>
+                    <option value="shipping">Shipping</option>
+                    <option value="pickup">Dallas studio pickup (75219)</option>
                   </select>
                 </div>
               </div>
@@ -5131,7 +5134,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         ...prev,
                         status: norm.status || prev.status,
                       }));
-                      showToast(`✅ Order #${String(norm.id).slice(-6)} marked as Picked Up.`);
+                      showToast(`Order #${String(norm.id).slice(-6)} marked picked up.`);
                     }
                   }}
                 />
@@ -5139,15 +5142,15 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
                   <div className="text-[11px] text-stone-600 font-bold flex items-center gap-1.5">
                     <Truck size={13} className="text-[#7A5D33]" />
-                    <span>Shipping &amp; Tracking Details</span>
+                    <span>Shipping and tracking</span>
                   </div>
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Delivery Address</label>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping address</label>
                     <textarea
                       rows={2}
                       value={editOrderForm.shippingAddress}
                       onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingAddress: e.target.value })}
-                      placeholder="Street address, City, State, ZIP..."
+                      placeholder="Street, apartment, city, state, ZIP"
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
@@ -5179,7 +5182,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping Fee ($)</label>
+                      <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping fee ($)</label>
                       <input
                         type="number"
                         step="any"
@@ -5294,7 +5297,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                     <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
-                        <span className="block text-[10px] text-stone-500">Order Total</span>
+                        <span className="block text-[10px] text-stone-500">Order total</span>
                         <span className="font-bold text-stone-900">
                           ${liveNorm.total.toFixed(2)}
                         </span>
@@ -5334,13 +5337,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {/* Notes */}
               <div>
                 <label className="block text-xs text-stone-800 font-bold mb-1">
-                  Studio Notes / Instructions
+                  Notes
                 </label>
                 <textarea
                   rows={3}
                   value={editOrderForm.notes}
                   onChange={(e) => setEditOrderForm({ ...editOrderForm, notes: e.target.value })}
-                  placeholder="Special customization instructions, packaging requests..."
+                  placeholder="e.g. strap length, gift wrap"
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
@@ -5391,9 +5394,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
                 <div>
                   <h3 className="font-serif font-bold text-lg text-stone-900">
-                    Log Bespoke Client Order &amp; Custom-Item Price Builder
+                    New order
                   </h3>
-                  <p className="text-[11px] text-stone-500">Build an itemized custom bag price, save as a quote, or log a bespoke commission order.</p>
+                  <p className="text-[11px] text-stone-500">Price a custom bag, then save it as a quote or create the order. To type the price yourself, use the simple order form at the bottom.</p>
                 </div>
               </div>
               <button
@@ -5420,16 +5423,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   ]);
                   fetchStudioState();
                   showToast(
-                    `✅ Order #${String(norm.id).slice(-6)} created ($${Number(
+                    `Order #${String(norm.id).slice(-6)} created ($${Number(
                       norm.total
-                    ).toFixed(2)})`
+                    ).toFixed(2)}).`
                   );
                 }}
                 onQuoteSaved={(savedQuote) => {
                   showToast(
-                    `✅ Quote #${String(savedQuote.id).slice(-6)} saved ($${Number(
+                    `Quote #${String(savedQuote.id).slice(-6)} saved ($${Number(
                       savedQuote.breakdown?.finalTotal || 0
-                    ).toFixed(2)})`
+                    ).toFixed(2)}).`
                   );
                 }}
                 onCloseModal={() => setIsManualOrderModalOpen(false)}
@@ -5437,20 +5440,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </div>
 
             <details className="group">
-              <summary className="cursor-pointer text-xs text-stone-500 hover:text-stone-800 py-2 flex items-center justify-between">
-                <span>Classic Manual Order Form (Direct Material Inventory Link)</span>
-                <span className="text-[11px] underline">Expand / Collapse</span>
+              <summary data-testid="simple-order-form-toggle" className="cursor-pointer text-xs text-stone-500 hover:text-stone-800 py-2 flex items-center justify-between">
+                <span>Simple order form (type the price yourself)</span>
+                <span className="text-[11px] underline">Show or hide</span>
               </summary>
-            <form onSubmit={handleCreateManualOrder} className="py-4 space-y-4 text-xs">
+            <form onSubmit={handleCreateManualOrder} data-testid="simple-order-form" className="py-4 space-y-4 text-xs">
               {/* Section 1: Customer Contact */}
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
                   <Mail size={13} className="text-[#7A5D33]" />
-                  <span>1. Client Contact Details</span>
+                  <span>Customer</span>
                 </div>
                 <div>
                   <label className="block text-xs text-stone-800 font-semibold mb-1">
-                    Client Full Name <span className="text-rose-500">*</span>
+                    Customer name <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -5463,7 +5466,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Email Address</label>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Email</label>
                     <input
                       type="email"
                       value={manualOrderForm.customerEmail}
@@ -5473,7 +5476,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Phone Number</label>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Phone</label>
                     <input
                       type="tel"
                       value={manualOrderForm.customerPhone}
@@ -5489,27 +5492,27 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
                   <Truck size={13} className="text-[#7A5D33]" />
-                  <span>2. Delivery &amp; Fulfillment</span>
+                  <span>Shipping or pickup</span>
                 </div>
                 <div>
-                  <label className="block text-xs text-stone-800 font-semibold mb-1">Delivery Choice</label>
                   <select
+                    aria-label="Shipping or pickup"
                     value={manualOrderForm.deliveryMethod}
                     onChange={(e) => setManualOrderForm({ ...manualOrderForm, deliveryMethod: e.target.value })}
                     className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
-                    <option value="pickup">Studio Pickup (Oak Lawn 75219)</option>
-                    <option value="shipping">Standard Shipping (Direct Carrier)</option>
+                    <option value="pickup">Dallas studio pickup (75219)</option>
+                    <option value="shipping">Shipping</option>
                   </select>
                 </div>
                 {manualOrderForm.deliveryMethod === 'shipping' && (
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping Destination</label>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping address</label>
                     <textarea
                       rows={2}
                       value={manualOrderForm.shippingAddress}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, shippingAddress: e.target.value })}
-                      placeholder="Full street address, Apartment/Suite, City, State, ZIP..."
+                      placeholder="Street, apartment, city, state, ZIP"
                       className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
@@ -5520,12 +5523,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
                   <Layers size={13} className="text-[#7A5D33]" />
-                  <span>3. Bespoke Bag Specifications</span>
+                  <span>The bag</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Base Silhouette</label>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Bag style</label>
                     <select
                       value={manualOrderForm.recipeName}
                       onChange={(e) => {
@@ -5547,13 +5550,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           {r.name} {r.retailPrice ? `($${r.retailPrice})` : ''}
                         </option>
                       ))}
-                      <option value="Custom Bespoke Bag">Custom Bespoke Bag</option>
+                      <option value="Custom bag">Custom bag</option>
                     </select>
                   </div>
 
                   <div>
                     <label className="block text-xs text-stone-800 font-semibold mb-1">
-                      Proportion / Variation <span className="text-stone-400 font-normal">({currentRecipeVariants.length} from Recipe)</span>
+                      Size or variation
                     </label>
                     <select
                       value={manualOrderForm.variationName}
@@ -5575,7 +5578,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           {v}
                         </option>
                       ))}
-                      <option value="Custom Proportion">Custom Proportion</option>
+                      <option value="Custom size">Custom size</option>
                     </select>
                   </div>
                 </div>
@@ -5583,7 +5586,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-stone-800 font-semibold mb-1">
-                      Yarn colour <span className="text-stone-400 font-normal">({yarnMaterials.length} in Studio Catalog)</span>
+                      Yarn colour
                     </label>
                     <select
                       value={manualOrderForm.yarnMaterialId || (yarnMaterials.find(y => (y.name || '').toLowerCase() === (manualOrderForm.yarnColorName || '').toLowerCase())?.id ?? '')}
@@ -5599,11 +5602,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
                       {yarnMaterials.length === 0 ? (
-                        <option value="">No yarn available in materials catalog</option>
+                        <option value="">No yarn in your materials yet</option>
                       ) : (
                         yarnMaterials.map((y) => (
                           <option key={y.id} value={y.id}>
-                            {y.name}{y.color && y.color !== y.name ? ` (${y.color})` : ''} {y.brand ? `• ${y.brand}` : ''} {y.stock !== undefined ? `• ${y.stock} ${y.unit || 'skeins'} in stock` : ''}
+                            {y.name}{y.color && y.color !== y.name ? ` (${y.color})` : ''}{y.brand ? `, ${y.brand}` : ''}{y.stock !== undefined ? `, ${y.stock} ${y.unit || 'skeins'} in stock` : ''}
                           </option>
                         ))
                       )}
@@ -5613,10 +5616,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         yarnMaterials.find(y => (y.name || '').toLowerCase() === (manualOrderForm.yarnColorName || '').toLowerCase());
                       if (!selectedY) return null;
                       return (
-                        <div className="mt-1 flex items-center justify-between text-[11px] text-stone-500">
-                          <span>Material ID: #{String(selectedY.id).slice(-6)}</span>
+                        <div className="mt-1 text-[11px]">
                           <span className={Number(selectedY.stock || 0) > 0 ? 'text-emerald-700 font-bold' : 'text-amber-700 font-medium'}>
-                            {Number(selectedY.stock || 0) > 0 ? `✅ In Stock: ${selectedY.stock} ${selectedY.unit || 'skeins'}` : '⚠️ Low / 0 Stock'}
+                            {Number(selectedY.stock || 0) > 0 ? `In stock: ${selectedY.stock} ${selectedY.unit || 'skeins'}` : 'None in stock'}
                           </span>
                         </div>
                       );
@@ -5625,7 +5627,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                   <div>
                     <label className="block text-xs text-stone-800 font-semibold mb-1">
-                      Artisan Hardware <span className="text-stone-400 font-normal">({hardwareMaterials.length} in Studio Catalog)</span>
+                      Hardware
                     </label>
                     <select
                       value={manualOrderForm.hardwareMaterialId || (manualOrderForm.hardwareColor === 'None' ? 'none' : (hardwareMaterials.find(h => (h.name || '').toLowerCase() === (manualOrderForm.hardwareColor || '').toLowerCase())?.id ?? 'none'))}
@@ -5648,10 +5650,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       }}
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
-                      <option value="none">None (All-Fiber Construction)</option>
+                      <option value="none">No hardware</option>
                       {hardwareMaterials.map((h) => (
                         <option key={h.id} value={h.id}>
-                          {h.name} {h.stock !== undefined ? `• Stock: ${h.stock}` : ''} {h.cost || h.unitCost ? `($${Number(h.cost || h.unitCost).toFixed(2)})` : ''}
+                          {h.name}{h.stock !== undefined ? `, ${h.stock} in stock` : ''}{h.cost || h.unitCost ? ` ($${Number(h.cost || h.unitCost).toFixed(2)})` : ''}
                         </option>
                       ))}
                     </select>
@@ -5659,7 +5661,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       if (manualOrderForm.hardwareMaterialId === 'none' || manualOrderForm.hardwareColor === 'None') {
                         return (
                           <div className="mt-1 text-[11px] text-stone-500">
-                            <span>Pure crochet structure (no metal accents)</span>
+                            <span>Crochet only, no metal hardware</span>
                           </div>
                         );
                       }
@@ -5667,10 +5669,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         hardwareMaterials.find(h => (h.name || '').toLowerCase() === (manualOrderForm.hardwareColor || '').toLowerCase());
                       if (!selectedH) return null;
                       return (
-                        <div className="mt-1 flex items-center justify-between text-[11px] text-stone-500">
-                          <span>Material ID: #{String(selectedH.id).slice(-6)}</span>
+                        <div className="mt-1 text-[11px]">
                           <span className={Number(selectedH.stock || 0) > 0 ? 'text-emerald-700 font-bold' : 'text-amber-700 font-medium'}>
-                            {Number(selectedH.stock || 0) > 0 ? `✅ In Stock: ${selectedH.stock}` : '⚠️ Low / 0 Stock'}
+                            {Number(selectedH.stock || 0) > 0 ? `In stock: ${selectedH.stock}` : 'None in stock'}
                           </span>
                         </div>
                       );
@@ -5683,12 +5684,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="bg-stone-50/70 p-4 rounded-xl border border-stone-200 space-y-3">
                 <div className="text-[11px] text-stone-700 font-bold flex items-center gap-1.5">
                   <CreditCard size={13} className="text-[#7A5D33]" />
-                  <span>4. Financials &amp; Stage</span>
+                  <span>Price and status</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Total Price ($)</label>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Total price ($)</label>
                     <input
                       type="number"
                       step="any"
@@ -5700,12 +5701,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Deposit Paid ($)</label>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Deposit already paid ($)</label>
                     <input
                       type="number"
                       step="any"
                       min="0"
-                      placeholder="0.00 (blank = $0)"
+                      placeholder="0.00"
                       value={manualOrderForm.depositAmount}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, depositAmount: e.target.value })}
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
@@ -5713,31 +5714,29 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   </div>
 
                   <div>
-                    <label className="block text-xs text-stone-800 font-semibold mb-1">Initial Stage</label>
+                    <label className="block text-xs text-stone-800 font-semibold mb-1">Status</label>
+                    {/* The same statuses, by the same names, as every other status box in the admin. */}
                     <select
-                      value={manualOrderForm.status}
+                      value={orderStatusBox(manualOrderForm.status).value}
                       onChange={(e) => setManualOrderForm({ ...manualOrderForm, status: e.target.value })}
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
-                      <option value="Placed">Placed (New Order)</option>
-                      <option value="Crocheting">Crocheting (In Crafting)</option>
-                      <option value="Completed">Completed &amp; Paid</option>
-                      <option value="Pickup">Ready for Pickup</option>
-                      <option value="Shipped">Shipped</option>
-                      <option value="Delayed">Delayed / Hold</option>
+                      {orderStatusBox(manualOrderForm.status).choices.map((choice) => (
+                        <option key={choice.value} value={choice.value}>{choice.label}</option>
+                      ))}
                     </select>
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs text-stone-800 font-semibold mb-1">
-                    Studio Notes / Instructions
+                    Notes
                   </label>
                   <textarea
                     rows={2}
                     value={manualOrderForm.notes}
                     onChange={(e) => setManualOrderForm({ ...manualOrderForm, notes: e.target.value })}
-                    placeholder="Custom strap measurements, gift tags, client notes..."
+                    placeholder="e.g. strap length, gift tag"
                     className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
@@ -5760,12 +5759,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   {isCreatingManualOrder ? (
                     <>
                       <RefreshCw size={13} className="animate-spin" />
-                      <span>Saving to Queue...</span>
+                      <span>Saving…</span>
                     </>
                   ) : (
                     <>
                       <Plus size={14} />
-                      <span>Log Order to Queue</span>
+                      <span>Add order</span>
                     </>
                   )}
                 </button>
@@ -5798,11 +5797,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             fetchStudioState();
             showToast(
-              `✅ Payment updated for Order #${normalizedUpdated.id}. Total deposit paid: $${Number(
+              `Payment saved for order #${normalizedUpdated.id}. Paid so far $${Number(
                 normalizedUpdated.amountPaid || 0
-              ).toFixed(2)} · Balance due: $${Number(
+              ).toFixed(2)}, balance due $${Number(
                 normalizedUpdated.balanceDue || 0
-              ).toFixed(2)}`
+              ).toFixed(2)}.`
             );
           }
         }}
@@ -5877,11 +5876,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             fetchStudioState();
             showToast(
-              `✅ Order #${String(normalizedUpdated.id).slice(-6)} updated · Final price: $${Number(
+              `Order #${String(normalizedUpdated.id).slice(-6)} saved. Final price $${Number(
                 normalizedUpdated.total || 0
-              ).toFixed(2)} · Balance due: $${Number(
+              ).toFixed(2)}, balance due $${Number(
                 normalizedUpdated.balanceDue || 0
-              ).toFixed(2)}`
+              ).toFixed(2)}.`
             );
           }
         }}
@@ -5909,7 +5908,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             fetchStudioState();
           }
-          showToast(`✅ ${msg}`);
+          showToast(msg);
         }}
       />
     </div>

@@ -1,23 +1,21 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Compass,
   MapPin,
   Calendar,
   Clock,
   DollarSign,
-  ShoppingBag,
   Plus,
-  Edit2,
+  Pencil,
   Trash2,
   ExternalLink,
-  CheckCircle2,
-  AlertCircle,
   X,
-  CreditCard,
+  QrCode,
   TrendingUp,
   Store,
-  ArrowRight,
-  Filter
+  Globe,
+  EyeOff,
+  Search,
+  AlertCircle
 } from 'lucide-react';
 import {
   subscribeToMarkets,
@@ -26,299 +24,325 @@ import {
   deleteFirestoreMarket,
   StudioMarket
 } from '../lib/firebase';
+import {
+  dallasToday,
+  marketTiming,
+  marketWebsiteState,
+  sortStudioMarkets,
+  formatStudioMarketDates,
+  formatStudioMarketTimes
+} from '../lib/publicMarkets';
+import { summarizeSalesByPlace } from '../lib/marketSales';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import MarketQrCard from './MarketQrCard';
 
 interface StudioMarketsHubProps {
   orders?: any[];
+  /** Opens the register, starting on this market. */
   onOpenPosWithMarket?: (marketId: string, marketName: string) => void;
-  showToast?: (msg: string) => void;
+  showToast?: (msg: string, tone?: 'success' | 'error') => void;
 }
+
+type Timing = 'now' | 'upcoming' | 'past';
+type TimingFilter = 'all' | Timing;
+
+const WHEN_LABEL: Record<Timing, string> = { now: 'On now', upcoming: 'Upcoming', past: 'Past' };
+const WHEN_STYLE: Record<Timing, string> = {
+  now: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+  upcoming: 'bg-[#F5F0E8] text-[#7A5D33] border-[#E0D3BC]',
+  past: 'bg-stone-100 text-stone-600 border-stone-200'
+};
+const FILTERS: Array<{ id: TimingFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'now', label: 'On now' },
+  { id: 'past', label: 'Past' }
+];
+const SITE_NOTE = {
+  listed: 'On the website',
+  hidden: 'Hidden from the website',
+  'no-date': 'Not on the website yet: add a date',
+  over: "Not on the website now that it's over"
+} as const;
+const EMPTY_TAB: Record<TimingFilter, { title: string; text: string }> = {
+  all: {
+    title: 'No markets yet',
+    text: "Add the markets and pop-ups you're selling at. Each one shows here with its dates and what you sold there, and on the website once it has a date."
+  },
+  upcoming: { title: 'Nothing coming up', text: 'Add your next market and it shows here, and on the website once it has a date.' },
+  now: { title: 'No market on today', text: 'A market shows here on the days it runs.' },
+  past: { title: 'No past markets', text: 'A market moves here the day after its last day.' }
+};
+
+const isOverStatus = (status: unknown) => /past|completed|cancel/i.test(String(status || ''));
+const money = (value: number) => `$${(Number(value) || 0).toFixed(2)}`;
+const bagsText = (count: number) => `${count} bag${count === 1 ? '' : 's'}`;
+
+const BLANK_FORM = {
+  name: '',
+  place: '',
+  startDate: '',
+  endDate: '',
+  startTime: '',
+  endTime: '',
+  isOver: false,
+  boothFee: '',
+  notes: '',
+  showOnSite: true
+};
+
+const FIELD = 'w-full px-3 py-2 min-h-[44px] bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]';
+const LABEL = 'block text-stone-700 font-semibold mb-1';
 
 export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
   orders = [],
   onOpenPosWithMarket,
-  showToast = (msg: string) => console.log(msg)
+  showToast = () => {}
 }) => {
   const [markets, setMarkets] = useState<StudioMarket[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'active' | 'past'>('all');
+  // 'none': the list is the shop's own. 'old-copy': only this device's earlier copy. 'nothing': no list at all.
+  const [loadProblem, setLoadProblem] = useState<'none' | 'old-copy' | 'nothing'>('none');
+  const [reloadCount, setReloadCount] = useState(0);
+  const [filter, setFilter] = useState<TimingFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Add / Edit Modal State
+  // The add / change pop-up
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingMarket, setEditingMarket] = useState<StudioMarket | null>(null);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [form, setForm] = useState(BLANK_FORM);
+
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isQrCardOpen, setIsQrCardOpen] = useState<boolean>(false);
 
-  // Form State
-  const [formState, setFormState] = useState({
-    name: '',
-    venueAddress: '',
-    location: '',
-    startDate: '',
-    endDate: '',
-    startTime: '',
-    endTime: '',
-    status: 'upcoming' as 'upcoming' | 'active' | 'past' | 'confirmed' | 'completed',
-    boothFee: 0,
-    notes: '',
-    showOnSite: true
-  });
+  const today = dallasToday();
 
-  // Subscribe in real-time to Firestore markets
+  // The shop's list of markets, kept up to date while this screen is open.
   useEffect(() => {
     setIsLoading(true);
     const unsubscribe = subscribeToMarkets(
-      (firestoreMarkets) => {
-        setMarkets(firestoreMarkets);
+      (loaded) => {
+        setMarkets(loaded);
+        setLoadProblem('none');
         setIsLoading(false);
       },
       (err) => {
-        console.warn('Markets fetch error, loading from local cache:', err);
-        setMarkets((current) => {
-          if (current.length > 0) return current;
-          try {
-            const cached = JSON.parse(localStorage.getItem('hc_markets') || '[]');
-            return Array.isArray(cached) ? cached : [];
-          } catch (_) {
-            return [];
-          }
-        });
+        console.warn('Markets could not be loaded:', err);
+        // Fall back on the copy this device kept from the last time the studio loaded, and say so.
+        let earlier: StudioMarket[] = [];
+        try {
+          const cached = JSON.parse(localStorage.getItem('hc_markets') || '[]');
+          if (Array.isArray(cached)) earlier = cached;
+        } catch (_) {}
+        setMarkets((current) => (current.length > 0 ? current : earlier));
+        setLoadProblem(earlier.length > 0 ? 'old-copy' : 'nothing');
         setIsLoading(false);
       }
     );
-
     return () => unsubscribe();
-  }, []);
+  }, [reloadCount]);
 
-  // Compute live sales stats per market from real studio orders
-  const marketSalesStats = useMemo(() => {
-    const statsMap: Record<string, { bagsSold: number; grossRevenue: number }> = {};
+  useBodyScrollLock(isModalOpen);
 
-    orders.forEach((o) => {
-      const isMarketOrder =
-        o.origin === 'Market_POS' ||
-        Boolean(o.marketId) ||
-        Boolean(o.marketName);
-
-      if (isMarketOrder) {
-        const mKey = String(o.marketId || o.marketName || 'unassigned').trim().toLowerCase();
-        if (!statsMap[mKey]) {
-          statsMap[mKey] = { bagsSold: 0, grossRevenue: 0 };
-        }
-
-        const itemsCount = Array.isArray(o.items) && o.items.length > 0
-          ? o.items.reduce((acc: number, it: any) => acc + (Number(it.quantity) || 1), 0)
-          : 1;
-
-        const rev = Number(o.totalAmount || o.customPrice || o.retailPrice || 0);
-        statsMap[mKey].bagsSold += itemsCount;
-        statsMap[mKey].grossRevenue += rev;
-      }
-    });
-
-    return statsMap;
-  }, [orders]);
-
-  // Overall studio vs market analytics ("keep track of where I sell best")
-  const salesAnalytics = useMemo(() => {
-    let totalMarketRevenue = 0;
-    let totalMarketBags = 0;
-    let totalStudioRevenue = 0;
-    let totalStudioBags = 0;
-
-    const venueTotals: Record<string, { name: string; revenue: number; bags: number }> = {};
-
-    orders.forEach((o) => {
-      const rev = Number(o.totalAmount || o.customPrice || o.retailPrice || 0);
-      const itemsCount = Array.isArray(o.items) && o.items.length > 0
-        ? o.items.reduce((acc: number, it: any) => acc + (Number(it.quantity) || 1), 0)
-        : 1;
-
-      if (o.origin === 'Market_POS' || o.marketName || o.marketId) {
-        totalMarketRevenue += rev;
-        totalMarketBags += itemsCount;
-        const venueName = o.marketName || 'Artisan Pop-up Market';
-        if (!venueTotals[venueName]) {
-          venueTotals[venueName] = { name: venueName, revenue: 0, bags: 0 };
-        }
-        venueTotals[venueName].revenue += rev;
-        venueTotals[venueName].bags += itemsCount;
-      } else {
-        totalStudioRevenue += rev;
-        totalStudioBags += itemsCount;
-        const venueName = o.origin === 'Studio_In_Person' ? 'Studio In-Person Sales' : 'Bespoke Studio Commissions';
-        if (!venueTotals[venueName]) {
-          venueTotals[venueName] = { name: venueName, revenue: 0, bags: 0 };
-        }
-        venueTotals[venueName].revenue += rev;
-        venueTotals[venueName].bags += itemsCount;
-      }
-    });
-
-    // Determine top performing venue
-    let bestVenue = { name: 'Dallas Studio Atelier', revenue: totalStudioRevenue, bags: totalStudioBags };
-    Object.values(venueTotals).forEach((vt) => {
-      if (vt.revenue > bestVenue.revenue) {
-        bestVenue = vt;
-      }
-    });
-
-    return {
-      totalMarketRevenue,
-      totalMarketBags,
-      totalStudioRevenue,
-      totalStudioBags,
-      bestVenue
-    };
-  }, [orders]);
-
-  // Filtered markets
-  const filteredMarkets = useMemo(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
-
-    return markets.filter((m) => {
-      // Status filter
-      if (statusFilter === 'upcoming') {
-        const isUp = m.status === 'upcoming' || m.status === 'confirmed' || (m.startDate && m.startDate > todayStr);
-        if (!isUp) return false;
-      } else if (statusFilter === 'active') {
-        const isAct = m.status === 'active' || (m.startDate && m.startDate <= todayStr && (!m.endDate || m.endDate >= todayStr));
-        if (!isAct) return false;
-      } else if (statusFilter === 'past') {
-        const isPast = m.status === 'past' || m.status === 'completed' || (m.endDate && m.endDate < todayStr);
-        if (!isPast) return false;
-      }
-
-      // Search filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchName = (m.name || '').toLowerCase().includes(q);
-        const matchLocation = (m.location || m.venueAddress || '').toLowerCase().includes(q);
-        const matchNotes = (m.notes || '').toLowerCase().includes(q);
-        if (!matchName && !matchLocation && !matchNotes) return false;
-      }
-
-      return true;
-    });
-  }, [markets, statusFilter, searchQuery]);
-
-  const handleOpenAddModal = () => {
+  const closeModal = () => {
+    if (isSaving) return;
+    setIsModalOpen(false);
     setEditingMarket(null);
-    setFormState({
-      name: '',
-      venueAddress: '',
-      location: '',
-      startDate: new Date().toISOString().split('T')[0],
-      endDate: '',
-      startTime: '10:00 AM',
-      endTime: '4:00 PM',
-      status: 'upcoming',
-      boothFee: 0,
-      notes: '',
-      showOnSite: true
-    });
+  };
+
+  // Escape closes the pop-up, unless a save is on its way.
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isModalOpen, isSaving]);
+
+  // What sold where. A sale rung up at the studio is not a market sale, and a bag given away is not a sale.
+  const sales = useMemo(() => summarizeSalesByPlace(orders, markets), [orders, markets]);
+
+  const sorted = useMemo(() => sortStudioMarkets(markets, today), [markets, today]);
+  const counts = useMemo(() => {
+    const tally: Record<TimingFilter, number> = { all: sorted.length, now: 0, upcoming: 0, past: 0 };
+    for (const market of sorted) tally[marketTiming(market, today)] += 1;
+    return tally;
+  }, [sorted, today]);
+
+  const query = searchQuery.trim().toLowerCase();
+  const shown = useMemo(
+    () =>
+      sorted.filter((market) => {
+        if (filter !== 'all' && marketTiming(market, today) !== filter) return false;
+        if (!query) return true;
+        return [market.name, market.venueAddress, market.location, market.notes].some((text) =>
+          String(text || '').toLowerCase().includes(query)
+        );
+      }),
+    [sorted, filter, query, today]
+  );
+
+  const bestPlaceName = sales.best
+    ? sales.best.place === 'market'
+      ? sales.best.name || 'A market'
+      : sales.best.place === 'studio'
+      ? 'At the studio'
+      : 'Website and custom orders'
+    : '';
+
+  const openAdd = () => {
+    setEditingMarket(null);
+    // Nothing is filled in ahead of time: a date or opening hours nobody typed would go on the website as fact.
+    setForm(BLANK_FORM);
     setIsModalOpen(true);
   };
 
-  const handleOpenEditModal = (market: StudioMarket) => {
+  const openChange = (market: StudioMarket) => {
     setEditingMarket(market);
-    setFormState({
+    setForm({
       name: market.name || '',
-      venueAddress: market.venueAddress || market.location || '',
-      location: market.location || market.venueAddress || '',
+      place: market.venueAddress || market.location || '',
       startDate: market.startDate || '',
-      endDate: market.endDate || '',
-      startTime: (market as any).startTime || '',
-      endTime: (market as any).endTime || '',
-      status: (market.status as any) || 'upcoming',
-      boothFee: Number(market.boothFee) || 0,
+      endDate: market.endDate && market.endDate !== market.startDate ? market.endDate : '',
+      startTime: String((market as any).startTime || ''),
+      endTime: String((market as any).endTime || ''),
+      isOver: isOverStatus(market.status),
+      boothFee: Number(market.boothFee) > 0 ? String(market.boothFee) : '',
       notes: market.notes || '',
       showOnSite: (market as any).hideFromSite !== true
     });
     setIsModalOpen(true);
   };
 
-  const handleSaveMarket = async (e: React.FormEvent) => {
+  const saveMarket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formState.name.trim()) {
-      showToast('❌ Market name is required.');
+    if (isSaving) return;
+    const name = form.name.trim();
+    if (!name) {
+      showToast("Add the market's name.", 'error');
+      return;
+    }
+    if (form.endDate && !form.startDate) {
+      showToast('Add the start date as well as the end date.', 'error');
+      return;
+    }
+    if (form.endDate && form.endDate < form.startDate) {
+      showToast('The end date is before the start date. Change one of them.', 'error');
       return;
     }
 
+    const place = form.place.trim();
+    // "Over or cancelled" is the only status the owner sets by hand; otherwise the dates decide.
+    const keptStatus = editingMarket && !isOverStatus(editingMarket.status) ? editingMarket.status : 'upcoming';
+    const payload: Partial<StudioMarket> & Record<string, unknown> = {
+      name,
+      venueAddress: place,
+      location: place,
+      startDate: form.startDate,
+      endDate: form.endDate || form.startDate,
+      datesDescription: form.startDate ? `${form.startDate}${form.endDate ? ` to ${form.endDate}` : ''}` : '',
+      boothFee: Number(form.boothFee) || 0,
+      status: form.isOver ? 'completed' : keptStatus,
+      notes: form.notes.trim(),
+      hideFromSite: !form.showOnSite,
+      // Always sent, so that emptying a time really clears it.
+      startTime: form.startTime.trim(),
+      endTime: form.endTime.trim()
+    };
+
     setIsSaving(true);
     try {
-      const payload: Partial<StudioMarket> = {
-        name: formState.name.trim(),
-        venueAddress: formState.venueAddress.trim() || formState.location.trim(),
-        location: formState.venueAddress.trim() || formState.location.trim(),
-        startDate: formState.startDate,
-        endDate: formState.endDate || formState.startDate,
-        datesDescription: formState.startDate ? `${formState.startDate}${formState.endDate ? ` to ${formState.endDate}` : ''}` : '',
-        boothFee: Number(formState.boothFee) || 0,
-        status: formState.status,
-        notes: formState.notes.trim(),
-        hideFromSite: !formState.showOnSite,
-        ...(formState.startTime ? { startTime: formState.startTime } : {}),
-        ...(formState.endTime ? { endTime: formState.endTime } : {})
-      };
-
       if (editingMarket) {
-        await updateFirestoreMarket(editingMarket.id, payload);
-        showToast(`✅ Market "${formState.name}" updated successfully.`);
+        const marketId = editingMarket.id;
+        const saved = await updateFirestoreMarket(marketId, payload);
+        if (!saved) {
+          showToast("The market wasn't saved. Check your connection and try again.", 'error');
+          return;
+        }
+        setMarkets((current) =>
+          current.map((m) => (String(m.id) === String(marketId) ? ({ ...m, ...payload } as StudioMarket) : m))
+        );
+        showToast(`Market “${name}” saved.`);
       } else {
-        await addFirestoreMarket(payload);
-        showToast(`✅ New market "${formState.name}" added to studio registry.`);
+        const added = await addFirestoreMarket(payload);
+        const market = added.market;
+        if (!added.saved || !market) {
+          showToast("The market wasn't added. Check your connection and try again.", 'error');
+          return;
+        }
+        setMarkets((current) =>
+          current.some((m) => String(m.id) === String(market.id))
+            ? current.map((m) => (String(m.id) === String(market.id) ? market : m))
+            : [...current, market]
+        );
+        showToast(`Market “${name}” added.`);
       }
-
       setIsModalOpen(false);
       setEditingMarket(null);
-    } catch (err: any) {
-      console.error('Save market error:', err);
-      showToast(`❌ Error saving market: ${err.message || 'Please retry.'}`);
+    } catch (err) {
+      console.error('Market save problem:', err);
+      showToast(
+        editingMarket
+          ? "The market wasn't saved. Check your connection and try again."
+          : "The market wasn't added. Check your connection and try again.",
+        'error'
+      );
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleDeleteMarket = async (marketId: string, marketName: string) => {
+  const deleteMarket = async (market: StudioMarket) => {
+    if (deletingId) return;
+    setDeletingId(market.id);
+    let deleted = false;
     try {
-      await deleteFirestoreMarket(marketId);
-      showToast(`🗑️ Market "${marketName}" deleted from studio records.`);
-      setDeleteConfirmId(null);
-    } catch (err: any) {
-      console.error('Delete market error:', err);
-      showToast(`❌ Error deleting market: ${err.message || 'Please retry.'}`);
+      deleted = await deleteFirestoreMarket(market.id);
+    } catch (err) {
+      console.error('Market delete problem:', err);
     }
+    setDeletingId(null);
+    if (!deleted) {
+      showToast("The market wasn't deleted. Check your connection and try again.", 'error');
+      return;
+    }
+    setMarkets((current) => current.filter((m) => String(m.id) !== String(market.id)));
+    setDeleteConfirmId(null);
+    showToast(`Market “${market.name}” deleted.`);
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Top Header & Metrics Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#1C1917] tracking-tight">
-              Markets and pop-ups
-            </h2>
-            <span className="text-xs text-stone-500">
-              ({markets.length})
-            </span>
-          </div>
-          <p className="text-xs text-stone-500 font-sans mt-0.5">
-            Plan your markets, see what sold at each, and open the register when you're there.
-          </p>
-        </div>
+  const statCard = (id: string, label: string, icon: React.ReactNode, value: string, detail: string) => (
+    <div data-testid={`markets-stat-${id}`} className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs">
+      <div className="flex items-center justify-between gap-2 text-stone-600 text-xs mb-1.5">
+        <span>{label}</span>
+        {icon}
+      </div>
+      <div className="font-serif font-bold text-xl leading-tight text-stone-900 break-words">{value}</div>
+      <div className="text-xs text-stone-500 mt-1">{detail}</div>
+    </div>
+  );
 
-        <div className="flex flex-wrap items-center gap-2">
+  const emptyText = EMPTY_TAB[filter];
+
+  return (
+    <div className="space-y-6" data-testid="markets-hub">
+      {/* What this screen is for, and its three actions. The page's own title is in the bar above. */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <p className="text-sm text-stone-600 font-sans max-w-xl lg:flex-1 lg:min-w-0">
+          Plan your markets, see what sold at each, and open the register when you're there.
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
           <a
             href="/find-us"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-stone-300 text-stone-800 hover:bg-stone-100 transition-colors min-h-[44px]"
           >
-            <ExternalLink size={15} />
+            <ExternalLink size={15} aria-hidden="true" />
             <span>See the public page</span>
           </a>
           <button
@@ -327,473 +351,484 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
             onClick={() => setIsQrCardOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-stone-300 text-stone-800 hover:bg-stone-100 transition-colors cursor-pointer min-h-[44px]"
           >
-            <CreditCard size={15} />
+            <QrCode size={15} aria-hidden="true" />
             <span>Print QR card</span>
           </button>
           <button
             type="button"
-            onClick={handleOpenAddModal}
+            data-testid="add-market"
+            onClick={openAdd}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer shadow-xs min-h-[44px]"
           >
-            <Plus size={15} />
+            <Plus size={15} aria-hidden="true" />
             <span>Add a market</span>
           </button>
         </div>
       </div>
 
-      {/* Analytics Cards: "Keep Track of Where I Sell Best" */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-stone-500 text-xs mb-1.5">
-            <span>TOP PERFORMING VENUE</span>
-            <TrendingUp size={15} className="text-[#7A5D33]" />
-          </div>
-          <div className="font-serif font-bold text-lg text-stone-900 truncate" title={salesAnalytics.bestVenue.name}>
-            {salesAnalytics.bestVenue.name}
-          </div>
-          <div className="text-xs text-[#7A5D33] font-semibold mt-1">
-            ${salesAnalytics.bestVenue.revenue.toFixed(2)} &bull; {salesAnalytics.bestVenue.bags} bag{salesAnalytics.bestVenue.bags !== 1 ? 's' : ''} sold
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-stone-500 text-xs mb-1.5">
-            <span>MARKET POP-UP SALES</span>
-            <Store size={15} className="text-emerald-700" />
-          </div>
-          <div className="font-serif font-bold text-xl text-stone-900">
-            ${salesAnalytics.totalMarketRevenue.toFixed(2)}
-          </div>
-          <div className="text-xs text-stone-500 mt-1">
-            {salesAnalytics.totalMarketBags} pieces sold at markets
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-stone-500 text-xs mb-1.5">
-            <span>STUDIO IN-PERSON SALES</span>
-            <Compass size={15} className="text-amber-700" />
-          </div>
-          <div className="font-serif font-bold text-xl text-stone-900">
-            ${salesAnalytics.totalStudioRevenue.toFixed(2)}
-          </div>
-          <div className="text-xs text-stone-500 mt-1">
-            {salesAnalytics.totalStudioBags} bespoke &amp; studio pieces
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-stone-500 text-xs mb-1.5">
-            <span>ACTIVE POP-UP RATIO</span>
-            <ShoppingBag size={15} className="text-stone-700" />
-          </div>
-          <div className="font-serif font-bold text-xl text-stone-900">
-            {salesAnalytics.totalMarketRevenue + salesAnalytics.totalStudioRevenue > 0
-              ? `${Math.round((salesAnalytics.totalMarketRevenue / (salesAnalytics.totalMarketRevenue + salesAnalytics.totalStudioRevenue)) * 100)}%`
-              : '0%'}
-          </div>
-          <div className="text-xs text-stone-500 mt-1">
-            Market revenue share of total
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Tabs and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-stone-200 shadow-2xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-              statusFilter === 'all'
-                ? 'bg-[#1C1917] text-white font-semibold'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            All ({markets.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('upcoming')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-              statusFilter === 'upcoming'
-                ? 'bg-[#7A5D33] text-white font-semibold'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            Upcoming
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('active')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-              statusFilter === 'active'
-                ? 'bg-emerald-700 text-white font-semibold'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            Active / Today
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('past')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-              statusFilter === 'past'
-                ? 'bg-stone-700 text-white font-semibold'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            Past &amp; Completed
-          </button>
-        </div>
-
-        <div className="relative flex-1 sm:max-w-xs">
-          <input
-            type="text"
-            placeholder="Search venue or event name..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-stone-50 border border-stone-200 focus:outline-none focus:border-[#7A5D33] font-sans"
-          />
-          <Filter size={13} className="absolute left-2.5 top-2.5 text-stone-400" />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-2 text-stone-400 hover:text-stone-700"
-            >
-              <X size={13} />
-            </button>
+      {/* Where the bags sell */}
+      <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {statCard(
+            'best',
+            'Where you sell most',
+            <TrendingUp size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />,
+            sales.best ? bestPlaceName : 'No sales yet',
+            sales.best ? `${money(sales.best.revenue)} from ${bagsText(sales.best.bags)}` : 'Your best-selling place shows here.'
+          )}
+          {statCard(
+            'markets',
+            'Sold at markets',
+            <Store size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />,
+            money(sales.markets.revenue),
+            sales.total > 0
+              ? `${bagsText(sales.markets.bags)}, ${sales.marketShare}% of everything sold`
+              : bagsText(sales.markets.bags)
+          )}
+          {statCard(
+            'studio',
+            'Sold at the studio',
+            <MapPin size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />,
+            money(sales.studio.revenue),
+            bagsText(sales.studio.bags)
+          )}
+          {statCard(
+            'online',
+            'Website and custom orders',
+            <Globe size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />,
+            money(sales.online.revenue),
+            bagsText(sales.online.bags)
           )}
         </div>
+        <p className="text-xs text-stone-500 mt-2">Every sale so far is counted. Bags you gave away are left out.</p>
       </div>
 
-      {/* Markets Cards Grid */}
-      {isLoading ? (
-        <div className="p-12 text-center text-stone-400 text-xs">
-          Loading markets…
-        </div>
-      ) : filteredMarkets.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-stone-200 p-12 text-center">
-          <Store size={36} className="mx-auto text-stone-300 mb-3" />
-          <h3 className="font-serif font-bold text-stone-800 text-base mb-1">
-            {searchQuery ? 'No Matching Markets' : 'No Markets in This Category'}
-          </h3>
-          <p className="text-xs text-stone-500 max-w-md mx-auto mb-4">
-            {searchQuery
-              ? `No markets matched "${searchQuery}". Try clearing the search term.`
-              : 'Add your upcoming pop-up markets, Dallas craft events, or gay bingo appearances to keep track of sales and booth fees.'}
+      {loadProblem === 'old-copy' && (
+        <div
+          role="alert"
+          data-testid="markets-load-problem"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl p-4 text-sm"
+        >
+          <p className="flex items-start gap-2">
+            <AlertCircle size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              The latest list couldn't be loaded. This is the copy this device kept from earlier, so it may be out of
+              date.
+            </span>
           </p>
           <button
             type="button"
-            onClick={handleOpenAddModal}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer"
+            data-testid="markets-retry"
+            onClick={() => setReloadCount((n) => n + 1)}
+            className="shrink-0 px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer"
           >
-            <Plus size={14} />
-            <span>Add First Market</span>
+            Try again
           </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredMarkets.map((market) => {
-            const mKey = String(market.id || market.name || '').trim().toLowerCase();
-            const mNameKey = String(market.name || '').trim().toLowerCase();
-            const stats = marketSalesStats[mKey] || marketSalesStats[mNameKey] || {
-              bagsSold: (market as any).bagsSold || 0,
-              grossRevenue: (market as any).grossRevenue || 0
-            };
-
-            const isCompleted = market.status === 'completed' || market.status === 'past';
-            const isActive = market.status === 'active';
-
-            return (
-              <div
-                key={market.id}
-                className="bg-white rounded-2xl border border-stone-200 p-5 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between"
-              >
-                <div>
-                  {/* Card Header & Status Badge */}
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="min-w-0 flex-1">
-                      <h3 className="font-serif font-bold text-stone-900 text-lg leading-tight break-words">
-                        {market.name}
-                      </h3>
-                      <div className="flex items-center gap-1.5 text-stone-500 text-xs mt-1">
-                        <MapPin size={13} className="text-[#7A5D33] shrink-0" />
-                        <span className="truncate max-w-[200px]" title={market.venueAddress || market.location || 'Dallas, TX 75219'}>
-                          {market.venueAddress || market.location || 'Dallas, TX 75219'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold shrink-0 ${
-                        isActive
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : isCompleted
-                          ? 'bg-stone-100 text-stone-600 border border-stone-200'
-                          : 'bg-teal-50 text-[#7A5D33] border border-teal-200'
-                      }`}
-                    >
-                      {isActive ? '● Live Today' : isCompleted ? 'Completed' : 'Upcoming'}
-                    </span>
-                  </div>
-
-                  {/* Dates & Times */}
-                  <div className="space-y-1.5 my-3 pt-3 border-t border-stone-100 text-xs text-stone-600">
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <Calendar size={13} className="text-stone-400" />
-                      <span>
-                        {market.startDate || 'Date TBA'}
-                        {market.endDate && market.endDate !== market.startDate ? ` – ${market.endDate}` : ''}
-                      </span>
-                    </div>
-
-                    {((market as any).startTime || (market as any).endTime) && (
-                      <div className="flex items-center gap-2 text-[11px] text-stone-500">
-                        <Clock size={13} className="text-stone-400" />
-                        <span>
-                          {(market as any).startTime || '10:00 AM'}
-                          {(market as any).endTime ? ` – ${(market as any).endTime}` : ''}
-                        </span>
-                      </div>
-                    )}
-
-                    {Number(market.boothFee) > 0 && (
-                      <div className="flex items-center gap-2 text-[11px] text-stone-700">
-                        <DollarSign size={13} className="text-amber-700" />
-                        <span>Booth / Space Fee: ${Number(market.boothFee).toFixed(2)}</span>
-                      </div>
-                    )}
-
-                    {market.notes && (
-                      <p className="text-[11px] text-stone-500 italic mt-2 line-clamp-2">
-                        &ldquo;{market.notes}&rdquo;
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Live Performance Strip */}
-                  <div className="bg-[#FAF8F5] rounded-xl p-2.5 my-3 flex items-center justify-between border border-stone-200/60 text-xs">
-                    <div>
-                      <span className="text-[10px] text-stone-400 block">Bags Sold</span>
-                      <span className="font-bold text-stone-900">{stats.bagsSold} pcs</span>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-[10px] text-stone-400 block">Gross Sales</span>
-                      <span className="font-bold text-[#7A5D33]">${stats.grossRevenue.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Bottom Actions */}
-                <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditModal(market)}
-                      className="p-2 text-stone-500 hover:text-stone-900 hover:bg-stone-100 rounded-lg transition-colors cursor-pointer"
-                      title="Edit Market Details"
-                    >
-                      <Edit2 size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteConfirmId(market.id)}
-                      className="p-2 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                      title="Delete Market Record"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-
-                  {onOpenPosWithMarket && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenPosWithMarket(market.id, market.name)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#7A5D33] text-white hover:bg-[#006666] transition-colors cursor-pointer shadow-2xs"
-                      title="Open the register for this market"
-                    >
-                      <CreditCard size={13} />
-                      <span>Ring Up in POS</span>
-                      <ArrowRight size={13} />
-                    </button>
-                  )}
-                </div>
-
-                {/* Inline Delete Confirmation */}
-                {deleteConfirmId === market.id && (
-                  <div className="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs">
-                    <p className="font-semibold text-rose-900 mb-2">
-                      Delete &ldquo;{market.name}&rdquo;?
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteMarket(market.id, market.name)}
-                        className="px-2.5 py-1 bg-rose-600 text-white rounded-lg font-bold hover:bg-rose-700 cursor-pointer"
-                      >
-                        Yes, Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteConfirmId(null)}
-                        className="px-2.5 py-1 bg-white text-stone-700 border border-stone-200 rounded-lg hover:bg-stone-100 cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
         </div>
       )}
 
-      {/* ADD / EDIT MARKET MODAL */}
+      {loadProblem === 'nothing' && !isLoading ? (
+        <div
+          role="alert"
+          data-testid="markets-load-problem"
+          className="bg-white rounded-2xl border border-stone-200 p-10 text-center"
+        >
+          <AlertCircle size={32} className="mx-auto text-[#8F1D38] mb-3" aria-hidden="true" />
+          <h3 className="font-serif font-bold text-stone-900 text-base mb-1">Your markets couldn't be loaded</h3>
+          <p className="text-sm text-stone-600 max-w-md mx-auto mb-4">
+            Nothing has been lost. Check your connection and try again.
+          </p>
+          <button
+            type="button"
+            data-testid="markets-retry"
+            onClick={() => setReloadCount((n) => n + 1)}
+            className="inline-flex items-center px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer"
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Which markets to show */}
+          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-stone-200 shadow-2xs">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0" role="group" aria-label="Which markets to show">
+              {FILTERS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`markets-filter-${tab.id}`}
+                  aria-pressed={filter === tab.id}
+                  onClick={() => setFilter(tab.id)}
+                  className={`min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                    filter === tab.id
+                      ? 'bg-[#1C1917] text-white shadow-xs font-semibold'
+                      : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                  }`}
+                >
+                  {tab.label} ({counts[tab.id]})
+                </button>
+              ))}
+            </div>
+
+            <div className="relative flex-1 lg:max-w-xs">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none" aria-hidden="true" />
+              <input
+                type="search"
+                data-testid="markets-search"
+                aria-label="Search markets"
+                placeholder="Search by name or place"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 min-h-[44px] rounded-xl text-sm bg-stone-50 border border-stone-200 focus:outline-none focus:border-[#7A5D33] font-sans"
+              />
+            </div>
+          </div>
+
+          {/* The markets */}
+          {isLoading ? (
+            <div className="p-12 text-center text-stone-500 text-sm">Loading markets…</div>
+          ) : shown.length === 0 ? (
+            <div data-testid="markets-empty" className="bg-white rounded-2xl border border-stone-200 p-10 text-center">
+              <Store size={32} className="mx-auto text-stone-300 mb-3" aria-hidden="true" />
+              {query ? (
+                <>
+                  <h3 className="font-serif font-bold text-stone-900 text-base mb-1">
+                    No markets match &ldquo;{searchQuery.trim()}&rdquo;
+                  </h3>
+                  <p className="text-sm text-stone-600 max-w-md mx-auto mb-4">
+                    The search looks at each market's name, place and notes.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="inline-flex items-center px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold border border-stone-300 text-stone-800 hover:bg-stone-100 transition-colors cursor-pointer"
+                  >
+                    Clear search
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h3 className="font-serif font-bold text-stone-900 text-base mb-1">{emptyText.title}</h3>
+                  <p className="text-sm text-stone-600 max-w-md mx-auto mb-4">{emptyText.text}</p>
+                  {(filter === 'all' || filter === 'upcoming') && (
+                    <button
+                      type="button"
+                      onClick={openAdd}
+                      className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer"
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Add a market</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
+              {shown.map((market) => {
+                const timing = marketTiming(market, today);
+                const site = marketWebsiteState(market, today);
+                const totals = sales.forMarket(market);
+                const place = market.venueAddress || market.location || '';
+                const dates = formatStudioMarketDates(market, today);
+                const times = formatStudioMarketTimes(market);
+                const isAsking = deleteConfirmId === market.id;
+                const isDeleting = deletingId === market.id;
+
+                return (
+                  <div
+                    key={market.id}
+                    data-testid={`market-card-${market.id}`}
+                    className="bg-white rounded-2xl border border-stone-200 p-5 shadow-2xs flex flex-col"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-serif font-bold text-stone-900 text-lg leading-tight break-words">
+                          {market.name}
+                        </h3>
+                        <p className="flex items-center gap-1.5 text-stone-500 text-xs mt-1">
+                          <MapPin size={13} className="text-[#7A5D33] shrink-0" aria-hidden="true" />
+                          <span className="truncate" title={place || undefined}>
+                            {place || 'No place yet'}
+                          </span>
+                        </p>
+                      </div>
+                      <span
+                        data-testid={`market-when-${market.id}`}
+                        className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold shrink-0 border ${WHEN_STYLE[timing]}`}
+                      >
+                        {WHEN_LABEL[timing]}
+                      </span>
+                    </div>
+
+                    <ul className="space-y-1.5 mt-3 pt-3 border-t border-stone-100 text-xs text-stone-700">
+                      <li className="flex items-center gap-2">
+                        <Calendar size={13} className="text-stone-400 shrink-0" aria-hidden="true" />
+                        <span>{dates || 'No date yet'}</span>
+                      </li>
+                      {times && (
+                        <li className="flex items-center gap-2">
+                          <Clock size={13} className="text-stone-400 shrink-0" aria-hidden="true" />
+                          <span>{times}</span>
+                        </li>
+                      )}
+                      {Number(market.boothFee) > 0 && (
+                        <li className="flex items-center gap-2">
+                          <DollarSign size={13} className="text-stone-400 shrink-0" aria-hidden="true" />
+                          <span>Booth fee: {money(Number(market.boothFee))}</span>
+                        </li>
+                      )}
+                      <li
+                        data-testid={`market-site-${market.id}`}
+                        className={`flex items-center gap-2 ${site === 'no-date' ? 'text-amber-800' : 'text-stone-600'}`}
+                      >
+                        {site === 'listed' ? (
+                          <Globe size={13} className="text-emerald-700 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <EyeOff size={13} className="text-stone-400 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>{SITE_NOTE[site]}</span>
+                      </li>
+                    </ul>
+
+                    {market.notes && <p className="text-xs text-stone-500 mt-3 line-clamp-2">{market.notes}</p>}
+
+                    <div className="mt-auto pt-3">
+                      <div className="bg-[#FAF8F5] rounded-xl p-2.5 flex items-center justify-between border border-stone-200/60 text-xs">
+                        <div>
+                          <span className="text-[11px] text-stone-500 block">Bags sold</span>
+                          <span className="font-bold text-stone-900">{totals.bags}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[11px] text-stone-500 block">Sales</span>
+                          <span className="font-bold text-[#7A5D33]">{money(totals.revenue)}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-testid={`market-edit-${market.id}`}
+                          onClick={() => openChange(market)}
+                          aria-label={`Change ${market.name}`}
+                          title="Change this market"
+                          className="w-10 h-10 inline-flex items-center justify-center text-stone-600 hover:text-stone-900 hover:bg-stone-100 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Pencil size={16} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`market-delete-${market.id}`}
+                          onClick={() => setDeleteConfirmId(market.id)}
+                          aria-label={`Delete ${market.name}`}
+                          title="Delete this market"
+                          className="w-10 h-10 inline-flex items-center justify-center text-stone-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Trash2 size={16} aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      {onOpenPosWithMarket && (
+                        <button
+                          type="button"
+                          data-testid={`market-open-register-${market.id}`}
+                          onClick={() => onOpenPosWithMarket(market.id, market.name)}
+                          className={`ml-auto inline-flex items-center px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            timing === 'now'
+                              ? 'bg-[#7A5D33] text-white hover:bg-[#1C1917] shadow-2xs'
+                              : 'border border-stone-300 text-stone-800 hover:bg-stone-100'
+                          }`}
+                        >
+                          Open the register
+                        </button>
+                      )}
+                    </div>
+
+                    {isAsking && (
+                      <div className="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs">
+                        <p className="font-semibold text-rose-900">Delete &ldquo;{market.name}&rdquo;?</p>
+                        <p className="text-rose-900/80 mt-1 mb-2.5">
+                          It comes off this list and the website. Sales you rang up there stay in your orders.
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            data-testid={`market-confirm-delete-${market.id}`}
+                            disabled={isDeleting}
+                            onClick={() => deleteMarket(market)}
+                            className="px-3 py-2 min-h-[40px] bg-rose-700 text-white rounded-lg font-semibold hover:bg-rose-800 cursor-pointer disabled:opacity-60"
+                          >
+                            {isDeleting ? 'Deleting…' : 'Delete market'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`market-keep-${market.id}`}
+                            disabled={isDeleting}
+                            onClick={() => setDeleteConfirmId(null)}
+                            className="px-3 py-2 min-h-[40px] bg-white text-stone-700 border border-stone-200 rounded-lg hover:bg-stone-100 cursor-pointer disabled:opacity-60"
+                          >
+                            Keep
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Add or change a market */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="market-form-title"
+        >
           <div className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-              <div>
-                <h3 className="font-serif font-bold text-xl text-stone-900">
-                  {editingMarket ? 'Change market' : 'Add a market'}
-                </h3>
-                <p className="text-xs text-stone-500 font-sans mt-0.5">
-                  Record venue logistics and link with in-person POS sales.
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-3 border-b border-stone-100 pb-3">
+              <h3 id="market-form-title" className="font-serif font-bold text-xl text-stone-900">
+                {editingMarket ? 'Change market' : 'Add a market'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1.5 text-stone-400 hover:text-stone-700 rounded-full hover:bg-stone-100 cursor-pointer"
+                data-testid="market-close"
+                aria-label="Close"
+                onClick={closeModal}
+                className="w-10 h-10 inline-flex items-center justify-center text-stone-500 hover:text-stone-800 rounded-full hover:bg-stone-100 cursor-pointer"
               >
-                <X size={18} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveMarket} className="space-y-4 text-xs font-sans">
+            <form onSubmit={saveMarket} data-testid="market-form" className="space-y-4 text-sm font-sans">
               <div>
-                <label className="block text-stone-700 font-semibold mb-1">
-                  Market / Event Name *
+                <label htmlFor="market-name" className={LABEL}>
+                  Market name
                 </label>
                 <input
+                  id="market-name"
                   type="text"
+                  data-testid="market-name-input"
                   required
+                  autoFocus={!editingMarket}
                   placeholder="e.g. Quarterly Market, Gay Bingo, Oak Lawn Pop-Up"
-                  value={formState.name}
-                  onChange={(e) => setFormState({ ...formState, name: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  className={FIELD}
                 />
               </div>
 
               <div>
-                <label className="block text-stone-700 font-semibold mb-1">
-                  Venue / Location Address
+                <label htmlFor="market-place" className={LABEL}>
+                  Place or address
                 </label>
                 <input
+                  id="market-place"
                   type="text"
+                  data-testid="market-place-input"
                   placeholder="e.g. Quarterly Coffee, S4 Rose Room, The Dallas Eagle"
-                  value={formState.venueAddress}
-                  onChange={(e) => setFormState({ ...formState, venueAddress: e.target.value, location: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
+                  value={form.place}
+                  onChange={(e) => setForm({ ...form, place: e.target.value })}
+                  className={FIELD}
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-stone-700 font-semibold mb-1">
-                    Start Date
+                  <label htmlFor="market-start-date" className={LABEL}>
+                    Start date
                   </label>
                   <input
+                    id="market-start-date"
                     type="date"
-                    value={formState.startDate}
-                    onChange={(e) => setFormState({ ...formState, startDate: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
+                    data-testid="market-start-date"
+                    value={form.startDate}
+                    onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                    className={FIELD}
                   />
                 </div>
                 <div>
-                  <label className="block text-stone-700 font-semibold mb-1">
-                    End Date (if multi-day)
+                  <label htmlFor="market-end-date" className={LABEL}>
+                    End date (if more than one day)
                   </label>
                   <input
+                    id="market-end-date"
                     type="date"
-                    value={formState.endDate}
-                    onChange={(e) => setFormState({ ...formState, endDate: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
+                    data-testid="market-end-date"
+                    value={form.endDate}
+                    onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                    className={FIELD}
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-stone-700 font-semibold mb-1">
-                    Start Time
+                  <label htmlFor="market-start-time" className={LABEL}>
+                    Start time
                   </label>
                   <input
+                    id="market-start-time"
                     type="text"
+                    data-testid="market-start-time"
                     placeholder="e.g. 10:00 AM"
-                    value={formState.startTime}
-                    onChange={(e) => setFormState({ ...formState, startTime: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
+                    value={form.startTime}
+                    onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+                    className={FIELD}
                   />
                 </div>
                 <div>
-                  <label className="block text-stone-700 font-semibold mb-1">
-                    End Time
+                  <label htmlFor="market-end-time" className={LABEL}>
+                    End time
                   </label>
                   <input
+                    id="market-end-time"
                     type="text"
+                    data-testid="market-end-time"
                     placeholder="e.g. 4:00 PM"
-                    value={formState.endTime}
-                    onChange={(e) => setFormState({ ...formState, endTime: e.target.value })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-stone-700 font-semibold mb-1">
-                    Event Status
-                  </label>
-                  <select
-                    value={formState.status}
-                    onChange={(e) => setFormState({ ...formState, status: e.target.value as any })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
-                  >
-                    <option value="upcoming">Upcoming</option>
-                    <option value="confirmed">Confirmed</option>
-                    <option value="active">Active / In-Progress</option>
-                    <option value="completed">Completed / Past</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-stone-700 font-semibold mb-1">
-                    Booth Fee ($)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={formState.boothFee || ''}
-                    onChange={(e) => setFormState({ ...formState, boothFee: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
+                    value={form.endTime}
+                    onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+                    className={FIELD}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-stone-700 font-semibold mb-1">
-                  Notes / Setup Requirements
+                <label htmlFor="market-fee" className={LABEL}>
+                  Booth fee ($)
+                </label>
+                <input
+                  id="market-fee"
+                  type="number"
+                  inputMode="decimal"
+                  data-testid="market-fee-input"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={form.boothFee}
+                  onChange={(e) => setForm({ ...form, boothFee: e.target.value })}
+                  className={`${FIELD} sm:max-w-[12rem]`}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="market-notes" className={LABEL}>
+                  Notes
                 </label>
                 <textarea
+                  id="market-notes"
                   rows={2}
-                  placeholder="e.g. 10x10 space, 1 table, brings Square POS card reader, banner"
-                  value={formState.notes}
-                  onChange={(e) => setFormState({ ...formState, notes: e.target.value })}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#7A5D33]"
+                  data-testid="market-notes-input"
+                  placeholder="e.g. 10x10 space, one table, bring the card reader and banner"
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  className={FIELD}
                 />
               </div>
 
@@ -801,30 +836,54 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                 <input
                   type="checkbox"
                   data-testid="market-show-on-site"
-                  checked={formState.showOnSite}
-                  onChange={(e) => setFormState({ ...formState, showOnSite: e.target.checked })}
-                  className="mt-0.5 h-4 w-4 accent-[#7A5D33]"
+                  checked={form.showOnSite}
+                  onChange={(e) => setForm({ ...form, showOnSite: e.target.checked })}
+                  className="mt-0.5 h-5 w-5 accent-[#7A5D33]"
                 />
                 <span className="text-stone-700">
                   <span className="font-semibold block">Show on the website</span>
-                  <span className="text-xs text-stone-500">Listed on hookandchain.co/find-us with the name, place, dates and times. Booth fees and notes stay private.</span>
+                  <span className="text-xs text-stone-500">
+                    Listed on hookandchain.co/find-us with its name, place, dates and times, once it has a date and
+                    until its last day. Booth fees and notes stay private. A change can take up to 10 minutes to show
+                    there.
+                  </span>
+                </span>
+              </label>
+
+              <label className="flex items-start gap-3 p-3 rounded-xl bg-stone-50 border border-stone-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="market-over"
+                  checked={form.isOver}
+                  onChange={(e) => setForm({ ...form, isOver: e.target.checked })}
+                  className="mt-0.5 h-5 w-5 accent-[#7A5D33]"
+                />
+                <span className="text-stone-700">
+                  <span className="font-semibold block">This market is over or was cancelled</span>
+                  <span className="text-xs text-stone-500">
+                    A market moves to Past by itself the day after its last day. Tick this to end one early: it moves
+                    to Past and comes off the website.
+                  </span>
                 </span>
               </label>
 
               <div className="pt-3 border-t border-stone-100 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 border border-stone-200 rounded-xl text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  data-testid="market-cancel"
+                  onClick={closeModal}
+                  disabled={isSaving}
+                  className="px-4 py-2 min-h-[44px] border border-stone-200 rounded-xl text-stone-700 hover:bg-stone-100 cursor-pointer disabled:opacity-60"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
+                  data-testid="market-save"
                   disabled={isSaving}
-                  className="px-5 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-xl font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 min-h-[44px] bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  {isSaving ? 'Saving to Firestore...' : editingMarket ? 'Save Changes' : 'Add Market'}
+                  {isSaving ? 'Saving…' : editingMarket ? 'Save changes' : 'Add market'}
                 </button>
               </div>
             </form>
