@@ -276,6 +276,9 @@ function getFirestoreInstance(): FirebaseFirestore.Firestore | null {
       const databaseId = cfg.firestoreDatabaseId || NAMED_FIRESTORE_DATABASE_ID;
       const adminApp = getAdminApp();
       firestoreDbInstance = getAdminFirestore(adminApp, databaseId);
+      // A field with nothing in it is left out. Without this the database refuses the whole record:
+      // a sale paid in the Square app has no card number, and could not be saved for that alone.
+      firestoreDbInstance.settings({ ignoreUndefinedProperties: true });
       console.log("[Firebase Admin Firestore] Initialized with DB:", databaseId);
     } catch (err: any) {
       console.warn("[Firebase Admin Firestore] Init notice:", err.message);
