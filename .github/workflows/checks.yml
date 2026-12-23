@@ -77,6 +77,8 @@ jobs:
         run: npm run test:leather
       - name: Leather sales
         run: npm run test:leather-sales
+      - name: Leather preorders and waitlist
+        run: npm run test:leather-preorders
       - name: Ready-made cream photos
         run: npm run test:cream-photos
       - name: Custom order preview photos

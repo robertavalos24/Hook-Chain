@@ -47,6 +47,7 @@ import { Ticket, Briefcase } from 'lucide-react';
 import DiscountCodesManager from '../components/DiscountCodesManager';
 import LeatherSignups from '../components/LeatherSignups';
 import LeatherPiecesManager from '../components/LeatherPiecesManager';
+import PreorderDesk from '../components/PreorderDesk';
 
 import StudioTodayPanel from '../components/StudioTodayPanel';
 import VisitorStatsCard from '../components/VisitorStatsCard';
@@ -2813,6 +2814,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {activeTab === 'leather' && (
           <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
             <LeatherPiecesManager showToast={showToast} focusId={leatherFocusId} />
+            <PreorderDesk showToast={showToast} />
             <LeatherSignups />
           </div>
         )}

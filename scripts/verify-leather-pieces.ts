@@ -3,7 +3,7 @@
  */
 import assert from "assert";
 import { existsSync } from "fs";
-import { cleanLeatherPieceInput, parseLeatherPrice, sortLeatherPieces, formatLeatherPrice, whiteBackgroundUrl, hasWhiteBackground, retouchedPhoto, FIRST_LEATHER_BAGS, LEATHER_QUICK_STATUSES, LEATHER_STATUS_LABEL } from "../src/lib/leatherPieces";
+import { cleanLeatherPieceInput, parseLeatherPrice, sortLeatherPieces, formatLeatherPrice, whiteBackgroundUrl, hasWhiteBackground, retouchedPhoto, publicLeatherFields, leatherEarnings, leatherMaking, FIRST_LEATHER_BAGS, LEATHER_QUICK_STATUSES, LEATHER_STATUS_LABEL } from "../src/lib/leatherPieces";
 
 assert.equal(parseLeatherPrice("$1,250"), 1250);
 assert.equal(parseLeatherPrice("450.00"), 450);
@@ -61,6 +61,33 @@ const belgrave31 = FIRST_LEATHER_BAGS.find((b) => b.id === "belgrave-31-caramel"
 assert.deepEqual(belgrave31.map(retouchedPhoto), ["/leather-photos/belgrave-31-cream-front.jpg", "/leather-photos/belgrave-31-cream-charm.jpg", belgrave31[2]]);
 assert.equal(retouchedPhoto("https://example.com/a.jpg"), "https://example.com/a.jpg");
 for (const photo of belgrave31.slice(0, 2).map(retouchedPhoto)) assert.ok(existsSync(`public${photo}`), `${photo} is missing`);
+
+// Cost and hours: typed in the studio, never sent to shoppers.
+const made = (extra: object) => {
+  const read = cleanLeatherPieceInput({ name: "Bag", price: 1100, ...extra });
+  return read.ok ? [read.piece.cost, read.piece.hours] : "refused";
+};
+assert.deepEqual(made({ cost: "$1,085.55", hours: "12.5" }), [1085.55, 12.5]);
+assert.deepEqual(made({ cost: "", hours: null }), [null, null], "an emptied box clears the number");
+assert.deepEqual(made({}), [undefined, undefined], "a save that doesn't send them leaves them alone");
+assert.deepEqual(made({ cost: 0, hours: 0 }), [0, 0]);
+for (const wrong of [{ cost: "lots" }, { cost: -5 }, { cost: 20001 }, { hours: "2 days" }, { hours: 1001 }]) assert.equal(made(wrong), "refused");
+const shown = publicLeatherFields({ ...FIRST_LEATHER_BAGS[0], cost: 120, hours: 14, soldOrderId: "leather_1" });
+assert.deepEqual(Object.keys(shown), ["id", "name", "size", "colour", "details", "price", "photos", "status"]);
+const preordered = publicLeatherFields({ ...FIRST_LEATHER_BAGS[0], cost: 120, hours: 14, soldOrderId: "leather_1", preorder: true, preorderReady: "2099-03-15" });
+assert.deepEqual(Object.keys(preordered), [...Object.keys(shown), "preorder", "preorderReady"], "preorders add only the switch and the ready date");
+
+assert.deepEqual(leatherEarnings(1100, 120, 14), { kept: 980, perHour: 70 });
+assert.deepEqual(leatherEarnings(1100, 120, null), { kept: 980, perHour: null });
+assert.deepEqual(leatherEarnings(1100, null, 14), { kept: null, perHour: null });
+
+const costed = [{ id: "a", cost: 120, hours: 14 }, { id: "b", cost: 80.5, hours: null }, { id: "c" }];
+const line = (id: string) => ({ id, name: id, price: 100, quantity: 1, material: "leather" });
+assert.deepEqual(leatherMaking({ material: "leather", bagId: "a" }, costed), { cost: 120, hours: 14, missing: 0 });
+assert.deepEqual(leatherMaking({ items: [line("a"), { id: "y", name: "Ella B", price: 85 }] }, costed), { cost: 120, hours: 14, missing: 0 }, "crochet bags don't count");
+assert.deepEqual(leatherMaking({ items: [{ item: line("a"), quantity: 1 }, line("b")] }, costed), { cost: 200.5, hours: null, missing: 0 });
+assert.deepEqual(leatherMaking({ items: [line("c")] }, costed), { cost: 0, hours: null, missing: 1 });
+assert.deepEqual(leatherMaking({ bagId: "a" }, costed), { cost: 0, hours: null, missing: 0 }, "a crochet order has no leather cost");
 
 console.log("leather piece checks passed");
 

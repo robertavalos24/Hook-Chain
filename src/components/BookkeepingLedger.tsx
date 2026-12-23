@@ -35,11 +35,12 @@ import {
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
 import { isOrderFinished } from '../lib/orderStatus';
-import { dollars } from '../lib/money';
-import { MATERIAL_LABEL, leatherShare, matchesMaterial, materialPart, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
+import { dollars, shortDollars } from '../lib/money';
+import { MATERIAL_LABEL, leatherShare, matchesMaterial, materialPart, orderLines, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
 import MaterialSwitch from './MaterialSwitch';
 import MoreMenu from './MoreMenu';
-import { NOT_SAVED } from '../lib/studioSave';
+import { NOT_SAVED, readReply } from '../lib/studioSave';
+import { leatherEarnings, leatherMaking, type LeatherPiece } from '../lib/leatherPieces';
 import { bagSummary } from '../lib/bagShape';
 
 export interface UnifiedLedgerItem {
@@ -64,6 +65,12 @@ export interface UnifiedLedgerItem {
   material?: OrderMaterial;
   /** How much of the amount is leather, from 0 to 1. */
   leatherShare?: number;
+  /** The part of orderCogs that is leather bags. */
+  leatherCogs?: number;
+  /** Hours spent stitching the leather bags. Shown, never taken off the profit. */
+  leatherHours?: number | null;
+  /** A leather bag in this sale has no cost typed in yet. */
+  leatherCostMissing?: boolean;
 }
 
 interface BookkeepingLedgerProps {
@@ -82,6 +89,24 @@ interface BookkeepingLedgerProps {
 /** A finished order can go back to Orders from here. One that is still being made is there already. */
 const canWorkOnAgain = (entry: UnifiedLedgerItem) =>
   entry.sourceType === 'order' && entry.category !== 'donation' && isOrderFinished(entry.receiptStatus);
+
+/** "14 hours of stitching, about $70 an hour". The hourly part needs the bag's cost. */
+function stitchingLine(entry: UnifiedLedgerItem, filter: MaterialFilter): string {
+  const hours = Number(entry.leatherHours) || 0;
+  const said = `${hours} ${hours === 1 ? 'hour' : 'hours'} of stitching`;
+  // Under Leather the amount is already the leather part. A cost typed on a sale with both kinds can't be split.
+  if (entry.leatherCostMissing || (entry.material === 'mixed' && !entry.leatherCogs)) return said;
+  const money = filter === 'leather' ? entry.amount : materialPart(entry.amount, entry.leatherShare || 0, 'leather');
+  const { perHour } = leatherEarnings(money, entry.leatherCogs, hours);
+  return perHour !== null && perHour >= 0 ? `${said}, about ${shortDollars(Math.round(perHour))} an hour` : said;
+}
+
+/** Whether a cost was typed on the order itself. It then stands for everything in the order. */
+function hasOwnCost(order: any): boolean {
+  const typed = order?.actualMaterialsCost;
+  if (typed !== undefined && typed !== null && typed !== '' && Number.isFinite(Number(typed)) && Number(typed) >= 0) return true;
+  return Number(order?.totalCOGS || order?.materialsCost || order?.cogs || 0) > 0;
+}
 
 // Dallas Atelier Production COGS calculation engine
 export function calculateOrderProductionCogs(order: any, recipes: any[] = []): { cogs: number; breakdown: string } {
@@ -242,6 +267,22 @@ export function BookkeepingLedger({
     notes: '',
     receiptStatus: 'Completed'
   });
+
+  // What each leather bag cost and how long it took are kept on the bag, so a cost added after a sale still counts.
+  const [leatherBags, setLeatherBags] = useState<LeatherPiece[] | null>(null);
+  const [leatherCostsFailed, setLeatherCostsFailed] = useState(false);
+  useEffect(() => {
+    let left = false;
+    void readReply(fetch('/api/leather-pieces')).then((answer) => {
+      if (left) return;
+      const found = answer.ok && Array.isArray(answer.body?.data);
+      if (found) setLeatherBags(answer.body.data);
+      setLeatherCostsFailed(!found);
+    });
+    return () => {
+      left = true;
+    };
+  }, []);
 
   // Unified records synthesizing manual bookkeeping, real studio orders, and raw inventory COGS
   const unifiedRecords = useMemo<UnifiedLedgerItem[]>(() => {
@@ -440,7 +481,12 @@ export function BookkeepingLedger({
 
       const material = orderMaterial(order);
       const share = leatherShare(order);
-      const { cogs: calculatedCogs, breakdown } = calculateOrderProductionCogs(order, recipes);
+      const { cogs: ownCogs, breakdown } = calculateOrderProductionCogs(order, recipes);
+      const making = leatherMaking(order, leatherBags || []);
+      // A cost typed on the order itself covers everything in it.
+      const costOnOrder = hasOwnCost(order);
+      const leatherCogs = costOnOrder ? (material === 'leather' ? ownCogs : 0) : making.cost;
+      const calculatedCogs = Math.round((costOnOrder ? ownCogs : ownCogs + leatherCogs) * 100) / 100;
       const status = String(order.status || '').toLowerCase();
       const isCompleted =
         status.includes('completed') ||
@@ -470,12 +516,38 @@ export function BookkeepingLedger({
           notes: `Customer: ${order.customerName || 'No name'}${order.customerEmail ? ` (${order.customerEmail})` : ''}, order #${orderId}`,
           sourceType: 'order',
           orderCogs: isCompleted && !isDonationOrder ? calculatedCogs : undefined,
-          marginPercent: isCompleted && !isDonationOrder ? marginPercent : undefined
+          marginPercent: isCompleted && !isDonationOrder ? marginPercent : undefined,
+          leatherCogs: isCompleted && !isDonationOrder ? leatherCogs : undefined,
+          leatherHours: isDonationOrder ? null : making.hours,
+          leatherCostMissing: isCompleted && !isDonationOrder && !costOnOrder && leatherBags !== null && making.missing > 0
+        });
+      }
+
+      // The leather bags' own cost, kept apart from the yarn so each type adds up by itself.
+      if (isCompleted && !isDonationOrder && !costOnOrder && leatherCogs > 0 && !deletedRecordIds.has(`cogs_leather_${orderId}`)) {
+        list.push({
+          id: `cogs_leather_${orderId}`,
+          material: 'leather',
+          leatherShare: 1,
+          date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
+          eventName: `${order.customerName || 'No name'} (${itemsDesc})`,
+          customerName: order.customerName || '',
+          itemName: `Cost of ${orderLines(order).filter((line) => line.leather).map((line) => line.name).join(', ') || order.bagName || 'leather bag'}`,
+          description: `Leather bag cost from your Leather bags list (Order #${orderId})`,
+          quantity: Math.max(1, orderLines(order).filter((line) => line.leather).length),
+          amount: leatherCogs,
+          retailValue: leatherCogs,
+          category: 'cogs',
+          type: 'production_cogs',
+          receiptStatus: 'Consumed in Production',
+          notes: `Leather bag cost for Order #${orderId} (${order.customerName || 'Customer'})`,
+          sourceType: 'order_cogs',
+          orderCogs: leatherCogs
         });
       }
 
       // If completed and has direct material consumption, add dedicated Production COGS entry (non-donations)
-      if (isCompleted && !isDonationOrder && calculatedCogs > 0 && !deletedRecordIds.has(`cogs_${orderId}`)) {
+      if (isCompleted && !isDonationOrder && ownCogs > 0 && !deletedRecordIds.has(`cogs_${orderId}`)) {
         list.push({
           id: `cogs_${orderId}`,
           // In a sale with both kinds the estimate only covers the crochet bags.
@@ -487,14 +559,14 @@ export function BookkeepingLedger({
           itemName: `Materials for ${order.bagName || order.recipeName || 'bag'}`,
           description: `${breakdown} (Order #${orderId})`,
           quantity: itemsCount,
-          amount: calculatedCogs,
-          retailValue: calculatedCogs,
+          amount: ownCogs,
+          retailValue: ownCogs,
           category: 'cogs',
           type: 'production_cogs',
           receiptStatus: 'Consumed in Production',
           notes: `Direct materials consumed for Order #${orderId} (${order.customerName || 'Customer'})`,
           sourceType: 'order_cogs',
-          orderCogs: calculatedCogs
+          orderCogs: ownCogs
         });
       }
     });
@@ -510,7 +582,7 @@ export function BookkeepingLedger({
     // Sort descending by date
     list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     return list;
-  }, [records, orders, recipes, deletedRecordIds]);
+  }, [records, orders, recipes, deletedRecordIds, leatherBags]);
 
   // Tab Badge Counts
   const tabCounts = useMemo(() => {
@@ -563,9 +635,9 @@ export function BookkeepingLedger({
             if (b.material !== 'mixed') return b;
             const amount = materialPart(b.amount, b.leatherShare || 0, materialFilter);
             const part = { ...b, amount, retailValue: materialPart(b.retailValue, b.leatherShare || 0, materialFilter) };
-            // The bag cost on a mixed sale is the crochet bag's yarn and hardware.
-            if (materialFilter === 'leather') return { ...part, orderCogs: undefined, marginPercent: undefined };
-            return b.orderCogs && amount > 0 ? { ...part, marginPercent: ((amount - b.orderCogs) / amount) * 100 } : part;
+            const leather = b.leatherCogs || 0;
+            const orderCogs = materialFilter === 'leather' ? leather : (b.orderCogs || 0) - leather;
+            return { ...part, orderCogs, marginPercent: orderCogs > 0 && amount > 0 ? ((amount - orderCogs) / amount) * 100 : undefined };
           });
     return byType.filter((b) => {
       if (deletedRecordIds.has(b.id)) return false;
@@ -609,6 +681,8 @@ export function BookkeepingLedger({
       return true;
     });
   }, [unifiedRecords, materialFilter, typeFilter, categoryFilter, dateFrom, dateTo, searchQuery, deletedRecordIds]);
+
+  const leatherWithoutCost = filteredRecords.filter((entry) => entry.leatherCostMissing).length;
 
   const BOOKKEEPING_PAGE_SIZE = 25;
   const [currentPage, setCurrentPage] = useState(1);
@@ -1055,7 +1129,7 @@ export function BookkeepingLedger({
               {dollars(stats.productionCOGS)}
             </div>
             <span className="text-[11px] text-indigo-800/80 mt-1 block">
-              Yarn and hardware ({stats.grossMargin.toFixed(0)}% margin)
+              Yarn, leather and hardware ({stats.grossMargin.toFixed(0)}% margin)
             </span>
           </div>
 
@@ -1119,6 +1193,11 @@ export function BookkeepingLedger({
             <MaterialSwitch value={materialFilter} onChange={setMaterialFilter} testId="bookkeeping-type" label="Show money from" />
             {materialFilter !== 'all' && (
               <p className="text-xs text-stone-500">Other expenses aren’t split by type, so they only show under All.</p>
+            )}
+            {leatherCostsFailed ? (
+              <p className="text-xs text-red-700" role="alert">What your leather bags cost couldn’t be loaded, so leather profit looks too high. Reload the page to try again.</p>
+            ) : materialFilter === 'leather' && leatherWithoutCost > 0 && (
+              <p className="text-xs text-[#92400E]" data-testid="leather-cost-missing">{leatherWithoutCost === 1 ? '1 leather sale has' : `${leatherWithoutCost} leather sales have`} no bag cost yet. Add it under Leather bags.</p>
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.1fr)] gap-2.5">
@@ -1412,7 +1491,7 @@ export function BookkeepingLedger({
                         )}
                         {entry.orderCogs !== undefined && entry.orderCogs > 0 && entry.amount > 0 && (
                           <div className="flex items-center gap-1.5 mt-1 text-[10.5px] flex-wrap">
-                            <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200" title="What the yarn and hardware cost">
+                            <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200" title="What the bags in this sale cost to make">
                               Cost to make: {dollars(entry.orderCogs)}
                             </span>
                             {entry.marginPercent !== undefined && (
@@ -1421,6 +1500,9 @@ export function BookkeepingLedger({
                               </span>
                             )}
                           </div>
+                        )}
+                        {materialFilter !== 'crochet' && Boolean(entry.leatherHours) && (
+                          <p className="mt-1 text-[11px] text-stone-500" data-testid="leather-hours-line">{stitchingLine(entry, materialFilter)}</p>
                         )}
                       </td>
                       <td className="py-3.5 px-4 text-center font-bold text-stone-700 whitespace-nowrap">
