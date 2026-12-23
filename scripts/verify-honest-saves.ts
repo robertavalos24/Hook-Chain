@@ -20,7 +20,6 @@ const { ask, askAsCustomer, tell, saved, paths, ownCopy, log, stop } = await sta
 
 const PHOTO = "https://res.cloudinary.com/k8ue88kp/image/upload/v1/bag.jpg";
 const THEN = "2026-12-01T10:00:00.000Z";
-const NOW = new Date().toISOString();
 const BAG = { category: "Ready-Made", retailType: "ready-made", retailPrice: 140, imageUrl: PHOTO, status: "Available", stock: 2, Current_Stock: 2 };
 const NAVY = { id: "navy", name: "Chelsea in Navy", ...BAG };
 const PAID = { bagName: "Chelsea in Navy", status: "Paid & Complete", total: 140, createdAt: THEN, payments: [{ id: "p0", type: "full", method: "cash", amount: 140, date: THEN, note: "" }] };
@@ -108,7 +107,8 @@ const SHOP: Record<string, unknown> = {
   "settings/story": { makerPhotoUrl: PHOTO, testimonials: [{ id: "t1", name: "Ana", text: "Lovely" }] },
   "settings/hero": { imageUrl: PHOTO, title: "Chelsea in Navy" },
   "settings/socials": { instagram: "https://www.instagram.com/hookandchain", pinterest: "https://pinterest.com/hookandchain" },
-  "settings/backupStatus": { lastBackupAt: NOW, recentBackups: [{ filename: "backup-elsewhere.json", createdAt: NOW, sizeBytes: 9, trigger: "auto", storageLocation: "firestore" }] }
+  "backups/backup_1": { createdAt: THEN, sizeBytes: 9, pieces: 1 },
+  "backupPieces/backup_1_0": { data: "an old one" }
 };
 
 /** What it is, the request that asks for it, and every record it adds, changes or deletes. */
@@ -201,6 +201,7 @@ const SAVES: Save[] = [
   ["a customer signs up for leather news", "POST", "/api/public/leather-signup", { ...BEA, interests: ["custom"] }, "leatherSignups/id"],
   ["a customer signs up for new crochet bags", "POST", "/api/public/crochet-signup", BEA, "crochetSignups/id"],
   ["a customer joins the leather waitlist", "POST", "/api/public/leather-waitlist", { ...BEA, bagId: "lp-soon" }, "leatherWaitlist/id"],
+  ["back up the shop", "POST", "/api/db/backups/create", undefined, "backupPieces/backup_1_0 backupPieces/backup_now backups/backup_1 backups/backup_now"],
   ["a customer leaves a review", "POST", "/api/public/reviews", { orderId: "o9", rating: 5, firstName: "Cleo", text: "The stitching is lovely." }, "review_orders/doc9 review_orders/o9 reviews/rev_now"]
 ];
 
@@ -234,7 +235,8 @@ const alike = (value: unknown) =>
     .replace(/\d{4}-\d\d-\d\d(?!T)/g, (day) => (near(Date.parse(day), 36) ? "today" : day))
     .replace(/(\d{13})(_[a-z0-9]+)?/g, (number, ms) => (near(Number(ms), 1) ? "now" : number))
     .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{16,}/g, (id) => (/^(.)\1+$/.test(id) ? id : "id"))
-    .replace(/(sqorder|link|\/u\/)\d+/g, "$1");
+    .replace(/(sqorder|link|\/u\/)\d+/g, "$1")
+    .replace(/\{"0":\d+(,"\d+":\d+)+\}/g, '"packed"'); // the bytes of a backup, which hold the time it was made
 const inPlace = (texts: Record<string, unknown>): Texts => Object.fromEntries(Object.entries(texts).map(([at, value]) => [alike(at).slice(1, -1), alike(value)]));
 const different = (one: Texts, other: Texts) => [...new Set([...Object.keys(one), ...Object.keys(other)])].filter((at) => one[at] !== other[at]).sort();
 
@@ -293,7 +295,7 @@ async function run() {
   const check = (right: boolean, otherwise: string) => void (right || wrong.push(otherwise));
 
   // The server makes a backup a few seconds after it starts. Let that pass, or it is taken for a part of some save.
-  for (let tries = 0; !(await saved("settings/backupStatus")); tries++) {
+  for (let tries = 0; !(await paths("backups")).length; tries++) {
     assert.ok(tries < 300, "the server made no backup");
     await new Promise((done) => setTimeout(done, 100));
   }
@@ -396,7 +398,7 @@ async function run() {
     "/api/orders": "o1 o8 o7 doc9 d1 d2 hold_1", "/api/bookkeeping": "e10 x1 e2 e1 e11 e9 e8", "/api/donations": "e2 e11 e9 e8",
     "/api/materials": "navy older-bag sand yarn red sage plum teal", "/api/bags": "navy older-bag sand red sage plum teal", "/api/recipes": "r1 R1 r5", "/api/markets": "m1",
     "/api/reviews": "v2 v1 v0", "/api/admin/reviewed-order-ids": "o8 o7", "/api/quotes": "q1 q0", "/api/commission-steps": "s1 s2", "/api/variations": "w1",
-    "/api/waitlists": "t1", "/api/leather-pieces": "lp-soon lp-hidden lp-held lp-belgrave", "/api/leather-signups": "n1", "/api/crochet-signups": "n2", "/api/discount-codes": "HELLO OLD"
+    "/api/waitlists": "t1", "/api/leather-pieces": "lp-soon lp-hidden lp-held lp-belgrave", "/api/leather-signups": "n1", "/api/crochet-signups": "n2", "/api/discount-codes": "HELLO OLD", "/api/db/backups": "backup_1"
   };
   const PUBLISHED: Record<string, string> = {
     "/api/public/reviews": "v2 v0", "/api/public/markets": "m1", "/api/public/leather-pieces": "lp-soon lp-held lp-belgrave", "/api/commission-steps": "s1 s2"
@@ -407,8 +409,6 @@ async function run() {
       check(Boolean(list) && idsOf(list) === ids, `${at} shows ${list && idsOf(list)} instead of ${ids}`);
     }
   }
-  const backups = (await ask("GET", "/api/db/backups")).body.backups.map((backup: any) => backup.filename);
-  check(backups.includes("backup-elsewhere.json"), `a backup that another server made isn't listed: ${backups}`);
   const state = (await ask("GET", "/api/db/state")).body.data;
   for (const part of ["orders", "recipes", "materials", "reviews", "markets", "bookkeeping"]) {
     check(idsOf(state[part]) === LISTED[`/api/${part}`], `the page opens with ${part} ${idsOf(state[part])} instead of ${LISTED[`/api/${part}`]}`);
@@ -508,6 +508,30 @@ async function run() {
     const off = different(before, await records());
     check(!off.length, `${what}: made or changed ${off.join(", ")}`);
   }
+  // ---- Nobody who isn't signed in reads the studio's lists or a backup, or saves anything for the studio ----
+  await tell({ seed: SHOP });
+  const untouched = await records();
+  const FOR_ALL = [...PAGES, "/api/variations"]; // the names, prices and photos of add-ons
+  const STUDIO_ONLY = [
+    ...[...LISTS, "/api/db/backups/backup_1/download"].filter((at) => !FOR_ALL.includes(at)).map((at): [string, string, string, unknown] => [at, "GET", at, undefined]),
+    ...SAVES.filter(([, , at]) => !asCustomer(at)).map(([name, method, at, body]): [string, string, string, unknown] => [name, method, at, body])
+  ];
+  for (const [what, method, at, body] of STUDIO_ONLY) {
+    const { status } = await askAsCustomer(method, at, body);
+    check(status === 401, `${what}: open to everybody (${status})`);
+  }
+  check(!different(untouched, await records()).length, "somebody who isn't signed in changed the shop's records");
+
+  // ---- A backup stays what it was when it was made, without passwords. One that is gone is said to be gone ----
+  await tell({ seed: { ...SHOP, "settings/general": { depositPercent: 35, adminPin: "made-up" } } });
+  const made = (await ask("POST", "/api/db/backups/create")).body.data;
+  await ask("DELETE", "/api/orders/o1");
+  const file = await ask("GET", `/api/db/backups/${made?.id}/download`);
+  check(file.body.records?.orders?.o1?.customerName === "Ana" && Boolean(file.body.records.leatherHolds), `a backup doesn't hold everything: ${Object.keys(file.body.records || file.body)}`);
+  check(JSON.stringify(file.body.records?.settings?.general) === '{"depositPercent":35}', `a backup holds the settings ${JSON.stringify(file.body.records?.settings?.general)}`);
+  const gone = await ask("GET", "/api/db/backups/backup_2/download");
+  check(gone.status === 404 && isPlain(gone.body.error), `a backup that isn't there: ${gone.status} ${JSON.stringify(gone.body).slice(0, 80)}`);
+
   // ---- When no answer comes back, a page sends its save once more (sendSave). Twice is the same as once ----
   const SENT_AGAIN = [
     "add an order", "edit an order", "move an order along", "add a tracking number", "delete an order", "add a payment", "change a payment", "delete a payment",
