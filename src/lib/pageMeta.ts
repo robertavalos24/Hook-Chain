@@ -69,6 +69,17 @@ export const PAGE_META = {
       "Custom commissions are made to order in about 5 to 7 business days. Free shipping or Dallas studio pickup."
     ]
   },
+  terms: {
+    title: "Terms of Service | Hook & Chain • Dallas 75219",
+    description:
+      "The terms for shopping with Hook & Chain in Dallas, TX 75219: orders, deposits, leather preorders, shipping and pickup, refunds, repairs and discount codes.",
+    canonical: `${SITE_ORIGIN}/terms`,
+    heading: "Terms of service",
+    intro: [
+      "These terms cover shopping with Hook & Chain at hookandchain.co. By placing an order or using the site, you agree to them.",
+      "Our studio policies are part of these terms."
+    ]
+  },
   about: ABOUT_META,
   contact: {
     title: "Contact the Studio | Hook & Chain • Dallas 75219",
@@ -125,6 +136,7 @@ export const PAGE_META_BY_PATH: Record<string, PageMeta> = {
   "/boutique": PAGE_META.boutique,
   "/commission": PAGE_META.commission,
   "/policies": PAGE_META.policies,
+  "/terms": PAGE_META.terms,
   "/about": PAGE_META.about,
   "/our-story": PAGE_META.about,
   "/story": PAGE_META.about,

@@ -152,6 +152,7 @@ export const StudioFooter: React.FC = () => {
             <p className="mx-label text-[#C9B38C] mb-4">Client services</p>
             <Link to="/contact" className={item}>Contact</Link>
             <Link to="/policies" className={item}>Studio policies &amp; legal</Link>
+            <Link to="/terms" className={item}>Terms of service</Link>
           </div>
 
           <div className={col}>

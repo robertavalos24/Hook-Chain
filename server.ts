@@ -2279,7 +2279,7 @@ function classifyPage(pathname: unknown): string {
   if (p.startsWith("/contact")) return "contact";
   if (p.startsWith("/find-us")) return "markets";
   if (p.startsWith("/leather")) return "leather";
-  if (p.startsWith("/policies")) return "policies";
+  if (p.startsWith("/policies") || p.startsWith("/terms")) return "policies";
   return "other";
 }
 
@@ -12365,7 +12365,6 @@ app.post(
   // Legal & Studio Policies child page routes - /policies is served by React SPA with shared nav
   app.get("/policies.html", (req, res) => res.redirect(301, "/policies"));
   app.get("/legal", (req, res) => res.redirect(301, "/policies"));
-  app.get("/terms", (req, res) => res.redirect("/policies#terms"));
   app.get("/refund", (req, res) => res.redirect(301, "/policies#refund"));
   app.get(["/privacy", "/privacy-policy"], (req, res) => res.redirect("/policies#privacy"));
   app.get("/refund-policy", (req, res) => res.redirect("/policies#refund"));
@@ -12719,6 +12718,11 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     <loc>https://hookandchain.co/policies</loc>
     <changefreq>monthly</changefreq>
     <priority>0.50</priority>
+  </url>
+  <url>
+    <loc>https://hookandchain.co/terms</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.40</priority>
   </url>
 </urlset>`;
 

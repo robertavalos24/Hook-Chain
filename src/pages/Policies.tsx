@@ -148,6 +148,12 @@ export default function Policies() {
             >
               Privacy &amp; Data Security
             </a>
+            <Link
+              to="/terms"
+              className="inline-flex items-center min-h-[44px] text-xs uppercase tracking-[0.18em] font-semibold px-4 py-2 rounded-full border border-[#1C1814]/20 bg-white hover:border-[#1C1814] hover:bg-[#1C1814] hover:text-[#F5F0E8] transition-all duration-200"
+            >
+              Terms of Service
+            </Link>
           </div>
         </section>
 
