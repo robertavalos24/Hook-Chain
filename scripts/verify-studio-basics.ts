@@ -7,7 +7,7 @@
  */
 import assert from "assert";
 import { dollars, shortDollars } from "../src/lib/money";
-import { bagState, countMessage, isSoldOut, readyCount, saleFields } from "../src/lib/readyMadeStock";
+import { bagState, bagStateLabel, countMessage, isSoldOut, readyCount, saleFields } from "../src/lib/readyMadeStock";
 import { isItemPublished, normalizePublishFields } from "../src/lib/publishedFilter";
 import { isBagAvailable, isBagDonated } from "../src/lib/shopBag";
 import { createEscapeStack, isTypedField } from "../src/lib/closeOnEscape";
@@ -37,16 +37,16 @@ assert.strictEqual(shortDollars(undefined), "$0");
 // (That the studio's screens use these two is checked in verify-admin-wording.ts.)
 
 // ---- Ready to sell: a bag marked sold out has none, whatever count was left on it ----
-assert.strictEqual(readyCount({ stock: 2, Current_Stock: 2 }, false), 2);
-assert.strictEqual(readyCount({ stock: 1, Current_Stock: 1 }, true), 0, "sold out with an old count of 1");
-assert.strictEqual(readyCount({ stock: 0 }, true), 0);
-assert.strictEqual(readyCount({ Current_Stock: 3 }, false), 3, "older bags only have the second field");
-assert.strictEqual(readyCount({ stock: 0, Current_Stock: 2 }, false), 0, "the first field is the one the studio saves");
-assert.strictEqual(readyCount({ stock: "2" }, false), 2);
-assert.strictEqual(readyCount({ stock: -1 }, false), 0);
-assert.strictEqual(readyCount({ stock: "abc" }, false), 0);
-assert.strictEqual(readyCount({}, false), 0);
-assert.strictEqual(readyCount(null, false), 0);
+assert.strictEqual(readyCount({ stock: 2, Current_Stock: 2 }), 2);
+assert.strictEqual(readyCount({ stock: 1, Current_Stock: 1, phasedOut: true }), 0, "sold out with an old count of 1");
+assert.strictEqual(readyCount({ stock: 0 }), 0);
+assert.strictEqual(readyCount({ Current_Stock: 3 }), 3, "older bags only have the second field");
+assert.strictEqual(readyCount({ stock: 0, Current_Stock: 2 }), 0, "the first field is the one the studio saves");
+assert.strictEqual(readyCount({ stock: "2" }), 2);
+assert.strictEqual(readyCount({ stock: -1 }), 0);
+assert.strictEqual(readyCount({ stock: "abc" }), 0);
+assert.strictEqual(readyCount({}), 0);
+assert.strictEqual(readyCount(null), 0);
 
 // ---- The studio and the shop agree on which bags are sold out, however they were marked ----
 // The card's button, the "Edit bag" box and a sale each leave their own mark on a bag.
@@ -69,7 +69,7 @@ for (const before of BAGS) {
       assert.strictEqual(isItemPublished(after), !hidden, `a count never shows or hides a bag: ${what}`);
       assert.strictEqual(isBagAvailable(after), !hidden && count > 0, `for sale exactly when it is shown and some are ready: ${what}`);
       assert.strictEqual(isSoldOut(after), count === 0, `the studio says the same: ${what}`);
-      assert.strictEqual(readyCount(after, isSoldOut(after)), count, what);
+      assert.strictEqual(readyCount(after), count, what);
     }
   }
 }
@@ -97,6 +97,17 @@ assert.strictEqual(bagState({ stock: 1, status: "Draft", isDraft: true }, true),
 
 // ---- And what the page says about it ----
 const rust = "Sam Clutch in Rust";
+// Its card and the studio's search say the same thing, and neither shows the word that is saved.
+assert.deepStrictEqual(
+  [
+    { stock: 2, status: "Available" },
+    { stock: 1, status: "Phased Out" },
+    { stock: 0, status: "Available" },
+    { stock: 1, status: "Draft" },
+    { stock: 0, status: "Donated" }
+  ].map((bag) => bagStateLabel(bag, bagState(bag, bag.status === "Donated"))),
+  ["For sale, 2 ready", "Sold out", "Sold out", "Hidden from shop", "Donated"]
+);
 assert.strictEqual(countMessage(rust, { before: 1, count: 2, hidden: false }), "\"Sam Clutch in Rust\" now has 2 ready to sell.");
 assert.strictEqual(countMessage(rust, { before: 1, count: 0, hidden: false }), "\"Sam Clutch in Rust\" now shows as sold out.");
 assert.strictEqual(countMessage(rust, { before: 0, count: 1, hidden: false }), "\"Sam Clutch in Rust\" is back on sale with 1 ready to sell.");

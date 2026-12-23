@@ -18,7 +18,7 @@ import {
   stripBagNameArticle
 } from "../src/lib/publicMedia";
 import { htmlStatusForPath } from "../src/lib/publicRoutes";
-import { readyMadePieceStock, isPhasedOutReadyMadePiece } from "../src/lib/readyMadeStock";
+import { readyMadePieceStock, isSoldOut } from "../src/lib/readyMadeStock";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 
@@ -157,8 +157,8 @@ function assertFollowUpFixes() {
     10,
     "a zero Current_Stock must not hide a positive stock count"
   );
-  assert.equal(isPhasedOutReadyMadePiece({ stock: 10, Current_Stock: 0, category: "Ready-Made" }), false);
-  assert.equal(isPhasedOutReadyMadePiece({ stock: 0, Current_Stock: 0, status: "Phased Out" }), true);
+  assert.equal(isSoldOut({ stock: 10, Current_Stock: 0, category: "Ready-Made" }), false);
+  assert.equal(isSoldOut({ stock: 0, Current_Stock: 0, status: "Phased Out" }), true);
 }
 
 function assertTokenFailureHint() {
