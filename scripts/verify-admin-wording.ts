@@ -47,6 +47,7 @@ const WORDS_ELSEWHERE = [
   "src/lib/studioSave.ts",
   "src/lib/reviewReminders.ts",
   "src/lib/reviewRequests.ts",
+  "src/lib/settingsForm.ts",
   "src/lib/signInWatch.ts",
 ];
 
@@ -92,15 +93,13 @@ export const KEPT: Kept[] = [
   { file: "src/pages/StudioWorkspace.tsx", text: "Verifying PIN...", why: SIGN_IN },
   { file: "src/pages/StudioWorkspace.tsx", text: "Unlock Studio →", why: SIGN_IN },
   { file: "src/pages/StudioWorkspace.tsx", text: "← Public Storefront", why: SIGN_IN },
-  // src/StudioSettingsHub.tsx
+  // src/StudioSettingsHub.tsx and src/lib/settingsForm.ts
   { file: "src/StudioSettingsHub.tsx", text: "Bespoke Silhouette", why: SHOP_FRONT },
   { file: "src/StudioSettingsHub.tsx", text: "Signature Heirloom", why: SHOP_FRONT },
-  { file: "src/StudioSettingsHub.tsx", text: "Heirloom #01", why: SHOP_FRONT, times: 2 },
-  { file: "src/StudioSettingsHub.tsx", text: "Foundational Heirloom", why: SHOP_FRONT },
-  { file: "src/StudioSettingsHub.tsx", text: "Patron Favorite", why: SHOP_FRONT },
-  { file: "src/StudioSettingsHub.tsx", text: "Artisan Heirloom", why: SHOP_FRONT },
-  { file: "src/StudioSettingsHub.tsx", text: "Catalog Feature", why: SHOP_FRONT },
-  { file: "src/StudioSettingsHub.tsx", text: "{x} Handcrafted Silhouette", why: SHOP_FRONT },
+  { file: "src/lib/settingsForm.ts", text: "Heirloom #01", why: SHOP_FRONT, times: 2 },
+  { file: "src/lib/settingsForm.ts", text: "Foundational Heirloom", why: SHOP_FRONT },
+  { file: "src/lib/settingsForm.ts", text: "Catalog Feature", why: SHOP_FRONT },
+  { file: "src/lib/settingsForm.ts", text: "{x} Handcrafted Silhouette", why: SHOP_FRONT },
   // src/RecipeBuilderMatrix.tsx
   { file: "src/RecipeBuilderMatrix.tsx", text: "Handcrafted artisan crochet bag tailored with premium T-shirt yarn (polyester blend).", why: SHOP_FRONT },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Artisan handle and strap configuration tag.", why: NEXT_PASS },

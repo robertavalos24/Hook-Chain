@@ -3648,7 +3648,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {activeTab === 'settings' && (
           <div className="p-6 sm:p-8 max-w-7xl">
             <div className="bg-white rounded-2xl border border-stone-200/70 p-6">
-              <StudioSettingsHub onClose={() => setActiveTab('dashboard')} />
+              <StudioSettingsHub recipes={recipes} onClose={() => setActiveTab('dashboard')} />
             </div>
           </div>
         )}

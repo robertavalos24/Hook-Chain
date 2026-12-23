@@ -181,18 +181,6 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
     reloadCatalogRef.current = loadCatalogSilhouettes;
 
     loadCatalogSilhouettes();
-
-    const handleSettingsUpdated = (e: any) => {
-      if (e?.detail?.standardShippingFee !== undefined) {
-        const fee = Number(e.detail.standardShippingFee);
-        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
-      }
-    };
-
-    window.addEventListener("hc_settings_updated", handleSettingsUpdated);
-    return () => {
-      window.removeEventListener("hc_settings_updated", handleSettingsUpdated);
-    };
   }, []);
 
   // Dynamic Social Media Profiles Config (From Studio Admin Settings)

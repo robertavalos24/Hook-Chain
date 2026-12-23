@@ -1,27 +1,23 @@
 import * as React from 'react';
-import { useState, useEffect, useRef, useMemo } from "react";
-import * as ReactDOM from "react-dom/client";
-import { 
-  Settings, ShoppingBag, CreditCard, HardDrive, X, RefreshCw, Package, Plus, Trash2, 
-  Bell, Truck, CheckCircle2, Download, Upload, Star, ChevronDown, ChevronUp,
-  FileText, Send, Info, ShieldCheck, Mail, ArrowRight, Sliders, ArrowUp, ArrowDown,
-  Layers, Check, Eye, GripVertical, Share2, Users, AlertTriangle, Camera, RotateCcw, Sparkles,
-  Heart, Quote, User
-} from "lucide-react";
-import { subscribeToWaitlists, WaitlistRecord } from "./lib/firebase";
-import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl, validateDirectImageUrl } from "./utils/cloudinary";
-import { FALLBACK_BAG_IMAGE, DEFAULT_SAM_CLUTCH_IMAGE } from "./constants/images";
+import { useEffect, useRef, useState } from "react";
 import {
-  PriceBuilderConfig,
-  PriceBuilderBagStyle,
-  PriceBuilderAddOn,
-  DEFAULT_PRICE_BUILDER_CONFIG,
-  normalizePriceBuilderConfig,
-} from "./lib/priceBuilder";
-import { getAdminAuthHeaders } from "./components/OrderPaymentActions";
-import { NOT_SAVED, createChangeQueue, readAnswer } from "./lib/studioSave";
-import { STARTER_ORDER_STEPS } from "./lib/starterOrderSteps";
+  Settings, HardDrive, X, RefreshCw, Plus, Trash2, CheckCircle2, Download, Upload, Info, Sliders, ArrowUp, ArrowDown,
+  Layers, Check, Eye, Share2, Users, AlertCircle, AlertTriangle, Camera, Heart, Quote
+} from "lucide-react";
+import { DEFAULT_SAM_CLUTCH_IMAGE } from "./constants/images";
 import { dollars } from "./lib/money";
+import type { PriceBuilderAddOn, PriceBuilderBagStyle } from "./lib/priceBuilder";
+import {
+  ABOUT_PAGE_PHOTO, SETTINGS_PARTS, afterSave, bagsForSteps, changedParts, firstPhotoChoices, inWords, isShopStyle, loadSettings, photoLinkProblem,
+  readSettingsFile, saveSettings, settingsFile, unsaved,
+  type CustomerQuote, type FirstPhotoChoice, type SettingsPart, type ShopSettings
+} from "./lib/settingsForm";
+import { normalizeInstagramUrl } from "./lib/socialLinks";
+import { STARTER_ORDER_STEPS } from "./lib/starterOrderSteps";
+import { NOT_SAVED, changedBoxes, createChangeQueue, readReply, sendSave, whyNotSaved, type SaveReply } from "./lib/studioSave";
+import { useNewId } from "./lib/useNewId";
+import { BUILDER_SHAPES, firstShape } from "./ReadyMadeBuilderModal";
+import { optimizeCloudinaryUrl } from "./utils/cloudinary";
 
 /**
  * What the home page shows when the first photo's caption or badge is left blank. Customers read
@@ -30,799 +26,317 @@ import { dollars } from "./lib/money";
 const BLANK_CAPTION = "Bespoke Silhouette";
 const BLANK_BADGE = "Signature Heirloom";
 
-export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const [activeTab, setActiveTab] = useState("general");
-  const [isSaving, setIsSaving] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const [toastIsProblem, setToastIsProblem] = useState(false);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Shows one message at the bottom of Settings. A problem looks different and stays up longer. */
-  const say = (text: string, tone: "ok" | "problem" = "ok") => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast(text);
-    setToastIsProblem(tone === "problem");
-    toastTimer.current = setTimeout(() => setToast(null), tone === "problem" ? 7000 : 3500);
+/** The settings behind a tab. The other tabs save each change by itself. */
+const PARTS_ON: Record<string, SettingsPart[]> = {
+  general: ["general", "socials"],
+  price_builder: ["price-builder"],
+  hero: ["hero"],
+  story: ["story"]
+};
+
+const SOCIAL_BOXES: Array<{ name: keyof ShopSettings["socials"]; label: string; example: string; note?: string }> = [
+  { name: "instagram", label: "Instagram link or name", example: "https://www.instagram.com/hook_an_chain or @hook_an_chain" },
+  { name: "handle", label: "Instagram name to show", example: "@hook_an_chain", note: "Shown next to the word Instagram." },
+  { name: "tiktok", label: "TikTok link", example: "https://www.tiktok.com/@hookandchain2", note: "With this box empty, the shop's usual TikTok link is shown." },
+  { name: "etsy", label: "Etsy link", example: "https://www.etsy.com/shop/HookandChainStudio", note: "With this box empty, the shop's usual Etsy link is shown." },
+  { name: "pinterest", label: "Pinterest link", example: "https://www.pinterest.com/yourname", note: "With this box empty, no Pinterest link is shown." },
+  { name: "facebook", label: "Facebook link", example: "https://www.facebook.com/yourpage", note: "With this box empty, no Facebook link is shown." }
+];
+
+interface StepOption {
+  id: string;
+  name: string;
+  surcharge: number;
+  imageUrl?: string | null;
+  badge?: string;
+  isActive: boolean;
+}
+
+interface OrderStep {
+  id: string;
+  title: string;
+  description?: string;
+  targetBag?: string;
+  targetBags?: string[];
+  order: number;
+  selectionType: "single" | "multi";
+  isRequired: boolean;
+  options: StepOption[];
+}
+
+/** The bags whose customers are asked this step, or "all". */
+const stepBags = (step: OrderStep): string[] => (step.targetBags?.length ? step.targetBags : [step.targetBag || "all"]);
+const placeOf = (step: { order: number }) => Number(step.order) || 0;
+/** What the "Edit" form of a step holds. */
+const stepBoxes = (step: OrderStep) => ({ id: step.id, title: step.title, description: step.description || "", bags: stepBags(step) });
+
+const EMPTY_STYLE = { name: "", price: "", hours: "4" };
+const EMPTY_ADD_ON = { name: "", price: "", hours: "0.5", type: "flat" as PriceBuilderAddOn["type"] };
+const EMPTY_STEP = { title: "", description: "", bags: ["all"], selectionType: "single" as OrderStep["selectionType"], isRequired: true };
+const EMPTY_OPTION = { name: "", surcharge: "", image: "", badge: "" };
+
+/** What a number box holds, or null when it is empty. */
+const asNumber = (typed: string): number | null => (typed.trim() && Number.isFinite(Number(typed)) ? Number(typed) : null);
+const dayAndTime = (at: string) =>
+  new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** Remembers a value in this browser. A full or blocked browser store must not stop a save. */
+const keepOnThisDevice = (key: string, value: string) => {
+  try { localStorage.setItem(key, value); } catch (_) {}
+};
+
+/** The shop pages in this browser show what was saved straight away. */
+const tellShopPages = (saved: Partial<ShopSettings>) => {
+  const tell = (key: string, event: string, value: unknown) => {
+    keepOnThisDevice(key, JSON.stringify(value));
+    window.dispatchEvent(new CustomEvent(event, { detail: value }));
   };
-  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
-  /** Remembers a value in this browser. A full or blocked browser store must not stop a save. */
-  const keepOnThisDevice = (key: string, value: string) => {
-    try { localStorage.setItem(key, value); } catch (_) {}
+  if (saved.general) tell("hc_commission_deposit_percent", "hc_deposit_percent_updated", saved.general.depositPercent);
+  if (saved.socials) tell("hc_studio_socials", "hc_socials_updated", saved.socials);
+  if (saved.hero) tell("hc_hero_showcase", "hc_hero_updated", saved.hero);
+};
+
+const downloadFile = (name: string, content: string) => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(link.href);
+};
+
+/** A list from the studio's server: undefined until it is read, null when it couldn't be. */
+function useFromShop<T>(at: string, pick: (body: any) => T) {
+  const [value, setValue] = useState<T | null | undefined>(undefined);
+  const read = async () => {
+    setValue((now) => now ?? undefined);
+    const { ok, body } = await readReply(fetch(at, { signal: AbortSignal.timeout?.(20_000) }));
+    setValue((now) => (ok && pick(body)) || now || null);
   };
-  const [optionImageError, setOptionImageError] = useState<string | null>(null);
-  const [handleImageError, setHandleImageError] = useState<string | null>(null);
-  
-  const [appVersion, setAppVersion] = useState<string>((window as any).HC_APP_VERSION || "v1.0.5");
+  useEffect(() => { read(); }, []);
+  return { value, setValue, read };
+}
 
-  // General Defaults
-  const [storeName, setStoreName] = useState("Hook & Chain");
-  const [depositPercent, setDepositPercent] = useState(50);
-  const [laborRate, setLaborRate] = useState(45);
-  const [maxCommissionSlots, setMaxCommissionSlots] = useState(10);
-  const [acceptingCommissions, setAcceptingCommissions] = useState(true);
-
-  // Default Base Bag Selection ("Chelsea Regular", "Chelsea Mini", "Chelsea Double", "Sam Clutch", "Custom Bag")
-  const [defaultBaseBag, setDefaultBaseBag] = useState<string>("Chelsea Regular");
-
-  // Custom-Item Price Builder Settings (Saved in Firestore settings/priceBuilder)
-  const [priceBuilderConfig, setPriceBuilderConfig] = useState<PriceBuilderConfig>(
-    DEFAULT_PRICE_BUILDER_CONFIG
+/** Stands in for boxes or a list that aren't there yet, so that nothing made up is ever shown, or saved. */
+const NotLoaded: React.FC<{ what: string; isLoading: boolean; tryAgain: () => void }> = ({ what, isLoading, tryAgain }) =>
+  isLoading ? (
+    <p role="status" className="py-16 text-center text-sm text-stone-500">Loading…</p>
+  ) : (
+    <div role="alert" data-testid="settings-not-loaded" className="bg-white rounded-2xl border border-stone-200 p-10 text-center">
+      <AlertCircle size={32} className="mx-auto text-[#8F1D38] mb-3" aria-hidden="true" />
+      <h3 className="font-serif font-bold text-stone-900 text-base mb-1">{what} couldn&apos;t be loaded</h3>
+      <p className="text-sm text-stone-600 max-w-md mx-auto mb-4">Nothing has been lost. Check your connection and try again.</p>
+      <button
+        type="button"
+        onClick={tryAgain}
+        className="inline-flex items-center px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer"
+      >
+        Try again
+      </button>
+    </div>
   );
-  const [newBuilderStyleName, setNewBuilderStyleName] = useState<string>("");
-  const [newBuilderStylePrice, setNewBuilderStylePrice] = useState<string>("");
-  const [newBuilderStyleHours, setNewBuilderStyleHours] = useState<string>("4");
-  const [newBuilderAddOnName, setNewBuilderAddOnName] = useState<string>("");
-  const [newBuilderAddOnPrice, setNewBuilderAddOnPrice] = useState<string>("");
-  const [newBuilderAddOnHours, setNewBuilderAddOnHours] = useState<string>("0.5");
-  const [newBuilderAddOnType, setNewBuilderAddOnType] = useState<"flat" | "percent">("flat");
-  const [isSavingPriceBuilder, setIsSavingPriceBuilder] = useState<boolean>(false);
 
-  useEffect(() => {
-    fetch("/api/config/price-builder")
-      .then((r) => r.json())
-      .then((res) => {
-        if (res?.data) {
-          const normalized = normalizePriceBuilderConfig(res.data);
-          setPriceBuilderConfig(normalized);
-          if (normalized.hourlyRate !== null && normalized.hourlyRate !== undefined && normalized.hourlyRate > 0) {
-            setLaborRate(normalized.hourlyRate);
-            localStorage.setItem("hc_labor_rate", String(normalized.hourlyRate));
-          }
-        }
-      })
-      .catch(() => {});
-  }, []);
+/** How many customers are on the wait list of an option. */
+const WaitingBadge: React.FC<{ count: number }> = ({ count }) => (
+  <span
+    title={`${count} ${count === 1 ? 'customer is' : 'customers are'} on the wait list for this option`}
+    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition-colors ${
+      count > 0
+        ? 'bg-amber-50 text-amber-900 border-amber-300 ring-1 ring-amber-200'
+        : 'bg-stone-100 text-stone-500 border-stone-200'
+    }`}
+  >
+    <Users size={10} className={count > 0 ? 'text-amber-700' : 'text-stone-400'} />
+    <span>{count} waiting</span>
+  </span>
+);
 
-  /**
-   * The one hourly rate. It is typed on the Prices tab; when that box is empty, the rate saved
-   * before stays. The same number goes to both places the shop keeps it.
-   */
-  const hourlyRateToSave = (cfg: PriceBuilderConfig = priceBuilderConfig): number | null => {
-    if (cfg.hourlyRate !== null && cfg.hourlyRate !== undefined && Number.isFinite(Number(cfg.hourlyRate))) {
-      return Number(cfg.hourlyRate);
-    }
-    const before = Number(laborRate);
-    return Number.isFinite(before) && before > 0 ? before : null;
+/** Which bags a step is for: all of them, or the ones that are picked. */
+const BagPicker: React.FC<{ bags: Array<{ id: string; name: string }>; picked: string[]; onPick: (picked: string[]) => void }> = ({ bags, picked, onPick }) => {
+  const press = (id: string) => {
+    const others = picked.filter((bag) => bag !== "all" && bag !== id);
+    if (id !== "all" && !picked.includes(id)) others.push(id);
+    onPick(id === "all" || !others.length ? ["all"] : others);
+  };
+  return (
+    <div>
+      <span className="block text-[11px] font-bold text-stone-700 mb-1">
+        Which bags is this step for? <span className="text-[11px] text-stone-500 font-normal">(pick one or more)</span>
+      </span>
+      <div className="flex flex-wrap gap-1.5 mt-1">
+        {[{ id: "all", name: "All bags" }, ...bags].map(({ id, name }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={picked.includes(id)}
+            onClick={() => press(id)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              !picked.includes(id)
+                ? "bg-stone-50 text-stone-700 border-stone-200 hover:border-stone-400"
+                : id === "all"
+                  ? "bg-stone-900 text-white border-stone-900 shadow-xs"
+                  : "bg-amber-800 text-white border-amber-900 shadow-xs ring-1 ring-amber-900/10"
+            }`}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }> = ({ recipes, onClose }) => {
+  const [activeTab, setActiveTab] = useState("general");
+
+  const [message, setMessage] = useState<{ text: string; isProblem: boolean } | null>(null);
+  const messageTimer = useRef<ReturnType<typeof setTimeout>>();
+  /** Shows one message at the bottom of Settings. A problem looks different, and stays until the next thing somebody does. */
+  const say = (text: string, tone: "ok" | "problem" = "ok") => {
+    clearTimeout(messageTimer.current);
+    setMessage({ text, isProblem: tone === "problem" });
+    if (tone === "ok") messageTimer.current = setTimeout(() => setMessage(null), Math.max(3500, text.length * 80));
+  };
+  useEffect(() => () => clearTimeout(messageTimer.current), []);
+
+  // ---------- The settings, as the shop has them and as they are typed ----------
+
+  const [inShop, setInShop] = useState<Partial<ShopSettings>>({});
+  const [form, setForm] = useState<Partial<ShopSettings>>({});
+  const { general, socials, hero, story, "price-builder": prices } = form;
+  const [isLoading, setIsLoading] = useState(true);
+  const isReady = (PARTS_ON[activeTab] || []).every((part) => form[part]);
+  const allRead = SETTINGS_PARTS.every((part) => inShop[part]);
+
+  /** Reads the settings that weren't read yet. */
+  const load = async () => {
+    setIsLoading(true);
+    const read = await loadSettings(SETTINGS_PARTS.filter((part) => !inShop[part]));
+    setInShop((now) => ({ ...read, ...now }));
+    setForm((now) => ({ ...read, ...now }));
+    setIsLoading(false);
+  };
+  useEffect(() => { load(); }, []);
+
+  const setPart = <Part extends SettingsPart>(part: Part, typed: Partial<ShopSettings[Part]>) =>
+    setForm((now) => ({ ...now, [part]: { ...now[part], ...typed } }));
+
+  // ---------- Prices and add-ons ----------
+
+  const [newStyle, setNewStyle] = useState(EMPTY_STYLE);
+  const [newAddOn, setNewAddOn] = useState(EMPTY_ADD_ON);
+
+  const changeStyle = (at: number, typed: Partial<PriceBuilderBagStyle>) =>
+    setPart("price-builder", { bagStyles: prices.bagStyles.map((style, i) => (i === at ? { ...style, ...typed } : style)) });
+  const changeAddOn = (at: number, typed: Partial<PriceBuilderAddOn>) =>
+    setPart("price-builder", { addOns: prices.addOns.map((addOn, i) => (i === at ? { ...addOn, ...typed } : addOn)) });
+  /** The shop puts these back on the list by themselves, so the page offers no button that takes them off. */
+  const isAlwaysListed = (style: PriceBuilderBagStyle) =>
+    isShopStyle(style.name, recipes) && inShop["price-builder"]?.bagStyles.some((saved) => saved.id === style.id && saved.name === style.name);
+
+  const addStyle = () => {
+    const { name, price, hours } = newStyle;
+    if (!name.trim()) return;
+    const style = { id: `style_${Date.now()}`, name: name.trim(), basePrice: asNumber(price), estimatedHours: asNumber(hours) };
+    setPart("price-builder", { bagStyles: [...prices.bagStyles, style] });
+    setNewStyle(EMPTY_STYLE);
+  };
+  const addAddOn = () => {
+    const { name, price, hours, type } = newAddOn;
+    if (!name.trim()) return;
+    const addOn = { id: `addon_${Date.now()}`, name: name.trim(), price: asNumber(price), type, estimatedHours: asNumber(hours) };
+    setPart("price-builder", { addOns: [...prices.addOns, addOn] });
+    setNewAddOn(EMPTY_ADD_ON);
   };
 
-  const handleSavePriceBuilderConfig = async (cfgToSave?: PriceBuilderConfig) => {
-    const basePayload = cfgToSave || priceBuilderConfig;
-    const payload = { ...basePayload, hourlyRate: hourlyRateToSave(basePayload) };
-    setIsSavingPriceBuilder(true);
-    const answer = await readAnswer(
-      fetch("/api/config/price-builder", {
-        method: "POST",
-        headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify(payload),
-      })
-    );
-    setIsSavingPriceBuilder(false);
-    if (!answer.ok || !answer.body?.data) {
-      say("Your prices and add-ons weren't saved. Check your connection and try again.", "problem");
-      return;
-    }
-    setPriceBuilderConfig(answer.body.data);
-    if (answer.body.data.hourlyRate !== null && answer.body.data.hourlyRate !== undefined) {
-      setLaborRate(Number(answer.body.data.hourlyRate));
-      keepOnThisDevice("hc_labor_rate", String(answer.body.data.hourlyRate));
-    }
-    say("Prices and add-ons saved.");
-  };
+  // ---------- About page ----------
 
-  // Storefront First Photo & Hero Lookbook State
-  const [heroImageUrl, setHeroImageUrl] = useState<string>(() => {
-    try {
-      const cached = localStorage.getItem("hc_hero_showcase");
-      if (cached) {
-        const p = JSON.parse(cached);
-        if (p?.imageUrl) return p.imageUrl;
-      }
-    } catch (_) {}
-    return "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg";
-  });
-  const [heroTitle, setHeroTitle] = useState<string>(() => {
-    try {
-      const cached = localStorage.getItem("hc_hero_showcase");
-      if (cached) {
-        const p = JSON.parse(cached);
-        if (p?.title) return String(p.title).replace(/^The\s+/i, "");
-      }
-    } catch (_) {}
-    return "Sam Clutch in Natural Linen";
-  });
-  const [heroBadge, setHeroBadge] = useState<string>(() => {
-    try {
-      const cached = localStorage.getItem("hc_hero_showcase");
-      if (cached) {
-        const p = JSON.parse(cached);
-        if (p?.badge) return p.badge;
-      }
-    } catch (_) {}
-    return "Heirloom #01";
-  });
-  const [heroFallbackImage, setHeroFallbackImage] = useState<string>(FALLBACK_BAG_IMAGE);
-  const [heroImageError, setHeroImageError] = useState<string | null>(null);
-  const [heroTestSuccess, setHeroTestSuccess] = useState<boolean>(false);
-  const [isSavingHero, setIsSavingHero] = useState<boolean>(false);
+  const changeQuote = (at: number, typed: Partial<CustomerQuote>) =>
+    setPart("story", { testimonials: story.testimonials.map((quote, i) => (i === at ? { ...quote, ...typed } : quote)) });
 
-  // Material Categories
-  const [materialCategories, setMaterialCategories] = useState<string[]>(["Yarn","Hardware","Chains & Straps","Lining & Fabric","Ready-Made Items","Accessories","Packaging","Other"]);
-  const [newCategory, setNewCategory] = useState("");
-  const [customerHandleStyles, setCustomerHandleStyles] = useState<{id:string, name:string, surcharge:number, isActive:boolean, imageUrl?:string}[]>([]);
-  const [newHandleName, setNewHandleName] = useState("");
-  const [newHandlePrice, setNewHandlePrice] = useState("");
-  const [newHandleImage, setNewHandleImage] = useState("");
+  // ---------- Custom order steps: each change is saved by itself ----------
 
-  // Shipping & Fulfillment Parameters
-  const [standardShippingFee, setStandardShippingFee] = useState<number>(0.00);
-  const [freeShippingThreshold, setFreeShippingThreshold] = useState<number>(0.00);
-  const [preferredCarrier, setPreferredCarrier] = useState<string>("Auto-Detect");
-  const [studioWebsiteUrl, setStudioWebsiteUrl] = useState<string>("https://hookandchain.co");
-  const [autoSendShippedEmail, setAutoSendShippedEmail] = useState<boolean>(true);
-  const [autoSendReviewEmail, setAutoSendReviewEmail] = useState<boolean>(true);
-  const [autoRestockMinutes, setAutoRestockMinutes] = useState<number>(10);
-  const [reservationHoldDays, setReservationHoldDays] = useState<number>(5);
+  const orderSteps = useFromShop<OrderStep[]>("/api/commission-steps", (body) => body.data);
+  const steps = orderSteps.value;
+  const waiting = useFromShop<any[]>("/api/waitlists", (body) => body.data).value;
+  const bagChoices = bagsForSteps(recipes);
+  const bagName = (id: string): string => [...bagChoices, ...recipes].find((bag) => bag?.id === id)?.name || id;
 
-  // POS & Checkout
-  const [taxRate, setTaxRate] = useState(0.00);
-
-  // Social Media & Atelier Handles
-  const [socialInstagram, setSocialInstagram] = useState<string>("https://www.instagram.com/hook_an_chain");
-  const [socialTiktok, setSocialTiktok] = useState<string>("https://www.tiktok.com/@hookandchain2");
-  const [socialEtsy, setSocialEtsy] = useState<string>("https://www.etsy.com/shop/HookandChainStudio");
-  const [socialPinterest, setSocialPinterest] = useState<string>("");
-  const [socialFacebook, setSocialFacebook] = useState<string>("");
-  const [socialHandle, setSocialHandle] = useState<string>("@hook_an_chain");
-
-  // Commission Customizer Steps & Dynamic Ordering Stages
-  interface CommissionOptionItem {
-    id: string;
-    name: string;
-    surcharge: number;
-    imageUrl?: string | null;
-    badge?: string;
-    description?: string;
-    isActive: boolean;
-  }
-
-  interface CommissionStepItem {
-    id: string;
-    title: string;
-    description: string;
-    targetBag?: string;
-    targetBags?: string[];
-    order: number;
-    selectionType: "single" | "multi";
-    isRequired: boolean;
-    options: CommissionOptionItem[];
-  }
-
-  const [commissionSteps, setCommissionSteps] = useState<CommissionStepItem[]>([]);
-  const [activeRecipeFilter, setActiveRecipeFilter] = useState<string>("all");
-  const [newStepTitle, setNewStepTitle] = useState("");
-  const [newStepDesc, setNewStepDesc] = useState("");
-  const [newStepTargetBags, setNewStepTargetBags] = useState<string[]>(["all"]);
-  const [newStepType, setNewStepType] = useState<"single" | "multi">("single");
-  const [newStepRequired, setNewStepRequired] = useState(true);
-
-  // New option state keyed for active step
-  const [activeStepForOption, setActiveStepForOption] = useState<string | null>(null);
-  const [newOptionName, setNewOptionName] = useState("");
-  const [newOptionSurcharge, setNewOptionSurcharge] = useState("");
-  const [newOptionImage, setNewOptionImage] = useState("");
-  const [newOptionBadge, setNewOptionBadge] = useState("");
-  const [editingStepId, setEditingStepId] = useState<string | null>(null);
-  const [editStepTitle, setEditStepTitle] = useState("");
-  const [editStepDesc, setEditStepDesc] = useState("");
-  const [editStepTargetBags, setEditStepTargetBags] = useState<string[]>(["all"]);
-
-  // Variation Waitlists list and counts
-  const [waitlistEntries, setWaitlistEntries] = useState<WaitlistRecord[]>([]);
-
-  // Alerts & Notifications
-  const [ownerEmails, setOwnerEmails] = useState("");
-  const [emailToggles, setEmailToggles] = useState({
-    hc_email_placed: true,
-    hc_email_crocheting: true,
-    hc_email_completed: true,
-    hc_email_delayed: true,
-    hc_email_shipped: true,
-    hc_email_review: true,
-    hc_email_pickup: true,
-    hc_email_care_guide: true,
-    hc_email_res_reminder: true
-  });
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Our Story & Reviews State
-  const [makerPhotoUrl, setMakerPhotoUrl] = useState<string>(() => {
-    try {
-      return localStorage.getItem("hc_maker_photo_url") || "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg";
-    } catch {
-      return "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg";
-    }
-  });
-
-  const [testimonials, setTestimonials] = useState<Array<{ id: string; name: string; quote: string; photoUrl?: string }>>(() => {
-    try {
-      const cached = localStorage.getItem("hc_testimonials");
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  // Fetch live story config from catalog on mount
-  useEffect(() => {
-    fetch(`/api/public/catalog?_t=${Date.now()}`)
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.data) {
-          if (data.data.makerPhotoUrl) {
-            setMakerPhotoUrl(data.data.makerPhotoUrl);
-            try { localStorage.setItem("hc_maker_photo_url", data.data.makerPhotoUrl); } catch (_) {}
-          }
-          if (Array.isArray(data.data.testimonials)) {
-            setTestimonials(data.data.testimonials);
-            try { localStorage.setItem("hc_testimonials", JSON.stringify(data.data.testimonials)); } catch (_) {}
-          }
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  const handleSaveStory = async () => {
-    setIsSaving(true);
-    const adminToken = sessionStorage.getItem('hc_admin_token') || '';
-    const authHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(adminToken ? { 'Authorization': `Bearer ${adminToken}`, 'x-admin-token': adminToken } : {})
-    };
-    const answer = await readAnswer(
-      fetch("/api/config/story", {
-        method: "POST",
-        headers: authHeaders,
-        body: JSON.stringify({
-          makerPhotoUrl: makerPhotoUrl.trim(),
-          testimonials: testimonials
-        })
-      })
-    );
-    setIsSaving(false);
-    if (!answer.ok) {
-      say("The About page wasn't saved. Check your connection and try again.", "problem");
-      return;
-    }
-    keepOnThisDevice("hc_maker_photo_url", makerPhotoUrl);
-    keepOnThisDevice("hc_testimonials", JSON.stringify(testimonials));
-    say("About page saved.");
-  };
-
-  const [studioRecipes, setStudioRecipes] = useState<any[]>(() => {
-    try {
-      const cached = localStorage.getItem("hc_recipes");
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  // Fetch live recipes
-  useEffect(() => {
-    const fetchRecipes = async () => {
-      try {
-        const res = await fetch(`/api/recipes?_t=${Date.now()}`);
-        const data = await res.json();
-        if (data.success && Array.isArray(data.data)) {
-          setStudioRecipes(data.data);
-          localStorage.setItem("hc_recipes", JSON.stringify(data.data));
-        }
-      } catch (err) {
-        console.warn("Could not fetch studio recipes in settings:", err);
-      }
-    };
-    fetchRecipes();
-  }, []);
-
-  // Available Base Bag Models - Dynamically enriched from the Recipe Master List
-  const baseBagModels = useMemo(() => {
-    const defaultModels = [
-      { id: "Chelsea Regular", name: "Chelsea (Regular)", desc: "Everyday tote" },
-      { id: "Chelsea Mini", name: "Chelsea Mini", desc: "Smaller Chelsea" },
-      { id: "Chelsea Double", name: "Chelsea Double", desc: "Larger Chelsea" },
-      { id: "Sam Clutch", name: "Sam Clutch", desc: "Clutch, with or without a handle" },
-      { id: "Ella B", name: "Ella B", desc: "Shoulder bag" },
-      { id: "Custom Bag", name: "Custom shape", desc: "Your own pattern, made to the customer's request" }
-    ];
-
-    if (!Array.isArray(studioRecipes) || studioRecipes.length === 0) {
-      return defaultModels;
-    }
-
-    // Filter out pure strap/handle accessory recipes and test stubs
-    const bagRecipes = studioRecipes.filter((r: any) => {
-      if (!r || !r.name || r.isHidden) return false;
-      const n = String(r.name).toLowerCase().trim();
-      if (n.includes("- test") || n.includes("old") || n.includes("test item")) return false;
-      if (r.retailPrice !== undefined && Number(r.retailPrice) <= 5) return false;
-      // Don't include standalone straps/handles as base bag silhouettes
-      if (n === "top handle" || n === "braided handle" || n.includes("strap only")) return false;
-      return true;
-    });
-
-    const merged = [...defaultModels];
-    for (const r of bagRecipes) {
-      const rName = String(r.name).trim();
-      const rLower = rName.toLowerCase();
-      // Check if already represented in defaultModels
-      const alreadyExists = merged.some(m => 
-        m.id.toLowerCase() === r.id.toLowerCase() ||
-        m.name.toLowerCase() === rLower ||
-        (rLower.includes("clutch") && m.id === "Sam Clutch") ||
-        ((rLower === "the chelsea" || rLower === "chelsea") && m.id === "Chelsea Regular") ||
-        (rLower.includes("chelsea mini") && m.id === "Chelsea Mini") ||
-        (rLower.includes("chelsea double") && m.id === "Chelsea Double")
-      );
-
-      if (!alreadyExists) {
-        merged.push({
-          id: r.id,
-          name: rName,
-          desc: "From your custom order styles"
-        });
-      }
-    }
-
-    return merged;
-  }, [studioRecipes]);
-
-  useEffect(() => {
-    try {
-      if (localStorage.getItem("hc_store_name")) setStoreName(localStorage.getItem("hc_store_name")!);
-      if (localStorage.getItem("hc_commission_deposit_percent")) setDepositPercent(Number(localStorage.getItem("hc_commission_deposit_percent")));
-      if (localStorage.getItem("hc_labor_rate")) setLaborRate(Number(localStorage.getItem("hc_labor_rate")));
-      if (localStorage.getItem("hc_max_commission_slots")) setMaxCommissionSlots(Number(localStorage.getItem("hc_max_commission_slots")));
-      if (localStorage.getItem("hc_accepting_commissions")) setAcceptingCommissions(localStorage.getItem("hc_accepting_commissions") !== "false");
-      if (localStorage.getItem("hc_tax_rate")) setTaxRate(Number(localStorage.getItem("hc_tax_rate")));
-
-      // Default base bag
-      const storedDefaultBase = localStorage.getItem("hc_default_base_bag");
-      if (storedDefaultBase) setDefaultBaseBag(storedDefaultBase);
-
-      // Shipping & Fulfillment rules (Always from admin shipping setting, never localStorage)
-      fetch("/api/config/shipping")
-        .then(res => res.json())
-        .then(resData => {
-          if (resData.success && typeof resData.data?.standardShippingFee === "number") {
-            setStandardShippingFee(resData.data.standardShippingFee);
-          }
-          setFreeShippingThreshold(0);
-        })
-        .catch(() => {});
-      const storedCarrier = localStorage.getItem("hc_preferred_carrier");
-      if (storedCarrier) setPreferredCarrier(storedCarrier);
-
-      const storedUrl = localStorage.getItem("hc_studio_website_url");
-      if (storedUrl) setStudioWebsiteUrl(storedUrl);
-
-      const storedAutoShipped = localStorage.getItem("hc_auto_send_shipped_email");
-      if (storedAutoShipped !== null) setAutoSendShippedEmail(storedAutoShipped !== "false");
-
-      const storedAutoReview = localStorage.getItem("hc_auto_send_review_email");
-      if (storedAutoReview !== null) setAutoSendReviewEmail(storedAutoReview !== "false");
-
-      const storedAutoRestock = localStorage.getItem("hc_auto_restock_minutes");
-      if (storedAutoRestock !== null && !isNaN(Number(storedAutoRestock))) {
-        setAutoRestockMinutes(Number(storedAutoRestock));
-      }
-
-      const storedHoldDays = localStorage.getItem("hc_reservation_hold_days");
-      if (storedHoldDays !== null && !isNaN(Number(storedHoldDays))) {
-        setReservationHoldDays(Number(storedHoldDays));
-      }
-
-      if (localStorage.getItem("hc_owner_notification_emails")) {
-        const parsed = JSON.parse(localStorage.getItem("hc_owner_notification_emails")!);
-        setOwnerEmails(Array.isArray(parsed) ? parsed.join(", ") : parsed);
-      }
-
-      // Material Categories & Handle Styles
-      const storedCategories = localStorage.getItem("hc_material_categories");
-      if (storedCategories) {
-        try { setMaterialCategories(JSON.parse(storedCategories)); } catch {}
-      }
-      // Fetch Commission Variations (Handles)
-      fetch("/api/variations")
-        .then(res => res.json())
-        .then(data => {
-          if (data.success && data.data) {
-            setCustomerHandleStyles(data.data);
-          }
-        })
-        .catch(err => console.error("Failed to load variations:", err));
-
-      const emailKeys = [
-        'hc_email_placed', 'hc_email_crocheting', 'hc_email_completed',
-        'hc_email_delayed', 'hc_email_shipped', 'hc_email_review',
-        'hc_email_pickup', 'hc_email_care_guide', 'hc_email_res_reminder'
-      ];
-      
-      const loadedToggles: any = {};
-      let anyFound = false;
-      emailKeys.forEach(k => {
-        const val = localStorage.getItem(k);
-        if (val !== null) {
-          anyFound = true;
-          loadedToggles[k] = val !== "false";
-        } else {
-          loadedToggles[k] = true;
-        }
-      });
-      if (anyFound) {
-        setEmailToggles(loadedToggles as any);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-    
-    // Fetch global config
-    fetch("/api/config/version")
-      .then(r => r.json())
-      .then(d => {
-        if (d.success && d.version) setAppVersion(d.version);
-      })
-      .catch(console.warn);
-
-    // Fetch live general settings (including Default Deposit % and Labor Rate $/hr) from server
-    fetch("/api/config/general")
-      .then(r => r.json())
-      .then(d => {
-        if (d.success && d.data) {
-          if (typeof d.data.depositPercent === "number" && d.data.depositPercent > 0 && d.data.depositPercent <= 100) {
-            setDepositPercent(d.data.depositPercent);
-            localStorage.setItem("hc_commission_deposit_percent", String(d.data.depositPercent));
-          }
-          if (typeof d.data.laborRate === "number" && d.data.laborRate > 0) {
-            setLaborRate(d.data.laborRate);
-            localStorage.setItem("hc_labor_rate", String(d.data.laborRate));
-            setPriceBuilderConfig(prev => ({
-              ...prev,
-              hourlyRate: prev.hourlyRate ?? d.data.laborRate
-            }));
-          }
-          if (d.data.storeName) setStoreName(d.data.storeName);
-        }
-      })
-      .catch(console.warn);
-
-    // Fetch live social media profiles from server
-    fetch("/api/config/socials")
-      .then(r => r.json())
-      .then(d => {
-        if (d.success && d.data) {
-          if (d.data.instagram !== undefined) setSocialInstagram(d.data.instagram);
-          if (d.data.tiktok !== undefined) setSocialTiktok(d.data.tiktok);
-          if (d.data.etsy !== undefined) setSocialEtsy(d.data.etsy || "https://www.etsy.com/shop/HookandChainStudio");
-          if (d.data.pinterest !== undefined) setSocialPinterest(d.data.pinterest);
-          if (d.data.facebook !== undefined) setSocialFacebook(d.data.facebook);
-          if (d.data.handle !== undefined) setSocialHandle(d.data.handle);
-        }
-      })
-      .catch(err => {
-        console.warn("Failed to load socials from server:", err);
-        try {
-          const cached = localStorage.getItem("hc_studio_socials");
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (parsed.instagram) setSocialInstagram(parsed.instagram);
-            if (parsed.tiktok) setSocialTiktok(parsed.tiktok);
-            if (parsed.etsy) setSocialEtsy(parsed.etsy);
-            if (parsed.pinterest) setSocialPinterest(parsed.pinterest);
-            if (parsed.facebook) setSocialFacebook(parsed.facebook);
-            if (parsed.handle) setSocialHandle(parsed.handle);
-          }
-        } catch (_) {}
-      });
-
-    // Fetch live storefront hero photo showcase from server
-    fetch("/api/config/hero")
-      .then(r => r.json())
-      .then(d => {
-        if (d.success && d.data) {
-          if (d.data.imageUrl) setHeroImageUrl(d.data.imageUrl);
-          if (d.data.title) setHeroTitle(d.data.title);
-          if (d.data.badge) setHeroBadge(d.data.badge);
-          if (d.data.fallbackImage) setHeroFallbackImage(d.data.fallbackImage);
-        }
-      })
-      .catch(err => {
-        console.warn("Failed to load hero photo config from server:", err);
-        try {
-          const cached = localStorage.getItem("hc_hero_showcase");
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (parsed.imageUrl) setHeroImageUrl(parsed.imageUrl);
-            if (parsed.title) setHeroTitle(parsed.title);
-            if (parsed.badge) setHeroBadge(parsed.badge);
-            if (parsed.fallbackImage) setHeroFallbackImage(parsed.fallbackImage);
-          }
-        } catch (_) {}
-      });
-
-    // Fetch dynamic commission ordering steps
-    fetch("/api/commission-steps")
-      .then(r => r.json())
-      .then(res => {
-        if (res.success && Array.isArray(res.data)) {
-          setCommissionSteps(res.data);
-          localStorage.setItem("hc_commission_steps", JSON.stringify(res.data));
-        }
-      })
-      .catch(err => {
-        console.warn("Failed to load commission steps from server", err);
-        try {
-          const cached = localStorage.getItem("hc_commission_steps");
-          if (cached) setCommissionSteps(JSON.parse(cached));
-        } catch (_) {}
-      });
-
-    // Subscribe to Firestore waitlists & fallback fetch
-    const unsubWaitlists = subscribeToWaitlists((records) => {
-      if (Array.isArray(records)) {
-        setWaitlistEntries(records);
-      }
-    });
-
-    fetch("/api/waitlists")
-      .then(r => r.json())
-      .then(res => {
-        if (res.success && Array.isArray(res.data)) {
-          setWaitlistEntries(prev => prev.length > 0 ? prev : res.data);
-        }
-      })
-      .catch(err => console.warn("Failed to load waitlists from server:", err));
-
-    fetch("/api/db/backups", { headers: getAdminAuthHeaders() })
-      .then(r => r.json())
-      .then(res => {
-        if (res.success) {
-          if (Array.isArray(res.backups)) setRecentBackups(res.backups);
-          if (res.lastBackupAt) setLastBackupAt(res.lastBackupAt);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      if (typeof unsubWaitlists === 'function') unsubWaitlists();
-    };
-  }, []);
-
-  const [recentBackups, setRecentBackups] = useState<Array<{
-    filename: string;
-    createdAt: string;
-    sizeBytes: number;
-    trigger?: string;
-    storageLocation?: string;
-  }>>([]);
-  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
-  const [isRunningBackup, setIsRunningBackup] = useState(false);
-
-  const refreshRecentBackups = async () => {
-    try {
-      const res = await fetch("/api/db/backups", { headers: getAdminAuthHeaders() });
-      const data = await res.json();
-      if (data.success) {
-        if (Array.isArray(data.backups)) setRecentBackups(data.backups);
-        if (data.lastBackupAt) setLastBackupAt(data.lastBackupAt);
-      }
-    } catch (_) {}
-  };
-
-  const handleRunServerBackup = async () => {
-    setIsRunningBackup(true);
-    const answer = await readAnswer(
-      fetch("/api/db/backups/create", {
-        method: "POST",
-        headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ trigger: "manual" })
-      })
-    );
-    if (answer.ok && answer.body?.success) {
-      // Show the new backup straight away from the answer, then re-read the list in the background.
-      const made = answer.body;
-      if (made.filename) {
-        const createdAt = made.createdAt || new Date().toISOString();
-        setRecentBackups(prev => [
-          {
-            filename: made.filename,
-            createdAt,
-            sizeBytes: Number(made.sizeBytes) || 0,
-            trigger: "manual",
-            storageLocation: made.storageLocation || ""
-          },
-          ...prev.filter(b => b.filename !== made.filename)
-        ]);
-        setLastBackupAt(made.lastBackupAt || createdAt);
-      }
-      say("Backup saved.");
-      void refreshRecentBackups();
-    } else {
-      say("The backup wasn't made. Check your connection and try again.", "problem");
-    }
-    setIsRunningBackup(false);
-  };
-
-  const handleDownloadServerBackup = async (filename: string) => {
-    try {
-      const res = await fetch(`/api/db/backups/${encodeURIComponent(filename)}/download`, {
-        headers: getAdminAuthHeaders()
-      });
-      if (!res.ok) throw new Error("Failed to download backup");
-      const text = await res.text();
-      const blob = new Blob([text], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      say("Backup downloaded.");
-    } catch (_) {
-      say("That backup couldn't be downloaded. Check your connection and try again.", "problem");
-    }
-  };
-
-  const toggleTargetBagSelection = (bagId: string, current: string[], setter: (val: string[]) => void) => {
-    if (bagId === "all") {
-      setter(["all"]);
-      return;
-    }
-    let updated = current.filter(b => b !== "all");
-    if (updated.includes(bagId)) {
-      updated = updated.filter(b => b !== bagId);
-      if (updated.length === 0) updated = ["all"];
-    } else {
-      updated.push(bagId);
-    }
-    setter(updated);
-  };
-
-  // The steps as the screen shows them right now, for taps that land before the screen redraws.
-  const stepsRef = useRef<CommissionStepItem[]>([]);
-  useEffect(() => { stepsRef.current = commissionSteps; }, [commissionSteps]);
-  const stepChanges = useRef(createChangeQueue<CommissionStepItem>()).current;
-  const stepOrderChanges = useRef(createChangeQueue<string[]>()).current;
+  const [stepFilter, setStepFilter] = useState("all");
+  const [newStep, setNewStep] = useState(EMPTY_STEP);
+  const newStepId = useNewId("step", Boolean(newStep.title.trim()));
   const [isAddingStep, setIsAddingStep] = useState(false);
-  const [stepToDelete, setStepToDelete] = useState<CommissionStepItem | null>(null);
+  /** The step whose "Edit" form is open, as it is typed. */
+  const [edited, setEdited] = useState<ReturnType<typeof stepBoxes> | null>(null);
+  /** The option typed under a step, while its form is open. It has its id from the start, so that pressing "Add option" twice adds one. */
+  const [newOption, setNewOption] = useState<(typeof EMPTY_OPTION & { id: string; stepId: string }) | null>(null);
+  const [stepToDelete, setStepToDelete] = useState<OrderStep | null>(null);
   const [askAboutExampleSteps, setAskAboutExampleSteps] = useState(false);
   const [isAddingExampleSteps, setIsAddingExampleSteps] = useState(false);
 
-  /** Shows these steps and keeps this device's copy in line with what is shown. */
-  const showSteps = (steps: CommissionStepItem[]) => {
-    stepsRef.current = steps;
-    setCommissionSteps(steps);
-    keepOnThisDevice("hc_commission_steps", JSON.stringify(steps));
-    window.dispatchEvent(new CustomEvent("hc_commission_steps_updated", { detail: steps }));
+  // The steps as the screen shows them right now, for taps that land before the screen redraws.
+  const shownSteps = useRef<OrderStep[]>([]);
+  useEffect(() => { shownSteps.current = steps || []; }, [steps]);
+  const showSteps = (next: OrderStep[]) => {
+    shownSteps.current = next;
+    orderSteps.setValue(next);
   };
+  const shownStep = (id: string) => shownSteps.current.find((step) => step.id === id);
+  const stepChanges = useRef(createChangeQueue<OrderStep>()).current;
+  const stepPlaces = useRef(createChangeQueue<Array<{ id: string; order: number }>>()).current;
 
   /**
-   * Shows a change to one step straight away, saves it, and puts the step back if it was not saved.
-   * Answers true when saved, false when not, and null when a later change to the same step is still
-   * on its way (that one reports).
+   * Shows a change to one step straight away, saves it, and puts the step back if it was not saved. Answers false when it
+   * wasn't. When a later change to the same step is still on its way, that one reports.
    */
-  const saveStepChange = async (
-    stepId: string,
-    changed: CommissionStepItem,
-    body: Record<string, unknown>,
-    done?: string
-  ): Promise<boolean | null> => {
-    const before = stepsRef.current.find(s => s.id === stepId);
+  const changeStep = async (id: string, changes: Partial<OrderStep>, done: string): Promise<boolean> => {
+    const before = shownStep(id);
     if (!before) return false;
-    showSteps(stepsRef.current.map(s => (s.id === stepId ? changed : s)));
-    const result = await stepChanges(stepId, { before, after: changed }, async () => {
-      const answer = await readAnswer(
-        fetch(`/api/commission-steps/${stepId}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        })
-      );
-      // The server also says when its own copy took the change but the shop's records did not.
-      return answer.ok && answer.body?.firestoreStatus !== "failed";
+    const show = (now: OrderStep) => showSteps(shownSteps.current.map((step) => (step.id === id ? now : step)));
+    const after = { ...before, ...changes };
+    show(after);
+    let reply: SaveReply;
+    const result = await stepChanges(id, { before, after }, async () => {
+      reply = await sendSave("PUT", `/api/commission-steps/${id}`, changes);
+      return reply.ok;
     });
-    if (!result.done) return null;
+    if (!result.done) return true;
     if ('putBack' in result) {
-      const lastSaved = result.putBack;
-      showSteps(stepsRef.current.map(s => (s.id === stepId ? lastSaved : s)));
-      say(NOT_SAVED, "problem");
+      show(result.putBack);
+      say(whyNotSaved(reply, NOT_SAVED), "problem");
+      if (reply.status === 409) orderSteps.read(); // deleted on another device
       return false;
     }
-    if (done) say(done);
+    say(done);
     return true;
   };
 
-  const handleCreateStep = async () => {
-    const title = newStepTitle.trim();
-    if (!title) {
-      say("Give the step a name first.", "problem");
-      return;
-    }
-    if (isAddingStep) return;
-    const targetBagsToSave = (newStepTargetBags.length === 0 || newStepTargetBags.includes("all"))
-      ? (activeRecipeFilter !== "all" ? [activeRecipeFilter] : ["all"])
-      : newStepTargetBags;
-
+  const addStep = async () => {
+    const title = newStep.title.trim();
+    if (!title) return say("Give the step a name first.", "problem");
     setIsAddingStep(true);
-    const answer = await readAnswer(
-      fetch("/api/commission-steps", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          description: newStepDesc.trim(),
-          targetBags: targetBagsToSave,
-          targetBag: targetBagsToSave[0] || "all",
-          selectionType: newStepType,
-          isRequired: newStepRequired,
-          order: stepsRef.current.length,
-          options: []
-        })
-      })
-    );
+    const { bags, description, ...rest } = newStep;
+    const { ok, body } = await sendSave("POST", "/api/commission-steps", {
+      ...rest, id: newStepId, title, description: description.trim(), targetBags: bags, options: [], order: Math.max(-1, ...shownSteps.current.map(placeOf)) + 1
+    });
     setIsAddingStep(false);
-    if (!answer.ok || !answer.body?.data) {
-      say(`Step "${title}" wasn't added. Check your connection and try again.`, "problem");
-      return;
-    }
-    showSteps([...stepsRef.current, answer.body.data]);
-    setNewStepTitle("");
-    setNewStepDesc("");
-    setNewStepTargetBags(["all"]);
-    setNewStepType("single");
-    setNewStepRequired(true);
-    say(`Step "${answer.body.data.title || title}" added.`);
+    if (!ok || !body.data) return say(`Step "${title}" wasn't added. Check your connection and try again.`, "problem");
+    showSteps([...shownSteps.current, body.data]);
+    setNewStep({ ...EMPTY_STEP, bags: [stepFilter] });
+    say(`Step "${title}" added.`);
   };
 
   /** Adds the three example steps, one at a time, and says how many really were added. */
-  const handleAddExampleSteps = async () => {
+  const addExampleSteps = async () => {
     setAskAboutExampleSteps(false);
-    if (isAddingExampleSteps) return;
     setIsAddingExampleSteps(true);
     let added = 0;
     for (const example of STARTER_ORDER_STEPS) {
-      const answer = await readAnswer(
-        fetch("/api/commission-steps", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(example)
-        })
-      );
-      if (answer.ok && answer.body?.data) {
-        added += 1;
-        showSteps([...stepsRef.current, answer.body.data]);
-      }
+      const { ok, body } = await sendSave("POST", "/api/commission-steps", example);
+      if (!ok || !body.data) continue;
+      added += 1;
+      showSteps([...shownSteps.current, body.data]);
     }
     setIsAddingExampleSteps(false);
     const all = STARTER_ORDER_STEPS.length;
@@ -835,574 +349,233 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     }
   };
 
+  /** Puts the steps in these places on screen. One that isn't named keeps its own. */
+  const showPlaces = (places: Array<{ id: string; order: number }>) => {
+    const moved = shownSteps.current.map((step) => ({ ...step, order: placeOf(places.find(({ id }) => id === step.id) || step) }));
+    showSteps(moved.sort((a, b) => a.order - b.order));
+  };
+
   /** The two steps trade places: the one that was tapped and the one shown next to it. */
-  const handleMoveStep = async (stepId: string, swapWithId?: string) => {
-    if (!swapWithId) return;
-    const current = stepsRef.current;
-    const from = current.findIndex(s => s.id === stepId);
-    const to = current.findIndex(s => s.id === swapWithId);
+  const moveStep = async (id: string, nextToIt?: OrderStep) => {
+    const before = shownSteps.current.map((step) => ({ id: step.id, order: placeOf(step) }));
+    const ids = before.map((step) => step.id);
+    const from = ids.indexOf(id);
+    const to = ids.indexOf(nextToIt?.id);
     if (from < 0 || to < 0) return;
-
-    const reordered = [...current];
-    reordered[from] = current[to];
-    reordered[to] = current[from];
-    const updated = reordered.map((s, idx) => ({ ...s, order: idx }));
-    showSteps(updated);
-
-    const result = await stepOrderChanges(
-      "order",
-      { before: current.map(s => s.id), after: updated.map(s => s.id) },
-      async () => {
-        const answer = await readAnswer(
-          fetch("/api/commission-steps/reorder", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              stepOrders: updated.map(s => ({ id: s.id, order: s.order }))
-            })
-          })
-        );
-        return answer.ok;
-      }
-    );
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    const after = ids.map((stepId, order) => ({ id: stepId, order }));
+    showPlaces(after);
+    const result = await stepPlaces("places", { before, after }, async () =>
+      (await sendSave("PUT", "/api/commission-steps/reorder", { stepOrders: after })).ok);
     if (!result.done) return;
     if ('putBack' in result) {
-      const savedOrder = result.putBack;
-      const shown = stepsRef.current;
-      const inSavedOrder = savedOrder
-        .map(id => shown.find(s => s.id === id))
-        .filter((s): s is CommissionStepItem => Boolean(s));
-      const others = shown.filter(s => !savedOrder.includes(s.id));
-      showSteps([...inSavedOrder, ...others].map((s, idx) => ({ ...s, order: idx })));
+      showPlaces(result.putBack);
       say("The new step order wasn't saved, so the steps are back where they were. Check your connection and try again.", "problem");
       return;
     }
     say("Step order saved.");
   };
 
-  const handleDeleteStep = async (step: CommissionStepItem) => {
+  const deleteStep = async (step: OrderStep) => {
     setStepToDelete(null);
-    const answer = await readAnswer(fetch(`/api/commission-steps/${step.id}`, { method: "DELETE" }));
-    if (!answer.ok) {
-      say(`Step "${step.title}" wasn't deleted. Check your connection and try again.`, "problem");
-      return;
-    }
-    showSteps(stepsRef.current.filter(s => s.id !== step.id).map((s, idx) => ({ ...s, order: idx })));
+    const { ok } = await sendSave("DELETE", `/api/commission-steps/${step.id}`);
+    if (!ok) return say(`Step "${step.title}" wasn't deleted. Check your connection and try again.`, "problem");
+    showSteps(shownSteps.current.filter(({ id }) => id !== step.id));
     say(`Step "${step.title}" deleted.`);
   };
 
-  const handleUpdateStepMeta = async (stepId: string) => {
-    const target = stepsRef.current.find(s => s.id === stepId);
-    if (!target) return;
-    const title = editStepTitle.trim();
-    if (!title) {
-      say("Give the step a name first.", "problem");
-      return;
-    }
-
-    const bagsToSave = (editStepTargetBags.length === 0 || editStepTargetBags.includes("all"))
-      ? ["all"]
-      : editStepTargetBags;
-    const changes = {
-      title,
-      description: editStepDesc.trim(),
-      targetBags: bagsToSave,
-      targetBag: bagsToSave[0] || "all"
+  /** Saves what was changed in the "Edit" form. When it isn't saved, the form stays open with what was typed. */
+  const saveEditedStep = async () => {
+    const title = edited.title.trim();
+    if (!title) return say("Give the step a name first.", "problem");
+    const step = shownStep(edited.id);
+    const isChanged = changedBoxes(step ? stepBoxes(step) : edited, edited);
+    const changes: Partial<OrderStep> = {
+      ...(isChanged("title") && { title }),
+      ...(isChanged("description") && { description: edited.description.trim() }),
+      ...(isChanged("bags") && { targetBags: edited.bags })
     };
-    const saved = await saveStepChange(stepId, { ...target, ...changes }, changes, `Step "${title}" saved.`);
-    // When it was not saved, the form stays open with what was typed.
-    if (saved !== false) setEditingStepId(null);
+    if (!Object.keys(changes).length || (await changeStep(edited.id, changes, `Step "${title}" saved.`))) setEdited(null);
   };
 
-  const handleAddOptionToStep = async (stepId: string) => {
-    const name = newOptionName.trim();
-    if (!name) {
-      say("Give the option a name first.", "problem");
-      return;
-    }
-    const targetStep = stepsRef.current.find(s => s.id === stepId);
-    if (!targetStep) return;
-
-    const imgCheck = validateDirectImageUrl(newOptionImage);
-    if (!imgCheck.isValid) {
-      const why = imgCheck.errorMessage || "That doesn't look like a photo link. It should start with https://.";
-      setOptionImageError(why);
-      say(why, "problem");
-      return;
-    }
-    setOptionImageError(null);
-    const resolvedImg = imgCheck.sanitizedUrl || null;
-
-    const newOpt: CommissionOptionItem = {
-      id: `opt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+  const addOption = async (stepId: string) => {
+    const name = newOption.name.trim();
+    if (!name) return say("Give the option a name first.", "problem");
+    const image = newOption.image.trim();
+    const why = image && photoLinkProblem(image);
+    if (why) return say(why, "problem");
+    const option: StepOption = {
+      id: newOption.id,
       name,
-      surcharge: parseFloat(newOptionSurcharge) || 0,
-      imageUrl: resolvedImg,
-      badge: newOptionBadge.trim() || undefined,
+      surcharge: parseFloat(newOption.surcharge) || 0,
+      imageUrl: optimizeCloudinaryUrl(image) || null,
+      badge: newOption.badge.trim() || undefined,
       isActive: true
     };
-
-    const updatedOptions = [...(targetStep.options || []), newOpt];
-    const saved = await saveStepChange(
-      stepId,
-      { ...targetStep, options: updatedOptions },
-      { options: updatedOptions },
-      `Option "${name}" added.`
-    );
-    // When it was not saved, the form stays open with what was typed.
-    if (saved === false) return;
-    setNewOptionName("");
-    setNewOptionSurcharge("");
-    setNewOptionImage("");
-    setNewOptionBadge("");
-    setActiveStepForOption(null);
+    const others = (shownStep(stepId)?.options || []).filter(({ id }) => id !== option.id);
+    // When it isn't saved, the form stays open with what was typed.
+    if (await changeStep(stepId, { options: [...others, option] }, `Option "${name}" added.`)) setNewOption(null);
   };
 
-  const handleDeleteOptionFromStep = async (stepId: string, optionId: string) => {
-    const targetStep = stepsRef.current.find(s => s.id === stepId);
-    if (!targetStep) return;
-    const leaving = (targetStep.options || []).find(o => o.id === optionId);
-    if (!leaving) return;
-
-    const updatedOptions = (targetStep.options || []).filter(o => o.id !== optionId);
-    await saveStepChange(
-      stepId,
-      { ...targetStep, options: updatedOptions },
-      { options: updatedOptions },
-      `Option "${leaving.name}" deleted.`
-    );
-  };
+  const deleteOption = (stepId: string, option: StepOption) =>
+    changeStep(stepId, { options: shownStep(stepId)?.options.filter(({ id }) => id !== option.id) }, `Option "${option.name}" deleted.`);
 
   /** A switched-off option still shows to customers, greyed out, with a wait list they can join. */
-  const handleToggleOptionActive = async (stepId: string, optionId: string) => {
-    const targetStep = stepsRef.current.find(s => s.id === stepId);
-    if (!targetStep) return;
-    const option = (targetStep.options || []).find(o => o.id === optionId);
+  const switchOption = (stepId: string, optionId: string) => {
+    const options = shownStep(stepId)?.options || [];
+    const option = options.find(({ id }) => id === optionId);
     if (!option) return;
-
     const wasAvailable = option.isActive !== false;
-    const updatedOptions = (targetStep.options || []).map(o => o.id === optionId ? { ...o, isActive: !wasAvailable } : o);
-    await saveStepChange(
+    changeStep(
       stepId,
-      { ...targetStep, options: updatedOptions },
-      { options: updatedOptions },
+      { options: options.map((o) => (o.id === optionId ? { ...o, isActive: !wasAvailable } : o)) },
       wasAvailable
         ? `"${option.name}" is now marked not available. Customers see it greyed out and can join its wait list.`
         : `"${option.name}" is now available to customers.`
     );
   };
 
-  const handleSelectDefaultBaseBag = (modelName: string) => {
-    setDefaultBaseBag(modelName);
-    keepOnThisDevice("hc_default_base_bag", modelName);
-    window.dispatchEvent(new CustomEvent("hc_default_base_bag_changed", { detail: modelName }));
-    const shownName = baseBagModels.find(b => b.id === modelName)?.name || modelName;
-    say(`"${shownName}" is now picked first when you add a bag on this device.`);
+  /** How many customers are on an option's wait list. */
+  const waitingFor = (option: StepOption) => {
+    const name = option.name.toLowerCase().trim();
+    return waiting.filter((w) => w?.optionId === option.id || w?.optionId === option.name || String(w?.variationName || "").toLowerCase().includes(name)).length;
   };
 
-  // Curated Presets & Catalog Photos for the Storefront First Photo
-  // `name` is what this list shows you. `title` and `badge` are what customers read on the home page.
-  const studioHeroPresets = useMemo(() => {
-    const list = [
-      {
-        id: "sam-clutch-linen",
-        name: "Sam Clutch in beige, with handle",
-        category: "",
-        badge: "Heirloom #01",
-        title: "Sam Clutch in Natural Linen",
-        imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
-        fallback: FALLBACK_BAG_IMAGE
-      },
-      {
-        id: "sam-clutch-sand",
-        name: "Sam Clutch in dark green",
-        category: "",
-        badge: "Foundational Heirloom",
-        title: "Sam Clutch in Dark Green",
-        imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg",
-        fallback: FALLBACK_BAG_IMAGE
-      },
-      {
-        id: "chelsea-beige",
-        name: "Chelsea in beige",
-        category: "",
-        badge: "Patron Favorite",
-        title: "Chelsea in Natural Linen",
-        imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg",
-        fallback: FALLBACK_BAG_IMAGE
-      },
-      {
-        id: "chelsea-leopard",
-        name: "Chelsea in leopard",
-        category: "",
-        badge: "Studio Showcase",
-        title: "Chelsea in Leopard Edition",
-        imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg",
-        fallback: FALLBACK_BAG_IMAGE
-      },
-      {
-        id: "sam-clutch-minimal",
-        name: "Sam Clutch in beige, no handle",
-        category: "",
-        badge: "Artisan Heirloom",
-        title: "Sam Clutch in Raw Texture",
-        imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077944/Clutch_nohandle_beige.jpg",
-        fallback: FALLBACK_BAG_IMAGE
-      }
-    ];
+  // ---------- Saving and closing ----------
 
-    if (Array.isArray(studioRecipes)) {
-      studioRecipes.forEach((r: any) => {
-        if (!r || !r.name || r.isHidden || r.status === "draft" || r.isDraft) return;
-        const photo = (r.imageUrl && !r.imageUrl.includes("logo.svg")) ? r.imageUrl : (r.coverImageOverride || "");
-        if (photo && !list.some(item => item.imageUrl === photo)) {
-          list.push({
-            id: `recipe-${r.id}`,
-            name: String(r.name),
-            category: "From your custom order styles",
-            badge: r.collection || "Catalog Feature",
-            title: `${r.name} Handcrafted Silhouette`,
-            imageUrl: photo,
-            fallback: FALLBACK_BAG_IMAGE
-          });
-        }
-      });
+  /** The button that is saving. */
+  const [saving, setSaving] = useState("");
+  /** Set when "Close" was pressed with something that isn't saved. */
+  const [isLeaving, setIsLeaving] = useState(false);
+
+  // Typed next to a button that saves or adds it, which wasn't pressed: the tab, what it is, and what to press
+  type Left = [tab: string, what: string, press: string];
+  const typedOption: Left | null = newOption?.name.trim() && steps?.some((step) => step.id === newOption.stepId)
+    ? ["commission_steps", `the option "${newOption.name.trim()}"`, 'Press "Add option", or empty its name.'] : null;
+  const editedStep = steps?.find((step) => step.id === edited?.id);
+  const changedStep: Left | null = editedStep && changedBoxes(stepBoxes(editedStep), edited)("title", "description", "bags")
+    ? ["commission_steps", `your changes to the step "${editedStep.title}"`, 'Press "Save step" or "Cancel".'] : null;
+  const notAdded: Left[] = [];
+  if (newStyle.name.trim()) notAdded.push(["price_builder", `the style "${newStyle.name.trim()}"`, 'Press "Add style", or empty its name.']);
+  if (newAddOn.name.trim()) notAdded.push(["price_builder", `the add-on "${newAddOn.name.trim()}"`, 'Press "Add add-on", or empty its name.']);
+  if (newStep.title.trim()) notAdded.push(["commission_steps", `the step "${newStep.title.trim()}"`, 'Press "Add step", or empty its name.']);
+  if (typedOption) notAdded.push(typedOption);
+  if (changedStep) notAdded.push(changedStep);
+  /** Goes to it and says so. */
+  const sayNotAdded = ([tab, what, press]: Left) => {
+    setActiveTab(tab);
+    say(`Not saved yet: ${what}. ${press}`, "problem");
+  };
+
+  /** Opens the "Edit" form of a step, or closes it. One that holds changes stays, and says so; so does a typed option below. */
+  const toggleEdit = (step: OrderStep) =>
+    changedStep ? sayNotAdded(changedStep) : setEdited(edited?.id === step.id ? null : stepBoxes(step));
+  const toggleNewOption = (stepId: string) =>
+    typedOption ? sayNotAdded(typedOption) : setNewOption(newOption?.stepId === stepId ? null : { ...EMPTY_OPTION, id: `opt_${Date.now()}`, stepId });
+
+  /** Saves what was changed in these parts of the settings, and answers whether it is saved. */
+  const save = async (button: string, parts: SettingsPart[], done: string, typed = form): Promise<boolean> => {
+    const left = notAdded.find(([tab]) => button === "all" || tab === activeTab);
+    if (left) {
+      sayNotAdded(left);
+      return false;
     }
-
-    return list;
-  }, [studioRecipes]);
-
-  type FirstPhotoChoice = {
-    id: string;
-    name: string;
-    category: string;
-    badge: string;
-    title: string;
-    imageUrl: string;
-    fallback?: string;
+    setSaving(button);
+    const { saved, message, isProblem, stoppedAt } = await saveSettings(parts, inShop, typed, done);
+    setSaving("");
+    setInShop((now) => ({ ...now, ...saved }));
+    setForm((now) => afterSave(now, typed, saved));
+    tellShopPages(saved);
+    if (stoppedAt) setActiveTab(Object.keys(PARTS_ON).find((tab) => PARTS_ON[tab].includes(stoppedAt)));
+    say(message, isProblem ? "problem" : "ok");
+    return !isProblem;
   };
-  type FirstPhoto = { imageUrl: string; title: string; badge: string; fallbackImage: string };
 
-  const asFirstPhoto = (choice: FirstPhotoChoice): FirstPhoto => ({
-    imageUrl: choice.imageUrl,
-    title: choice.title,
-    badge: choice.badge,
-    fallbackImage: choice.fallback || FALLBACK_BAG_IMAGE
-  });
-  /** The first photo as the form has it now. */
-  const firstPhotoInForm = (): FirstPhoto => ({
-    imageUrl: heroImageUrl.trim(),
-    title: heroTitle.trim() || BLANK_CAPTION,
-    badge: heroBadge.trim() || BLANK_BADGE,
-    fallbackImage: heroFallbackImage.trim() || FALLBACK_BAG_IMAGE
-  });
-  const showInForm = (photo: FirstPhoto) => {
-    setHeroImageUrl(photo.imageUrl);
-    setHeroTitle(photo.title);
-    setHeroBadge(photo.badge);
-    setHeroFallbackImage(photo.fallbackImage);
-    setHeroImageError(null);
+  const lost = [...unsaved(inShop, form), ...notAdded.map(([, what]) => what)];
+  const asksBeforeClosing = isLeaving && lost.length > 0;
+  const leaveButton = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    if (!lost.length) return onClose();
+    setMessage(null);
+    setIsLeaving(true);
   };
-  const sendFirstPhoto = (photo: FirstPhoto) =>
-    readAnswer(
-      fetch("/api/config/hero", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(photo)
-      })
-    );
-  /** Remembers the saved first photo in this browser and tells an open shop page about it. */
-  const firstPhotoWasSaved = (photo: FirstPhoto) => {
-    keepOnThisDevice("hc_hero_showcase", JSON.stringify(photo));
-    window.dispatchEvent(new CustomEvent("hc_hero_updated", { detail: photo }));
+  /** Somebody who types or presses a button goes on working: they aren't closing the page, and have read what was wrong. */
+  const goesOn = () => {
+    setIsLeaving(false);
+    setMessage((now) => (now?.isProblem ? null : now));
   };
+  const footerNote = asksBeforeClosing && !message ? { text: `Not saved yet: ${inWords(lost)}.`, isProblem: true } : message;
+
+  // ---------- First photo ----------
+
+  const photoChoices = firstPhotoChoices(recipes);
+  const withPhoto = ({ imageUrl, title, badge }: FirstPhotoChoice) => ({ ...hero, imageUrl, title, badge });
 
   /** Puts a listed photo in the preview. Nothing is saved yet. */
-  const handleSelectHeroPreset = (preset: FirstPhotoChoice) => {
-    showInForm(asFirstPhoto(preset));
-    setHeroTestSuccess(true);
-    say(`"${preset.name}" is in the preview. Press "Save first photo" to use it.`);
+  const previewPhoto = (choice: FirstPhotoChoice) => {
+    setPart("hero", withPhoto(choice));
+    say(`"${choice.name}" is in the preview. Press "Save first photo" to use it.`);
   };
 
   /** Saves a listed photo as the first photo straight away. */
-  const handleApplyHeroImmediately = async (preset: FirstPhotoChoice) => {
-    if (isSavingHero) return;
-    const formBefore: FirstPhoto = {
-      imageUrl: heroImageUrl,
-      title: heroTitle,
-      badge: heroBadge,
-      fallbackImage: heroFallbackImage
-    };
-    const photo = asFirstPhoto(preset);
-    showInForm(photo);
-    setHeroTestSuccess(true);
-    setIsSavingHero(true);
-    const answer = await sendFirstPhoto(photo);
-    setIsSavingHero(false);
-    if (!answer.ok) {
-      showInForm(formBefore);
-      say("The first photo wasn't changed. Check your connection and try again.", "problem");
-      return;
-    }
-    firstPhotoWasSaved(photo);
-    say(`First photo saved. Customers now see "${preset.name}" first on the home page.`);
+  const takePhoto = async (choice: FirstPhotoChoice) => {
+    const typed = { ...form, hero: withPhoto(choice) };
+    setForm(typed);
+    if (!changedParts(inShop, typed).includes("hero")) return say(`"${choice.name}" is your first photo already.`);
+    const done = `First photo saved. Customers now see "${choice.name}" first on the home page.`;
+    if (await save("photo", ["hero"], done, typed)) return;
+    setForm((now) => (now.hero === typed.hero ? { ...now, hero } : now)); // back to what the boxes said
   };
 
-  const handleSaveHeroDirect = async () => {
-    const valResult = validateDirectImageUrl(heroImageUrl.trim(), false);
-    if (!valResult.isValid) {
-      setHeroImageError(valResult.errorMessage || "Add a photo link.");
-      return;
-    }
-    if (isSavingHero) return;
-    setHeroImageError(null);
-    setIsSavingHero(true);
-    const photo = firstPhotoInForm();
-    const answer = await sendFirstPhoto(photo);
-    setIsSavingHero(false);
-    if (!answer.ok) {
-      say("The first photo wasn't saved. Check your connection and try again.", "problem");
-      return;
-    }
-    firstPhotoWasSaved(photo);
-    say("First photo saved. Customers see it first on the home page.");
+  // ---------- The shape picked first on this device ----------
+
+  const [shapePickedFirst, setShapePickedFirst] = useState(firstShape);
+  const pickShapeFirst = ({ name, label }: { name: string; label: string }) => {
+    setShapePickedFirst(name);
+    keepOnThisDevice("hc_default_base_bag", name);
+    say(`"${label}" is now picked first in the full builder on this device.`);
   };
 
-  /**
-   * "Save settings" saves every tab. Each part is sent on its own, one after another and in the
-   * order they were always sent, and the message names any part the server did not take.
-   */
-  const handleSave = async () => {
-    if (isSaving) return;
-    setIsSaving(true);
+  // ---------- Backups and the settings file ----------
 
-    // Remembered in this browser, as before.
-    keepOnThisDevice("hc_store_name", storeName);
-    keepOnThisDevice("hc_max_commission_slots", maxCommissionSlots.toString());
-    keepOnThisDevice("hc_accepting_commissions", acceptingCommissions.toString());
-    keepOnThisDevice("hc_tax_rate", taxRate.toString());
-    keepOnThisDevice("hc_default_base_bag", defaultBaseBag);
-    keepOnThisDevice("hc_material_categories", JSON.stringify(materialCategories));
-    keepOnThisDevice("hc_preferred_carrier", preferredCarrier);
-    keepOnThisDevice("hc_studio_website_url", studioWebsiteUrl);
-    keepOnThisDevice("hc_auto_send_shipped_email", autoSendShippedEmail.toString());
-    keepOnThisDevice("hc_auto_send_review_email", autoSendReviewEmail.toString());
-    keepOnThisDevice("hc_auto_restock_minutes", autoRestockMinutes.toString());
-    keepOnThisDevice("hc_reservation_hold_days", reservationHoldDays.toString());
-    const emailsArray = ownerEmails.split(",").map(e => e.trim()).filter(Boolean);
-    keepOnThisDevice("hc_owner_notification_emails", JSON.stringify(emailsArray));
-    Object.entries(emailToggles).forEach(([k, v]) => keepOnThisDevice(k, v.toString()));
+  const backups = useFromShop("/api/db/backups", (body) => body.backups && { list: body.backups as any[], lastMade: body.lastBackupAt as string });
+  const [isBackingUp, setIsBackingUp] = useState(false);
 
-    const json = { "Content-Type": "application/json" };
-    const send = (url: string, headers: Record<string, string>, body: unknown) =>
-      readAnswer(fetch(url, { method: "POST", headers, body: JSON.stringify(body) }));
-
-    // Shop basics. The hourly rate is the one from the Prices tab, so both places get the same number.
-    const rate = hourlyRateToSave();
-    const token = sessionStorage.getItem("hc_admin_token");
-    const general = await send(
-      "/api/config/general",
-      { ...json, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      {
-        storeName,
-        depositPercent: Number(depositPercent) || 50,
-        laborRate: rate !== null ? rate : Number(laborRate) || 20,
-        maxCommissionSlots: Number(maxCommissionSlots) || 5,
-        acceptingCommissions,
-        defaultBaseBag
-      }
-    );
-    if (general.ok) {
-      keepOnThisDevice("hc_commission_deposit_percent", depositPercent.toString());
-      keepOnThisDevice("hc_labor_rate", String(rate !== null ? rate : laborRate));
-      if (rate !== null) setLaborRate(rate);
-      window.dispatchEvent(new CustomEvent("hc_deposit_percent_updated", { detail: Number(depositPercent) || 50 }));
-    }
-
-    // Social links
-    const socialData = {
-      instagram: socialInstagram.trim(),
-      tiktok: socialTiktok.trim(),
-      etsy: socialEtsy.trim() || "https://www.etsy.com/shop/HookandChainStudio",
-      pinterest: socialPinterest.trim(),
-      facebook: socialFacebook.trim(),
-      handle: socialHandle.trim()
-    };
-    const socials = await send("/api/config/socials", json, socialData);
-    if (socials.ok) {
-      keepOnThisDevice("hc_studio_socials", JSON.stringify(socialData));
-      window.dispatchEvent(new CustomEvent("hc_socials_updated", { detail: socialData }));
-    }
-
-    // First photo
-    const photo = firstPhotoInForm();
-    const firstPhoto = await sendFirstPhoto(photo);
-    if (firstPhoto.ok) firstPhotoWasSaved(photo);
-
-    // Two values that no longer show in Settings are sent as they are, so nothing about them changes.
-    await send("/api/config/version", json, { version: appVersion });
-    const adminToken = sessionStorage.getItem('hc_admin_token') || '';
-    const authHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(adminToken ? { 'Authorization': `Bearer ${adminToken}`, 'x-admin-token': adminToken } : {})
-    };
-    await send("/api/config/shipping", authHeaders, {
-      standardShippingFee: Number(standardShippingFee),
-      freeShippingThreshold: 0
-    });
-
-    // About page
-    const story = await send("/api/config/story", authHeaders, {
-      makerPhotoUrl: makerPhotoUrl.trim(),
-      testimonials: testimonials
-    });
-    if (story.ok) {
-      keepOnThisDevice("hc_maker_photo_url", makerPhotoUrl);
-      keepOnThisDevice("hc_testimonials", JSON.stringify(testimonials));
-    }
-
-    // Prices and add-ons
-    const prices = await send(
-      "/api/config/price-builder",
-      getAdminAuthHeaders({ "Content-Type": "application/json" }),
-      { ...priceBuilderConfig, hourlyRate: rate }
-    );
-
-    // Other open parts of the admin hear about the new values, as before.
-    if ((window as any).__appContext) {
-      if ((window as any).__appContext.setCommissionDepositPercent) (window as any).__appContext.setCommissionDepositPercent(depositPercent);
-      if ((window as any).__appContext.setMaxCommissionSlots) (window as any).__appContext.setMaxCommissionSlots(maxCommissionSlots);
-      if ((window as any).__appContext.setAcceptingCommissions) (window as any).__appContext.setAcceptingCommissions(acceptingCommissions);
-      if ((window as any).__appContext.setStandardShippingFee) (window as any).__appContext.setStandardShippingFee(standardShippingFee);
-      if ((window as any).__appContext.setFreeShippingThreshold) (window as any).__appContext.setFreeShippingThreshold(0);
-    }
-    window.dispatchEvent(new CustomEvent("hc_default_base_bag_changed", { detail: defaultBaseBag }));
-    window.dispatchEvent(new CustomEvent("hc_settings_updated", { detail: { standardShippingFee, freeShippingThreshold: 0, preferredCarrier, defaultBaseBag } }));
-
-    setIsSaving(false);
-    const parts = [
-      { name: "shop basics", saved: general.ok },
-      { name: "social links", saved: socials.ok },
-      { name: "first photo", saved: firstPhoto.ok },
-      { name: "About page", saved: story.ok },
-      { name: "prices and add-ons", saved: prices.ok },
-    ];
-    const notSaved = parts.filter(part => !part.saved).map(part => part.name);
-    if (notSaved.length === 0) {
-      say("Settings saved.");
-      return;
-    }
-    if (notSaved.length === parts.length) {
-      say("Your settings weren't saved. Check your connection and try again.", "problem");
-      return;
-    }
-    const photoLinkWorks = validateDirectImageUrl(heroImageUrl.trim(), false).isValid;
-    if (notSaved.length === 1 && !firstPhoto.ok && !photoLinkWorks) {
-      say("The first photo wasn't saved because its photo link can't be used. Fix the link on the First photo tab and save again. Everything else was saved.", "problem");
-      return;
-    }
-    say(`Not saved: ${notSaved.join(", ")}. Everything else was saved. Check your connection and try again.`, "problem");
+  const backUpNow = async () => {
+    setIsBackingUp(true);
+    // A backup of the whole shop takes longer than a save. It is asked for once.
+    const { ok } = await readReply(fetch("/api/db/backups/create", { method: "POST", signal: AbortSignal.timeout?.(120_000) }));
+    if (ok) await backups.read();
+    setIsBackingUp(false);
+    if (ok) say("Backup saved.");
+    else say("The backup wasn't made. Check your connection and try again.", "problem");
   };
 
-  const handleExportBackup = () => {
-    let materialsList = [];
+  const downloadBackup = async (filename: string) => {
     try {
-      materialsList = JSON.parse(localStorage.getItem("hc_materials") || "[]");
-    } catch {}
+      const reply = await fetch(`/api/db/backups/${encodeURIComponent(filename)}/download`);
+      if (!reply.ok) throw new Error(String(reply.status));
+      downloadFile(filename, await reply.text());
+      say("Backup downloaded.");
+    } catch (_) {
+      say("That backup couldn't be downloaded. Check your connection and try again.", "problem");
+    }
+  };
 
-    const backupData = {
-      version: "1.0.0",
-      exportDate: new Date().toISOString(),
-      storeName,
-      depositPercent,
-      laborRate,
-      maxCommissionSlots,
-      acceptingCommissions,
-      taxRate,
-      defaultBaseBag,
-      shipping: {
-        standardShippingFee,
-        freeShippingThreshold,
-        preferredCarrier,
-        studioWebsiteUrl,
-        autoSendShippedEmail,
-        autoSendReviewEmail,
-        autoRestockMinutes,
-        reservationHoldDays
-      },
-      ownerNotificationEmails: ownerEmails.split(",").map(e => e.trim()).filter(Boolean),
-      emailToggles,
-      materials: materialsList
-    };
+  const settingsFileInput = useRef<HTMLInputElement>(null);
 
-    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `hook_and_chain_settings_backup_${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    // Also trigger server-side full Firestore snapshot so it appears in recent backups
-    fetch("/api/db/backups/create", {
-      method: "POST",
-      headers: getAdminAuthHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ trigger: "manual" })
-    })
-      .then(() => refreshRecentBackups())
-      .catch(() => {});
-
+  const downloadSettingsFile = () => {
+    downloadFile(`hook_and_chain_settings_${new Date().toLocaleDateString("en-CA")}.json`, settingsFile(inShop));
     say("Settings file downloaded.");
   };
 
-  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const data = JSON.parse(event.target?.result as string);
-        const looksLikeSettings = data && typeof data === "object" && !Array.isArray(data) &&
-          (data.depositPercent !== undefined || data.laborRate !== undefined || data.storeName !== undefined || data.shipping !== undefined);
-        if (!looksLikeSettings) {
-          say('That isn\'t a settings file from this page. Choose a file you downloaded with "Download settings file".', "problem");
-          return;
-        }
-        if (data.storeName) setStoreName(data.storeName);
-        if (data.depositPercent !== undefined) setDepositPercent(Number(data.depositPercent));
-        if (data.laborRate !== undefined && Number.isFinite(Number(data.laborRate))) {
-          // The hourly rate shows on the Prices tab, so the loaded number goes there too.
-          setLaborRate(Number(data.laborRate));
-          setPriceBuilderConfig(prev => ({ ...prev, hourlyRate: Number(data.laborRate) }));
-        }
-        if (data.maxCommissionSlots !== undefined) setMaxCommissionSlots(Number(data.maxCommissionSlots));
-        if (data.acceptingCommissions !== undefined) setAcceptingCommissions(Boolean(data.acceptingCommissions));
-        if (data.defaultBaseBag) setDefaultBaseBag(data.defaultBaseBag);
-        
-        if (data.shipping) {
-          if (data.shipping.standardShippingFee !== undefined) setStandardShippingFee(Number(data.shipping.standardShippingFee));
-          setFreeShippingThreshold(0);
-          if (data.shipping.preferredCarrier) setPreferredCarrier(data.shipping.preferredCarrier);
-          if (data.shipping.studioWebsiteUrl) setStudioWebsiteUrl(data.shipping.studioWebsiteUrl);
-          if (data.shipping.autoSendShippedEmail !== undefined) setAutoSendShippedEmail(Boolean(data.shipping.autoSendShippedEmail));
-          if (data.shipping.autoSendReviewEmail !== undefined) setAutoSendReviewEmail(Boolean(data.shipping.autoSendReviewEmail));
-          if (data.shipping.autoRestockMinutes !== undefined) setAutoRestockMinutes(Number(data.shipping.autoRestockMinutes));
-          if (data.shipping.reservationHoldDays !== undefined) setReservationHoldDays(Number(data.shipping.reservationHoldDays));
-        }
-
-        if (data.materials && Array.isArray(data.materials)) {
-          localStorage.setItem("hc_materials", JSON.stringify(data.materials));
-        }
-        say('Settings file loaded. Press "Save settings" to keep these values.');
-      } catch (err) {
-        console.warn("Could not read the settings file: " + String(err));
-        say('That file couldn\'t be read. Choose a file you downloaded with "Download settings file".', "problem");
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
+  const loadSettingsFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const box = e.target;
+    const held = readSettingsFile((await box.files?.[0]?.text().catch(() => "")) || "", inShop);
+    box.value = ""; // the same file can be picked again
+    if (!held) return say('That isn\'t a settings file from this page. Choose a file you downloaded with "Download settings file".', "problem");
+    setForm((now) => ({ ...now, ...held }));
+    say('Settings file loaded. Press "Save settings" to keep these values.');
   };
 
   const tabs = [
@@ -1426,7 +599,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         }
         @media (max-width: 640px) {
           .hc-modal-container {
-            height: 100dvh !important; max-height: 100dvh !important;
+            height: 100% !important; max-height: 100% !important; /* what the phone's top and bottom bars leave */
             border-radius: 0 !important;
           }
           .hc-layout-container {
@@ -1448,8 +621,16 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
         }
       `}</style>
       <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-0 sm:p-4">
-        <div data-testid="settings-hub" className="w-full max-w-4xl bg-stone-100 rounded-2xl shadow-2xl overflow-hidden flex flex-col hc-modal-container max-h-[92vh]">
-          
+        <div
+          data-testid="settings-hub"
+          onChangeCapture={goesOn}
+          onClickCapture={(e) => {
+            const button = (e.target as Element).closest("button");
+            if (button && button !== leaveButton.current) goesOn();
+          }}
+          className="w-full max-w-4xl bg-stone-100 rounded-2xl shadow-2xl overflow-hidden flex flex-col hc-modal-container max-h-[92vh]"
+        >
+
           {/* Header */}
           <div className="px-6 py-4 bg-white border-b border-stone-200 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
@@ -1463,7 +644,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               aria-label="Close settings"
               className="w-8 h-8 flex items-center justify-center rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 transition-colors cursor-pointer"
             >
@@ -1489,16 +670,15 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                   {t.label}
                 </button>
               ))}
-              
-              
             </div>
 
             {/* Tab Content */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="max-w-3xl mx-auto space-y-6">
-                
+                {!isReady && <NotLoaded what="Your settings" isLoading={isLoading} tryAgain={load} />}
+
                 {/* Prices and add-ons */}
-                {activeTab === "price_builder" && (
+                {activeTab === "price_builder" && isReady && (
                   <div className="space-y-6 animate-fadeIn" data-testid="settings-pricing-section">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -1511,13 +691,13 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
                       <button
                         type="button"
-                        disabled={isSavingPriceBuilder}
-                        onClick={() => handleSavePriceBuilderConfig()}
+                        disabled={Boolean(saving)}
+                        onClick={() => save("prices", ["price-builder"], "Prices and add-ons saved.")}
                         data-testid="save-pricing-settings-btn"
-                        className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-400 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                        className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-400 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
                       >
                         <Check size={14} />
-                        <span>{isSavingPriceBuilder ? "Saving…" : "Save prices and add-ons"}</span>
+                        <span>{saving === "prices" ? "Saving…" : "Save prices and add-ons"}</span>
                       </button>
                     </div>
 
@@ -1544,21 +724,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               type="number"
                               step="0.01"
                               min="0"
-                              value={
-                                priceBuilderConfig.hourlyRate !== null &&
-                                priceBuilderConfig.hourlyRate !== undefined
-                                  ? priceBuilderConfig.hourlyRate
-                                  : ""
-                              }
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const parsed = raw.trim() === "" ? null : Number(raw);
-                                setPriceBuilderConfig({
-                                  ...priceBuilderConfig,
-                                  hourlyRate:
-                                    parsed !== null && Number.isFinite(parsed) ? parsed : null,
-                                });
-                              }}
+                              value={prices.hourlyRate ?? ""}
+                              onChange={(e) => setPart("price-builder", { hourlyRate: asNumber(e.target.value) })}
                               placeholder="e.g. 20"
                               id="settings-hourly-rate"
                               data-testid="settings-hourly-rate-input"
@@ -1566,7 +733,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             />
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-stone-400">/hr</span>
                           </div>
-                          {(priceBuilderConfig.hourlyRate === null || priceBuilderConfig.hourlyRate === undefined) && (
+                          {prices.hourlyRate == null && (
                             <p className="text-[11px] text-stone-500 mt-1">With this box empty, the rate you saved before stays in use.</p>
                           )}
                         </div>
@@ -1574,13 +741,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
                             <input
                               type="checkbox"
-                              checked={priceBuilderConfig.includeLaborInPrice !== false}
-                              onChange={(e) =>
-                                setPriceBuilderConfig({
-                                  ...priceBuilderConfig,
-                                  includeLaborInPrice: e.target.checked,
-                                })
-                              }
+                              checked={prices.includeLaborInPrice !== false}
+                              onChange={(e) => setPart("price-builder", { includeLaborInPrice: e.target.checked })}
                               data-testid="settings-include-labor-toggle"
                               className="w-4 h-4 accent-[#7A5D33] rounded cursor-pointer"
                             />
@@ -1611,41 +773,35 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
 
                       <div className="space-y-2.5">
-                        {priceBuilderConfig.bagStyles.map((style, idx) => (
+                        {prices.bagStyles.map((style, i) => (
+                          // Two styles can share an id, so a row is known by its place
                           <div
-                            key={style.id}
-                            className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-lg bg-stone-50 border border-stone-200"
+                            key={i}
+                            className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 p-2.5 rounded-lg bg-stone-50 border border-stone-200"
                           >
-                            <input
-                              type="text"
-                              value={style.name}
-                              onChange={(e) => {
-                                const updated = [...priceBuilderConfig.bagStyles];
-                                updated[idx] = { ...style, name: e.target.value };
-                                setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
-                              }}
-                              className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-semibold text-stone-900"
-                              placeholder="Style name"
-                              aria-label="Style name"
-                            />
+                            {isAlwaysListed(style) ? (
+                              <span className="flex-1 min-w-[8rem] px-3 py-1.5 text-sm font-semibold text-stone-900">{style.name}</span>
+                            ) : (
+                              <input
+                                type="text"
+                                value={style.name}
+                                onChange={(e) => changeStyle(i, { name: e.target.value })}
+                                className="flex-1 min-w-[8rem] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-semibold text-stone-900"
+                                placeholder="Style name"
+                                aria-label="Style name"
+                              />
+                            )}
                             <div className="flex items-center gap-1" title="Starting price">
                               <span className="text-xs text-stone-500">$</span>
                               <input
                                 type="number"
                                 step="0.01"
                                 min="0"
-                                value={style.basePrice !== null && style.basePrice !== undefined ? style.basePrice : ""}
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const parsed = raw.trim() === "" ? null : Number(raw);
-                                  const updated = [...priceBuilderConfig.bagStyles];
-                                  updated[idx] = {
-                                    ...style,
-                                    basePrice: parsed !== null && Number.isFinite(parsed) ? parsed : null,
-                                  };
-                                  setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
-                                }}
+                                value={style.basePrice ?? ""}
+                                onChange={(e) => changeStyle(i, { basePrice: asNumber(e.target.value) })}
                                 placeholder="Price"
+                                aria-label={`Starting price of the ${style.name}`}
+                                data-testid={`style-price-${style.id}`}
                                 className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                               />
                             </div>
@@ -1654,60 +810,48 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 type="number"
                                 step="0.25"
                                 min="0"
-                                value={
-                                  style.estimatedHours !== null && style.estimatedHours !== undefined
-                                    ? style.estimatedHours
-                                    : ""
-                                }
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const parsed = raw.trim() === "" ? null : Number(raw);
-                                  const updated = [...priceBuilderConfig.bagStyles];
-                                  updated[idx] = {
-                                    ...style,
-                                    estimatedHours:
-                                      parsed !== null && Number.isFinite(parsed) ? parsed : null,
-                                  };
-                                  setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
-                                }}
+                                value={style.estimatedHours ?? ""}
+                                onChange={(e) => changeStyle(i, { estimatedHours: asNumber(e.target.value) })}
                                 placeholder="Hours"
+                                aria-label={`Hours to make the ${style.name}`}
                                 data-testid={`style-hours-${style.id}`}
                                 className="w-20 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm text-stone-900"
                               />
                               <span className="text-[11px] text-stone-500">hrs</span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const updated = priceBuilderConfig.bagStyles.filter((_, i) => i !== idx);
-                                setPriceBuilderConfig({ ...priceBuilderConfig, bagStyles: updated });
-                              }}
-                              className="p-2 text-stone-400 hover:text-red-600 rounded-lg"
-                              title="Remove style"
-                              aria-label={`Remove the style ${style.name}`}
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                            {isAlwaysListed(style) ? (
+                              <span className="hidden sm:block w-[31px] shrink-0" aria-hidden="true" />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setPart("price-builder", { bagStyles: prices.bagStyles.filter((_, at) => at !== i) })}
+                                className="p-2 text-stone-400 hover:text-red-600 rounded-lg"
+                                title="Remove style"
+                                aria-label={`Remove the style ${style.name}`}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
                           </div>
                         ))}
                       </div>
 
                       {/* Add New Bag Style */}
-                      <div className="pt-2 border-t border-stone-100 flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <div className="pt-2 border-t border-stone-100 flex flex-wrap lg:flex-nowrap items-center gap-2">
                         <input
                           type="text"
-                          value={newBuilderStyleName}
-                          onChange={(e) => setNewBuilderStyleName(e.target.value)}
+                          value={newStyle.name}
+                          onChange={(e) => setNewStyle({ ...newStyle, name: e.target.value })}
                           placeholder="New style name, such as Mini Tote"
                           data-testid="new-bag-style-name"
-                          className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
+                          className="flex-1 min-w-[8rem] sm:basis-full lg:basis-0 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <input
                           type="number"
                           step="0.01"
                           min="0"
-                          value={newBuilderStylePrice}
-                          onChange={(e) => setNewBuilderStylePrice(e.target.value)}
+                          value={newStyle.price}
+                          onChange={(e) => setNewStyle({ ...newStyle, price: e.target.value })}
                           placeholder="Starting price"
                           data-testid="new-bag-style-price"
                           className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
@@ -1716,48 +860,17 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           type="number"
                           step="0.25"
                           min="0"
-                          value={newBuilderStyleHours}
-                          onChange={(e) => setNewBuilderStyleHours(e.target.value)}
+                          value={newStyle.hours}
+                          onChange={(e) => setNewStyle({ ...newStyle, hours: e.target.value })}
                           placeholder="Hours"
                           data-testid="new-bag-style-hours"
                           className="w-24 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <button
                           type="button"
-                          onClick={() => {
-                            if (!newBuilderStyleName.trim()) return;
-                            const parsedPrice =
-                              newBuilderStylePrice.trim() === ""
-                                ? null
-                                : Number(newBuilderStylePrice);
-                            const parsedHours =
-                              newBuilderStyleHours.trim() === ""
-                                ? null
-                                : Number(newBuilderStyleHours);
-                            const newStyle: PriceBuilderBagStyle = {
-                              id: `style_${newBuilderStyleName
-                                .toLowerCase()
-                                .replace(/[^a-z0-9]+/g, "_")}_${Date.now()}`,
-                              name: newBuilderStyleName.trim(),
-                              basePrice:
-                                parsedPrice !== null && Number.isFinite(parsedPrice)
-                                  ? parsedPrice
-                                  : null,
-                              estimatedHours:
-                                parsedHours !== null && Number.isFinite(parsedHours)
-                                  ? parsedHours
-                                  : null,
-                            };
-                            setPriceBuilderConfig({
-                              ...priceBuilderConfig,
-                              bagStyles: [...priceBuilderConfig.bagStyles, newStyle],
-                            });
-                            setNewBuilderStyleName("");
-                            setNewBuilderStylePrice("");
-                            setNewBuilderStyleHours("4");
-                          }}
+                          onClick={addStyle}
                           data-testid="add-bag-style-btn"
-                          className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                         >
                           <Plus size={14} />
                           <span>Add style</span>
@@ -1777,20 +890,16 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
 
                       <div className="space-y-2.5">
-                        {priceBuilderConfig.addOns.map((addon, idx) => (
+                        {prices.addOns.map((addOn, i) => (
                           <div
-                            key={addon.id}
-                            className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-lg bg-stone-50 border border-stone-200"
+                            key={i}
+                            className="flex flex-wrap lg:flex-nowrap items-center gap-2.5 p-2.5 rounded-lg bg-stone-50 border border-stone-200"
                           >
                             <input
                               type="text"
-                              value={addon.name}
-                              onChange={(e) => {
-                                const updated = [...priceBuilderConfig.addOns];
-                                updated[idx] = { ...addon, name: e.target.value };
-                                setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
-                              }}
-                              className="flex-1 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-stone-900"
+                              value={addOn.name}
+                              onChange={(e) => changeAddOn(i, { name: e.target.value })}
+                              className="flex-1 min-w-[8rem] sm:basis-full lg:basis-0 px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-stone-900"
                               placeholder="Add-on name"
                               aria-label="Add-on name"
                             />
@@ -1798,30 +907,18 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               type="number"
                               step="0.01"
                               min="0"
-                              value={addon.price !== null && addon.price !== undefined ? addon.price : ""}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const parsed = raw.trim() === "" ? null : Number(raw);
-                                const updated = [...priceBuilderConfig.addOns];
-                                updated[idx] = {
-                                  ...addon,
-                                  price: parsed !== null && Number.isFinite(parsed) ? parsed : null,
-                                };
-                                setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
-                              }}
+                              value={addOn.price ?? ""}
+                              onChange={(e) => changeAddOn(i, { price: asNumber(e.target.value) })}
                               placeholder="Price"
+                              aria-label={`Price of ${addOn.name}`}
+                              data-testid={`addon-price-${addOn.id}`}
                               className="w-24 px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-bold text-stone-900"
                             />
                             <select
-                              value={addon.type}
-                              onChange={(e) => {
-                                const updated = [...priceBuilderConfig.addOns];
-                                updated[idx] = {
-                                  ...addon,
-                                  type: e.target.value === "percent" ? "percent" : "flat",
-                                };
-                                setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
-                              }}
+                              value={addOn.type}
+                              onChange={(e) => changeAddOn(i, { type: e.target.value as PriceBuilderAddOn["type"] })}
+                              aria-label={`How ${addOn.name} is priced`}
+                              data-testid={`addon-type-${addOn.id}`}
                               className="px-2.5 py-1.5 bg-white border border-stone-200 rounded-lg text-xs font-semibold text-stone-700"
                             >
                               <option value="flat">Dollars</option>
@@ -1832,37 +929,21 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 type="number"
                                 step="0.25"
                                 min="0"
-                                value={
-                                  addon.estimatedHours !== null && addon.estimatedHours !== undefined
-                                    ? addon.estimatedHours
-                                    : ""
-                                }
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const parsed = raw.trim() === "" ? null : Number(raw);
-                                  const updated = [...priceBuilderConfig.addOns];
-                                  updated[idx] = {
-                                    ...addon,
-                                    estimatedHours:
-                                      parsed !== null && Number.isFinite(parsed) ? parsed : null,
-                                  };
-                                  setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
-                                }}
+                                value={addOn.estimatedHours ?? ""}
+                                onChange={(e) => changeAddOn(i, { estimatedHours: asNumber(e.target.value) })}
                                 placeholder="Hours"
-                                data-testid={`addon-hours-${addon.id}`}
+                                aria-label={`Extra hours for ${addOn.name}`}
+                                data-testid={`addon-hours-${addOn.id}`}
                                 className="w-18 px-2 py-1.5 bg-white border border-stone-200 rounded-lg text-xs text-stone-900"
                               />
                               <span className="text-[11px] text-stone-500">hrs</span>
                             </div>
                             <button
                               type="button"
-                              onClick={() => {
-                                const updated = priceBuilderConfig.addOns.filter((_, i) => i !== idx);
-                                setPriceBuilderConfig({ ...priceBuilderConfig, addOns: updated });
-                              }}
+                              onClick={() => setPart("price-builder", { addOns: prices.addOns.filter((_, at) => at !== i) })}
                               className="p-2 text-stone-400 hover:text-red-600 rounded-lg"
                               title="Remove add-on"
-                              aria-label={`Remove the add-on ${addon.name}`}
+                              aria-label={`Remove the add-on ${addOn.name}`}
                             >
                               <Trash2 size={15} />
                             </button>
@@ -1871,32 +952,29 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
 
                       {/* Add New Add-On */}
-                      <div className="pt-2 border-t border-stone-100 flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <div className="pt-2 border-t border-stone-100 flex flex-wrap lg:flex-nowrap items-center gap-2">
                         <input
                           type="text"
-                          value={newBuilderAddOnName}
-                          onChange={(e) => setNewBuilderAddOnName(e.target.value)}
+                          value={newAddOn.name}
+                          onChange={(e) => setNewAddOn({ ...newAddOn, name: e.target.value })}
                           placeholder="New add-on name, such as tassel charm"
                           data-testid="new-addon-name"
-                          className="flex-1 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
+                          className="flex-1 min-w-[8rem] sm:basis-full lg:basis-0 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <input
                           type="number"
                           step="0.01"
                           min="0"
-                          value={newBuilderAddOnPrice}
-                          onChange={(e) => setNewBuilderAddOnPrice(e.target.value)}
+                          value={newAddOn.price}
+                          onChange={(e) => setNewAddOn({ ...newAddOn, price: e.target.value })}
                           placeholder="Price"
                           data-testid="new-addon-price"
                           className="w-28 px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <select
-                          value={newBuilderAddOnType}
-                          onChange={(e) =>
-                            setNewBuilderAddOnType(
-                              e.target.value === "percent" ? "percent" : "flat"
-                            )
-                          }
+                          value={newAddOn.type}
+                          onChange={(e) => setNewAddOn({ ...newAddOn, type: e.target.value as PriceBuilderAddOn["type"] })}
+                          aria-label="How the new add-on is priced"
                           className="px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-semibold"
                         >
                           <option value="flat">Dollars</option>
@@ -1906,47 +984,17 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           type="number"
                           step="0.25"
                           min="0"
-                          value={newBuilderAddOnHours}
-                          onChange={(e) => setNewBuilderAddOnHours(e.target.value)}
+                          value={newAddOn.hours}
+                          onChange={(e) => setNewAddOn({ ...newAddOn, hours: e.target.value })}
                           placeholder="Hours"
                           data-testid="new-addon-hours"
                           className="w-20 px-2.5 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs"
                         />
                         <button
                           type="button"
-                          onClick={() => {
-                            if (!newBuilderAddOnName.trim()) return;
-                            const parsed =
-                              newBuilderAddOnPrice.trim() === ""
-                                ? null
-                                : Number(newBuilderAddOnPrice);
-                            const parsedHours =
-                              newBuilderAddOnHours.trim() === ""
-                                ? null
-                                : Number(newBuilderAddOnHours);
-                            const newAddOn: PriceBuilderAddOn = {
-                              id: `addon_${newBuilderAddOnName
-                                .toLowerCase()
-                                .replace(/[^a-z0-9]+/g, "_")}_${Date.now()}`,
-                              name: newBuilderAddOnName.trim(),
-                              price:
-                                parsed !== null && Number.isFinite(parsed) ? parsed : null,
-                              type: newBuilderAddOnType,
-                              estimatedHours:
-                                parsedHours !== null && Number.isFinite(parsedHours)
-                                  ? parsedHours
-                                  : null,
-                            };
-                            setPriceBuilderConfig({
-                              ...priceBuilderConfig,
-                              addOns: [...priceBuilderConfig.addOns, newAddOn],
-                            });
-                            setNewBuilderAddOnName("");
-                            setNewBuilderAddOnPrice("");
-                            setNewBuilderAddOnHours("0.5");
-                          }}
+                          onClick={addAddOn}
                           data-testid="add-addon-btn"
-                          className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
                         >
                           <Plus size={14} />
                           <span>Add add-on</span>
@@ -1966,56 +1014,32 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">
+                          <label htmlFor="settings-rush-fee" className="block text-xs font-bold text-stone-700 mb-1">
                             Rush fee
                           </label>
                           <input
                             type="number"
                             step="0.01"
                             min="0"
-                            value={
-                              priceBuilderConfig.rushFee !== null &&
-                              priceBuilderConfig.rushFee !== undefined
-                                ? priceBuilderConfig.rushFee
-                                : ""
-                            }
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const parsed = raw.trim() === "" ? null : Number(raw);
-                              setPriceBuilderConfig({
-                                ...priceBuilderConfig,
-                                rushFee:
-                                  parsed !== null && Number.isFinite(parsed) ? parsed : null,
-                              });
-                            }}
+                            id="settings-rush-fee"
+                            value={prices.rushFee ?? ""}
+                            onChange={(e) => setPart("price-builder", { rushFee: asNumber(e.target.value) })}
                             placeholder="Not set"
                             data-testid="settings-rush-fee-input"
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">
+                          <label htmlFor="settings-custom-design-fee" className="block text-xs font-bold text-stone-700 mb-1">
                             Custom design fee
                           </label>
                           <input
                             type="number"
                             step="0.01"
                             min="0"
-                            value={
-                              priceBuilderConfig.customDesignFee !== null &&
-                              priceBuilderConfig.customDesignFee !== undefined
-                                ? priceBuilderConfig.customDesignFee
-                                : ""
-                            }
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const parsed = raw.trim() === "" ? null : Number(raw);
-                              setPriceBuilderConfig({
-                                ...priceBuilderConfig,
-                                customDesignFee:
-                                  parsed !== null && Number.isFinite(parsed) ? parsed : null,
-                              });
-                            }}
+                            id="settings-custom-design-fee"
+                            value={prices.customDesignFee ?? ""}
+                            onChange={(e) => setPart("price-builder", { customDesignFee: asNumber(e.target.value) })}
                             placeholder="Not set"
                             data-testid="settings-custom-design-fee-input"
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm"
@@ -2027,7 +1051,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                 )}
 
                 {/* Shop basics */}
-                {activeTab === "general" && (
+                {activeTab === "general" && isReady && (
                   <div className="space-y-6 animate-fadeIn">
                     <h3 className="text-lg font-black text-stone-900">Shop basics</h3>
 
@@ -2045,8 +1069,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           type="number"
                           min="1"
                           max="100"
-                          value={depositPercent}
-                          onChange={(e) => setDepositPercent(Number(e.target.value))}
+                          value={general.depositPercent}
+                          onChange={(e) => setPart("general", { depositPercent: e.target.value })}
                           className="w-full py-2 pl-3 pr-8 bg-stone-50 border border-stone-200 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500"
                         />
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 font-bold">%</span>
@@ -2065,103 +1089,31 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                        <div>
-                          <label htmlFor="settings-social-instagram" className="block font-bold text-stone-700 mb-1">
-                            Instagram link or name
-                          </label>
-                          <input
-                            id="settings-social-instagram"
-                            type="text"
-                            value={socialInstagram}
-                            onChange={(e) => setSocialInstagram(e.target.value)}
-                            placeholder="https://www.instagram.com/hook_an_chain or @hook_an_chain"
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
-                          />
-                        </div>
-
-                        <div>
-                          <label htmlFor="settings-social-handle" className="block font-bold text-stone-700 mb-1">
-                            Instagram name to show
-                          </label>
-                          <input
-                            id="settings-social-handle"
-                            type="text"
-                            value={socialHandle}
-                            onChange={(e) => setSocialHandle(e.target.value)}
-                            placeholder="@hook_an_chain"
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
-                          />
-                          <p className="text-[11px] text-stone-500 mt-1">Shown next to the word Instagram.</p>
-                        </div>
-
-                        <div>
-                          <label htmlFor="settings-social-tiktok" className="block font-bold text-stone-700 mb-1">
-                            TikTok link
-                          </label>
-                          <input
-                            id="settings-social-tiktok"
-                            type="text"
-                            value={socialTiktok}
-                            onChange={(e) => setSocialTiktok(e.target.value)}
-                            placeholder="https://www.tiktok.com/@hookandchain2"
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
-                          />
-                          <p className="text-[11px] text-stone-500 mt-1">With this box empty, the shop&apos;s usual TikTok link is shown.</p>
-                        </div>
-
-                        <div>
-                          <label htmlFor="settings-social-etsy" className="block font-bold text-stone-700 mb-1">
-                            Etsy link
-                          </label>
-                          <input
-                            id="settings-social-etsy"
-                            type="text"
-                            value={socialEtsy}
-                            onChange={(e) => setSocialEtsy(e.target.value)}
-                            placeholder="https://www.etsy.com/shop/HookandChainStudio"
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
-                          />
-                          <p className="text-[11px] text-stone-500 mt-1">With this box empty, the shop&apos;s usual Etsy link is shown.</p>
-                        </div>
-
-                        <div>
-                          <label htmlFor="settings-social-pinterest" className="block font-bold text-stone-700 mb-1">
-                            Pinterest link
-                          </label>
-                          <input
-                            id="settings-social-pinterest"
-                            type="text"
-                            value={socialPinterest}
-                            onChange={(e) => setSocialPinterest(e.target.value)}
-                            placeholder="https://www.pinterest.com/yourname"
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
-                          />
-                          <p className="text-[11px] text-stone-500 mt-1">With this box empty, no Pinterest link is shown.</p>
-                        </div>
-
-                        <div>
-                          <label htmlFor="settings-social-facebook" className="block font-bold text-stone-700 mb-1">
-                            Facebook link
-                          </label>
-                          <input
-                            id="settings-social-facebook"
-                            type="text"
-                            value={socialFacebook}
-                            onChange={(e) => setSocialFacebook(e.target.value)}
-                            placeholder="https://www.facebook.com/yourpage"
-                            className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
-                          />
-                          <p className="text-[11px] text-stone-500 mt-1">With this box empty, no Facebook link is shown.</p>
-                        </div>
+                        {SOCIAL_BOXES.map(({ name, label, example, note }) => (
+                          <div key={name}>
+                            <label htmlFor={`settings-social-${name}`} className="block font-bold text-stone-700 mb-1">
+                              {label}
+                            </label>
+                            <input
+                              id={`settings-social-${name}`}
+                              type="text"
+                              value={socials[name]}
+                              onChange={(e) => setPart("socials", { [name]: e.target.value })}
+                              placeholder={example}
+                              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
+                            />
+                            {note && <p className="text-[11px] text-stone-500 mt-1">{note}</p>}
+                          </div>
+                        ))}
                       </div>
 
-                      {socialInstagram && (
+                      {socials.instagram.trim() && (
                         <div className="pt-2 flex items-center justify-between text-[11px] text-stone-600 bg-[#FAF8F5] p-2.5 rounded-lg border border-stone-200">
                           <span className="truncate">
-                            Your Instagram link: <strong className="text-stone-900">{socialInstagram.startsWith("http") ? socialInstagram : `https://instagram.com/${socialInstagram.replace(/^@/, "")}`}</strong>
+                            Your Instagram link: <strong className="text-stone-900">{normalizeInstagramUrl(socials.instagram)}</strong>
                           </span>
                           <a
-                            href={socialInstagram.startsWith("http") ? socialInstagram : `https://instagram.com/${socialInstagram.replace(/^@/, "")}`}
+                            href={normalizeInstagramUrl(socials.instagram)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-[#7A5D33] hover:underline font-bold shrink-0 ml-2"
@@ -2174,21 +1126,22 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                     <div className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-3">
                       <div>
-                        <h4 className="text-sm font-bold text-stone-900">Bag picked first when you add a ready-made bag</h4>
+                        <h4 className="text-sm font-bold text-stone-900">Shape picked first in the full builder</h4>
                         <p className="text-xs text-stone-500 mt-0.5">
-                          The add-a-bag form opens with this style already picked and lists it first. This is remembered on this device only, and changes as soon as you tap a style.
+                          When you add a bag with the full builder, this shape is picked already and listed first. This is remembered on this device only, and changes as soon as you tap a shape.
                         </p>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                        {baseBagModels.map((bag) => {
-                          const isSelected = defaultBaseBag === bag.id;
+                        {BUILDER_SHAPES.map((shape) => {
+                          const isSelected = shapePickedFirst === shape.name;
                           return (
                             <button
                               type="button"
-                              key={bag.id}
+                              key={shape.name}
+                              data-testid={`shape-first-${shape.name}`}
                               aria-pressed={isSelected}
-                              onClick={() => handleSelectDefaultBaseBag(bag.id)}
+                              onClick={() => pickShapeFirst(shape)}
                               className={`p-3.5 rounded-xl border transition-all cursor-pointer text-left flex items-center justify-between gap-2 ${
                                 isSelected
                                   ? "border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/20 shadow-xs"
@@ -2196,8 +1149,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               }`}
                             >
                               <span className="min-w-0">
-                                <span className="block font-black text-stone-900 text-sm">{bag.name}</span>
-                                <span className="block text-[11px] text-stone-500 leading-tight mt-0.5">{bag.desc}</span>
+                                <span className="block font-black text-stone-900 text-sm">{shape.label}</span>
+                                <span className="block text-[11px] text-stone-500 leading-tight mt-0.5">{shape.desc}</span>
                               </span>
                               {isSelected && (
                                 <span className="flex items-center gap-1 text-[11px] font-bold text-amber-900 shrink-0">
@@ -2214,7 +1167,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                 )}
 
                 {/* First photo */}
-                {activeTab === "hero" && (
+                {activeTab === "hero" && isReady && (
                   <div className="space-y-6 animate-fadeIn">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-200">
                       <div>
@@ -2226,11 +1179,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           The photo customers see first on the home page. Pick one below, or paste a link to another photo.
                         </p>
                       </div>
-                      </div>
+                    </div>
 
                     {/* Live Preview & Active Configuration Card */}
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                      
+
                       {/* Left: Exact Visual Patron Preview */}
                       <div className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-4 shadow-xs space-y-3">
                         <div className="flex items-center justify-between">
@@ -2241,24 +1194,25 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                         <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-stone-100 border border-stone-200/80 shadow-inner group">
                           <img
-                            src={heroImageUrl}
-                            alt={heroTitle}
+                            key={hero.imageUrl}
+                            src={hero.imageUrl}
+                            alt={hero.title}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                             onError={(e) => {
                               const img = e.currentTarget as HTMLImageElement;
                               if (!img.dataset.fallback) {
                                 img.dataset.fallback = 'true';
-                                img.src = heroFallbackImage;
+                                img.src = hero.fallbackImage;
                               }
                             }}
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-stone-950/75 via-transparent to-transparent pointer-events-none" />
                           <div data-customer-preview className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white drop-shadow-md">
                             <span className="font-serif italic text-sm sm:text-base font-light truncate max-w-[65%]">
-                              {heroTitle.trim() || BLANK_CAPTION}
+                              {hero.title.trim() || BLANK_CAPTION}
                             </span>
                             <span className="text-[10px] bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/30 font-semibold shrink-0">
-                              {heroBadge.trim() || BLANK_BADGE}
+                              {hero.badge.trim() || BLANK_BADGE}
                             </span>
                           </div>
                         </div>
@@ -2283,19 +1237,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               type="text"
                               id="settings-first-photo-link"
                               data-testid="first-photo-link"
-                              value={heroImageUrl}
-                              onChange={(e) => {
-                                setHeroImageUrl(e.target.value);
-                                setHeroImageError(null);
-                                setHeroTestSuccess(false);
-                              }}
+                              value={hero.imageUrl}
+                              onChange={(e) => setPart("hero", { imageUrl: e.target.value })}
                               placeholder="https://res.cloudinary.com/..."
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
                           </div>
-                          {heroImageError && (
-                            <p data-testid="first-photo-link-problem" role="alert" className="text-xs text-red-700 mt-1 font-medium">{heroImageError}</p>
-                          )}
                           <p className="text-[11px] text-stone-500 mt-1">
                             Paste a link to the photo. It should start with https://.
                           </p>
@@ -2303,13 +1250,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
-                            <label className="block text-xs font-bold text-stone-700 mb-1">
+                            <label htmlFor="settings-first-photo-caption" className="block text-xs font-bold text-stone-700 mb-1">
                               Caption
                             </label>
                             <input
                               type="text"
-                              value={heroTitle}
-                              onChange={(e) => setHeroTitle(e.target.value)}
+                              id="settings-first-photo-caption"
+                              value={hero.title}
+                              onChange={(e) => setPart("hero", { title: e.target.value })}
                               placeholder="e.g. Sam Clutch in Natural Linen"
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
@@ -2317,13 +1265,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           </div>
 
                           <div>
-                            <label className="block text-xs font-bold text-stone-700 mb-1">
+                            <label htmlFor="settings-first-photo-label" className="block text-xs font-bold text-stone-700 mb-1">
                               Small label
                             </label>
                             <input
                               type="text"
-                              value={heroBadge}
-                              onChange={(e) => setHeroBadge(e.target.value)}
+                              id="settings-first-photo-label"
+                              value={hero.badge}
+                              onChange={(e) => setPart("hero", { badge: e.target.value })}
                               placeholder="e.g. Customer favorite"
                               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                             />
@@ -2332,13 +1281,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-stone-700 mb-1">
+                          <label htmlFor="settings-first-photo-backup" className="block text-xs font-bold text-stone-700 mb-1">
                             Backup photo
                           </label>
                           <input
                             type="text"
-                            value={heroFallbackImage}
-                            onChange={(e) => setHeroFallbackImage(e.target.value)}
+                            id="settings-first-photo-backup"
+                            value={hero.fallbackImage}
+                            onChange={(e) => setPart("hero", { fallbackImage: e.target.value })}
                             placeholder={DEFAULT_SAM_CLUTCH_IMAGE}
                             className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#7A5D33]"
                           />
@@ -2348,12 +1298,12 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
                           <button
                             type="button"
-                            onClick={handleSaveHeroDirect}
+                            onClick={() => save("hero", ["hero"], "First photo saved. Customers see it first on the home page.")}
                             data-testid="settings-save-first-photo"
-                            disabled={isSavingHero}
+                            disabled={Boolean(saving)}
                             className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#1C1917] hover:bg-[#7A5D33] text-white font-bold text-xs transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                           >
-                            {isSavingHero ? (
+                            {saving === "hero" ? (
                               <>
                                 <RefreshCw size={14} className="animate-spin" />
                                 <span>Saving…</span>
@@ -2382,16 +1332,16 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           </p>
                         </div>
                         <span className="text-[11px] text-stone-500">
-                          {studioHeroPresets.length} photos
+                          {photoChoices.length} photos
                         </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 pt-1">
-                        {studioHeroPresets.map((preset) => {
-                          const isCurrentlySelected = heroImageUrl === preset.imageUrl;
+                        {photoChoices.map((choice) => {
+                          const isCurrentlySelected = hero.imageUrl === choice.imageUrl;
                           return (
                             <div
-                              key={preset.id}
+                              key={choice.id}
                               className={`rounded-xl border transition-all p-3 flex flex-col justify-between gap-2.5 relative group ${
                                 isCurrentlySelected
                                   ? "border-[#7A5D33] bg-[#7A5D33]/5 ring-2 ring-[#7A5D33]/20 shadow-xs"
@@ -2400,10 +1350,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             >
                               <div className="relative aspect-[4/3] rounded-lg overflow-hidden border border-stone-200 bg-stone-100">
                                 <img
-                                  src={preset.imageUrl}
-                                  alt={preset.name}
+                                  src={choice.imageUrl}
+                                  alt={choice.name}
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = preset.fallback || DEFAULT_SAM_CLUTCH_IMAGE; }}
+                                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = DEFAULT_SAM_CLUTCH_IMAGE; }}
                                 />
                                 {isCurrentlySelected && (
                                   <div className="absolute top-2 right-2 bg-[#7A5D33] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs flex items-center gap-1">
@@ -2415,11 +1365,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                               <div className="min-w-0">
                                 <h5 className="font-bold text-xs text-stone-900 leading-snug">
-                                  {preset.name}
+                                  {choice.name}
                                 </h5>
-                                {preset.category && (
+                                {choice.fromStyle && (
                                   <p className="text-[11px] text-stone-500 truncate mt-0.5">
-                                    {preset.category}
+                                    From your custom order styles
                                   </p>
                                 )}
                               </div>
@@ -2427,7 +1377,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               <div className="pt-2 border-t border-stone-100 flex items-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => handleSelectHeroPreset(preset)}
+                                  data-testid={`first-photo-preview-${choice.id}`}
+                                  onClick={() => previewPhoto(choice)}
                                   aria-pressed={isCurrentlySelected}
                                   className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer text-center min-h-[36px] ${
                                     isCurrentlySelected
@@ -2439,9 +1390,9 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 </button>
                                 <button
                                   type="button"
-                                  data-testid={`first-photo-use-${preset.id}`}
-                                  disabled={isSavingHero}
-                                  onClick={() => handleApplyHeroImmediately(preset)}
+                                  data-testid={`first-photo-use-${choice.id}`}
+                                  disabled={Boolean(saving)}
+                                  onClick={() => takePhoto(choice)}
                                   className="py-1.5 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer bg-stone-900 hover:bg-[#7A5D33] text-white whitespace-nowrap min-h-[36px] disabled:opacity-50"
                                 >
                                   Use this photo
@@ -2457,7 +1408,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                 )}
 
                 {/* About page */}
-                {activeTab === "story" && (
+                {activeTab === "story" && isReady && (
                   <div className="space-y-8 animate-fadeIn">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-200">
                       <div>
@@ -2471,13 +1422,13 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
                       <button
                         type="button"
-                        onClick={handleSaveStory}
+                        onClick={() => save("story", ["story"], "About page saved.")}
                         data-testid="settings-save-story"
-                        disabled={isSaving}
-                        className="px-4 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+                        disabled={Boolean(saving)}
+                        className="px-4 py-2 bg-[#7A5D33] hover:bg-[#006666] text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer disabled:opacity-50"
                       >
                         <Check size={14} />
-                        <span>Save About page</span>
+                        <span>{saving === "story" ? "Saving…" : "Save About page"}</span>
                       </button>
                     </div>
 
@@ -2496,7 +1447,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="flex flex-col sm:flex-row gap-4 items-start">
                         <div className="w-28 h-36 rounded-xl overflow-hidden bg-stone-100 border border-stone-200 shrink-0 relative shadow-inner">
                           <img
-                            src={makerPhotoUrl || 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg'}
+                            key={story.makerPhotoUrl}
+                            src={story.makerPhotoUrl || ABOUT_PAGE_PHOTO}
                             alt="Preview of the maker photo"
                             className="w-full h-full object-cover"
                             onError={(e) => {
@@ -2517,36 +1469,26 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <input
                               id="settings-maker-photo-link"
                               type="url"
-                              value={makerPhotoUrl}
-                              onChange={(e) => setMakerPhotoUrl(e.target.value)}
+                              value={story.makerPhotoUrl}
+                              onChange={(e) => setPart("story", { makerPhotoUrl: e.target.value })}
                               placeholder="https://res.cloudinary.com/..."
                               className="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white focus:outline-none focus:border-[#7A5D33]"
                             />
+                            <p className="text-[11px] text-stone-500 mt-1">With this box empty, the About page shows the leopard Chelsea.</p>
                           </div>
 
                           <div className="flex flex-wrap gap-2 pt-1">
                             <span className="text-[11px] font-bold text-stone-500 self-center">Or use a bag photo:</span>
-                            <button
-                              type="button"
-                              onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg')}
-                              className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
-                            >
-                              Sam Clutch in beige
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789265220/IMG_2287_1.jpg')}
-                              className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
-                            >
-                              Sam Clutch in dark green
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setMakerPhotoUrl('https://res.cloudinary.com/k8ue88kp/image/upload/v1789295753/IMG_2274_1.jpg')}
-                              className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
-                            >
-                              Chelsea in leopard
-                            </button>
+                            {firstPhotoChoices([]).map((choice) => (
+                              <button
+                                key={choice.id}
+                                type="button"
+                                onClick={() => setPart("story", { makerPhotoUrl: choice.imageUrl })}
+                                className="px-2.5 py-1 text-[11px] bg-stone-100 hover:bg-stone-200 text-stone-800 rounded border border-stone-200 transition-colors font-medium cursor-pointer"
+                              >
+                                {choice.name}
+                              </button>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -2563,15 +1505,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            const newTestimonial = {
-                              id: `t_${Date.now()}`,
-                              name: '',
-                              quote: '',
-                              photoUrl: ''
-                            };
-                            setTestimonials([...testimonials, newTestimonial]);
-                          }}
+                          data-testid="add-quote"
+                          onClick={() => setPart("story", { testimonials: [...story.testimonials, { id: `t_${Date.now()}`, name: "", quote: "", photoUrl: "" }] })}
                           className="px-3 py-1.5 bg-stone-900 hover:bg-stone-800 text-amber-400 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
                         >
                           <Plus size={14} />
@@ -2586,14 +1521,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </span>
                       </div>
 
-                      {testimonials.length === 0 ? (
+                      {story.testimonials.length === 0 ? (
                         <div className="py-8 text-center border-2 border-dashed border-stone-200 rounded-xl space-y-2">
                           <p className="text-xs text-stone-500 font-medium">No quotes yet.</p>
                           <p className="text-[11px] text-stone-500">Use &ldquo;Add a quote&rdquo; to add the first one.</p>
                         </div>
                       ) : (
                         <div className="space-y-4">
-                          {testimonials.map((t, idx) => (
+                          {story.testimonials.map((t, idx) => (
                             <div
                               key={t.id || idx}
                               className="p-4 bg-stone-50 border border-stone-200 rounded-xl space-y-3 relative group"
@@ -2604,9 +1539,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setTestimonials(testimonials.filter((_, i) => i !== idx));
-                                  }}
+                                  onClick={() => setPart("story", { testimonials: story.testimonials.filter((_, i) => i !== idx) })}
                                   className="text-stone-400 hover:text-red-600 transition-colors p-1 rounded hover:bg-white cursor-pointer"
                                   title="Remove this quote"
                                   aria-label={`Remove quote ${idx + 1}`}
@@ -2623,11 +1556,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   <input
                                     type="text"
                                     value={t.name}
-                                    onChange={(e) => {
-                                      const updated = [...testimonials];
-                                      updated[idx] = { ...updated[idx], name: e.target.value };
-                                      setTestimonials(updated);
-                                    }}
+                                    onChange={(e) => changeQuote(idx, { name: e.target.value })}
                                     placeholder="e.g. Samantha M., Dallas TX"
                                     className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#7A5D33]"
                                   />
@@ -2640,11 +1569,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   <input
                                     type="url"
                                     value={t.photoUrl || ''}
-                                    onChange={(e) => {
-                                      const updated = [...testimonials];
-                                      updated[idx] = { ...updated[idx], photoUrl: e.target.value };
-                                      setTestimonials(updated);
-                                    }}
+                                    onChange={(e) => changeQuote(idx, { photoUrl: e.target.value })}
                                     placeholder="https://..."
                                     className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#7A5D33]"
                                   />
@@ -2658,11 +1583,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 <textarea
                                   rows={2}
                                   value={t.quote}
-                                  onChange={(e) => {
-                                    const updated = [...testimonials];
-                                    updated[idx] = { ...updated[idx], quote: e.target.value };
-                                    setTestimonials(updated);
-                                  }}
+                                  onChange={(e) => changeQuote(idx, { quote: e.target.value })}
                                   placeholder="e.g. I carry it everywhere. The stitching is beautiful."
                                   className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded bg-white focus:outline-none focus:border-[#7A5D33] resize-y"
                                 />
@@ -2686,7 +1607,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        {commissionSteps.length === 0 && (
+                        {steps?.length === 0 && (
                           <button
                             type="button"
                             data-testid="add-example-steps"
@@ -2700,6 +1621,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
                     </div>
 
+                    {steps ? (
+                    <>
                     {/* Show the steps for one bag */}
                     <div className="bg-stone-50 border border-stone-200 rounded-2xl p-4 space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2714,39 +1637,23 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <button
-                          type="button"
-                          data-testid="step-filter-all"
-                          aria-pressed={activeRecipeFilter === "all"}
-                          onClick={() => {
-                            setActiveRecipeFilter("all");
-                            setNewStepTargetBags(["all"]);
-                          }}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                            activeRecipeFilter === "all"
-                              ? "bg-stone-900 text-white shadow-xs"
-                              : "bg-white border border-stone-200 text-stone-600 hover:bg-stone-100"
-                          }`}
-                        >
-                          All bags
-                        </button>
-                        {baseBagModels.map(model => (
+                        {[{ id: "all", name: "All bags" }, ...bagChoices].map(({ id, name }) => (
                           <button
-                            key={model.id}
+                            key={id}
                             type="button"
-                            data-testid={`step-filter-${model.id}`}
-                            aria-pressed={activeRecipeFilter === model.id}
+                            data-testid={`step-filter-${id}`}
+                            aria-pressed={stepFilter === id}
                             onClick={() => {
-                              setActiveRecipeFilter(model.id);
-                              setNewStepTargetBags([model.id]);
+                              setStepFilter(id);
+                              setNewStep({ ...newStep, bags: [id] });
                             }}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                              activeRecipeFilter === model.id
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                              stepFilter === id
                                 ? "bg-stone-900 text-white shadow-xs"
                                 : "bg-white border border-stone-200 text-stone-600 hover:bg-stone-100"
                             }`}
                           >
-                            <span>{model.name}</span>
+                            {name}
                           </button>
                         ))}
                       </div>
@@ -2767,22 +1674,22 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label htmlFor="settings-new-step-name" className="block text-[11px] font-bold text-stone-700 mb-1">Step name</label>
-                          <input 
-                            type="text" 
+                          <input
+                            type="text"
                             id="settings-new-step-name"
                             data-testid="step-title-input"
-                            value={newStepTitle}
-                            onChange={(e) => setNewStepTitle(e.target.value)}
+                            value={newStep.title}
+                            onChange={(e) => setNewStep({ ...newStep, title: e.target.value })}
                             placeholder="e.g. Bottom style"
                             className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-sm font-bold text-stone-800 outline-none focus:border-stone-400"
                           />
                         </div>
                         <div>
                           <label htmlFor="settings-new-step-picks" className="block text-[11px] font-bold text-stone-700 mb-1">How many options can a customer pick?</label>
-                          <select 
+                          <select
                             id="settings-new-step-picks"
-                            value={newStepType}
-                            onChange={(e) => setNewStepType(e.target.value as "single" | "multi")}
+                            value={newStep.selectionType}
+                            onChange={(e) => setNewStep({ ...newStep, selectionType: e.target.value as OrderStep["selectionType"] })}
                             className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-sm font-bold text-stone-800 outline-none focus:border-stone-400 cursor-pointer"
                           >
                             <option value="single">One</option>
@@ -2791,49 +1698,15 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         </div>
                       </div>
 
-                      <div>
-                        <span className="block text-[11px] font-bold text-stone-700 mb-1">
-                          Which bags is this step for? <span className="text-[11px] text-stone-500 font-normal">(pick one or more)</span>
-                        </span>
-                        <div className="flex flex-wrap gap-1.5 mt-1">
-                          <button
-                            type="button"
-                            onClick={() => toggleTargetBagSelection("all", newStepTargetBags, setNewStepTargetBags)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                              newStepTargetBags.includes("all")
-                                ? "bg-stone-900 text-white border-stone-900 shadow-xs"
-                                : "bg-stone-50 text-stone-700 border-stone-200 hover:border-stone-400"
-                            }`}
-                          >
-                            All bags
-                          </button>
-                          {baseBagModels.map(m => {
-                            const isSelected = !newStepTargetBags.includes("all") && newStepTargetBags.includes(m.id);
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => toggleTargetBagSelection(m.id, newStepTargetBags, setNewStepTargetBags)}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                                  isSelected
-                                    ? "bg-amber-800 text-white border-amber-900 shadow-xs ring-1 ring-amber-900/10"
-                                    : "bg-stone-50 text-stone-700 border-stone-200 hover:border-stone-400"
-                                }`}
-                              >
-                                {m.name}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                      <BagPicker bags={bagChoices} picked={newStep.bags} onPick={(bags) => setNewStep({ ...newStep, bags })} />
 
                       <div>
                         <label htmlFor="settings-new-step-note" className="block text-[11px] font-bold text-stone-700 mb-1">Note for the customer (optional)</label>
-                        <input 
-                          type="text" 
+                        <input
+                          type="text"
                           id="settings-new-step-note"
-                          value={newStepDesc}
-                          onChange={(e) => setNewStepDesc(e.target.value)}
+                          value={newStep.description}
+                          onChange={(e) => setNewStep({ ...newStep, description: e.target.value })}
                           placeholder="e.g. Pick the shape of the base"
                           className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-xs text-stone-700 outline-none focus:border-stone-400"
                         />
@@ -2841,21 +1714,21 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
                       <div className="flex items-center justify-between pt-1">
                         <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-stone-700">
-                          <input 
-                            type="checkbox" 
-                            checked={newStepRequired}
-                            onChange={(e) => setNewStepRequired(e.target.checked)}
+                          <input
+                            type="checkbox"
+                            checked={newStep.isRequired}
+                            onChange={(e) => setNewStep({ ...newStep, isRequired: e.target.checked })}
                             className="rounded border-stone-300 text-stone-900 focus:ring-stone-500 w-4 h-4"
                           />
                           <span>The customer must answer this step</span>
                         </label>
 
-                        <button 
+                        <button
                           type="button"
                           data-testid="step-add"
                           disabled={isAddingStep}
-                          onClick={handleCreateStep}
-                          className="px-4 py-2 bg-stone-900 text-white rounded-xl text-xs font-bold hover:bg-stone-800 transition-colors cursor-pointer flex items-center gap-1.5"
+                          onClick={addStep}
+                          className="px-4 py-2 bg-stone-900 text-white rounded-xl text-xs font-bold hover:bg-stone-800 transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                         >
                           <Plus size={14} />
                           <span>{isAddingStep ? "Adding…" : "Add step"}</span>
@@ -2866,20 +1739,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                     {/* Step List */}
                     <div className="space-y-4">
                       {(() => {
-                        const filteredSteps = commissionSteps.filter(step => {
-                          if (activeRecipeFilter === "all") return true;
-                          const bags = Array.isArray(step.targetBags) && step.targetBags.length > 0
-                            ? step.targetBags
-                            : step.targetBag
-                              ? [step.targetBag]
-                              : ["all"];
-
-                          if (bags.includes("all")) return true;
-                          if (bags.includes(activeRecipeFilter)) return true;
-                          const desc = (step.description || "").toLowerCase();
-                          if (activeRecipeFilter === "Sam Clutch" && desc.includes("sam clutch")) return true;
-                          if (activeRecipeFilter.includes("Chelsea") && desc.includes("chelsea")) return true;
-                          return false;
+                        const filteredSteps = steps.filter((step) => {
+                          const bags = stepBags(step);
+                          const hasOpenForm = [edited?.id, newOption?.stepId].includes(step.id);
+                          return hasOpenForm || stepFilter === "all" || bags.includes("all") || bags.includes(stepFilter);
                         });
 
                         if (filteredSteps.length === 0) {
@@ -2887,10 +1750,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             <div className="text-center py-10 bg-stone-50 border border-dashed border-stone-300 rounded-xl p-6">
                               <Sliders className="mx-auto text-stone-400 mb-2" size={28} />
                               <div className="font-bold text-stone-800 text-sm">
-                                {activeRecipeFilter === "all" ? "No steps yet" : `No steps for "${baseBagModels.find(b => b.id === activeRecipeFilter)?.name || activeRecipeFilter}"`}
+                                {stepFilter === "all" ? "No steps yet" : `No steps for "${bagName(stepFilter)}"`}
                               </div>
                               <p className="text-xs text-stone-500 max-w-sm mx-auto mt-1 mb-4">
-                                {activeRecipeFilter === "all" 
+                                {stepFilter === "all"
                                   ? 'Add your first step above, or use "Add example steps" to start from three examples you can change.'
                                   : 'Add a step above and pick this bag for it, or choose "All bags" to see every step.'}
                               </p>
@@ -2899,7 +1762,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         }
 
                         return filteredSteps.map((stepItem, stepIdx) => (
-                          <div 
+                          <div
                             key={stepItem.id}
                             data-testid={`step-row-${stepItem.id}`}
                             className="bg-white border border-stone-200 rounded-xl overflow-hidden shadow-xs"
@@ -2914,31 +1777,21 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="font-black text-stone-900 text-sm">{stepItem.title}</span>
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      {(() => {
-                                        const bags = Array.isArray(stepItem.targetBags) && stepItem.targetBags.length > 0
-                                          ? stepItem.targetBags
-                                          : stepItem.targetBag
-                                            ? [stepItem.targetBag]
-                                            : ["all"];
-
-                                        if (bags.includes("all") || bags.length === 0) {
-                                          return (
-                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">
-                                              All bags
-                                            </span>
-                                          );
-                                        }
-
-                                        return bags.map(b => (
-                                          <span key={b} className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
-                                            {baseBagModels.find(m => m.id === b)?.name || b}
+                                      {stepBags(stepItem).includes("all") ? (
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 border border-stone-200">
+                                          All bags
+                                        </span>
+                                      ) : (
+                                        stepBags(stepItem).map((bag) => (
+                                          <span key={bag} className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                                            {bagName(bag)}
                                           </span>
-                                        ));
-                                      })()}
+                                        ))
+                                      )}
                                     </div>
                                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                      stepItem.selectionType === 'multi' 
-                                        ? 'bg-purple-100 text-purple-800' 
+                                      stepItem.selectionType === 'multi'
+                                        ? 'bg-purple-100 text-purple-800'
                                         : 'bg-blue-100 text-blue-800'
                                     }`}>
                                       {stepItem.selectionType === 'multi' ? 'Pick several' : 'Pick one'}
@@ -2964,13 +1817,13 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 <button
                                   type="button"
                                   data-testid={`step-up-${stepItem.id}`}
-                                  onClick={() => handleMoveStep(stepItem.id, filteredSteps[stepIdx - 1]?.id)}
+                                  onClick={() => moveStep(stepItem.id, filteredSteps[stepIdx - 1])}
                                   disabled={stepIdx === 0}
                                   title="Move up"
                                   aria-label={`Move the step ${stepItem.title} up`}
                                   className={`p-1.5 rounded-lg border text-xs ${
-                                    stepIdx === 0 
-                                      ? "text-stone-300 border-stone-200 cursor-not-allowed" 
+                                    stepIdx === 0
+                                      ? "text-stone-300 border-stone-200 cursor-not-allowed"
                                       : "text-stone-700 border-stone-200 hover:bg-stone-100 cursor-pointer"
                                   }`}
                                 >
@@ -2979,13 +1832,13 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 <button
                                   type="button"
                                   data-testid={`step-down-${stepItem.id}`}
-                                  onClick={() => handleMoveStep(stepItem.id, filteredSteps[stepIdx + 1]?.id)}
+                                  onClick={() => moveStep(stepItem.id, filteredSteps[stepIdx + 1])}
                                   disabled={stepIdx === filteredSteps.length - 1}
                                   title="Move down"
                                   aria-label={`Move the step ${stepItem.title} down`}
                                   className={`p-1.5 rounded-lg border text-xs ${
                                     stepIdx === filteredSteps.length - 1
-                                      ? "text-stone-300 border-stone-200 cursor-not-allowed" 
+                                      ? "text-stone-300 border-stone-200 cursor-not-allowed"
                                       : "text-stone-700 border-stone-200 hover:bg-stone-100 cursor-pointer"
                                   }`}
                                 >
@@ -2993,24 +1846,11 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (editingStepId === stepItem.id) {
-                                      setEditingStepId(null);
-                                    } else {
-                                      setEditingStepId(stepItem.id);
-                                      setEditStepTitle(stepItem.title);
-                                      setEditStepDesc(stepItem.description || "");
-                                      const currentBags = Array.isArray(stepItem.targetBags) && stepItem.targetBags.length > 0
-                                        ? stepItem.targetBags
-                                        : stepItem.targetBag
-                                          ? [stepItem.targetBag]
-                                          : (stepItem.description?.toLowerCase().includes("sam clutch") ? ["Sam Clutch"] : ["all"]);
-                                      setEditStepTargetBags(currentBags);
-                                    }
-                                  }}
+                                  data-testid={`step-edit-${stepItem.id}`}
+                                  onClick={() => toggleEdit(stepItem)}
                                   className="px-2.5 py-1.5 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-100 text-xs font-bold cursor-pointer"
                                 >
-                                  {editingStepId === stepItem.id ? "Close" : "Edit"}
+                                  {edited?.id === stepItem.id ? "Close" : "Edit"}
                                 </button>
                                 <button
                                   type="button"
@@ -3026,15 +1866,15 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                             </div>
 
                             {/* Inline Edit Form for Step Title & Desc & Target Bag */}
-                            {editingStepId === stepItem.id && (
-                              <div className="p-4 bg-amber-50/40 border-b border-stone-200 space-y-3">
+                            {edited?.id === stepItem.id && (
+                              <div data-testid="step-edit-form" className="p-4 bg-amber-50/40 border-b border-stone-200 space-y-3">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <div>
                                     <label className="block text-[11px] font-bold text-stone-600 mb-1">Step name</label>
-                                    <input 
+                                    <input
                                       type="text"
-                                      value={editStepTitle}
-                                      onChange={(e) => setEditStepTitle(e.target.value)}
+                                      value={edited.title}
+                                      onChange={(e) => setEdited({ ...edited, title: e.target.value })}
                                       placeholder="Step name"
                                       aria-label="Step name"
                                       className="w-full bg-white border border-stone-300 rounded-lg px-3 py-1.5 text-xs font-bold text-stone-900"
@@ -3042,62 +1882,29 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   </div>
                                   <div>
                                     <label className="block text-[11px] font-bold text-stone-600 mb-1">Note for the customer</label>
-                                    <input 
+                                    <input
                                       type="text"
-                                      value={editStepDesc}
-                                      onChange={(e) => setEditStepDesc(e.target.value)}
+                                      value={edited.description}
+                                      onChange={(e) => setEdited({ ...edited, description: e.target.value })}
                                       placeholder="Note for the customer"
                                       aria-label="Note for the customer"
                                       className="w-full bg-white border border-stone-300 rounded-lg px-3 py-1.5 text-xs text-stone-700"
                                     />
                                   </div>
                                 </div>
-                                <div>
-                                  <span className="block text-[11px] font-bold text-stone-600 mb-1">
-                                    Which bags is this step for? <span className="text-stone-500 font-normal">(pick one or more)</span>
-                                  </span>
-                                  <div className="flex flex-wrap gap-1.5 mt-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleTargetBagSelection("all", editStepTargetBags, setEditStepTargetBags)}
-                                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-                                        editStepTargetBags.includes("all")
-                                          ? "bg-stone-900 text-white border-stone-900 shadow-xs"
-                                          : "bg-white text-stone-700 border-stone-200 hover:border-stone-400"
-                                      }`}
-                                    >
-                                      All bags
-                                    </button>
-                                    {baseBagModels.map(m => {
-                                      const isSelected = !editStepTargetBags.includes("all") && editStepTargetBags.includes(m.id);
-                                      return (
-                                        <button
-                                          key={m.id}
-                                          type="button"
-                                          onClick={() => toggleTargetBagSelection(m.id, editStepTargetBags, setEditStepTargetBags)}
-                                          className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-                                            isSelected
-                                              ? "bg-amber-800 text-white border-amber-900 shadow-xs ring-1 ring-amber-900/10"
-                                              : "bg-white text-stone-700 border-stone-200 hover:border-stone-400"
-                                          }`}
-                                        >
-                                          {m.name}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
+                                <BagPicker bags={bagChoices} picked={edited.bags} onPick={(bags) => setEdited({ ...edited, bags })} />
                                 <div className="flex justify-end gap-2">
                                   <button
                                     type="button"
-                                    onClick={() => setEditingStepId(null)}
+                                    onClick={() => setEdited(null)}
                                     className="px-3 py-1 text-xs text-stone-600 hover:bg-stone-100 rounded-lg cursor-pointer"
                                   >
                                     Cancel
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => handleUpdateStepMeta(stepItem.id)}
+                                    data-testid="step-save"
+                                    onClick={saveEditedStep}
                                     className="px-3 py-1 text-xs font-bold bg-stone-900 text-white rounded-lg hover:bg-stone-800 cursor-pointer"
                                   >
                                     Save step
@@ -3114,7 +1921,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => setActiveStepForOption(activeStepForOption === stepItem.id ? null : stepItem.id)}
+                                  data-testid={`option-add-${stepItem.id}`}
+                                  onClick={() => toggleNewOption(stepItem.id)}
                                   className="text-xs font-bold text-stone-900 hover:text-amber-800 flex items-center gap-1 cursor-pointer"
                                 >
                                   <Plus size={13} />
@@ -3123,23 +1931,23 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               </div>
 
                               {/* Form to add an option to this step */}
-                              {activeStepForOption === stepItem.id && (
+                              {newOption?.stepId === stepItem.id && (
                                 <div className="p-3 bg-stone-50 border border-stone-200 rounded-xl space-y-2 animate-fadeIn">
                                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                    <input 
-                                      type="text" 
-                                      value={newOptionName}
-                                      onChange={(e) => setNewOptionName(e.target.value)}
+                                    <input
+                                      type="text"
+                                      value={newOption.name}
+                                      onChange={(e) => setNewOption({ ...newOption, name: e.target.value })}
                                       placeholder="Option name, such as Oval base"
                                       aria-label="Option name"
                                       className="bg-white border border-stone-200 rounded-lg px-3 py-1.5 text-xs font-bold text-stone-800 outline-none"
                                     />
                                     <div className="relative">
                                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 text-xs font-bold">$</span>
-                                      <input 
-                                        type="number" 
-                                        value={newOptionSurcharge}
-                                        onChange={(e) => setNewOptionSurcharge(e.target.value)}
+                                      <input
+                                        type="number"
+                                        value={newOption.surcharge}
+                                        onChange={(e) => setNewOption({ ...newOption, surcharge: e.target.value })}
                                         placeholder="Extra cost (0 if included)"
                                         aria-label="Extra cost in dollars"
                                         step="any"
@@ -3147,47 +1955,32 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                         className="w-full bg-white border border-stone-200 rounded-lg pl-6 pr-2 py-1.5 text-xs font-bold text-stone-800 outline-none"
                                       />
                                     </div>
-                                    <input 
-                                      type="text" 
-                                      value={newOptionBadge}
-                                      onChange={(e) => setNewOptionBadge(e.target.value)}
+                                    <input
+                                      type="text"
+                                      value={newOption.badge}
+                                      onChange={(e) => setNewOption({ ...newOption, badge: e.target.value })}
                                       placeholder="Small label, such as Popular (optional)"
                                       aria-label="Small label (optional)"
                                       className="bg-white border border-stone-200 rounded-lg px-3 py-1.5 text-xs text-stone-700 outline-none"
                                     />
                                   </div>
-                                  <div className="space-y-1">
-                                    <div className="flex gap-2 items-center">
-                                      <input 
-                                        type="text" 
-                                        value={newOptionImage}
-                                        onChange={(e) => {
-                                          const val = e.target.value;
-                                          setNewOptionImage(val);
-                                          if (val.trim().startsWith("data:image/") || val.includes(";base64,")) {
-                                            setOptionImageError("That is a photo pasted as data, which the shop can't use. Paste a link to the photo instead (it starts with https://).");
-                                          } else {
-                                            setOptionImageError(null);
-                                          }
-                                        }}
-                                        placeholder="Photo link (optional)"
-                                        aria-label="Photo link (optional)"
-                                        className={`flex-1 bg-white border ${optionImageError ? "border-rose-400 bg-rose-50/40" : "border-stone-200"} rounded-lg px-3 py-1.5 text-xs text-stone-700 outline-none`}
-                                      />
-                                      <button 
-                                        type="button"
-                                        onClick={() => handleAddOptionToStep(stepItem.id)}
-                                        className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-bold hover:bg-stone-800 cursor-pointer shrink-0"
-                                      >
-                                        Add option
-                                      </button>
-                                    </div>
-                                    {optionImageError && (
-                                      <p className="text-[11px] font-bold text-rose-600 flex items-center gap-1.5 pt-0.5">
-                                        <AlertTriangle size={12} className="shrink-0 text-rose-500" />
-                                        {optionImageError}
-                                      </p>
-                                    )}
+                                  <div className="flex gap-2 items-center">
+                                    <input
+                                      type="text"
+                                      value={newOption.image}
+                                      onChange={(e) => setNewOption({ ...newOption, image: e.target.value })}
+                                      placeholder="Photo link (optional)"
+                                      aria-label="Photo link (optional)"
+                                      className="flex-1 min-w-0 bg-white border border-stone-200 rounded-lg px-3 py-1.5 text-xs text-stone-700 outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      data-testid="option-add"
+                                      onClick={() => addOption(stepItem.id)}
+                                      className="px-3 py-1.5 bg-stone-900 text-white rounded-lg text-xs font-bold hover:bg-stone-800 cursor-pointer shrink-0"
+                                    >
+                                      Add option
+                                    </button>
                                   </div>
                                 </div>
                               )}
@@ -3200,14 +1993,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                               ) : (
                                 <div className="space-y-2">
                                   {stepItem.options.map(opt => (
-                                    <div 
+                                    <div
                                       key={opt.id}
                                       className="flex items-center justify-between p-2.5 bg-stone-50 border border-stone-200 rounded-xl"
                                     >
                                       <div className="flex items-center gap-3 flex-1 min-w-0">
                                         {opt.imageUrl ? (
-                                          <img 
-                                            src={opt.imageUrl} 
+                                          <img
+                                            src={opt.imageUrl}
                                             alt={opt.name}
                                             referrerPolicy="no-referrer"
                                             className="w-10 h-10 rounded-lg object-cover border border-stone-200 shrink-0"
@@ -3226,37 +2019,14 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                               </span>
                                             )}
                                             <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md ${
-                                              opt.surcharge > 0 
-                                                ? 'bg-stone-200 text-stone-800' 
+                                              opt.surcharge > 0
+                                                ? 'bg-stone-200 text-stone-800'
                                                 : 'bg-emerald-100 text-emerald-800'
                                             }`}>
                                               {opt.surcharge > 0 ? `+${dollars(opt.surcharge)}` : "Included"}
                                             </span>
 
-                                            {/* Variation Waitlist Leads Numeric Badge */}
-                                            {(() => {
-                                              const optNameLower = (opt.name || '').toLowerCase().trim();
-                                              const count = waitlistEntries.filter(w => {
-                                                if (!w) return false;
-                                                if (w.optionId && (w.optionId === opt.id || w.optionId === opt.name)) return true;
-                                                const wVarLower = (w.variationName || '').toLowerCase();
-                                                return wVarLower.includes(optNameLower);
-                                              }).length;
-
-                                              return (
-                                                <span
-                                                  title={`${count} ${count === 1 ? 'customer is' : 'customers are'} on the wait list for this option`}
-                                                  className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border transition-colors ${
-                                                    count > 0 
-                                                      ? 'bg-amber-50 text-amber-900 border-amber-300 ring-1 ring-amber-200' 
-                                                      : 'bg-stone-100 text-stone-500 border-stone-200'
-                                                  }`}
-                                                >
-                                                  <Users size={10} className={count > 0 ? 'text-amber-700' : 'text-stone-400'} />
-                                                  <span>{count} waiting</span>
-                                                </span>
-                                              );
-                                            })()}
+                                            {waiting && <WaitingBadge count={waitingFor(opt)} />}
                                           </div>
                                         </div>
                                       </div>
@@ -3267,7 +2037,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                           role="switch"
                                           aria-checked={opt.isActive !== false}
                                           data-testid={`option-toggle-${opt.id}`}
-                                          onClick={() => handleToggleOptionActive(stepItem.id, opt.id)}
+                                          onClick={() => switchOption(stepItem.id, opt.id)}
                                           title={opt.isActive !== false ? "Customers can pick this option. Tap to mark it not available." : "Customers see this option greyed out and can join its wait list. Tap to make it available."}
                                           className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-stone-200/60 transition-all cursor-pointer border border-stone-200/80 bg-white"
                                         >
@@ -3283,10 +2053,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                           </span>
                                         </button>
 
-                                        <button 
+                                        <button
                                           type="button"
                                           data-testid={`option-delete-${opt.id}`}
-                                          onClick={() => handleDeleteOptionFromStep(stepItem.id, opt.id)}
+                                          onClick={() => deleteOption(stepItem.id, opt)}
                                           className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                                           title="Delete option"
                                           aria-label={`Delete the option ${opt.name}`}
@@ -3303,6 +2073,10 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                         ));
                       })()}
                     </div>
+                    </>
+                    ) : (
+                      <NotLoaded what="Your order steps" isLoading={steps === undefined} tryAgain={orderSteps.read} />
+                    )}
                   </div>
                 )}
 
@@ -3321,34 +2095,28 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           <p className="text-xs text-stone-500 mt-0.5 max-w-prose">
                             A backup is a copy of your orders, yarn colours and supplies, custom order styles, bookkeeping, reviews and settings. The shop makes one by itself about once a day and keeps the last 14 days.
                           </p>
-                          <p data-testid="last-backup-timestamp" className="text-xs text-stone-600 mt-2">
-                            Last backup:{" "}
-                            <strong className="text-stone-900">
-                              {lastBackupAt
-                                ? new Date(lastBackupAt).toLocaleString("en-US", {
-                                    month: "short",
-                                    day: "numeric",
-                                    year: "numeric",
-                                    hour: "numeric",
-                                    minute: "2-digit",
-                                  })
-                                : "none yet"}
-                            </strong>
-                          </p>
+                          {backups.value && (
+                            <p data-testid="last-backup-timestamp" className="text-xs text-stone-600 mt-2">
+                              Last backup:{" "}
+                              <strong className="text-stone-900">{backups.value.lastMade ? dayAndTime(backups.value.lastMade) : "none yet"}</strong>
+                            </p>
+                          )}
                         </div>
                         <button
                           type="button"
                           data-testid="run-manual-backup-btn"
-                          onClick={handleRunServerBackup}
-                          disabled={isRunningBackup}
+                          onClick={backUpNow}
+                          disabled={isBackingUp}
                           className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 min-h-[40px]"
                         >
-                          <RefreshCw size={13} className={isRunningBackup ? "animate-spin" : ""} />
-                          <span>{isRunningBackup ? "Backing up…" : "Back up now"}</span>
+                          <RefreshCw size={13} className={isBackingUp ? "animate-spin" : ""} />
+                          <span>{isBackingUp ? "Backing up…" : "Back up now"}</span>
                         </button>
                       </div>
 
-                      {recentBackups.length === 0 ? (
+                      {!backups.value ? (
+                        <NotLoaded what="Your backups" isLoading={backups.value === undefined} tryAgain={backups.read} />
+                      ) : backups.value.list.length === 0 ? (
                         <div className="py-4 text-center text-xs text-stone-500 bg-stone-50 rounded-lg border border-stone-200">
                           No backups to show yet. Press &ldquo;Back up now&rdquo; to make one.
                         </div>
@@ -3357,14 +2125,8 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                           data-testid="recent-backups-list"
                           className="max-h-60 overflow-y-auto divide-y divide-stone-200 bg-white rounded-lg border border-stone-200"
                         >
-                          {recentBackups.map((bk) => {
-                            const madeOn = new Date(bk.createdAt).toLocaleString("en-US", {
-                              month: "short",
-                              day: "numeric",
-                              year: "numeric",
-                              hour: "numeric",
-                              minute: "2-digit",
-                            });
+                          {backups.value.list.map((bk) => {
+                            const madeOn = dayAndTime(bk.createdAt);
                             return (
                               <div
                                 key={bk.filename}
@@ -3381,7 +2143,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                   type="button"
                                   data-testid="download-backup-btn"
                                   aria-label={`Download the backup from ${madeOn}`}
-                                  onClick={() => handleDownloadServerBackup(bk.filename)}
+                                  onClick={() => downloadBackup(bk.filename)}
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-[#7A5D33] text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0 min-h-[36px]"
                                 >
                                   <Download size={12} />
@@ -3398,37 +2160,43 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                       <div>
                         <h4 className="text-sm font-bold text-stone-900">Settings file</h4>
                         <p className="text-xs text-stone-500 mt-0.5 max-w-prose">
-                          A small file with your deposit percentage, hourly rate and the bag picked first, plus the yarn colours and supplies list as this device last saw it. It is not a backup of the whole shop; the backups above are.
+                          A small file with your deposit, social links, prices and add-ons, first photo and About page. It is not a backup of the whole shop; the backups above are.
                         </p>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <button
-                          type="button"
-                          data-testid="download-settings-file"
-                          onClick={handleExportBackup}
-                          className="flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors min-h-[40px]"
-                        >
-                          <Download size={14} /> Download settings file
-                        </button>
-                        <input
-                          type="file"
-                          accept=".json"
-                          ref={fileInputRef}
-                          onChange={handleImportBackup}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          data-testid="load-settings-file"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg text-xs font-bold cursor-pointer transition-colors min-h-[40px]"
-                        >
-                          <Upload size={14} /> Load a settings file
-                        </button>
-                      </div>
-                      <p className="text-[11px] text-stone-500 max-w-prose">
-                        Loading a file fills in this screen and replaces the yarn colours and supplies list this device remembers. Nothing is saved until you press &ldquo;Save settings&rdquo;.
-                      </p>
+                      {allRead ? (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <button
+                              type="button"
+                              data-testid="download-settings-file"
+                              onClick={downloadSettingsFile}
+                              className="flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors min-h-[40px]"
+                            >
+                              <Download size={14} /> Download settings file
+                            </button>
+                            <input
+                              type="file"
+                              accept=".json"
+                              ref={settingsFileInput}
+                              onChange={loadSettingsFile}
+                              className="hidden"
+                            />
+                            <button
+                              type="button"
+                              data-testid="load-settings-file"
+                              onClick={() => settingsFileInput.current?.click()}
+                              className="flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 rounded-lg text-xs font-bold cursor-pointer transition-colors min-h-[40px]"
+                            >
+                              <Upload size={14} /> Load a settings file
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-stone-500 max-w-prose">
+                            Loading a file fills in the first four tabs. Nothing is saved until you press &ldquo;Save settings&rdquo;.
+                          </p>
+                        </>
+                      ) : (
+                        <NotLoaded what="Your settings" isLoading={isLoading} tryAgain={load} />
+                      )}
                     </div>
                   </div>
                 )}
@@ -3438,41 +2206,41 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
           {/* Footer */}
           <div className="px-4 sm:px-6 py-4 bg-stone-50 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="min-w-0 flex-1">
-              {toast && (
-                <span
-                  data-testid="settings-message"
-                  data-tone={toastIsProblem ? "error" : "ok"}
-                  role={toastIsProblem ? "alert" : "status"}
-                  className={`font-bold text-xs px-3 py-1.5 rounded-lg animate-fadeIn flex items-start gap-1.5 border ${
-                    toastIsProblem
-                      ? "text-rose-900 bg-rose-50 border-rose-300"
-                      : "text-emerald-800 bg-emerald-100 border-emerald-300"
-                  }`}
-                >
-                  {toastIsProblem
-                    ? <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-                    : <CheckCircle2 size={14} className="shrink-0 mt-0.5" />}
-                  <span>{toast}</span>
-                </span>
-              )}
-            </div>
+            {footerNote && (
+              <div
+                data-testid="settings-message"
+                data-tone={footerNote.isProblem ? "error" : "ok"}
+                role={footerNote.isProblem ? "alert" : "status"}
+                className={`basis-full sm:basis-0 grow min-w-0 font-bold text-xs px-3 py-1.5 rounded-lg animate-fadeIn flex items-start gap-1.5 border ${
+                  footerNote.isProblem
+                    ? "text-rose-900 bg-rose-50 border-rose-300"
+                    : "text-emerald-800 bg-emerald-100 border-emerald-300"
+                }`}
+              >
+                {footerNote.isProblem
+                  ? <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                  : <CheckCircle2 size={14} className="shrink-0 mt-0.5" />}
+                <span>{footerNote.text}</span>
+              </div>
+            )}
             <div className="flex items-center gap-3 shrink-0 ml-auto">
               <button
                 type="button"
-                onClick={onClose}
+                data-testid="settings-close"
+                ref={leaveButton}
+                onClick={asksBeforeClosing ? onClose : close}
                 className="px-4 py-2 text-stone-600 hover:text-stone-900 font-bold text-xs cursor-pointer min-h-[40px]"
               >
-                Close
+                {asksBeforeClosing ? "Close without saving" : "Close"}
               </button>
               <button
                 type="button"
-                onClick={handleSave}
+                onClick={() => save("all", SETTINGS_PARTS, "Settings saved.")}
                 data-testid="settings-save"
-                disabled={isSaving}
+                disabled={Boolean(saving)}
                 className="flex items-center gap-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white px-6 py-2.5 rounded-xl font-bold text-sm transition-colors cursor-pointer disabled:opacity-50"
               >
-                {isSaving && <RefreshCw size={16} className="animate-spin" />}
+                {saving === "all" && <RefreshCw size={16} className="animate-spin" />}
                 Save settings
               </button>
             </div>
@@ -3514,7 +2282,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
               <button
                 type="button"
                 data-testid="confirm-delete-step"
-                onClick={() => handleDeleteStep(stepToDelete)}
+                onClick={() => deleteStep(stepToDelete)}
                 className="px-5 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer shadow-xs min-h-[44px]"
               >
                 Delete step
@@ -3558,7 +2326,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
               <button
                 type="button"
                 data-testid="confirm-add-example-steps"
-                onClick={handleAddExampleSteps}
+                onClick={addExampleSteps}
                 className="px-5 py-2.5 rounded-xl text-xs font-bold bg-stone-900 hover:bg-stone-800 text-white transition-colors cursor-pointer shadow-xs min-h-[44px]"
               >
                 Add example steps
@@ -3570,49 +2338,3 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     </>
   );
 };
-
-// Global mounting helper
-declare global {
-  interface Window {
-    StudioSettingsHub: typeof StudioSettingsHub;
-    renderStudioSettingsHub: (containerOrId?: string | HTMLElement, props?: any) => void;
-  }
-}
-
-window.renderStudioSettingsHub = function (containerOrId?: string | HTMLElement, props: any = {}) {
-  let el: HTMLElement | null = null;
-  if (typeof containerOrId === "string") {
-    el = document.getElementById(containerOrId);
-  } else if (containerOrId instanceof HTMLElement) {
-    el = containerOrId;
-  }
-
-  if (!el) {
-    el = document.getElementById("hc-studio-settings-root");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "hc-studio-settings-root";
-      document.body.appendChild(el);
-    }
-  }
-
-  const target = el as HTMLElement & { _reactRoot?: ReactDOM.Root };
-  if (!target._reactRoot) {
-    target._reactRoot = ReactDOM.createRoot(target);
-  }
-
-  target._reactRoot.render(
-    React.createElement(StudioSettingsHub, {
-      ...props,
-      onClose: () => {
-        if (target._reactRoot) {
-          target._reactRoot.unmount();
-          delete target._reactRoot;
-        }
-        if (props.onClose) props.onClose();
-      }
-    })
-  );
-};
-
-window.StudioSettingsHub = StudioSettingsHub;

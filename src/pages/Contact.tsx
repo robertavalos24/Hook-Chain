@@ -155,14 +155,6 @@ export const Contact: React.FC = () => {
       })
       .catch(() => {});
 
-    const handleSettingsUpdated = (e: any) => {
-      if (e?.detail?.standardShippingFee !== undefined) {
-        const fee = Number(e.detail.standardShippingFee);
-        if (!isNaN(fee) && fee >= 0) setShippingPrice(fee);
-      }
-    };
-    window.addEventListener('hc_settings_updated', handleSettingsUpdated);
-
     return () => {
       document.title = prevTitle;
       createdElements.forEach(el => {
@@ -175,7 +167,6 @@ export const Contact: React.FC = () => {
           element.setAttribute('content', val);
         }
       });
-      window.removeEventListener('hc_settings_updated', handleSettingsUpdated);
     };
   }, []);
 

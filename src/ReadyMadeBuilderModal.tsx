@@ -25,14 +25,22 @@ interface ReadyMadeBuilderModalProps {
   onAddBag: (bag: any) => void;
 }
 
+/** The shapes to pick from. A bag keeps the `name`. */
+export const BUILDER_SHAPES = [
+  { name: "Sam Clutch", label: "Sam Clutch", price: "$80", desc: "Handheld evening clutch" },
+  { name: "Chelsea Regular", label: "Chelsea", price: "$80", desc: "Flagship everyday tote" },
+  { name: "Chelsea Mini", label: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder carry" },
+  { name: "Chelsea Double", label: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market carry" },
+  { name: "Custom Bag", label: "Custom shape", price: "$85", desc: "Your own pattern" }
+];
+
+/** The shape picked first on this device. Settings can change it too. */
+export const firstShape = (): string => (typeof window !== "undefined" ? localStorage.getItem("hc_default_base_bag") : null) || "Sam Clutch";
+
 export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ isOpen, onClose, inventory, onAddBag }) => {
   const [activeStep, setActiveStep] = useState(1);
-  const [defaultBase, setDefaultBase] = useState(() => {
-    return (typeof window !== "undefined" ? localStorage.getItem("hc_default_base_bag") : null) || "Sam Clutch";
-  });
-  const [baseModel, setBaseModel] = useState(() => {
-    return (typeof window !== "undefined" ? localStorage.getItem("hc_default_base_bag") : null) || "Sam Clutch";
-  });
+  const [defaultBase, setDefaultBase] = useState(firstShape);
+  const [baseModel, setBaseModel] = useState(firstShape);
   const [yarnId, setYarnId] = useState("");
   const [handleType, setHandleType] = useState<"inlaid" | "top" | "shoulder" | "none">("inlaid");
   const [handleYarnId, setHandleYarnId] = useState("");
@@ -53,27 +61,18 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
   // Set when the preview's photo could not be loaded, so the pop-up can say so before the bag is added.
   const [previewBroken, setPreviewBroken] = useState(false);
 
-  const allBaseModels = useMemo(() => [
-    { name: "Sam Clutch", label: "Sam Clutch", price: "$80", desc: "Handheld evening clutch" },
-    { name: "Chelsea Regular", label: "Chelsea", price: "$80", desc: "Flagship everyday tote" },
-    { name: "Chelsea Mini", label: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder carry" },
-    { name: "Chelsea Double", label: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market carry" },
-    { name: "Custom Bag", label: "Custom shape", price: "$85", desc: "Your own pattern" }
-  ], []);
-
   const sortedModels = useMemo(() => {
-    return [...allBaseModels].sort((a, b) => {
+    return [...BUILDER_SHAPES].sort((a, b) => {
       if (a.name === defaultBase) return -1;
       if (b.name === defaultBase) return 1;
       return 0;
     });
-  }, [allBaseModels, defaultBase]);
+  }, [defaultBase]);
 
   const handleSetDefaultBag = (e: React.MouseEvent, modelName: string) => {
     e.stopPropagation();
     setDefaultBase(modelName);
     localStorage.setItem("hc_default_base_bag", modelName);
-    window.dispatchEvent(new CustomEvent("hc_default_base_bag_changed", { detail: modelName }));
   };
 
   const rawMaterials = useMemo(() => (inventory || []).filter(m => m.category !== "Ready-Made Items" && m.unit !== "bags" && m.retailType !== "ready-made" && !m.category?.toLowerCase().includes("ready")), [inventory]);

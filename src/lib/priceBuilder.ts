@@ -293,7 +293,7 @@ export function normalizePriceBuilderConfig(
       const isPremYarn =
         Boolean(a.isPremiumYarn) || lower.includes('premium yarn');
       const resolvedType: AddOnPricingType =
-        a.type === 'percent' || a.pricingType === 'percent' ? 'percent' : 'flat';
+        (a.type ?? a.pricingType) === 'percent' ? 'percent' : 'flat';
       const parsedEstHours =
         a.estimatedHours !== undefined
           ? parseNullableNumber(a.estimatedHours)
