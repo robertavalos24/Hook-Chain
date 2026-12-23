@@ -13,7 +13,8 @@ import {
   pickRegisterMarket,
   dallasToday
 } from "../src/lib/publicMarkets";
-import { salePlace, summarizeSalesByPlace } from "../src/lib/marketSales";
+import { summarizeSalesByPlace } from "../src/lib/marketSales";
+import { placeInWords, salePlace, soldInPerson } from "../src/lib/salePlace";
 
 const TODAY = "2026-12-22";
 
@@ -153,6 +154,31 @@ assert.strictEqual(salePlace({ marketId: "studio-in-person" }), "studio");
 assert.strictEqual(salePlace({ marketName: "Dallas Atelier Studio Direct (In-Person)" }), "studio", "the older stored wording too");
 assert.strictEqual(salePlace({ source: "boutique", total: 95 }), "online");
 assert.strictEqual(salePlace({}), "online");
+
+// A pay link opened on the register is a sale there once it's paid. One that was sent to somebody isn't.
+const opened = { origin: "Remote_Invoice", status: "Pending_Payment", totalAmount: 95, inPerson: true, marketId: "mkt_1", marketName: "Oak Lawn Pop-Up" };
+const payments = [{ id: "p1", amount: 95, method: "square", type: "balance" }];
+assert.deepStrictEqual([salePlace(opened), soldInPerson(opened)], ["online", false], "a link nobody has paid yet isn't a sale at the market");
+assert.deepStrictEqual([salePlace({ ...opened, payments }), soldInPerson({ ...opened, payments })], ["market", true]);
+assert.deepStrictEqual([salePlace({ ...opened, inPerson: undefined, payments }), soldInPerson({ ...opened, inPerson: undefined, payments })], ["online", false]);
+const depositThere = { ...opened, payments, orderType: "Bespoke Commission Deposit" };
+assert.deepStrictEqual([salePlace(depositThere), soldInPerson(depositThere)], ["market", false], "a deposit was taken there, but the bag still has to be made");
+assert.deepStrictEqual([soldInPerson({ origin: "Market_POS" }), soldInPerson({ origin: "Studio_In_Person" }), soldInPerson({ source: "boutique", total: 95 }), soldInPerson({})], [true, true, false, false]);
+assert.deepStrictEqual([soldInPerson({ origin: "Square", inPerson: true, total: 45, amountPaid: 45 }), soldInPerson(null)], [true, false], "taken in the Square app alone");
+
+// The place as a customer reads it, after "at".
+assert.deepStrictEqual(
+  [
+    placeInWords({ origin: "Market_POS", marketId: "mkt_1", marketName: " Oak Lawn Pop-Up " }),
+    placeInWords({ origin: "Studio_In_Person", marketName: "Dallas Atelier Studio (In-Person)" }),
+    placeInWords({ origin: "Market_POS", marketId: "market-local", marketName: "Dallas Atelier Market" }),
+    placeInWords({ origin: "Market_POS", marketId: "market-local", marketName: "Deep Ellum" }),
+    placeInWords({ origin: "Market_POS", marketId: "mkt_1" }),
+    placeInWords({ source: "boutique" }),
+    placeInWords(opened)
+  ],
+  ["Oak Lawn Pop-Up", "our Dallas studio", "", "Deep Ellum", "", "", ""]
+);
 
 const orders = [
   { id: "m1", origin: "Market_POS", marketId: "mkt_1", marketName: "Oak Lawn Pop-Up", totalAmount: 120, items: [{ quantity: 2 }] },

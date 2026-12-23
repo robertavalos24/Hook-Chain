@@ -1,9 +1,8 @@
 import { normalizeOrderPayments } from "./orderPayments";
+import { salePlace, type SalePlace } from "./salePlace";
 import { isDonationOrder } from "./studioReports";
 
 /** Where the studio's sales were made, for the "Markets & pop-ups" screen. Pure rules. */
-
-export type SalePlace = "market" | "studio" | "online";
 
 export interface PlaceTotals {
   revenue: number;
@@ -34,19 +33,6 @@ export interface SalesByPlace {
 
 const lower = (value: unknown) => String(value ?? "").trim().toLowerCase();
 const cents = (value: number) => Math.round(value * 100) / 100;
-
-/**
- * Where an order was sold. The register stores a place name on a studio sale too
- * ("Dallas Atelier Studio (In-Person)"), so a place name alone does not make a market sale.
- */
-export function salePlace(order: any): SalePlace {
-  const origin = String(order?.origin || "");
-  const marketId = lower(order?.marketId);
-  const marketName = lower(order?.marketName);
-  if (origin === "Studio_In_Person" || marketId === "studio-in-person" || /studio.*in-?person/.test(marketName)) return "studio";
-  if (origin === "Market_POS" || marketId || marketName) return "market";
-  return "online";
-}
 
 function bagCount(order: any): number {
   if (!Array.isArray(order?.items) || order.items.length === 0) return 1;

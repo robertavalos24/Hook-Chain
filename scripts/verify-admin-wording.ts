@@ -134,11 +134,7 @@ export const KEPT: Kept[] = [
   { file: "src/RecipeBuilderMatrix.tsx", text: "Catalog Tags (", why: NEXT_PASS },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Search tags...", why: NEXT_PASS },
   // src/MarketsRegisterManager.tsx
-  { file: "src/MarketsRegisterManager.tsx", text: "Dallas Atelier Market", why: ON_RECORD },
   { file: "src/MarketsRegisterManager.tsx", text: "Walk-up Patron", why: ON_RECORD, times: 2 },
-  { file: "src/MarketsRegisterManager.tsx", text: "Patron", why: ON_RECORD, times: 2 },
-  { file: "src/MarketsRegisterManager.tsx", text: "Dallas Atelier Studio Direct (In-Person)", why: ON_RECORD },
-  { file: "src/MarketsRegisterManager.tsx", text: "Dallas Atelier Studio (In-Person)", why: ON_RECORD },
   { file: "src/MarketsRegisterManager.tsx", text: "After a sale, Square sends you back to this web address. It has to match the one saved in your Square developer account, on the page called “Point of Sale API”.", why: SQUARE_PAGE },
   { file: "src/MarketsRegisterManager.tsx", text: "It has to match the address saved in your Square developer account, on the page called “Point of Sale API”.", why: SQUARE_PAGE },
   // src/components/OrderPaymentActions.tsx
@@ -165,7 +161,11 @@ export const KEPT: Kept[] = [
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "Fulfillment & Delivery", why: PRINTED },
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "Commissioned Items & Add-Ons", why: PRINTED },
   // src/lib/registerSale.ts
+  { file: "src/lib/registerSale.ts", text: "Bespoke Commission Deposit", why: ON_RECORD },
+  { file: "src/lib/registerSale.ts", text: "Dallas Atelier Market", why: ON_RECORD },
   { file: "src/lib/registerSale.ts", text: "Dallas Atelier Studio (In-Person)", why: ON_RECORD },
+  { file: "src/lib/registerSale.ts", text: "Dallas Atelier Studio Direct (In-Person)", why: ON_RECORD },
+  { file: "src/lib/registerSale.ts", text: "Patron", why: ON_RECORD },
   { file: "src/lib/registerSale.ts", text: "Walk-up Patron", why: ON_RECORD },
 ];
 

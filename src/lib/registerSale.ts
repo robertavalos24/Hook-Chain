@@ -2,6 +2,7 @@
  * The in-person register's sale rules, kept apart from the screen so they can be checked on their own
  * (npm run test:register-sale). Nothing here talks to Square or the database.
  */
+import { SQUARE_NOTE } from "./squareNotes";
 
 export interface SaleBag {
   id: string;
@@ -12,6 +13,7 @@ export interface SaleBag {
   Current_Stock?: number;
   isCustom?: boolean;
   imageUrl?: string;
+  material?: string;
 }
 
 export interface SaleLine<T extends SaleBag = SaleBag> {
@@ -178,6 +180,11 @@ export function paidMessage(lines: SoldLine[]): string {
   return parts.length > 0 ? parts.join(" ") : "Saved to your sales.";
 }
 
+/** What the Square app shows about a sale: "Hook & Chain Pop-up: 1x Ella B - Pore Green". */
+export function squareAppNote(cart: SaleLine[]): string {
+  return `${SQUARE_NOTE.squareApp} ${cart.map((line) => `${line.quantity}x ${line.item.name}`).join(", ")}`;
+}
+
 /**
  * Reads the address Square sends the seller back to after a sale in the Square app.
  * iPhone and iPad: ?data={"transaction_id":…} or {"error_code":…}. Android: com.squareup.pos.* values.
@@ -270,6 +277,45 @@ export interface LastSale {
   message: string;
 }
 
+/** What a market sale is filed under while no market has been added. It isn't a place a customer would know. */
+export const NO_MARKET_NAME = "Dallas Atelier Market";
+
+/** What a pay link is filed under when it is a deposit: the bag still has to be made. */
+export const CUSTOM_DEPOSIT = "Bespoke Commission Deposit";
+
+/** Where a sale is filed: under the market, or as made in the studio. */
+export function registerPlace(mode: "market" | "studio", marketId: string, marketName: string) {
+  return mode === "market" ? { marketId, marketName } : { marketId: "studio-in-person", marketName: "Dallas Atelier Studio (In-Person)" };
+}
+
+/** What the server is asked for a pay link. One for a customer who isn't here isn't filed as sold here. */
+export function payLinkRequest(
+  sale: {
+    cart: SaleLine[];
+    total: number;
+    mode: "market" | "studio";
+    marketId: string;
+    marketName: string;
+    customerName: string;
+    customerEmail: string;
+    isDeposit: boolean;
+  },
+  customerIsHere: boolean
+) {
+  const atMarket = sale.mode === "market";
+  return {
+    cartItems: sale.cart.map(({ item, quantity }) => ({
+      item: { id: item.id, name: item.name, ...(item.material ? { material: item.material } : {}), retailPrice: bagPrice(item), price: bagPrice(item) },
+      quantity
+    })),
+    totalAmount: sale.total,
+    customerDetails: { name: sale.customerName.trim() || "Patron", email: sale.customerEmail.trim() },
+    orderType: sale.isDeposit ? CUSTOM_DEPOSIT : customerIsHere && !atMarket ? "Studio In-Person Sale" : "Pop-Up Market Remote Sale",
+    notes: atMarket ? `Market: ${sale.marketName}` : customerIsHere ? "Dallas Atelier Studio Direct (In-Person)" : "",
+    ...(customerIsHere ? { inPerson: true, ...registerPlace(sale.mode, sale.marketId, sale.marketName) } : {})
+  };
+}
+
 /** What is kept on this device while the Square app takes the payment. */
 export function pendingSaleRecord(sale: {
   cart: SaleLine[];
@@ -285,8 +331,7 @@ export function pendingSaleRecord(sale: {
   return {
     cart: sale.cart,
     cartTotal: sale.total,
-    marketId: atMarket ? sale.marketId : "studio-in-person",
-    marketName: atMarket ? sale.marketName : "Dallas Atelier Studio (In-Person)",
+    ...registerPlace(sale.mode, sale.marketId, sale.marketName),
     origin: atMarket ? "Market_POS" : "Studio_In_Person",
     customerName: sale.customerName.trim() || "Walk-up Patron",
     customerEmail: sale.customerEmail.trim(),

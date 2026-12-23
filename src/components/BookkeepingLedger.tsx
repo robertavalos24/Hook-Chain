@@ -40,6 +40,7 @@ import { NOT_SAVED, readReply } from '../lib/studioSave';
 import { leatherEarnings, leatherMaking, type LeatherPiece } from '../lib/leatherPieces';
 import { bagSummary } from '../lib/bagShape';
 import { readyCount } from '../lib/readyMadeStock';
+import { salePlace } from '../lib/salePlace';
 
 export interface UnifiedLedgerItem {
   id: string;
@@ -410,7 +411,7 @@ export function BookkeepingLedger({
         customerLower.includes('(donation)') ||
         order.customerContact === 'Donation';
 
-      const isMarketPOS = order.origin === 'Market_POS' || Boolean(order.marketName) || Boolean(order.marketId);
+      const isMarketPOS = salePlace(order) !== 'online';
       const category: 'donation' | 'market' | 'sale' = isDonationOrder ? 'donation' : (isMarketPOS ? 'market' : 'sale');
       const type = isDonationOrder ? 'charitable_donation' : (isMarketPOS ? 'market_sale' : 'bespoke_sale');
 
@@ -475,7 +476,7 @@ export function BookkeepingLedger({
       const desc = isDonationOrder
         ? `Donation: ${itemsDesc} to ${eventName}, value $${rawPrice.toFixed(2)}`
         : isMarketPOS
-        ? `Register sale (${String(order.tenderType || 'cash').replace(/_/g, ' ').toLowerCase()})${order.customerName && order.customerName !== 'Walk-up Customer' && order.customerName !== 'Walk-up Patron' ? `, ${order.customerName}` : ''}`
+        ? `Register sale (${String(order.tenderType || (order.origin === 'Remote_Invoice' ? 'pay link' : 'cash')).replace(/_/g, ' ').toLowerCase()})${order.customerName && order.customerName !== 'Walk-up Customer' && order.customerName !== 'Walk-up Patron' ? `, ${order.customerName}` : ''}`
         : `Customer: ${order.customerName || 'No name'}${order.variationName ? ` (${order.variationName})` : ''}${order.yarnColorName ? `, color: ${order.yarnColorName}` : ''}`;
 
       const material = orderMaterial(order);

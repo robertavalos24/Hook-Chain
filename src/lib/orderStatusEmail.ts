@@ -6,6 +6,8 @@
  * number, or adding the customer's email address afterwards. Any other edit to an order that was
  * already at that point emails nobody.
  */
+import { customerFirstName } from './customerName';
+
 export type StatusEmailKind = 'shipped' | 'pickup';
 
 /** The email address an order has on file, or "" when there is none to write to. */
@@ -33,14 +35,10 @@ export function statusEmailAfterSave(before: any, after: any): StatusEmailKind |
 const EMAIL_NAMES: Record<StatusEmailKind, string> = { pickup: 'Ready for pickup', shipped: 'It’s on its way' };
 const isKind = (kind: unknown): kind is StatusEmailKind => kind === 'pickup' || kind === 'shipped';
 
-/** Names the shop files an order under when it has no real one. */
-const STAND_IN_NAME = /^(guest|walk-?up|customer|client|patron)\b/i;
-
 /** What the page says when the save it just made also emails the customer; "" when it emails nobody. */
 export function statusEmailNotice(kind: unknown, order: any): string {
   if (!isKind(kind)) return '';
-  const name = String(order?.customerName || '').trim();
-  const who = name && !STAND_IN_NAME.test(name) ? name.split(/\s+/)[0] : 'The customer';
+  const who = customerFirstName(order?.customerName) || 'The customer';
   return kind === 'pickup' ? `${who} is being emailed that it's ready.` : `${who} is being emailed the tracking number.`;
 }
 
