@@ -4,7 +4,7 @@
  */
 import { isOrderFinished } from './orderStatus';
 import { getCarrierTrackingUrl, isPickupOrder, normalizeOrderPayments, normalizeShippingCarrier } from './orderPayments';
-import { BOARD_COLUMN_TITLES, boardColumnFor, boardNextStep, isOnBoard, type BoardColumnId } from './productionBoard';
+import { BOARD_COLUMN_TITLES, boardColumnFor, boardNextStep, isOnBoard, isReadyMadeLeather, type BoardColumnId } from './productionBoard';
 
 export interface StatusChoice {
   value: string;
@@ -127,7 +127,7 @@ interface RowOptions {
 }
 
 const isDonation = (order: any, opts: RowOptions) => opts.donation ?? !isOnBoard(order);
-const isBeingMadeToShip = (order: any) => boardColumnFor(order) === 'in_production' && !isPickupOrder(order);
+const isBeingMadeToShip = (order: any) => (boardColumnFor(order) === 'in_production' || isReadyMadeLeather(order)) && !isPickupOrder(order);
 
 export function orderRowNextStep(order: any, opts: RowOptions = {}): RowStep {
   if (isDonation(order, opts)) return null;
@@ -243,7 +243,7 @@ export function orderMenuEntries(order: any, opts: RowOptions & { trackingOpen?:
   } else {
     // While the bag is being made the row's own button opens the tracking box. A delivered order is
     // closed: saving tracking on it again would mark it shipped.
-    if (!opts.trackingOpen && (column === 'pending' || column === 'ready_fulfillment')) {
+    if (!opts.trackingOpen && !isBeingMadeToShip(order) && (column === 'pending' || column === 'ready_fulfillment')) {
       add('tracking', trackingNumberOf(order) ? 'Edit tracking' : 'Add tracking', 'handover');
     }
     add('label', 'Print address label', 'handover');

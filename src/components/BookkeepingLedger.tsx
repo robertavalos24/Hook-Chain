@@ -35,6 +35,8 @@ import {
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
 import { dollars } from '../lib/money';
+import { MATERIAL_LABEL, leatherShare, matchesMaterial, materialPart, orderMaterial, type MaterialFilter, type OrderMaterial } from '../lib/saleMaterial';
+import MaterialSwitch from './MaterialSwitch';
 import MoreMenu from './MoreMenu';
 import { NOT_SAVED } from '../lib/studioSave';
 import { bagSummary } from '../lib/bagShape';
@@ -57,6 +59,10 @@ export interface UnifiedLedgerItem {
   rawRecord?: BookkeepingRecord;
   orderCogs?: number;
   marginPercent?: number;
+  /** Crochet or leather. Empty for costs that aren't tied to an order. */
+  material?: OrderMaterial;
+  /** How much of the amount is leather, from 0 to 1. */
+  leatherShare?: number;
 }
 
 interface BookkeepingLedgerProps {
@@ -92,8 +98,12 @@ export function calculateOrderProductionCogs(order: any, recipes: any[] = []): {
     return { cogs: directAmt, breakdown: `Recorded direct material cost: ${dollars(directAmt)}` };
   }
 
+  // The estimates below are for yarn, so a leather bag has no cost until the real one is typed in.
+  if (orderMaterial(order) === 'leather') return { cogs: 0, breakdown: 'No materials cost entered' };
+
   const bag = String(order?.bagName || order?.recipeName || order?.model || '').toLowerCase();
-  const rawPrice = Number(order?.total || order?.customPrice || order?.totalAmount || order?.totalPrice || order?.retailPrice || 0) || 0;
+  const fullPrice = Number(order?.total || order?.customPrice || order?.totalAmount || order?.totalPrice || order?.retailPrice || 0) || 0;
+  const rawPrice = fullPrice * (1 - leatherShare(order));
 
   // 3. Check matched master recipe in state
   const matched = (recipes || []).find((r: any) => {
@@ -423,6 +433,8 @@ export function BookkeepingLedger({
         ? `Register sale (${String(order.tenderType || 'cash').replace(/_/g, ' ').toLowerCase()})${order.customerName && order.customerName !== 'Walk-up Customer' && order.customerName !== 'Walk-up Patron' ? `, ${order.customerName}` : ''}`
         : `Customer: ${order.customerName || 'No name'}${order.variationName ? ` (${order.variationName})` : ''}${order.yarnColorName ? `, color: ${order.yarnColorName}` : ''}`;
 
+      const material = orderMaterial(order);
+      const share = leatherShare(order);
       const { cogs: calculatedCogs, breakdown } = calculateOrderProductionCogs(order, recipes);
       const status = String(order.status || '').toLowerCase();
       const isCompleted =
@@ -437,6 +449,8 @@ export function BookkeepingLedger({
       if (!deletedRecordIds.has(orderId)) {
         list.push({
           id: orderId,
+          material,
+          leatherShare: share,
           date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
           eventName,
           customerName: isDonationOrder ? (order.customerName || eventName) : (order.customerName || (order as any).clientName || (order as any).customer || ''),
@@ -459,6 +473,9 @@ export function BookkeepingLedger({
       if (isCompleted && !isDonationOrder && calculatedCogs > 0 && !deletedRecordIds.has(`cogs_${orderId}`)) {
         list.push({
           id: `cogs_${orderId}`,
+          // In a sale with both kinds the estimate only covers the crochet bags.
+          material: material === 'mixed' ? 'crochet' : material,
+          leatherShare: material === 'leather' ? 1 : 0,
           date: order.createdAt ? order.createdAt.split('T')[0] : (order.date || '—'),
           eventName: `${order.customerName || 'No name'} (${order.bagName || order.recipeName || 'Custom bag'})`,
           customerName: order.customerName || '',
@@ -474,6 +491,14 @@ export function BookkeepingLedger({
           sourceType: 'order_cogs',
           orderCogs: calculatedCogs
         });
+      }
+    });
+
+    // Sales and donations typed in by hand are crochet unless they say otherwise; other costs aren't split.
+    list.forEach((item) => {
+      if (!item.material && (item.category === 'sale' || item.category === 'market' || item.category === 'donation')) {
+        item.material = 'crochet';
+        item.leatherShare = 0;
       }
     });
 
@@ -499,12 +524,14 @@ export function BookkeepingLedger({
     return { all: unifiedRecords.length, donation, expense, cogs, sale, market };
   }, [unifiedRecords]);
 
+  const [materialFilter, setMaterialFilter] = useState<MaterialFilter>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
 
   const hasActiveBookkeepingFilters =
     categoryFilter !== 'all' ||
+    materialFilter !== 'all' ||
     typeFilter !== 'all' ||
     searchQuery.trim() !== '' ||
     dateFrom !== '' ||
@@ -512,6 +539,7 @@ export function BookkeepingLedger({
 
   const clearBookkeepingFilters = () => {
     setCategoryFilter('all');
+    setMaterialFilter('all');
     setTypeFilter('all');
     setSearchQuery('');
     setDateFrom('');
@@ -521,7 +549,20 @@ export function BookkeepingLedger({
 
   // Filtered Records with resilient field searching, type (income/expense), category, & date range segmentation
   const filteredRecords = useMemo(() => {
-    return unifiedRecords.filter((b) => {
+    // A sale with both kinds counts only its own part under each type.
+    const byType = materialFilter === 'all'
+      ? unifiedRecords
+      : unifiedRecords
+          .filter((b) => b.material && matchesMaterial(b.material, materialFilter))
+          .map((b) => {
+            if (b.material !== 'mixed') return b;
+            const amount = materialPart(b.amount, b.leatherShare || 0, materialFilter);
+            const part = { ...b, amount, retailValue: materialPart(b.retailValue, b.leatherShare || 0, materialFilter) };
+            // The bag cost on a mixed sale is the crochet bag's yarn and hardware.
+            if (materialFilter === 'leather') return { ...part, orderCogs: undefined, marginPercent: undefined };
+            return b.orderCogs && amount > 0 ? { ...part, marginPercent: ((amount - b.orderCogs) / amount) * 100 } : part;
+          });
+    return byType.filter((b) => {
       if (deletedRecordIds.has(b.id)) return false;
 
       if (typeFilter === 'income') {
@@ -562,7 +603,7 @@ export function BookkeepingLedger({
       }
       return true;
     });
-  }, [unifiedRecords, typeFilter, categoryFilter, dateFrom, dateTo, searchQuery, deletedRecordIds]);
+  }, [unifiedRecords, materialFilter, typeFilter, categoryFilter, dateFrom, dateTo, searchQuery, deletedRecordIds]);
 
   const BOOKKEEPING_PAGE_SIZE = 25;
   const [currentPage, setCurrentPage] = useState(1);
@@ -570,7 +611,7 @@ export function BookkeepingLedger({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [categoryFilter, typeFilter, dateFrom, dateTo, searchQuery]);
+  }, [categoryFilter, materialFilter, typeFilter, dateFrom, dateTo, searchQuery]);
 
   useEffect(() => {
     if (!openActionMenuKey) return;
@@ -772,7 +813,7 @@ export function BookkeepingLedger({
       showToast('There are no entries to download yet.', 'error');
       return;
     }
-    const headers = ['Date', 'Category', 'Event/Beneficiary', 'Customer/Client', 'Item Name', 'Quantity', 'Amount', 'Retail Value', 'Description', 'Receipt Status', 'Notes', 'Ref ID'];
+    const headers = ['Date', 'Category', 'Event/Beneficiary', 'Customer/Client', 'Item Name', 'Quantity', 'Amount', 'Retail Value', 'Description', 'Receipt Status', 'Notes', 'Ref ID', 'Type', 'Leather Part'];
     const exportData = unifiedRecords.length > 0 ? unifiedRecords : (records as any[]);
     const rows = exportData.map((b) => [
       `"${b.date || ''}"`,
@@ -786,7 +827,9 @@ export function BookkeepingLedger({
       `"${(b.description || '').replace(/"/g, '""')}"`,
       `"${b.receiptStatus || 'Completed'}"`,
       `"${(b.notes || '').replace(/"/g, '""')}"`,
-      `"${b.id}"`
+      `"${b.id}"`,
+      `"${(b as UnifiedLedgerItem).material ? MATERIAL_LABEL[(b as UnifiedLedgerItem).material as OrderMaterial] : ''}"`,
+      (b as UnifiedLedgerItem).material ? materialPart(Number(b.amount) || 0, (b as UnifiedLedgerItem).leatherShare || 0, 'leather').toFixed(2) : ''
     ]);
 
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -1067,6 +1110,12 @@ export function BookkeepingLedger({
 
         {/* Filters & Search */}
         <div className="space-y-3 mb-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <MaterialSwitch value={materialFilter} onChange={setMaterialFilter} testId="bookkeeping-type" label="Show money from" />
+            {materialFilter !== 'all' && (
+              <p className="text-xs text-stone-500">Other expenses aren’t split by type, so they only show under All.</p>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
             <div className="relative sm:col-span-2 lg:col-span-3">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />

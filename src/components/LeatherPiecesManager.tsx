@@ -23,6 +23,8 @@ type Draft = {
   price: string;
   photos: string[];
   status: LeatherStatus;
+  /** The status when the form was opened, so saving other changes can't undo a sale made meanwhile. */
+  statusSeen?: LeatherStatus;
   visible: boolean;
   sortOrder: string;
 };
@@ -108,6 +110,7 @@ export default function LeatherPiecesManager({
       price: String(p.price ?? ''),
       photos: [...(p.photos || [])],
       status: p.status,
+      statusSeen: p.status,
       visible: p.visible !== false,
       sortOrder: String(p.sortOrder ?? 0)
     });
@@ -186,7 +189,7 @@ export default function LeatherPiecesManager({
       fetch('/api/leather-pieces', {
         method: 'POST',
         headers: getAdminAuthHeaders(),
-        body: JSON.stringify({ ...draft, sortOrder: Number(draft.sortOrder) || 0 })
+        body: JSON.stringify({ ...draft, sortOrder: Number(draft.sortOrder) || 0, statusSeen: draft.statusSeen })
       })
     );
     if (answer.ok) {
@@ -223,7 +226,7 @@ export default function LeatherPiecesManager({
     if (answer.ok) {
       await load();
       // An open edit form must not put the old status back when it is saved.
-      setDraft((d) => (d && d.id === p.id ? { ...d, status } : d));
+      setDraft((d) => (d && d.id === p.id ? { ...d, status, statusSeen: status } : d));
       showToast?.(`${p.name} is now marked ${LEATHER_STATUS_LABEL[status].toLowerCase()}`);
     } else showToast?.(whyNotSaved(answer, NOT_SAVED), 'error');
     setSavingStatusId(null);
@@ -234,7 +237,7 @@ export default function LeatherPiecesManager({
       fetch('/api/leather-pieces', {
         method: 'POST',
         headers: getAdminAuthHeaders(),
-        body: JSON.stringify({ ...p, visible: p.visible === false })
+        body: JSON.stringify({ ...p, visible: p.visible === false, statusSeen: p.status })
       })
     );
     if (answer.ok) void load();
