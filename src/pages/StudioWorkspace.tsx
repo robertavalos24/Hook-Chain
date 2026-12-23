@@ -60,7 +60,7 @@ import { EditMaterialModal } from '../components/EditMaterialModal';
 import { EditReadyMadeBagModal } from '../components/EditReadyMadeBagModal';
 import ReadyMadeBagCard from '../components/ReadyMadeBagCard';
 import CloseOnEscape from '../components/CloseOnEscape';
-import { bagState, countMessage, donationMessage, fieldsAfterTaking, isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields, type BagState } from '../lib/readyMadeStock';
+import { bagState, countMessage, donationMessage, isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields, type BagState } from '../lib/readyMadeStock';
 import { putBackOffer, putBackResult } from '../lib/orderBags';
 import { entryIdsOfOrder } from '../lib/orderEntries';
 import { MarketsRegisterManager } from '../MarketsRegisterManager';
@@ -68,12 +68,7 @@ import { StudioSettingsHub } from '../StudioSettingsHub';
 import { ProductionKanbanBoard } from '../ProductionKanbanBoard';
 import { BookkeepingLedger } from '../components/BookkeepingLedger';
 import { StudioMarketsHub } from '../components/StudioMarketsHub';
-import { 
-  db,
-  doc,
-  updateDoc,
-  setDoc,
-  collection,
+import {
   auth,
   signInWithCustomToken,
   signOut,
@@ -83,18 +78,18 @@ import {
   subscribeToBookkeeping,
   subscribeToMarkets,
   StudioMarket,
-  updateOrderFirestoreStatus, 
-  persistOrderToFirestore,
-  deleteFirestoreMaterial,
-  updateFirestoreMaterialStock,
-  updateFirestoreMaterial,
-  setFirestoreMaterial,
-  deleteFirestoreOrder,
+  addFirestoreOrder,
   updateFirestoreOrder,
-  deleteFirestoreBookkeepingRecord,
-  updateFirestoreBookkeepingRecord,
+  deleteFirestoreOrder,
+  addFirestoreMaterial,
+  updateFirestoreMaterial,
+  deleteFirestoreMaterial,
+  donateFirestoreBag,
+  undoFirestoreDonation,
   addFirestoreBookkeepingRecord,
+  updateFirestoreBookkeepingRecord,
   BookkeepingRecord,
+  New,
   subscribeToRecipes,
   updateFirestoreRecipe,
   deleteFirestoreRecipe,
@@ -117,11 +112,11 @@ import {
   SendBalanceLinkModal,
   EditOrderModal,
   ResendConfirmationEmailModal,
-  getAdminAuthHeaders,
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { dollars, shortDollars } from '../lib/money';
-import { NOT_SAVED, createChangeQueue, readReply, savedAnyWay, whyNotSaved } from '../lib/studioSave';
+import { NOT_SAVED, createChangeQueue, whyNotSaved, type SaveReply } from '../lib/studioSave';
+import { useNewId } from '../lib/useNewId';
 import { withEmailNotice } from '../lib/orderStatusEmail';
 import { savedSurcharge, surchargeFields, yarnSurchargeFor } from '../lib/yarnPricing';
 import { yarnBagCosts } from '../lib/yarnBagCost';
@@ -137,7 +132,6 @@ import {
   orderStatusLabel,
   orderStatusFilterChoices,
   statusMatchesFilter,
-  statusAfterDetailsSave,
   needsTrackingNumber,
   orderRowDetailLine,
   orderTrackingLink,
@@ -146,7 +140,7 @@ import {
 } from '../lib/orderRows';
 import { boardBagName, matchesOrderSearch } from '../lib/productionBoard';
 import { customerLabel, customerRealName } from '../lib/customerName';
-import { colourToSave, deliveryChoices, deliveryToSave, nameToSave, orderEditStart, type DeliveryChoice } from '../lib/orderEdit';
+import { deliveryChoices, detailsAfterUpdate, detailsToSave, nameToSave, orderDetailsStart, type DeliveryChoice, type OrderDetails } from '../lib/orderEdit';
 import StudioSearch from '../components/StudioSearch';
 import QuickAddBagSheet from '../components/QuickAddBagSheet';
 import SalesReport from '../components/SalesReport';
@@ -161,6 +155,9 @@ import { StudioReviewsManager, StudioReviewItem } from '../components/StudioRevi
 import ReviewRequestList from '../components/ReviewRequestList';
 import SignInRanOutNotice from '../components/SignInRanOutNotice';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
+
+/** Whether this is the order with that number. Older ones keep it under another name. */
+const isOrder = (order: any, id: unknown) => [order?.id, order?.orderId].some((own) => Boolean(own) && String(own) === String(id));
 
 interface StudioWorkspaceProps {
   initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts' | 'leather';
@@ -279,6 +276,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // 3. Database State (Materials, Orders, Recipes, Settings) with Instant Cache Hydration
   const [isLoading, setIsLoading] = useState(true);
+  // Until the shop's lists have arrived once, an empty one only means "not here yet"
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [materials, setMaterials] = useState<any[]>(() => {
     try {
       const cached = localStorage.getItem('hc_materials');
@@ -338,24 +339,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setIsMobileNavOpen(false);
   };
 
-  // Orders Management Edit Modal State
-  const [editingOrder, setEditingOrder] = useState<any | null>(null);
-  const [isEditOrderModalOpen, setIsEditOrderModalOpen] = useState(false);
+  // "Order details": the order its boxes were filled from, and what they say now
+  const [details, setDetails] = useState<{ order: any; form: OrderDetails } | null>(null);
   const [isSavingOrderEdit, setIsSavingOrderEdit] = useState(false);
-  const [editOrderForm, setEditOrderForm] = useState({
-    status: 'Placed',
-    delivery: 'shipping' as DeliveryChoice,
-    shippingAddress: '',
-    shippingFee: 0,
-    carrier: 'USPS',
-    trackingNumber: '',
-    customerName: '',
-    customerEmail: '',
-    customerPhone: '',
-    notes: '',
-    customPrice: 0,
-    yarnColorName: ''
-  });
+  const fillDetails = (boxes: Partial<OrderDetails>) => setDetails((open) => open && { ...open, form: { ...open.form, ...boxes } });
 
   // Manual Order Creation Modal State
   const [isManualOrderModalOpen, setIsManualOrderModalOpen] = useState(false);
@@ -403,7 +390,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   // Ready-Made Builder Modal & Donation Modal Toggles
   const [isReadyMadeModalOpen, setIsReadyMadeModalOpen] = useState(false);
-  const [isDonateModalOpen, setIsDonateModalOpen] = useState(false);
+  const [bagsBuilt, setBagsBuilt] = useState(0);
   const [donateBag, setDonateBag] = useState<any | null>(null);
   const [readyMadeFilter, setReadyMadeFilter] = useState<'all' | BagState>('all');
 
@@ -414,11 +401,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Add Material Modal State
   const [isAddMaterialModalOpen, setIsAddMaterialModalOpen] = useState(false);
   const [isAddingMaterial, setIsAddingMaterial] = useState(false);
-  const [isEditMaterialModalOpen, setIsEditMaterialModalOpen] = useState(false);
   const [editingMaterial, setEditingMaterial] = useState<any | null>(null);
 
-  // Edit Ready-Made Bag Modal State
-  const [isEditReadyMadeModalOpen, setIsEditReadyMadeModalOpen] = useState(false);
   const [editingReadyMadeBag, setEditingReadyMadeBag] = useState<any | null>(null);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
 
@@ -446,12 +430,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     toastTimer.current = setTimeout(() => setToastMessage(null), Math.max(tone === 'error' ? 7000 : 3500, msg.length * 80));
   }, []);
 
-  // This device keeps the recipes as they are shown, for the moment before the shop's own list has loaded
+  // This device keeps the recipes, bags and supplies as they are shown, for the moment before the shop's own lists have loaded
   useEffect(() => {
     try {
       localStorage.setItem('hc_recipes', JSON.stringify(recipes));
+      localStorage.setItem('hc_materials', JSON.stringify(materials));
     } catch (_) {}
-  }, [recipes]);
+  }, [recipes, materials]);
 
   // Fetch Full Atelier State from Server with Graceful Retry & Cache Hydration
   const fetchStudioState = useCallback(async () => {
@@ -464,7 +449,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       try {
         const token = sessionStorage.getItem('hc_admin_token');
         const res = await fetch('/api/db/state', {
-          headers: token ? { Authorization: `Bearer ${token}` } : {}
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          signal: AbortSignal.timeout?.(60_000)
         });
         if (res.status === 401) {
           setIsAuthenticated(false);
@@ -484,10 +470,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             setMaterials(rawMats);
             setRecipes(rawRecs);
-
-            try {
-              localStorage.setItem('hc_materials', JSON.stringify(rawMats));
-            } catch (_) {}
 
             const incomingOrders = Array.isArray(json.data.orders) ? json.data.orders : [];
             setOrders((prevOrders) => {
@@ -525,6 +507,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             }
 
             setAppSettings(json.data.appSettings || {});
+            setIsLoaded(true);
+            setOrdersLoaded(true);
+            setLoadFailed(false);
             setIsLoading(false);
             return;
           }
@@ -537,8 +522,16 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         console.warn('Notice: Active studio session continuing with local atelier cache:', err);
       }
     }
+    setLoadFailed(true);
     setIsLoading(false);
   }, []);
+
+  // When the lists couldn't be loaded, the page tries again by itself. Never behind the PIN screen.
+  useEffect(() => {
+    if (!isAuthenticated || !loadFailed || isLoading) return;
+    const again = setTimeout(fetchStudioState, 15_000);
+    return () => clearTimeout(again);
+  }, [isAuthenticated, loadFailed, isLoading, fetchStudioState]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -549,6 +542,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         (firestoreOrders) => {
           if (Array.isArray(firestoreOrders)) {
             setOrders(firestoreOrders.map((o) => applyOrderPaymentFields(o)));
+            setOrdersLoaded(true);
           }
         },
         (err) => {
@@ -692,26 +686,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     navigate('/home');
   };
 
-  // One way of saving a change: the server's general save. Answers true only when the server took it.
-  // It shows no message of its own, so each button can say what really happened.
-  const syncServerEntity = async (collection: string, id: string, data: any, action?: 'delete'): Promise<boolean> => {
-    try {
-      const token = sessionStorage.getItem('hc_admin_token');
-      const res = await fetch('/api/db/sync', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({ collection, id, data, action })
-      });
-      return res.ok;
-    } catch (err) {
-      console.error(`Could not save ${collection}:`, err);
-      return false;
-    }
-  };
-
   // Shows a change to a recipe at once and saves it. `data` is what to add or change; null deletes the recipe.
   const [changeRecipe] = useState(() => createChangeQueue<{ recipe: any; at: number }>());
   const saveShownRecipeChange = async (id: string, data: any | null, done: string): Promise<boolean | null> => {
@@ -725,7 +699,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       return [...rest.slice(0, place), shown.recipe, ...rest.slice(place)];
     };
     setRecipes(prev => show(prev, { recipe: recipeAfter, at }));
-    let reply = { ok: false, status: 0, body: null as any };
+    let reply: SaveReply = { ok: false, status: 0, body: null };
     const result = await changeRecipe(
       String(id),
       { before: { recipe: recipeBefore, at }, after: { recipe: recipeAfter, at } },
@@ -746,142 +720,113 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return false;
   };
 
-  // A change that shows at once (a stock count, a switch): several quick taps on one item are saved in
-  // order, and if the last one is not saved the item goes back to how it was last saved.
+  // Gone from the shop's records, deleted here or on another device: it leaves this page too
+  const forgetMaterial = (id: string) => setMaterials(prev => prev.filter(m => String(m?.id) !== String(id)));
+  const forgetOrder = (id: string) => {
+    setOrders(prev => prev.filter(o => !isOrder(o, id)));
+    setDetails(open => (open && isOrder(open.order, id) ? null : open));
+  };
+
+  const forgetEntries = (ids: string[]) => setBookkeepingRecords(prev => prev.filter(b => !ids.includes(String(b.id))));
+
+  // A change that shows at once (a stock count, a switch, a status): several quick taps on one item are saved
+  // in order, and if the last one is not saved the item goes back to how it was last saved.
   const [changeItem] = useState(() => createChangeQueue<any>());
-  const saveShownMaterialChange = async (
-    before: any,
-    updates: Record<string, any>,
-    ways: Array<() => Promise<unknown>>
-  ): Promise<boolean | null> => {
+  const saveShownMaterialChange = async (before: any, updates: Record<string, any>): Promise<boolean | null> => {
     const id = before.id;
     setMaterials(prev => prev.map(m => (m.id === id ? { ...m, ...updates } : m)));
-    const result = await changeItem(String(id), { before, after: { ...before, ...updates } }, () => savedAnyWay(...ways));
+    let reply: SaveReply = { ok: false, status: 0, body: null };
+    const result = await changeItem(String(id), { before, after: { ...before, ...updates } }, async () => {
+      reply = await updateFirestoreMaterial(id, updates);
+      return reply.ok;
+    });
     if (!result.done) return null;
     if (!('putBack' in result)) return true;
     const lastSaved = result.putBack;
-    setMaterials(prev => prev.map(m => (m.id === id ? lastSaved : m)));
-    showToast(NOT_SAVED, 'error');
+    if (reply.status === 409) forgetMaterial(id);
+    else setMaterials(prev => prev.map(m => (m.id === id ? lastSaved : m)));
+    showToast(whyNotSaved(reply, NOT_SAVED), 'error');
     return false;
   };
 
-  // Orders Management Helpers
   const updateOrderStatus = async (orderId: string, newStatus: string): Promise<void> => {
-    const statusBefore = orders.find(o => o.id === orderId || o.orderId === orderId)?.status;
-    // 1. Optimistic local state update
-    setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId ? { ...o, status: newStatus } : o)));
-
-    // 2. Server-side atomic update FIRST so activityLog records oldStatus -> newStatus in Firestore
-    try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-        method: 'PUT',
-        headers: getAdminAuthHeaders(),
-        body: JSON.stringify({ status: newStatus })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.order) {
-        const savedOrder = applyOrderPaymentFields(data.order);
-        setOrders(prev =>
-          prev.map(o =>
-            o.id === orderId || o.orderId === orderId
-              ? applyOrderPaymentFields({ ...o, ...savedOrder })
-              : o
-          )
-        );
-        setEditingOrder((prev: any) =>
-          prev && (String(prev.id || prev.orderId) === String(orderId))
-            ? applyOrderPaymentFields({ ...prev, ...savedOrder })
-            : prev
-        );
-        showToast(withEmailNotice(`Order is now "${orderStatusLabel(newStatus)}".`, data.emailing, savedOrder));
-        return;
-      }
-    } catch (err) {
-      console.warn('Server PUT /api/orders/:id notice, falling back to direct sync:', err);
-    }
-
-    // 3. Fallback direct Firestore + sync
-    const saved = await updateOrderFirestoreStatus(orderId, newStatus);
-    if (!saved) {
-      // Nothing reached the studio's records: put the order back where it was and say so plainly.
-      if (statusBefore !== undefined) {
-        setOrders(prev =>
-          prev.map(o => ((o.id === orderId || o.orderId === orderId) && o.status === newStatus ? { ...o, status: statusBefore } : o))
-        );
-      }
-      showToast("That change wasn't saved. Check your connection and try again.", 'error');
+    const before = orders.find(o => isOrder(o, orderId))?.status;
+    setOrders(prev => prev.map(o => (isOrder(o, orderId) ? { ...o, status: newStatus } : o)));
+    let reply: SaveReply = { ok: false, status: 0, body: null };
+    const result = await changeItem(String(orderId), { before, after: newStatus }, async () => {
+      reply = await updateFirestoreOrder(orderId, { status: newStatus });
+      return reply.ok;
+    });
+    if (!result.done) return;
+    if ('putBack' in result) {
+      const lastSaved = result.putBack;
+      if (reply.status === 409) forgetOrder(orderId);
+      else setOrders(prev => prev.map(o => (isOrder(o, orderId) && o.status === newStatus ? { ...o, status: lastSaved } : o)));
+      showToast(whyNotSaved(reply, NOT_SAVED), 'error');
       return;
     }
-    const target = orders.find(o => o.id === orderId || o.orderId === orderId);
-    if (target) {
-      await syncServerEntity('orders', orderId, { ...target, status: newStatus });
-    }
-    showToast(`Order is now "${orderStatusLabel(newStatus)}".`);
+    mergeUpdatedOrder(reply.body.order);
+    showToast(withEmailNotice(`Order is now "${orderStatusLabel(newStatus)}".`, reply.body.emailing, reply.body.order));
   };
 
-  // Save a new ready-made bag (full builder and quick add share this).
-  // The pop-up stays open, with what was typed, until the bag is saved.
-  const savingNewBag = useRef(false);
-  const saveNewReadyMadeBag = async (bag: any) => {
-    if (savingNewBag.current) return;
-    savingNewBag.current = true;
-    try {
-      const id = `ready_made_${Date.now()}`;
-      const newBagItem = {
-        ...bag,
-        id,
-        category: 'Ready-Made Items',
-        retailType: 'ready-made',
-        productType: 'Ready-Made Item',
-        isReadyMade: true,
-        type: 'ready-made',
-        unit: 'bags',
-        stock: Number(bag.stockQty || bag.stock) || 1,
-        Current_Stock: Number(bag.stockQty || bag.stock) || 1,
-        retailPrice: Number(bag.salePrice || bag.retailPrice) || 0,
-        price: Number(bag.salePrice || bag.retailPrice) || 0,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-      const saved = await savedAnyWay(
-        () => setFirestoreMaterial(id, newBagItem),
-        () => syncServerEntity('materials', id, newBagItem)
-      );
-      if (!saved) throw new Error(NOT_SAVED);
-      setMaterials(prev => [newBagItem, ...prev]);
-      setIsReadyMadeModalOpen(false);
-      setIsQuickAddOpen(false);
-      showToast(`"${newBagItem.name}" added to your ready-made bags.`);
-    } finally {
-      savingNewBag.current = false;
+  // Saves other changes to an order and shows it as the server has it now. When that is refused the page says why, and
+  // this answers nothing.
+  const changeOrder = async (orderId: string, changes: Record<string, unknown>, notSaved: string): Promise<any | null> => {
+    const reply = await updateFirestoreOrder(orderId, changes);
+    if (reply.ok) {
+      mergeUpdatedOrder(reply.body.order);
+      return reply.body;
     }
+    if (reply.status === 409) forgetOrder(orderId);
+    showToast(whyNotSaved(reply, `${notSaved} Check your connection and try again.`), 'error');
+    return null;
+  };
+
+  // Save a new ready-made bag (full builder and quick add share this). Answers why it wasn't saved, or nothing when it
+  // was: the pop-up stays open, with what was typed, until then.
+  const savingNewBag = useRef(false);
+  const newBagId = useNewId('ready_made', isReadyMadeModalOpen || isQuickAddOpen);
+  const saveNewReadyMadeBag = async (bag: any): Promise<string> => {
+    if (savingNewBag.current) return '';
+    const newBagItem = {
+      ...bag,
+      id: newBagId,
+      category: 'Ready-Made Items',
+      retailType: 'ready-made',
+      productType: 'Ready-Made Item',
+      isReadyMade: true,
+      type: 'ready-made',
+      unit: 'bags',
+      stock: Number(bag.stockQty || bag.stock) || 1,
+      Current_Stock: Number(bag.stockQty || bag.stock) || 1,
+      retailPrice: Number(bag.salePrice || bag.retailPrice) || 0,
+      price: Number(bag.salePrice || bag.retailPrice) || 0,
+      createdAt: new Date().toISOString()
+    };
+    savingNewBag.current = true;
+    const reply = await addFirestoreMaterial(newBagItem);
+    savingNewBag.current = false;
+    if (!reply.ok) return whyNotSaved(reply, NOT_SAVED);
+    setMaterials(prev => [newBagItem, ...prev.filter(m => m.id !== newBagId)]);
+    if (isReadyMadeModalOpen) setBagsBuilt(n => n + 1);
+    setIsReadyMadeModalOpen(false);
+    setIsQuickAddOpen(false);
+    showToast(`"${newBagItem.name}" added to your ready-made bags.`);
+    return '';
   };
 
   // Move a finished order to bookkeeping
   const handleMoveOrderToBookkeeping = async (orderId: string) => {
-    const saved = await updateFirestoreOrder(orderId, {
-      archivedToBookkeeping: true,
-      status: 'Paid & Complete'
-    });
-    if (!saved) {
-      showToast(`Order #${orderId.slice(-6)} wasn't moved to bookkeeping. Check your connection and try again.`, 'error');
-      return;
-    }
-    setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, archivedToBookkeeping: true, status: 'Paid & Complete' } : o));
-    showToast(`Order #${orderId.slice(-6)} moved to bookkeeping.`);
+    const changes = { archivedToBookkeeping: true, status: 'Paid & Complete' };
+    const saved = await changeOrder(orderId, changes, `Order #${orderId.slice(-6)} wasn't moved to bookkeeping.`);
+    if (saved) showToast(`Order #${orderId.slice(-6)} moved to bookkeeping.`);
   };
 
   // Move an order back from bookkeeping to Orders
   const handleReopenOrder = async (orderId: string) => {
-    const saved = await updateFirestoreOrder(orderId, {
-      archivedToBookkeeping: false,
-      status: 'Crocheting'
-    });
-    if (!saved) {
-      showToast(`Order #${orderId.slice(-6)} wasn't moved back to Orders. Check your connection and try again.`, 'error');
-      return;
-    }
-    setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? { ...o, archivedToBookkeeping: false, status: 'Crocheting' } : o));
+    const changes = { archivedToBookkeeping: false, status: 'Crocheting' };
+    const saved = await changeOrder(orderId, changes, `Order #${orderId.slice(-6)} wasn't moved back to Orders.`);
+    if (!saved) return;
     showToast(`Order #${orderId.slice(-6)} is back in Orders.`);
     setActiveTab('orders');
   };
@@ -904,176 +849,60 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     const orderId = String(orderToDelete.id || orderToDelete.orderId);
     const offer = putBackOffer(orderToDelete, readyMadeBags, bookkeepingRecords);
     const asked = offer && putBagsBack ? offer.lines : [];
-    const notDeleted = `Order #${orderId} wasn't deleted. Check your connection and try again.`;
+    // The server deletes the order with its entries in the books and puts its bags back: all of it, or nothing.
     setIsDeletingOrder(true);
-    try {
-      // The server deletes the order with its entries in the books and puts its bags back: all of it, or nothing.
-      const reply = await readReply(fetch(`/api/orders/${encodeURIComponent(orderId)}?restoreInventory=${asked.length > 0}`, {
-        method: 'DELETE',
-        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' })
-      }));
-      if (!reply.ok) {
-        showToast(notDeleted, 'error');
-        return;
-      }
-
-      // Its rows leave the bookkeeping page at once: the entries the server deleted, and the ones the page makes from an order
-      const goneIds: string[] = [...entryIdsOfOrder(orderId), ...(reply.body.deletedBookkeepingIds ?? [])];
-      try {
-        const rawDeleted = localStorage.getItem('hc_deleted_bookkeeping_ids');
-        const existingSet = new Set<string>(rawDeleted ? JSON.parse(rawDeleted) : []);
-        goneIds.forEach((id) => existingSet.add(id));
-        localStorage.setItem('hc_deleted_bookkeeping_ids', JSON.stringify(Array.from(existingSet)));
-      } catch (_) {}
-
-      // The bags that came back, as the server saved them
-      const returned = Array.isArray(reply.body.returned) ? reply.body.returned : [];
-      setMaterials(prev => prev.map(m => {
-        const back = returned.find((r: any) => !r.leather && String(r.id) === String(m.id));
-        return back ? { ...m, ...back.fields } : m;
-      }));
-
-      setOrders(prev => prev.filter(o => String(o.id) !== orderId && String(o.orderId) !== orderId));
-      setBookkeepingRecords(prev => prev.filter((r) => !goneIds.includes(String(r.id))));
-      const bags = putBackResult(asked, returned);
-      showToast(`Order #${orderId} deleted, along with its bookkeeping entry. ${bags.text}`.trim(), bags.ok ? 'success' : 'error');
-      setOrderToDelete(null);
-    } catch (err: any) {
-      console.error('Error deleting order:', err);
-      showToast(notDeleted, 'error');
-    } finally {
-      setIsDeletingOrder(false);
+    const reply = await deleteFirestoreOrder(orderId, asked.length > 0);
+    setIsDeletingOrder(false);
+    if (!reply.ok) {
+      showToast(whyNotSaved(reply, `Order #${orderId} wasn't deleted. Check your connection and try again.`), 'error');
+      return;
     }
+
+    // Its rows leave the bookkeeping page at once: the entries the server deleted, and the ones the page makes from an order
+    const goneIds: string[] = [...entryIdsOfOrder(orderId), ...(reply.body.deletedBookkeepingIds ?? [])];
+    try {
+      const rawDeleted = localStorage.getItem('hc_deleted_bookkeeping_ids');
+      const existingSet = new Set<string>(rawDeleted ? JSON.parse(rawDeleted) : []);
+      goneIds.forEach((id) => existingSet.add(id));
+      localStorage.setItem('hc_deleted_bookkeeping_ids', JSON.stringify(Array.from(existingSet)));
+    } catch (_) {}
+
+    // The bags that came back, as the server saved them
+    const returned = Array.isArray(reply.body.returned) ? reply.body.returned : [];
+    setMaterials(prev => prev.map(m => {
+      const back = returned.find((r: any) => !r.leather && String(r.id) === String(m.id));
+      return back ? { ...m, ...back.fields } : m;
+    }));
+
+    forgetOrder(orderId);
+    forgetEntries(goneIds);
+    const bags = putBackResult(asked, returned);
+    showToast(`Order #${orderId} deleted, along with its bookkeeping entry. ${bags.text}`.trim(), bags.ok ? 'success' : 'error');
+    setOrderToDelete(null);
   };
 
-  // Orders Management Edit Modal Handlers
+  // "Order details"
   const handleOpenEditOrderModal = (order: any) => {
     const normalized = applyOrderPaymentFields(order);
-    const start = orderEditStart(normalized);
-    setEditingOrder(normalized);
-    setEditOrderForm({
-      status: normalized.status || 'Placed',
-      delivery: start.delivery,
-      shippingAddress: start.address,
-      shippingFee: Number(normalized.shippingFee || 0),
-      carrier: normalizeShippingCarrier(normalized.carrier) || 'USPS',
-      trackingNumber: normalized.trackingNumber || '',
-      customerName: start.customerName,
-      customerEmail: normalized.customerEmail || normalized.customerContact || '',
-      customerPhone: normalized.customerPhone || '',
-      notes: normalized.notes || '',
-      customPrice: normalized.total,
-      yarnColorName: start.yarn
-    });
-    setIsEditOrderModalOpen(true);
+    setDetails({ order: normalized, form: orderDetailsStart(normalized) });
   };
 
   const handleSaveOrderEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingOrder) return;
-    const orderId = String(editingOrder.id || editingOrder.orderId);
-    const changedName = nameToSave(editingOrder, editOrderForm.customerName);
-    if (!changedName) {
-      showToast("Add the customer's name.", 'error');
+    if (!details) return;
+    const orderId = String(details.order.id || details.order.orderId);
+    const { changes, problem } = detailsToSave(details.order, details.form);
+    if (problem) {
+      showToast(problem, 'error');
       return;
     }
+    // The pop-up stays open, with what was typed, until the order is saved.
     setIsSavingOrderEdit(true);
-
-    try {
-      const latestOrder =
-        orders.find((o) => String(o.id || o.orderId) === orderId) || editingOrder;
-      const newTotal = roundCurrency(Number(editOrderForm.customPrice) || 0);
-      const currentNorm = normalizeOrderPayments({ ...latestOrder, total: newTotal });
-      const newBalanceDue = Math.max(0, roundCurrency(newTotal - currentNorm.amountPaid));
-      const newPaymentStatus: OrderPaymentStatus =
-        newTotal > 0 && newBalanceDue <= 0.009 && currentNorm.amountPaid > 0
-          ? 'paid_in_full'
-          : currentNorm.amountPaid > 0
-          ? 'deposit_paid'
-          : 'unpaid';
-
-      const isShipped = editOrderForm.delivery === 'shipping';
-      const trimmedTracking = isShipped ? editOrderForm.trackingNumber.trim() : '';
-      const normalizedCarrier = isShipped
-        ? normalizeShippingCarrier(editOrderForm.carrier) || (trimmedTracking ? 'USPS' : '')
-        : '';
-      const effectiveStatus = statusAfterDetailsSave(editOrderForm.status, { pickup: !isShipped, trackingNumber: trimmedTracking });
-
-      const updates = applyOrderPaymentFields({
-        ...latestOrder,
-        status: effectiveStatus,
-        ...deliveryToSave(editOrderForm.delivery, editOrderForm.shippingAddress),
-        shippingFee: Number(editOrderForm.shippingFee) || 0,
-        carrier: normalizedCarrier,
-        trackingNumber: trimmedTracking,
-        ...changedName,
-        customerEmail: editOrderForm.customerEmail.trim(),
-        customerContact: editOrderForm.customerEmail.trim(),
-        customerPhone: editOrderForm.customerPhone.trim(),
-        notes: editOrderForm.notes.trim(),
-        total: newTotal,
-        customPrice: newTotal,
-        totalAmount: newTotal,
-        totalPrice: newTotal,
-        payments: currentNorm.payments,
-        amountPaid: currentNorm.amountPaid,
-        balanceDue: newBalanceDue,
-        remainingBalance: newBalanceDue,
-        paymentStatus: newPaymentStatus,
-        ...colourToSave(editingOrder, editOrderForm.yarnColorName),
-        updatedAt: new Date().toISOString()
-      });
-
-      // 1. The server saves it first, so it can compare with what was there and note the change on the order
-      let savedOrder = updates;
-      let emailing: unknown = null;
-      let saved = false;
-      try {
-        const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-          method: 'PUT',
-          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({
-            ...updates,
-            saveTracking: Boolean(trimmedTracking),
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data?.order) {
-          savedOrder = applyOrderPaymentFields(data.order);
-          emailing = data.emailing;
-          saved = true;
-        }
-      } catch (_) {
-        // The other ways of saving, below, still get their turn.
-      }
-      if (!saved) {
-        saved = await savedAnyWay(
-          async () => {
-            await updateDoc(doc(db, 'orders', orderId), updates);
-            return true;
-          },
-          () => syncServerEntity('orders', orderId, updates)
-        );
-      }
-      if (!saved) {
-        // The pop-up stays open, with what was typed.
-        showToast(`Order #${orderId} wasn't saved. Check your connection and try again.`, 'error');
-        return;
-      }
-
-      // 2. Update client state immediately
-      setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? savedOrder : o));
-      setEditingOrder(savedOrder);
-
-      showToast(withEmailNotice(`Order #${orderId} saved.`, emailing, savedOrder));
-      setIsEditOrderModalOpen(false);
-      setEditingOrder(null);
-    } catch (err: any) {
-      console.error('Error saving order details:', err);
-      showToast(`Order #${orderId} wasn't saved. Check your connection and try again.`, 'error');
-    } finally {
-      setIsSavingOrderEdit(false);
-    }
+    const saved = await changeOrder(orderId, changes, `Order #${orderId} wasn't saved.`);
+    setIsSavingOrderEdit(false);
+    if (!saved) return;
+    setDetails(null);
+    showToast(withEmailNotice(`Order #${orderId} saved.`, saved.emailing, saved.order));
   };
 
   // Real Studio Materials Mapped for Manual Orders (Strictly From Studio Catalog, Zero Injected Data)
@@ -1152,6 +981,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setIsManualOrderModalOpen(true);
   };
 
+  const newOrderId = useNewId('hc_man', isManualOrderModalOpen);
   const handleCreateManualOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualOrderForm.customerName.trim()) {
@@ -1159,9 +989,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       return;
     }
 
-    setIsCreatingManualOrder(true);
     const orderTimestamp = new Date().toISOString();
-    const generatedId = `hc_man_${Date.now()}`;
 
     // Match exact yarn and hardware materials from live materials list
     const matchedYarn = yarnMaterials.find(y => String(y.id) === String(manualOrderForm.yarnMaterialId)) ||
@@ -1230,8 +1058,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         : 'unpaid';
 
     const newOrderPayload = {
-      id: generatedId,
-      orderId: generatedId,
+      id: newOrderId,
+      orderId: newOrderId,
       customerName: manualOrderForm.customerName.trim(),
       customerEmail: manualOrderForm.customerEmail.trim(),
       customerPhone: manualOrderForm.customerPhone.trim(),
@@ -1265,58 +1093,22 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       updatedAt: orderTimestamp
     };
 
-    const notSaved = `The order for ${newOrderPayload.customerName} wasn't saved. Check your connection and try again.`;
-    try {
-      let savedOrder: any = newOrderPayload;
-      const saved = await savedAnyWay(
-        // 1. Straight to the shop's records
-        async () => {
-          await setDoc(doc(db, 'orders', generatedId), newOrderPayload);
-          return true;
-        },
-        // 2. Through the server
-        async () => {
-          const token = sessionStorage.getItem('hc_admin_token');
-          const res = await fetch('/api/orders', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {})
-            },
-            body: JSON.stringify(newOrderPayload)
-          });
-          if (!res.ok) return false;
-          const resJson = await res.json().catch(() => null);
-          if (resJson?.order) savedOrder = resJson.order;
-          return true;
-        }
-      );
-      if (!saved) {
-        // The form stays open, with what was typed, and no order is added to the list.
-        showToast(notSaved, 'error');
-        return;
-      }
-
-      // 3. Show it at the top of the list
-      setOrders(prev => [savedOrder, ...prev.filter(o => o.id !== savedOrder.id && o.orderId !== savedOrder.id)]);
-      try {
-        const cached = localStorage.getItem('hc_orders');
-        const list = cached ? JSON.parse(cached) : [];
-        localStorage.setItem('hc_orders', JSON.stringify([savedOrder, ...list.filter((o: any) => o.id !== savedOrder.id && o.orderId !== savedOrder.id)]));
-      } catch (_) {}
-
-      showToast(`New order added for ${savedOrder.customerName}.`);
-      setIsManualOrderModalOpen(false);
-    } catch (err: any) {
-      console.error('Could not add the order:', err);
-      showToast(notSaved, 'error');
-    } finally {
-      setIsCreatingManualOrder(false);
+    // The form stays open, with what was typed, until the order is saved.
+    setIsCreatingManualOrder(true);
+    const reply = await addFirestoreOrder(newOrderPayload);
+    setIsCreatingManualOrder(false);
+    if (!reply.ok) {
+      showToast(whyNotSaved(reply, `The order for ${newOrderPayload.customerName} wasn't saved. Check your connection and try again.`), 'error');
+      return;
     }
+    const savedOrder = reply.body.order;
+    setOrders(prev => [savedOrder, ...prev.filter(o => !isOrder(o, savedOrder.id))]);
+    setIsManualOrderModalOpen(false);
+    showToast(`New order added for ${savedOrder.customerName}.`);
   };
 
-
   // Materials
+  const newMaterialId = useNewId('mat', isAddMaterialModalOpen);
   const handleCreateMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isAddingMaterial) return;
@@ -1324,10 +1116,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       showToast('Add a name for the material first.', 'error');
       return;
     }
-    const id = `mat_${Date.now()}`;
     const materialRecord = {
       ...newMaterial,
-      id,
+      id: newMaterialId,
       stock: Number(newMaterial.stock) || 0,
       Current_Stock: Number(newMaterial.stock) || 0,
       unitCost: Number(newMaterial.unitCost) || 0,
@@ -1336,21 +1127,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       hex: newMaterial.hex || '#008080',
       color: newMaterial.color || newMaterial.name,
       lowStockThreshold: Number(newMaterial.lowStockThreshold) || 3,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: new Date().toISOString()
     };
     // The pop-up stays open, with what was typed, until the material is saved.
     setIsAddingMaterial(true);
-    const saved = await savedAnyWay(
-      () => setFirestoreMaterial(id, materialRecord),
-      () => syncServerEntity('materials', id, materialRecord)
-    );
+    const reply = await addFirestoreMaterial(materialRecord);
     setIsAddingMaterial(false);
-    if (!saved) {
-      showToast(NOT_SAVED, 'error');
+    if (!reply.ok) {
+      showToast(whyNotSaved(reply, NOT_SAVED), 'error');
       return;
     }
-    setMaterials(prev => [materialRecord, ...prev]);
+    setMaterials(prev => [materialRecord, ...prev.filter(m => m.id !== newMaterialId)]);
     setIsAddMaterialModalOpen(false);
     setNewMaterial({
       name: '',
@@ -1377,70 +1164,28 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (!materialToDelete) return;
     const { id, name } = materialToDelete;
     setIsDeletingMaterial(true);
-    const saved = await savedAnyWay(
-      () => deleteFirestoreMaterial(id),
-      () => syncServerEntity('materials', id, null, 'delete'),
-      () => fetch(`/api/materials/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((res) => res.ok)
-    );
+    const reply = await deleteFirestoreMaterial(id);
     setIsDeletingMaterial(false);
-    if (!saved) {
+    if (!reply.ok) {
       // The material stays in the list, and the question stays open to try again or cancel.
-      showToast(NOT_SAVED, 'error');
+      showToast(whyNotSaved(reply, `"${name}" wasn't deleted. Check your connection and try again.`), 'error');
       return;
     }
-    setMaterials(prev => prev.filter(m => m.id !== id));
+    forgetMaterial(id);
     setMaterialToDelete(null);
     showToast(`"${name}" deleted from your materials.`);
   };
 
-  // Open Edit Material Modal
-  const handleOpenEditMaterial = (m: any) => {
-    setEditingMaterial(m);
-    setIsEditMaterialModalOpen(true);
+  // Save what was changed on a supply or a bag. Answers why it wasn't saved, or nothing when it was: the pop-up stays
+  // open, with what was typed, until then.
+  const saveEditedMaterial = async (item: any, changes: Record<string, any>): Promise<string> => {
+    const reply = await updateFirestoreMaterial(item.id, changes);
+    if (reply.status === 409) forgetMaterial(item.id);
+    if (!reply.ok) return whyNotSaved(reply, NOT_SAVED);
+    setMaterials(prev => prev.map(m => (m.id === item.id ? { ...m, ...reply.body.data } : m)));
+    showToast(`"${changes.name ?? item.name}" saved.`);
+    return '';
   };
-
-  // Save an edited material. If nothing saved it, this fails on purpose: the edit pop-up then stays
-  // open, with what was typed, and shows the reason.
-  const handleSaveEditedMaterial = async (updatedMaterial: any) => {
-    const saved = await savedAnyWay(
-      () => updateFirestoreMaterial(updatedMaterial.id, updatedMaterial),
-      () => syncServerEntity('materials', updatedMaterial.id, updatedMaterial)
-    );
-    if (!saved) throw new Error(NOT_SAVED);
-    setMaterials(prev => prev.map(m => m.id === updatedMaterial.id ? { ...m, ...updatedMaterial } : m));
-    showToast(`"${updatedMaterial.name}" saved.`);
-  };
-
-  // Open Edit Ready-Made Bag Modal
-  const handleOpenEditReadyMadeBag = (bag: any) => {
-    setEditingReadyMadeBag(bag);
-    setIsEditReadyMadeModalOpen(true);
-  };
-
-  // Save an edited ready-made bag. As with a material, it fails on purpose when nothing saved it, so
-  // the edit pop-up stays open with what was typed.
-  const handleSaveEditedReadyMadeBag = async (rawUpdatedBag: any) => {
-    const updatedBag = normalizePublishFields(rawUpdatedBag);
-    const saved = await savedAnyWay(
-      () => updateFirestoreMaterial(updatedBag.id, updatedBag),
-      () => syncServerEntity('materials', updatedBag.id, updatedBag),
-      () => fetch(`/api/materials/${encodeURIComponent(updatedBag.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
-        body: JSON.stringify(updatedBag)
-      }).then((res) => res.ok)
-    );
-    if (!saved) throw new Error(NOT_SAVED);
-    setMaterials(prev => prev.map(m => m.id === updatedBag.id ? { ...m, ...updatedBag } : m));
-    showToast(`"${updatedBag.name}" saved.`);
-  };
-
-  // A change to one bag from its card: shown at once, and put back if nothing saved it.
-  const saveShownBagChange = (bag: any, updates: Record<string, any>) =>
-    saveShownMaterialChange(bag, updates, [
-      () => updateFirestoreMaterial(bag.id, updates),
-      () => syncServerEntity('materials', bag.id, updates)
-    ]);
 
   // Show a bag in the shop, or hide it.
   const handleToggleDraftReadyMade = async (bag: any) => {
@@ -1450,18 +1195,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       isProductionReady: nextPublished,
       isDraft: !nextPublished,
       isHidden: false,
-      status,
-      updatedAt: new Date().toISOString()
+      status
     }, bag);
 
-    const saved = await saveShownBagChange(bag, updates);
+    const saved = await saveShownMaterialChange(bag, updates);
     if (saved) showToast(nextPublished ? `"${bag.name}" is now showing in the shop.` : `"${bag.name}" is now hidden from the shop.`);
-  };
-
-  // Ready-Made Pieces Management (Donate & Delete)
-  const handleOpenDonateModal = (bag: any) => {
-    setDonateBag(bag);
-    setIsDonateModalOpen(true);
   };
 
   const handleDeleteReadyMadePiece = (id: string, name: string) => {
@@ -1470,37 +1208,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   const handleConfirmDeleteReadyMadePiece = async () => {
     if (!pieceToDelete) return;
-    const { id } = pieceToDelete;
-    const targetId = String(id || '').trim();
-    if (!targetId) return;
+    const { id, name } = pieceToDelete;
     setIsDeletingPiece(true);
-
-    try {
-      const res = await fetch(`/api/ready-made/${encodeURIComponent(targetId)}`, {
-        method: 'DELETE',
-        headers: getAdminAuthHeaders()
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || 'Failed to delete bag');
-      }
-
-      setMaterials(prev => {
-        const next = prev.filter(m => String(m?.id || '').trim() !== targetId);
-        try {
-          localStorage.setItem('hc_materials', JSON.stringify(next));
-        } catch (_) {}
-        return next;
-      });
-
-      setPieceToDelete(null);
-      showToast(`"${pieceToDelete.name}" deleted.`);
-    } catch (err: any) {
-      console.error('Error deleting ready-made piece:', err);
-      showToast(`"${pieceToDelete.name}" wasn't deleted. Check your connection and try again.`, 'error');
-    } finally {
-      setIsDeletingPiece(false);
+    const reply = await deleteFirestoreMaterial(id);
+    setIsDeletingPiece(false);
+    if (!reply.ok) {
+      showToast(whyNotSaved(reply, `"${name}" wasn't deleted. Check your connection and try again.`), 'error');
+      return;
     }
+    forgetMaterial(id);
+    setPieceToDelete(null);
+    showToast(`"${name}" deleted.`);
   };
 
   // Undo Donation on Ready-Made Bag (Clears donated/write-off fields & removes matching tax write-off log entry linked to exact bag ID)
@@ -1511,49 +1229,43 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     if (!targetId) return;
 
     setIsUndoingDonation(true);
-    try {
-      const { ok, body } = await readReply(fetch(`/api/ready-made/${encodeURIComponent(targetId)}/undo-donation`, {
-        method: 'POST',
-        headers: getAdminAuthHeaders()
-      }));
-      // The bag as the server saved it: without its donation, and with the bags that came back
-      const undone = body?.bag;
-      if (!ok || !undone) throw new Error('not undone');
-
-      const removedIds = new Set<string>(
-        Array.isArray(body.removedDonationEntryIds) ? body.removedDonationEntryIds.map(String) : []
-      );
-      setMaterials(prev => prev.map(m => (String(m.id).trim() === targetId ? undone : m)));
-
-      // Remove matching donation entry from bookkeepingRecords ONLY if linked to this exact bag ID
-      setBookkeepingRecords(prev =>
-        prev.filter(b => {
-          if (removedIds.has(String(b.id))) return false;
-          const cat = String(b.category || b.type || '').toLowerCase();
-          if (!cat.includes('donation')) return true;
-          const linkedToExactBag =
-            String(b.selectedBagId || '').trim() === targetId ||
-            String((b as any).itemId || '').trim() === targetId ||
-            String((b as any).bagId || '').trim() === targetId ||
-            String((b as any).materialId || '').trim() === targetId;
-          return !linkedToExactBag;
-        })
-      );
-
-      const count = readyCount(undone);
-      const hidden = !isItemPublished(undone);
-      showToast(
-        count > 0 || hidden
-          ? `Donation undone. ${countMessage(targetBag.name, { before: 0, count, hidden })}`
-          : `Donation undone. "${targetBag.name}" has none ready to sell, so it shows as sold out.`
-      );
-      setBagToUndoDonation(null);
-    } catch (err: any) {
-      console.error('Error undoing ready-made donation:', err);
-      showToast(`The donation of "${targetBag.name}" wasn't undone. Check your connection and try again.`, 'error');
-    } finally {
-      setIsUndoingDonation(false);
+    const reply = await undoFirestoreDonation(targetId);
+    setIsUndoingDonation(false);
+    if (!reply.ok) {
+      if (reply.status === 409) {
+        forgetMaterial(targetId);
+        setBagToUndoDonation(null);
+      }
+      showToast(whyNotSaved(reply, `The donation of "${targetBag.name}" wasn't undone. Check your connection and try again.`), 'error');
+      return;
     }
+    // The bag as the server saved it: without its donation, and with the bags that came back
+    const undone = reply.body.bag;
+    setMaterials(prev => prev.map(m => (String(m.id).trim() === targetId ? undone : m)));
+    forgetEntries(reply.body.removedDonationEntryIds ?? []);
+
+    const count = readyCount(undone);
+    const hidden = !isItemPublished(undone);
+    showToast(
+      count > 0 || hidden
+        ? `Donation undone. ${countMessage(targetBag.name, { before: 0, count, hidden })}`
+        : `Donation undone. "${targetBag.name}" has none ready to sell, so it shows as sold out.`
+    );
+    setBagToUndoDonation(null);
+  };
+
+  // Give a bag away: its count, its entry in the books and a note of it among the orders are saved together, or not at
+  // all. Answers why it wasn't saved, or nothing when it was.
+  const giveBagAway = async (donation: any): Promise<string> => {
+    const reply = await donateFirestoreBag(donation);
+    if (reply.status === 409) forgetMaterial(donation.itemId);
+    if (!reply.ok) return whyNotSaved(reply, "The donation wasn't saved. Check your connection and try again.");
+    const { bag, entry, order } = reply.body;
+    setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...bag } : m)));
+    setBookkeepingRecords(prev => [entry, ...prev.filter(b => b.id !== entry.id)]);
+    if (order) setOrders(prev => [order, ...prev.filter(o => !isOrder(o, order.id))]);
+    showToast(donationMessage(bag.name, { quantity: entry.quantity, to: entry.eventName, left: readyCount(bag) }));
+    return '';
   };
 
   // How many of a bag are ready to sell. The count never shows or hides the bag: a hidden one stays hidden.
@@ -1561,152 +1273,34 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     const before = readyCount(bag);
     const hidden = !isItemPublished(bag);
     const donated = isBagDonated(bag);
-    const updates = { ...saleFields({ count, hidden, donated: isDonatedReadyMadePiece(bag) }), updatedAt: new Date().toISOString() };
-    const saved = await saveShownBagChange(bag, updates);
+    const updates = saleFields({ count, hidden, donated: isDonatedReadyMadePiece(bag) });
+    const saved = await saveShownMaterialChange(bag, updates);
     if (saved) showToast(countMessage(bag.name, { before, count: updates.stock, hidden, donated }));
   };
 
   const handleUpdateMaterialStock = async (id: string, newStock: number) => {
-    const safeStock = Math.max(0, Number(newStock) || 0);
-    const stockFields = { stock: safeStock, Current_Stock: safeStock };
-    // Shown at once; put back if it could not be saved. Only the stock is sent, never the photo fields.
-    await saveShownMaterialChange(materials.find(m => m.id === id) ?? { id }, stockFields, [
-      () => updateFirestoreMaterialStock(id, safeStock),
-      () => syncServerEntity('materials', id, stockFields)
-    ]);
+    const stock = Math.max(0, Number(newStock) || 0);
+    await saveShownMaterialChange(materials.find(m => m.id === id) ?? { id }, { stock, Current_Stock: stock });
   };
 
-  // Bookkeeping Handlers (Firestore Single Source of Truth)
-  const handleDeleteBookkeepingRecord = async (id: string, _description?: string) => {
-    setBookkeepingRecords((prev) => prev.filter((b) => String(b.id) !== String(id)));
-    await fetchStudioState();
-  };
-
-  const handleAddBookkeepingRecord = async (entry: Partial<BookkeepingRecord>) => {
-    const id = entry.id || `bk_${Date.now()}`;
-    const isDonation = String(entry.category || entry.type || '').toLowerCase().includes('donation');
-    const selectedBagId = entry.selectedBagId;
-    const givenBag = isDonation && selectedBagId ? materials.find(m => m.id === selectedBagId) : null;
-    const donationOrderId = givenBag ? `ord_don_${Date.now()}` : undefined;
-
-    const payload: BookkeepingRecord = {
-      id,
-      date: entry.date || new Date().toISOString().split('T')[0],
-      createdAt: new Date().toISOString(),
-      eventName: entry.eventName || 'General Entry',
-      itemName: entry.itemName || 'Artisan Goods',
-      quantity: Number(entry.quantity) || 1,
-      amount: Number(entry.amount) || 0,
-      retailValue: Number(entry.retailValue || entry.amount) || 0,
-      totalBill: Number(entry.amount) || 0,
-      category: entry.category || 'donation',
-      type: entry.category || 'donation',
-      description: entry.description || 'Bookkeeping entry',
-      receiptStatus: entry.receiptStatus || 'Completed',
-      notes: entry.notes || '',
-      selectedBagId: selectedBagId || undefined,
-      ...(givenBag ? { orderId: donationOrderId, takenFromStock: Math.min(readyCount(givenBag), Number(entry.quantity) || 1) } : {})
-    };
-
-    // 1. Save the entry. If nothing saved it, this fails on purpose: the form on the bookkeeping page
-    // then stays open, with what was typed, and shows the reason.
-    const token = sessionStorage.getItem('hc_admin_token');
-    const saved = await savedAnyWay(
-      () => addFirestoreBookkeepingRecord(payload).then((added) => added.saved),
-      () => syncServerEntity('bookkeeping', id, payload),
-      () => fetch('/api/bookkeeping', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify(payload)
-      }).then((res) => res.ok)
-    );
-    if (!saved) throw new Error(NOT_SAVED);
-
-    // 2. For a donated bag: fewer ready to sell, and a note of it among the orders
-    let bagCountSaved = true;
-    let left = 0;
-
-    if (isDonation) {
-      await syncServerEntity('donations', id, payload).catch(() => {});
-      await fetch('/api/donations', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify(payload)
-      }).catch(() => {});
-
-      if (givenBag) {
-        const fields = {
-          ...fieldsAfterTaking(givenBag, payload.quantity, 'Donated'),
-          updatedAt: new Date().toISOString()
-        };
-        left = fields.stock;
-        // The new count shows only once it is saved
-        bagCountSaved = await savedAnyWay(
-          () => updateFirestoreMaterial(givenBag.id, fields),
-          () => syncServerEntity('materials', givenBag.id, fields)
-        );
-        if (bagCountSaved) setMaterials(prev => prev.map(m => (m.id === givenBag.id ? { ...m, ...fields } : m)));
-
-        // Record a zero-revenue order with status 'Donated' in Orders ledger for audit trail
-        const donationOrder = {
-          id: donationOrderId,
-          bookkeepingId: id,
-          status: 'Donated',
-          orderType: 'DONATION',
-          items: [{ id: givenBag.id, name: payload.itemName, quantity: payload.quantity }],
-          recipeId: payload.itemName,
-          yarnColorName: 'Donation',
-          totalPrice: 0,
-          customPrice: 0,
-          retailValue: payload.retailValue,
-          createdAt: new Date().toISOString(),
-          date: payload.date,
-          customerName: payload.eventName || 'Charitable Donation',
-          customerContact: 'Donation',
-          deliveryMethod: 'pickup',
-          eventName: payload.eventName || 'Charitable Donation',
-          notes: `Charitable Bag Donation:\nPiece: ${payload.itemName} (x${payload.quantity})\nBeneficiary: ${payload.eventName}\nFair Market Value: $${(Number(payload.retailValue) || 0).toFixed(2)}`
-        };
-        await persistOrderToFirestore(donationOrder as any).catch(() => {});
-        await syncServerEntity('orders', donationOrder.id, donationOrder).catch(() => {});
-        setOrders(prev => [donationOrder as any, ...prev]);
-      }
-    }
-
-    // 3. Update bookkeeping state
-    setBookkeepingRecords(prev => {
-      if (prev.some(b => b.id === id)) {
-        return prev.map(b => (b.id === id ? payload : b));
-      }
-      return [payload, ...prev];
-    });
-
-    if (!bagCountSaved) {
-      showToast(`Donation of "${payload.itemName}" added to your books, but the bag's "Ready to sell" count wasn't changed. Change it on the bag under Ready-made bags.`, 'error');
-      return;
-    }
-    if (givenBag) {
-      showToast(donationMessage(givenBag.name, { quantity: payload.quantity, to: payload.eventName, left }));
-      return;
-    }
-    showToast(
-      isDonation
-        ? `Donation of "${payload.itemName}" added to your books.`
-        : `Entry "${payload.eventName}" added to your books.`
-    );
+  // The books
+  // Add an entry. Answers why it wasn't saved, or nothing when it was.
+  const handleAddBookkeepingRecord = async (entry: New<BookkeepingRecord>): Promise<string> => {
+    const isDonation = entry.category === 'donation';
+    if (isDonation && entry.selectedBagId) return giveBagAway({ ...entry, itemId: entry.selectedBagId });
+    const reply = await addFirestoreBookkeepingRecord(entry);
+    if (!reply.ok) return whyNotSaved(reply, NOT_SAVED);
+    const saved: BookkeepingRecord = reply.body.data;
+    setBookkeepingRecords(prev => [saved, ...prev.filter(b => b.id !== saved.id)]);
+    showToast(isDonation ? `Donation of "${saved.itemName}" added to your books.` : `Entry "${saved.eventName}" added to your books.`);
+    return '';
   };
 
   // Save an edited bookkeeping entry. Answers why it wasn't saved, or nothing when it was.
   const handleUpdateBookkeepingRecord = async (id: string, updates: Partial<BookkeepingRecord>): Promise<string> => {
     const reply = await updateFirestoreBookkeepingRecord(id, updates);
     // 409: it was deleted on another device, so it goes off the list here too
-    if (reply.status === 409) setBookkeepingRecords(prev => prev.filter(b => b.id !== id));
+    if (reply.status === 409) forgetEntries([id]);
     if (!reply.ok) return whyNotSaved(reply, NOT_SAVED);
     setBookkeepingRecords(prev => prev.map(b => (b.id === id ? { ...b, ...updates } : b)));
     return '';
@@ -2198,13 +1792,17 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       next.delete(String(orderId));
       return next;
     });
-  // An order that came back from a save (tracking, pickup, payment, email) replaces its row.
+  // An order that came back from a save (tracking, pickup, payment, email) replaces its row. "Order details" follows it too,
+  // except for the boxes that were typed in.
   const mergeUpdatedOrder = (updated: any) => {
     if (!updated || !updated.id) return;
     const norm = applyOrderPaymentFields(updated);
-    setOrders((prev) =>
-      prev.map((item) => (String(item.id || item.orderId) === String(norm.id) ? applyOrderPaymentFields({ ...item, ...norm }) : item))
-    );
+    setOrders((prev) => prev.map((item) => (isOrder(item, norm.id) ? applyOrderPaymentFields({ ...item, ...norm }) : item)));
+    setDetails((open) => {
+      if (!open || !isOrder(open.order, norm.id)) return open;
+      const order = applyOrderPaymentFields({ ...open.order, ...norm });
+      return { order, form: detailsAfterUpdate(open.order, order, open.form) };
+    });
   };
   // A donated bag is told by its status, its type or its notes.
   const isDonationRow = (o: any) => isOrderDonation(o) || String(o?.notes || '').toLowerCase().includes('tax write-off');
@@ -2252,8 +1850,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   };
   // "Order details" keeps the order's own status in its list, so the box never shows one the order does not have.
   const detailsStatusChoices = (() => {
-    const own = orderStatusBox(editingOrder?.status).choices;
-    return own.some((c) => c.value === editOrderForm.status) ? own : orderStatusBox(editOrderForm.status).choices;
+    const own = orderStatusBox(details?.order.status).choices;
+    return own.some((c) => c.value === details?.form.status) ? own : orderStatusBox(details?.form.status).choices;
   })();
   // The status filter lists the usual steps, then any other status the shop's orders really have.
   const statusFilterChoices = useMemo(() => orderStatusFilterChoices(orders), [orders]);
@@ -2272,6 +1870,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return () => window.removeEventListener('click', closeMenu);
   }, [openOrderMenuId]);
 
+  const noOrdersText = ordersLoaded
+    ? orders.length === 0 ? 'No orders yet.' : 'No orders match.'
+    : loadFailed ? "Your orders couldn't be loaded." : 'Loading your orders…';
   const totalOrderPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PAGE_SIZE));
   const safeOrdersPage = Math.min(ordersPage, totalOrderPages);
   const paginatedOrders = useMemo(() => {
@@ -2607,7 +2208,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               onOpenBag={(bag) => {
                 setActiveTab('ready-made');
                 setEditingReadyMadeBag(bag);
-                setIsEditReadyMadeModalOpen(true);
               }}
               onOpenLeatherBag={(bag) => {
                 setLeatherFocusId(bag.id);
@@ -2632,6 +2232,31 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             )}
           </div>
         </header>
+
+        {loadFailed && (
+          <div
+            role="alert"
+            data-testid="studio-not-loaded"
+            className="m-3 mb-0 sm:mx-8 sm:mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl p-4 text-sm"
+          >
+            <p className="flex items-start gap-2">
+              <AlertCircle size={18} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                {isLoaded
+                  ? "The latest changes couldn't be loaded. What you see may be out of date."
+                  : "Your orders, bags and books couldn't be loaded. Nothing has been lost. Check your connection and try again."}
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={fetchStudioState}
+              disabled={isLoading}
+              className="shrink-0 px-4 py-2 min-h-[44px] rounded-xl text-xs font-semibold bg-[#1C1917] text-white hover:bg-[#7A5D33] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isLoading ? 'Loading…' : 'Try again'}
+            </button>
+          </div>
+        )}
 
         <AdminErrorBoundary key={activeTab} label={activeTab}>
         {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
@@ -3164,7 +2789,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   >
                     {filteredOrders.length === 0 ? (
                       <div className="p-6 text-center text-stone-500 font-serif bg-stone-50/60 rounded-2xl border border-stone-200">
-                        No orders matching &quot;{ordersFilter}&quot; filter criteria.
+                        {noOrdersText}
                       </div>
                     ) : (
                       paginatedOrders.map((o) => {
@@ -3343,7 +2968,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         {filteredOrders.length === 0 ? (
                           <tr>
                             <td colSpan={5} className="py-8 text-center text-stone-500 font-serif">
-                              No orders matching &quot;{ordersFilter}&quot; filter criteria.
+                              {noOrdersText}
                             </td>
                           </tr>
                         ) : (
@@ -3539,20 +3164,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               orders={orders}
               resolveModel={resolveOrderModel}
               resolveColor={resolveOrderColor}
-              onOrderUpdated={(orderId, newStatus) => updateOrderStatus(orderId, newStatus)}
+              onOrderUpdated={updateOrderStatus}
               onOrderPaymentUpdated={(updated, emailing) => {
-                if (updated && updated.id) {
-                  const normalizedUpdated = applyOrderPaymentFields(updated);
-                  if (emailing) showToast(withEmailNotice('Order saved.', emailing, normalizedUpdated));
-                  setOrders((prev) =>
-                    prev.map((o) =>
-                      o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
-                        ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
-                        : o
-                    )
-                  );
-                  fetchStudioState();
-                }
+                if (!updated) return;
+                mergeUpdatedOrder(updated);
+                if (emailing) showToast(withEmailNotice('Order saved.', emailing, updated));
+                fetchStudioState();
               }}
             />
           </div>
@@ -3563,7 +3180,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="p-3 sm:p-8 space-y-6 max-w-7xl">
             <YarnColoursCard
               materials={materials}
-              onEdit={(m) => handleOpenEditMaterial(m)}
+              onEdit={setEditingMaterial}
               onAdd={() => setIsAddMaterialModalOpen(true)}
             />
 
@@ -3750,7 +3367,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               <div className="flex items-center justify-end gap-1">
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenEditMaterial(m)}
+                                  onClick={() => setEditingMaterial(m)}
                                   className="p-1.5 text-stone-400 hover:text-[#7A5D33] rounded-lg hover:bg-emerald-50 transition-colors cursor-pointer"
                                   title="Edit"
                                   aria-label={`Edit ${m.name}`}
@@ -3779,15 +3396,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </details>
 
             {/* Edit Raw Material Modal */}
-            <EditMaterialModal
-              isOpen={isEditMaterialModalOpen}
-              onClose={() => {
-                setIsEditMaterialModalOpen(false);
-                setEditingMaterial(null);
-              }}
-              material={editingMaterial}
-              onSave={handleSaveEditedMaterial}
-            />
+            {editingMaterial && (
+              <EditMaterialModal
+                key={editingMaterial.id}
+                onClose={() => setEditingMaterial(null)}
+                material={editingMaterial}
+                onSave={saveEditedMaterial}
+              />
+            )}
           </div>
         )}
 
@@ -3919,11 +3535,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       bag={bag}
                       state={bagState(bag, isBagDonated(bag))}
                       donation={getBagDonationInfo(bag)}
-                      onEdit={() => handleOpenEditReadyMadeBag(bag)}
+                      onEdit={() => setEditingReadyMadeBag(bag)}
                       onChangeCount={(by) => saveBagCount(bag, Math.max(0, readyCount(bag) + by))}
                       onShowOrHide={() => handleToggleDraftReadyMade(bag)}
                       onSoldOutOrBack={() => saveBagCount(bag, readyCount(bag) === 0 ? 1 : 0)}
-                      onDonate={() => handleOpenDonateModal(bag)}
+                      onDonate={() => setDonateBag(bag)}
                       onUndoDonation={() => setBagToUndoDonation(bag)}
                       onDelete={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
                     />
@@ -3933,41 +3549,38 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             </div>
 
             {/* Ready-Made Builder Modal */}
+            {/* It keeps a bag that isn't finished, and starts empty again after each one that was added. */}
             <ReadyMadeBuilderModal
+              key={bagsBuilt}
               isOpen={isReadyMadeModalOpen}
               onClose={() => setIsReadyMadeModalOpen(false)}
               inventory={materials}
-              onAddBag={(bag: any) => {
-                saveNewReadyMadeBag(bag).catch(() => showToast(NOT_SAVED, 'error'));
+              onAddBag={async (bag: any) => {
+                const problem = await saveNewReadyMadeBag(bag);
+                if (problem) showToast(problem, 'error');
               }}
             />
 
             {/* Ready-Made Donation Modal */}
-            <ReadyMadeDonationModal
-              isOpen={isDonateModalOpen}
-              onClose={() => {
-                setIsDonateModalOpen(false);
-                setDonateBag(null);
-              }}
-              bag={donateBag}
-              onDonated={(bag, quantity, to, saved) => {
-                setMaterials(prev => prev.map(m => (m.id === bag.id ? { ...m, ...saved } : m)));
-                showToast(donationMessage(bag.name, { quantity, to, left: readyCount({ ...bag, ...saved }) }));
-                fetchStudioState();
-              }}
-            />
+            {donateBag && (
+              <ReadyMadeDonationModal
+                key={donateBag.id}
+                onClose={() => setDonateBag(null)}
+                bag={donateBag}
+                onDonate={giveBagAway}
+              />
+            )}
 
             {/* Edit Ready-Made Bag Modal */}
-            <EditReadyMadeBagModal
-              isOpen={isEditReadyMadeModalOpen}
-              onClose={() => {
-                setIsEditReadyMadeModalOpen(false);
-                setEditingReadyMadeBag(null);
-              }}
-              bag={editingReadyMadeBag}
-              donated={isBagDonated(editingReadyMadeBag)}
-              onSave={handleSaveEditedReadyMadeBag}
-            />
+            {editingReadyMadeBag && (
+              <EditReadyMadeBagModal
+                key={editingReadyMadeBag.id}
+                onClose={() => setEditingReadyMadeBag(null)}
+                bag={editingReadyMadeBag}
+                donated={isBagDonated(editingReadyMadeBag)}
+                onSave={saveEditedMaterial}
+              />
+            )}
           </div>
         )}
 
@@ -4021,7 +3634,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               orders={orders}
               materials={materials}
               recipes={recipes}
-              onDeleteRecord={handleDeleteBookkeepingRecord}
+              onDeleteRecord={(id) => forgetEntries([id])}
               onAddRecord={handleAddBookkeepingRecord}
               onUpdateRecord={handleUpdateBookkeepingRecord}
               onReopenOrder={handleReopenOrder}
@@ -4042,11 +3655,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         </AdminErrorBoundary>
       </main>
 
-      <QuickAddBagSheet
-        isOpen={isQuickAddOpen}
-        onClose={() => setIsQuickAddOpen(false)}
-        onCreate={saveNewReadyMadeBag}
-      />
+      {isQuickAddOpen && <QuickAddBagSheet onClose={() => setIsQuickAddOpen(false)} onCreate={saveNewReadyMadeBag} />}
 
       {/* Phone tab bar: the four screens used most, the register, and the full menu */}
       {activeTab !== 'pos' && (
@@ -4109,7 +3718,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
       {/* MODAL: ADD MATERIAL */}
       {isAddMaterialModalOpen && (
-        <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <CloseOnEscape close={() => setIsAddMaterialModalOpen(false)} busy={isAddingMaterial} />
           <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
@@ -4320,7 +3929,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {orderToDelete && (
         <div
           data-testid="delete-order-confirm-dialog"
-          className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
         >
           <CloseOnEscape close={() => setOrderToDelete(null)} busy={isDeletingOrder} />
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
@@ -4404,7 +4013,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
       {/* Ready-Made Piece Deletion Confirmation Modal */}
       {pieceToDelete && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <CloseOnEscape close={() => setPieceToDelete(null)} busy={isDeletingPiece} />
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
@@ -4464,7 +4073,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
       {/* Ready-Made Piece Undo Donation Confirmation Modal */}
       {bagToUndoDonation && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <CloseOnEscape close={() => setBagToUndoDonation(null)} busy={isUndoingDonation} />
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
@@ -4532,7 +4141,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
       {/* Raw Material Deletion Confirmation Modal */}
       {materialToDelete && (
-        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <CloseOnEscape close={() => setMaterialToDelete(null)} busy={isDeletingMaterial} />
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
@@ -4596,29 +4205,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       )}
 
       {/* "Order details": status, delivery, tracking and the customer. ("Edit order" is the other pop-up, for the bag and its price.) */}
-      {isEditOrderModalOpen && editingOrder && (
+      {details && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <CloseOnEscape
-            close={() => {
-              setIsEditOrderModalOpen(false);
-              setEditingOrder(null);
-            }}
-            busy={isSavingOrderEdit}
-          />
+          <CloseOnEscape close={() => setDetails(null)} busy={isSavingOrderEdit} />
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn max-h-[90vh] overflow-y-auto font-sans">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-stone-900">
                 <Edit3 size={18} className="text-[#7A5D33]" />
                 <h3 className="font-serif font-bold text-lg">
-                  Order #{orderNumberMap.get(String(editingOrder.id || editingOrder.orderId)) ?? (editingOrder.id || editingOrder.orderId)} details
+                  Order #{orderNumberMap.get(String(details.order.id || details.order.orderId)) ?? (details.order.id || details.order.orderId)} details
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setIsEditOrderModalOpen(false);
-                  setEditingOrder(null);
-                }}
+                onClick={() => setDetails(null)}
                 className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors"
               >
                 <X size={18} />
@@ -4633,8 +4233,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     Status
                   </label>
                   <select
-                    value={editOrderForm.status}
-                    onChange={(e) => setEditOrderForm({ ...editOrderForm, status: e.target.value })}
+                    value={details.form.status}
+                    onChange={(e) => fillDetails({ status: e.target.value })}
                     className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
                     {detailsStatusChoices.map((c) => (
@@ -4651,11 +4251,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   </label>
                   <select
                     data-testid="order-details-delivery"
-                    value={editOrderForm.delivery}
-                    onChange={(e) => setEditOrderForm({ ...editOrderForm, delivery: e.target.value as DeliveryChoice })}
+                    value={details.form.delivery}
+                    onChange={(e) => fillDetails({ delivery: e.target.value as DeliveryChoice })}
                     className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                   >
-                    {deliveryChoices(editingOrder, { shipping: 'Shipping', pickup: 'Dallas studio pickup (75219)' }).map((choice) => (
+                    {deliveryChoices(details.order, { shipping: 'Shipping', pickup: 'Dallas studio pickup (75219)' }).map((choice) => (
                       <option key={choice.value} value={choice.value}>
                         {choice.label}
                       </option>
@@ -4665,30 +4265,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </div>
 
               {/* Picking it up, or where to send it. Nothing for a bag the customer took home. */}
-              {editOrderForm.delivery === 'pickup' && (
+              {details.form.delivery === 'pickup' && (
                 <OrderTrackingAndPickupControl
-                  order={{ ...editingOrder, deliveryMethod: editOrderForm.delivery, status: editOrderForm.status }}
+                  order={{ ...details.order, deliveryMethod: details.form.delivery, status: details.form.status }}
                   onOrderUpdated={(updatedOrd) => {
                     if (updatedOrd && updatedOrd.id) {
-                      const norm = applyOrderPaymentFields(updatedOrd);
-                      setOrders((prev) =>
-                        prev.map((item) =>
-                          String(item.id || item.orderId) === String(norm.id)
-                            ? applyOrderPaymentFields({ ...item, ...norm })
-                            : item
-                        )
-                      );
-                      setEditingOrder(norm);
-                      setEditOrderForm((prev) => ({
-                        ...prev,
-                        status: norm.status || prev.status,
-                      }));
-                      showToast(`Order #${String(norm.id).slice(-6)} marked picked up.`);
+                      mergeUpdatedOrder(updatedOrd);
+                      fillDetails({ status: updatedOrd.status });
+                      showToast(`Order #${String(updatedOrd.id).slice(-6)} marked picked up.`);
                     }
                   }}
                 />
               )}
-              {editOrderForm.delivery === 'shipping' && (
+              {details.form.delivery === 'shipping' && (
                 <div className="bg-stone-50/70 p-3.5 rounded-xl border border-stone-200 space-y-3">
                   <div className="text-[11px] text-stone-600 font-bold flex items-center gap-1.5">
                     <Truck size={13} className="text-[#7A5D33]" />
@@ -4698,8 +4287,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <label className="block text-xs text-stone-800 font-semibold mb-1">Shipping address</label>
                     <textarea
                       rows={2}
-                      value={editOrderForm.shippingAddress}
-                      onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingAddress: e.target.value })}
+                      value={details.form.shippingAddress}
+                      onChange={(e) => fillDetails({ shippingAddress: e.target.value })}
                       placeholder="Street, apartment, city, state, ZIP"
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
@@ -4709,8 +4298,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <label className="block text-xs text-stone-800 font-semibold mb-1">Carrier</label>
                       <select
                         aria-label="Carrier"
-                        value={editOrderForm.carrier}
-                        onChange={(e) => setEditOrderForm({ ...editOrderForm, carrier: normalizeShippingCarrier(e.target.value) })}
+                        value={details.form.carrier}
+                        onChange={(e) => fillDetails({ carrier: normalizeShippingCarrier(e.target.value) })}
                         className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                       >
                         {SHIPPING_CARRIERS.map((c) => (
@@ -4725,8 +4314,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <input
                         type="text"
                         aria-label="Tracking number"
-                        value={editOrderForm.trackingNumber}
-                        onChange={(e) => setEditOrderForm({ ...editOrderForm, trackingNumber: e.target.value })}
+                        value={details.form.trackingNumber}
+                        onChange={(e) => fillDetails({ trackingNumber: e.target.value })}
                         placeholder="e.g. 9400100000000000000000"
                         className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                       />
@@ -4737,8 +4326,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         type="number"
                         step="any"
                         min="0"
-                        value={editOrderForm.shippingFee}
-                        onChange={(e) => setEditOrderForm({ ...editOrderForm, shippingFee: parseFloat(e.target.value) || 0 })}
+                        value={details.form.shippingFee}
+                        onChange={(e) => fillDetails({ shippingFee: parseFloat(e.target.value) || 0 })}
                         className="w-full min-h-[44px] px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                       />
                     </div>
@@ -4756,8 +4345,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <label className="block text-xs text-stone-800 font-semibold mb-1">Name</label>
                   <input
                     type="text"
-                    value={editOrderForm.customerName}
-                    onChange={(e) => setEditOrderForm({ ...editOrderForm, customerName: e.target.value })}
+                    data-testid="order-details-name"
+                    required={nameToSave(details.order, '') === null}
+                    value={details.form.customerName}
+                    onChange={(e) => fillDetails({ customerName: e.target.value })}
                     className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
@@ -4766,8 +4357,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <label className="block text-xs text-stone-800 font-semibold mb-1">Email</label>
                     <input
                       type="email"
-                      value={editOrderForm.customerEmail}
-                      onChange={(e) => setEditOrderForm({ ...editOrderForm, customerEmail: e.target.value })}
+                      value={details.form.customerEmail}
+                      onChange={(e) => fillDetails({ customerEmail: e.target.value })}
                       className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
@@ -4775,8 +4366,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <label className="block text-xs text-stone-800 font-semibold mb-1">Phone</label>
                     <input
                       type="tel"
-                      value={editOrderForm.customerPhone}
-                      onChange={(e) => setEditOrderForm({ ...editOrderForm, customerPhone: e.target.value })}
+                      value={details.form.customerPhone}
+                      onChange={(e) => fillDetails({ customerPhone: e.target.value })}
                       className="w-full px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-xs focus:outline-none focus:border-[#7A5D33]"
                     />
                   </div>
@@ -4792,8 +4383,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <input
                     type="number"
                     step="any"
-                    value={editOrderForm.customPrice}
-                    onChange={(e) => setEditOrderForm({ ...editOrderForm, customPrice: parseFloat(e.target.value) || 0 })}
+                    value={details.form.total}
+                    onChange={(e) => fillDetails({ total: parseFloat(e.target.value) || 0 })}
                     className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-bold focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
@@ -4803,25 +4394,31 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   </label>
                   <input
                     type="text"
-                    value={editOrderForm.yarnColorName}
-                    onChange={(e) => setEditOrderForm({ ...editOrderForm, yarnColorName: e.target.value })}
+                    value={details.form.yarnColorName}
+                    onChange={(e) => fillDetails({ yarnColorName: e.target.value })}
                     className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                   />
                 </div>
               </div>
+              {details.form.total !== orderDetailsStart(details.order).total && (
+                <label className="block">
+                  <span className="block text-xs text-stone-800 font-bold mb-1">Why the price changed</span>
+                  <input
+                    type="text"
+                    data-testid="order-details-price-reason"
+                    required
+                    value={details.form.priceReason}
+                    onChange={(e) => fillDetails({ priceReason: e.target.value })}
+                    placeholder='For example "extra yarn" or "design change"'
+                    className="w-full min-h-[44px] px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
+                  />
+                </label>
+              )}
 
               {/* Live Order Payment & Deposit Breakdown (Worked out from payments list) */}
               {(() => {
-                const liveEditingOrder =
-                  orders.find(
-                    (o) =>
-                      String(o.id || o.orderId) ===
-                      String(editingOrder.id || editingOrder.orderId)
-                  ) || editingOrder;
-                const liveTotal = roundCurrency(
-                  Number(editOrderForm.customPrice) ||
-                    normalizeOrderPayments(liveEditingOrder).total
-                );
+                const liveEditingOrder = orders.find((o) => isOrder(o, details.order.id)) || details.order;
+                const liveTotal = roundCurrency(details.form.total || normalizeOrderPayments(liveEditingOrder).total);
                 const liveNorm = normalizeOrderPayments({
                   ...liveEditingOrder,
                   total: liveTotal,
@@ -4891,31 +4488,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </label>
                 <textarea
                   rows={3}
-                  value={editOrderForm.notes}
-                  onChange={(e) => setEditOrderForm({ ...editOrderForm, notes: e.target.value })}
+                  value={details.form.notes}
+                  onChange={(e) => fillDetails({ notes: e.target.value })}
                   placeholder="e.g. strap length, gift wrap"
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
 
               {/* Admin-Only Read-Only Activity Log Timeline */}
-              <OrderActivityTimeline
-                order={
-                  orders.find(
-                    (o) =>
-                      String(o.id || o.orderId) ===
-                      String(editingOrder.id || editingOrder.orderId)
-                  ) || editingOrder
-                }
-              />
+              <OrderActivityTimeline order={orders.find((o) => isOrder(o, details.order.id)) || details.order} />
 
               <div className="sticky bottom-0 z-20 bg-white pt-3 pb-1 border-t border-stone-100 flex justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsEditOrderModalOpen(false);
-                    setEditingOrder(null);
-                  }}
+                  onClick={() => setDetails(null)}
                   className="min-h-[44px] px-4 py-2 border border-stone-200 rounded-xl text-stone-600 font-medium hover:bg-stone-50 transition-colors cursor-pointer text-xs"
                 >
                   Cancel
@@ -5318,63 +4904,47 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       )}
 
       {/* Record Payment Modal */}
-      <RecordPaymentModal
-        order={recordPaymentOrder}
-        onClose={() => setRecordPaymentOrder(null)}
-        onPaymentRecorded={(updatedOrder) => {
-          if (updatedOrder && updatedOrder.id) {
-            const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
-            setOrders((prev) =>
-              prev.map((o) =>
-                o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
-                  ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
-                  : o
-              )
-            );
-            setEditingOrder((prev: any) =>
-              prev &&
-              (String(prev.id || prev.orderId) === String(normalizedUpdated.id))
-                ? applyOrderPaymentFields({ ...prev, ...normalizedUpdated })
-                : prev
-            );
-            fetchStudioState();
-            showToast(
-              `Payment saved for order #${normalizedUpdated.id}. Paid so far ${dollars(normalizedUpdated.amountPaid)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`
-            );
-          }
-        }}
-      />
+      {recordPaymentOrder && (
+        <RecordPaymentModal
+          key={recordPaymentOrder.id}
+          order={recordPaymentOrder}
+          onClose={() => setRecordPaymentOrder(null)}
+          onPaymentRecorded={(updatedOrder) => {
+            if (updatedOrder && updatedOrder.id) {
+              const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
+              mergeUpdatedOrder(updatedOrder);
+              fetchStudioState();
+              showToast(
+                `Payment saved for order #${normalizedUpdated.id}. Paid so far ${dollars(normalizedUpdated.amountPaid)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`
+              );
+            }
+          }}
+        />
+      )}
 
       {/* Send Balance Link Modal */}
-      <SendBalanceLinkModal
-        order={balanceLinkOrder}
-        onClose={() => setBalanceLinkOrder(null)}
-        onLinkCreated={(updatedOrder) => {
-          if (updatedOrder && updatedOrder.id) {
-            const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
-            setOrders((prev) =>
-              prev.map((o) =>
-                o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
-                  ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
-                  : o
-              )
-            );
-            setEditingOrder((prev: any) =>
-              prev &&
-              (String(prev.id || prev.orderId) === String(normalizedUpdated.id))
-                ? applyOrderPaymentFields({ ...prev, ...normalizedUpdated })
-                : prev
-            );
-            fetchStudioState();
-          }
-        }}
-      />
+      {balanceLinkOrder && (
+        <SendBalanceLinkModal
+          key={balanceLinkOrder.id}
+          order={balanceLinkOrder}
+          onClose={() => setBalanceLinkOrder(null)}
+          onLinkCreated={(updatedOrder) => {
+            if (updatedOrder && updatedOrder.id) {
+              mergeUpdatedOrder(updatedOrder);
+              fetchStudioState();
+            }
+          }}
+        />
+      )}
 
       {/* Printable Invoice / Receipt Modal */}
-      <PrintableOrderInvoiceModal
-        order={printInvoiceOrder}
-        onClose={() => setPrintInvoiceOrder(null)}
-      />
+      {printInvoiceOrder && (
+        <PrintableOrderInvoiceModal
+          key={printInvoiceOrder.id}
+          order={printInvoiceOrder}
+          onClose={() => setPrintInvoiceOrder(null)}
+        />
+      )}
 
       {/* Email the customer: pick the email, see it, send it */}
       {emailOrder && (
@@ -5386,68 +4956,52 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       )}
 
       {/* Printable Shipping (Address) Label */}
-      <ShippingLabelModal
-        order={shippingLabelOrder}
-        onClose={() => setShippingLabelOrder(null)}
-      />
+      {shippingLabelOrder && (
+        <ShippingLabelModal
+          key={shippingLabelOrder.id}
+          order={shippingLabelOrder}
+          onClose={() => setShippingLabelOrder(null)}
+        />
+      )}
 
       {/* Full Edit Order & Adjust Final Price Modal */}
-      <EditOrderModal
-        order={editOrderModalTarget}
-        onClose={() => setEditOrderModalTarget(null)}
-        onOrderUpdated={(updatedOrder, emailing) => {
-          if (updatedOrder && updatedOrder.id) {
-            const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
-            setOrders((prev) =>
-              prev.map((o) =>
-                o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
-                  ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
-                  : o
-              )
-            );
-            setEditingOrder((prev: any) =>
-              prev &&
-              String(prev.id || prev.orderId) === String(normalizedUpdated.id)
-                ? applyOrderPaymentFields({ ...prev, ...normalizedUpdated })
-                : prev
-            );
-            fetchStudioState();
-            showToast(
-              withEmailNotice(
-                `Order #${String(normalizedUpdated.id).slice(-6)} saved. Final price ${dollars(normalizedUpdated.total)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`,
-                emailing,
-                normalizedUpdated
-              )
-            );
-          }
-        }}
-      />
+      {editOrderModalTarget && (
+        <EditOrderModal
+          key={editOrderModalTarget.id}
+          order={editOrderModalTarget}
+          onClose={() => setEditOrderModalTarget(null)}
+          onOrderUpdated={(updatedOrder, emailing) => {
+            if (updatedOrder && updatedOrder.id) {
+              const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
+              mergeUpdatedOrder(updatedOrder);
+              fetchStudioState();
+              showToast(
+                withEmailNotice(
+                  `Order #${String(normalizedUpdated.id).slice(-6)} saved. Final price ${dollars(normalizedUpdated.total)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`,
+                  emailing,
+                  normalizedUpdated
+                )
+              );
+            }
+          }}
+        />
+      )}
 
       {/* Resend Order Confirmation Email Modal */}
-      <ResendConfirmationEmailModal
-        order={resendConfirmationOrder}
-        onClose={() => setResendConfirmationOrder(null)}
-        onResent={(updatedOrder, msg) => {
-          if (updatedOrder && updatedOrder.id) {
-            const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
-            setOrders((prev) =>
-              prev.map((o) =>
-                o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
-                  ? applyOrderPaymentFields({ ...o, ...normalizedUpdated })
-                  : o
-              )
-            );
-            setEditingOrder((prev: any) =>
-              prev &&
-              String(prev.id || prev.orderId) === String(normalizedUpdated.id)
-                ? applyOrderPaymentFields({ ...prev, ...normalizedUpdated })
-                : prev
-            );
-            fetchStudioState();
-          }
-          showToast(msg);
-        }}
-      />
+      {resendConfirmationOrder && (
+        <ResendConfirmationEmailModal
+          key={resendConfirmationOrder.id}
+          order={resendConfirmationOrder}
+          onClose={() => setResendConfirmationOrder(null)}
+          onResent={(updatedOrder, msg) => {
+            if (updatedOrder && updatedOrder.id) {
+              mergeUpdatedOrder(updatedOrder);
+              fetchStudioState();
+            }
+            showToast(msg);
+          }}
+        />
+      )}
     </div>
   );
 }

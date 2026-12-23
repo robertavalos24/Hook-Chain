@@ -1,53 +1,11 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, signInWithCustomToken, signOut, onAuthStateChanged } from 'firebase/auth';
 import appletConfig from '../../firebase-applet-config.json';
-import { DEFAULT_SAM_CLUTCH_IMAGE } from './constants';
 import { applyOrderPaymentFields } from './orderPayments';
-import { readAnswer, readReply } from './studioSave';
-import { 
-  initializeFirestore, 
-  getFirestore, 
-  setLogLevel,
-  collection, 
-  onSnapshot, 
-  query, 
-  doc, 
-  updateDoc, 
-  setDoc, 
-  deleteDoc,
-  getDocs, 
-  getDoc,
-  addDoc, 
-  Unsubscribe 
-} from 'firebase/firestore';
+import { sendSave } from './studioSave';
+import { initializeFirestore, getFirestore, setLogLevel, collection, onSnapshot, Unsubscribe } from 'firebase/firestore';
 
-export { deleteDoc, doc, updateDoc, setDoc, getDoc, getDocs, addDoc, collection, query, onSnapshot };
-
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
+export { collection, onSnapshot };
 
 // Suppress internal Firestore gRPC stream disconnect warnings from logger
 try {
@@ -92,32 +50,6 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
 export { signInWithCustomToken, signOut, onAuthStateChanged };
-
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  if (isTransientStreamError(error)) {
-    console.debug('[Firestore] Transient stream notice:', error);
-    return;
-  }
-  const current = auth?.currentUser;
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: current?.uid || null,
-      email: current?.email || null,
-      emailVerified: current?.emailVerified || null,
-      isAnonymous: current?.isAnonymous || null,
-      tenantId: current?.tenantId || null,
-      providerInfo: current?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
-    },
-    operationType,
-    path
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
 
 // Initialize Firestore with experimentalForceLongPolling to prevent GrpcConnection Listen RST_STREAM drops in iframe/proxies
 export const db = (() => {
@@ -169,116 +101,6 @@ export function isReadyMadeBag(data: any): boolean {
   );
 }
 
-export function subscribeToReadyMadeBags(
-  onUpdate: (bags: ReadyMadeBag[]) => void,
-  onError?: (err: Error) => void
-): Unsubscribe {
-  try {
-    const materialsCol = collection(db, 'materials');
-    const unsubscribe = onSnapshot(
-      materialsCol,
-      (snapshot) => {
-        const items: ReadyMadeBag[] = [];
-        snapshot.forEach((docSnap) => {
-          const data = docSnap.data();
-          if (isReadyMadeBag(data)) {
-            const rawPrice =
-              typeof data.retailPrice === 'number' && data.retailPrice > 0
-                ? data.retailPrice
-                : typeof data.price === 'number' && data.price > 0
-                ? data.price
-                : typeof data.retailSurcharge === 'number' && data.retailSurcharge > 0
-                ? data.retailSurcharge
-                : typeof data.retail_price === 'number' && data.retail_price > 0
-                ? data.retail_price
-                : 100;
-
-            const rawStock =
-              typeof data.Current_Stock === 'number'
-                ? data.Current_Stock
-                : typeof data.current_stock === 'number'
-                ? data.current_stock
-                : typeof data.CurrentStock === 'number'
-                ? data.CurrentStock
-                : typeof data.stock === 'number'
-                ? data.stock
-                : 0;
-
-            const isPhasedOut = Boolean(
-              data.phasedOut === true ||
-              data.status === 'Phased Out' ||
-              data.status === 'Archived' ||
-              rawStock <= 0
-            );
-
-            items.push({
-              ...data,
-              id: docSnap.id,
-              name: data.name || data.Name || data.title || 'Artisan Handcrafted Bag',
-              description: data.description || '',
-              price: rawPrice,
-              stock: rawStock,
-              Current_Stock: rawStock,
-              phasedOut: isPhasedOut,
-              status: data.status || (isPhasedOut ? 'Phased Out' : 'Available'),
-              photoUrl: data.photoUrl || '',
-              imageUrl:
-                data.photoUrl ||
-                data.imageUrl ||
-                (Array.isArray(data.photos) && data.photos.length > 0 ? data.photos[0] : '') ||
-                (Array.isArray(data.galleryImages) && data.galleryImages.length > 0 ? data.galleryImages[0] : '') ||
-                data.image ||
-                data.img ||
-                data.photo ||
-                data.coverImageOverride ||
-                '',
-              category: data.category || 'Ready-Made Items',
-              retailType: data.retailType || 'ready-made',
-              specs: data.specs || data.dimensions,
-              usedMaterials: data.usedMaterials,
-            });
-          }
-        });
-
-        onUpdate(items);
-      },
-      (err) => {
-        if (err.message && err.message.includes('RST_STREAM')) {
-          console.debug('[Firestore] Transient stream reconnect for ready-made items.');
-          return;
-        }
-        console.warn('[Firestore] Ready-Made listener notification:', err.message);
-        if (onError) onError(err);
-        // Resilient fallback to server API if needed
-        fetch('/api/bags')
-          .then((res) => res.json())
-          .then((resData) => {
-            if (resData.success && Array.isArray(resData.data)) {
-              onUpdate(resData.data);
-            }
-          })
-          .catch((fetchErr) => console.error('Fallback fetch error:', fetchErr));
-      }
-    );
-
-    return unsubscribe;
-  } catch (err: any) {
-    console.warn('[Firestore] Subscription setup error:', err);
-    if (onError) onError(err);
-    // Initial fetch fallback
-    fetch('/api/bags')
-      .then((res) => res.json())
-      .then((resData) => {
-        if (resData.success && Array.isArray(resData.data)) {
-          onUpdate(resData.data);
-        }
-      })
-      .catch((fetchErr) => console.error('Fallback fetch error:', fetchErr));
-
-    return () => {};
-  }
-}
-
 function getClientAdminToken(): string {
   if (typeof window === 'undefined') return '';
   return (
@@ -305,91 +127,45 @@ function triggerAdminDataRefresh() {
   }
 }
 
-/**
- * Permanently removes a ready-made piece or material document via admin server endpoint
- */
-export async function deleteFirestoreMaterial(id: string): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/materials/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: getClientAdminHeaders()
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to delete material/bag document ${id}:`, err);
-    return false;
-  }
+/** Sends a change to the studio's server. The orders and the books on the page then read themselves again. */
+async function save(method: 'POST' | 'PUT' | 'DELETE', at: string, data?: unknown) {
+  const reply = await sendSave(method, at, data);
+  triggerAdminDataRefresh();
+  return reply;
 }
 
-export async function deleteFirestoreReadyMadePiece(id: string): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/ready-made/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: getClientAdminHeaders()
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to delete ready-made piece ${id}:`, err);
-    return false;
-  }
-}
+const one = (kind: string, id: string) => `/api/${kind}/${encodeURIComponent(id)}`;
 
-/**
- * Permanently removes an order document and its matching bookkeeping record via admin server endpoint
- */
-export async function deleteFirestoreOrder(orderId: string): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-      method: 'DELETE',
-      headers: getClientAdminHeaders()
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to delete order document ${orderId}:`, err);
-    return false;
-  }
-}
+/** Something new carries its id, so that it is still one thing when it is sent twice. */
+export type New<T> = Partial<T> & { id: string };
 
-export async function deleteOrderAndBookkeeping(
-  orderId: string
-): Promise<{ ok: boolean; deletedBookkeepingIds: string[] }> {
-  try {
-    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-      method: 'DELETE',
-      headers: getClientAdminHeaders()
-    });
-    const json = await res.json().catch(() => ({}));
-    triggerAdminDataRefresh();
-    return {
-      ok: res.ok && json.success !== false,
-      deletedBookkeepingIds: Array.isArray(json.deletedBookkeepingIds) ? json.deletedBookkeepingIds : []
-    };
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to delete order and bookkeeping for ${orderId}:`, err);
-    return { ok: false, deletedBookkeepingIds: [] };
-  }
-}
+// One way to save each thing. Each answers whether it was saved, and if not, why.
+export const addFirestoreOrder = (order: any) => save('POST', '/api/orders', order);
+export const updateFirestoreOrder = (id: string, changes: any) => save('PUT', one('orders', id), changes);
+export const deleteFirestoreOrder = (id: string, putBagsBack: boolean) => save('DELETE', `${one('orders', id)}?restoreInventory=${putBagsBack}`);
+const onePayment = (orderId: string, id: string) => `${one('orders', orderId)}/payments/${encodeURIComponent(id)}`;
+export const addFirestorePayment = (orderId: string, payment: any) => save('POST', `${one('orders', orderId)}/payments`, payment);
+export const updateFirestorePayment = (orderId: string, id: string, changes: any) => save('PUT', onePayment(orderId, id), changes);
+export const deleteFirestorePayment = (orderId: string, id: string) => save('DELETE', onePayment(orderId, id));
 
-/**
- * Updates an order document via admin server endpoint
- */
-export async function updateFirestoreOrder(orderId: string, updates: Partial<FirestoreOrderRecord>): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-      method: 'PUT',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify(updates)
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to update order document ${orderId}:`, err);
-    return false;
-  }
-}
+// Bags and supplies are kept together
+export const addFirestoreMaterial = (item: any) => save('POST', '/api/db/sync', { collection: 'materials', id: item.id, data: item });
+export const updateFirestoreMaterial = (id: string, changes: any) => save('PUT', one('materials', id), changes);
+export const deleteFirestoreMaterial = (id: string) => save('DELETE', one('materials', id));
+export const donateFirestoreBag = (donation: any) => save('POST', '/api/donate-ready-made', donation);
+export const undoFirestoreDonation = (bagId: string) => save('POST', `${one('ready-made', bagId)}/undo-donation`);
+
+export const addFirestoreBookkeepingRecord = (entry: New<BookkeepingRecord>) => save('POST', '/api/bookkeeping', entry);
+export const updateFirestoreBookkeepingRecord = (id: string, changes: Partial<BookkeepingRecord>) => save('PUT', one('bookkeeping', id), changes);
+export const deleteFirestoreBookkeepingRecord = (id: string) => save('DELETE', one('bookkeeping', id));
+export const clearAllFirestoreExpenses = () => save('POST', '/api/expenses/clear-all');
+
+export const updateFirestoreRecipe = (id: string, changes: any) => save('PUT', one('recipes', id), changes);
+export const deleteFirestoreRecipe = (id: string) => save('DELETE', one('recipes', id));
+
+export const addFirestoreMarket = (market: New<StudioMarket>) => save('POST', '/api/markets', market);
+export const updateFirestoreMarket = (id: string, changes: Partial<StudioMarket>) => save('PUT', one('markets', id), changes);
+export const deleteFirestoreMarket = (id: string) => save('DELETE', one('markets', id));
 
 export interface FirestoreOrderRecord {
   id: string;
@@ -508,61 +284,6 @@ export function subscribeToOrders(
   };
 }
 
-export async function updateOrderFirestoreStatus(orderId: string, newStatus: string): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-      method: 'PUT',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify({
-        status: newStatus,
-        updatedAt: new Date().toISOString()
-      })
-    });
-    if (!res.ok) {
-      const backup = await fetch('/api/db/sync', {
-        method: 'POST',
-        headers: getClientAdminHeaders(),
-        body: JSON.stringify({
-          collection: 'orders',
-          id: orderId,
-          data: { status: newStatus, updatedAt: new Date().toISOString() }
-        })
-      });
-      // Neither way of saving worked: say so, instead of reporting a save that did not happen.
-      if (!backup.ok) return false;
-    }
-
-    triggerAdminDataRefresh();
-    return true;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to update order status for ${orderId}:`, err);
-    return false;
-  }
-}
-
-export async function persistOrderToFirestore(order: FirestoreOrderRecord): Promise<boolean> {
-  try {
-    if (!order || !order.id) return false;
-    const res = await fetch('/api/db/sync', {
-      method: 'POST',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify({
-        collection: 'orders',
-        id: String(order.id),
-        data: {
-          ...order,
-          updatedAt: new Date().toISOString()
-        }
-      })
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Order backup sync notice for ${order?.id}:`, err?.message);
-    return false;
-  }
-}
-
 export interface WaitlistRecord {
   id?: string;
   variationName: string;
@@ -650,102 +371,6 @@ export function subscribeToMaterials(
   }
 }
 
-/**
- * Updates an existing material document via admin server endpoint
- */
-export async function updateFirestoreMaterial(id: string, updates: Record<string, any>): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/materials/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify({
-        ...updates,
-        updatedAt: new Date().toISOString()
-      })
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to update material ${id}:`, err);
-    return false;
-  }
-}
-
-/**
- * Updates stock quantity via admin server endpoint for a material or ready-made piece
- */
-export async function updateFirestoreMaterialStock(id: string, newStock: number): Promise<boolean> {
-  const safeStock = Math.max(0, Number(newStock) || 0);
-  return updateFirestoreMaterial(id, {
-    stock: safeStock,
-    Current_Stock: safeStock
-  });
-}
-
-/**
- * Sanitize an object to ensure no `undefined` values are passed to Firestore
- */
-export function sanitizeFirestoreData(obj: Record<string, any>): Record<string, any> {
-  const clean: Record<string, any> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (value !== undefined) {
-      if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
-        clean[key] = sanitizeFirestoreData(value);
-      } else {
-        clean[key] = value;
-      }
-    }
-  }
-  return clean;
-}
-
-/**
- * Updates phased-out and lifecycle status via admin server endpoint for a ready-made piece
- */
-export async function updateFirestoreReadyMadeStatus(
-  id: string,
-  phasedOut: boolean,
-  status: string,
-  stock?: number
-): Promise<boolean> {
-  const updates: Record<string, any> = {
-    phasedOut,
-    status
-  };
-  if (typeof stock === 'number') {
-    updates.stock = stock;
-    updates.Current_Stock = stock;
-  }
-  return updateFirestoreMaterial(id, updates);
-}
-
-/**
- * Persists or updates a material or ready-made item document via admin server endpoint
- */
-export async function setFirestoreMaterial(id: string, data: Record<string, any>): Promise<boolean> {
-  try {
-    const cleanData = sanitizeFirestoreData(data);
-    const res = await fetch('/api/db/sync', {
-      method: 'POST',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify({
-        collection: 'materials',
-        id,
-        data: {
-          ...cleanData,
-          id,
-          updatedAt: new Date().toISOString()
-        }
-      })
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to write material ${id}:`, err);
-    return false;
-  }
-}
-
 export interface BookkeepingRecord {
   id: string;
   date: string;
@@ -814,85 +439,6 @@ export function subscribeToBookkeeping(
 }
 
 /**
- * Permanently removes a single bookkeeping record via DELETE /api/bookkeeping/:id
- */
-export async function deleteFirestoreBookkeepingRecord(id: string): Promise<boolean> {
-  const res = await fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    headers: getClientAdminHeaders()
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.success === false) {
-    throw new Error(json.error || `Failed to delete bookkeeping record (${res.status})`);
-  }
-  triggerAdminDataRefresh();
-  return true;
-}
-
-/**
- * Permanently purges all operating expenses via admin server endpoint
- */
-export async function clearAllFirestoreExpenses(): Promise<number> {
-  const res = await fetch('/api/expenses/clear-all', {
-    method: 'POST',
-    headers: getClientAdminHeaders()
-  });
-  const data = await res.json().catch(() => ({}));
-  // Fails loudly when the server did not clear them, so the page never reports a clear that did not happen.
-  if (!res.ok || data?.success === false) {
-    throw new Error(data?.error || `Could not clear expenses (${res.status})`);
-  }
-  triggerAdminDataRefresh();
-  return Number(data?.deletedCount || 0);
-}
-
-/**
- * Saves a change to an entry in the books. The answer says whether it was saved, and if not, why.
- */
-export async function updateFirestoreBookkeepingRecord(id: string, updates: Partial<BookkeepingRecord>) {
-  const reply = await readReply(fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    headers: getClientAdminHeaders(),
-    body: JSON.stringify(updates)
-  }));
-  triggerAdminDataRefresh();
-  return reply;
-}
-
-/**
- * Adds or updates a bookkeeping record via admin server endpoint.
- * `saved` is true only when the server took it, so the page can say plainly when it did not.
- */
-export async function addFirestoreBookkeepingRecord(record: Partial<BookkeepingRecord>): Promise<{ id: string; saved: boolean }> {
-  const id = record.id || `bk_${Date.now()}`;
-  try {
-    const timestamp = new Date().toISOString();
-    const payload = {
-      ...record,
-      id,
-      createdAt: record.createdAt || timestamp,
-      date: record.date || timestamp.split('T')[0],
-      amount: Number(record.amount ?? record.retailValue ?? 0),
-      retailValue: Number(record.retailValue ?? record.amount ?? 0),
-      totalBill: Number(record.retailValue ?? record.amount ?? 0),
-      quantity: Number(record.quantity ?? 1),
-      category: record.category || 'expense',
-      receiptStatus: record.receiptStatus || 'Completed'
-    };
-    const res = await fetch('/api/bookkeeping', {
-      method: 'POST',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify(payload)
-    });
-    triggerAdminDataRefresh();
-    return { id, saved: res.ok };
-  } catch (err: any) {
-    console.warn('[Server Sync] Failed to add bookkeeping record:', err);
-    return { id, saved: false };
-  }
-}
-
-/**
  * Subscribes in real-time to the recipes collection in Firestore (public read)
  */
 export function subscribeToRecipes(
@@ -928,31 +474,6 @@ export function subscribeToRecipes(
     }
     return () => {};
   }
-}
-
-/**
- * Adds or changes a recipe. The answer says whether it was saved, and if not, why.
- */
-export async function updateFirestoreRecipe(id: string, data: any) {
-  const reply = await readReply(fetch(`/api/recipes/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    headers: getClientAdminHeaders(),
-    body: JSON.stringify({ ...data, id, updatedAt: new Date().toISOString() })
-  }));
-  triggerAdminDataRefresh();
-  return reply;
-}
-
-/**
- * Deletes a recipe. The answer says whether it is gone.
- */
-export async function deleteFirestoreRecipe(id: string) {
-  const reply = await readReply(fetch(`/api/recipes/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-    headers: getClientAdminHeaders()
-  }));
-  triggerAdminDataRefresh();
-  return reply;
 }
 
 export interface StudioMarket {
@@ -1069,84 +590,3 @@ export function subscribeToMarkets(
     unsubAuth();
   };
 }
-
-/**
- * Adds a market through the shop's server. `saved` is true only when the server said yes;
- * `market` is then the market as the server stored it.
- */
-export async function addFirestoreMarket(
-  data: Partial<StudioMarket>
-): Promise<{ id: string; saved: boolean; market: StudioMarket | null }> {
-  const id = data.id || `mkt_${Date.now()}`;
-  try {
-    const timestamp = new Date().toISOString();
-    const cleanData = sanitizeFirestoreData({
-      ...data,
-      id,
-      name: String(data.name || '').trim(),
-      status: data.status || 'upcoming',
-      boothFee: Number(data.boothFee) || 0,
-      createdAt: data.createdAt || timestamp,
-      updatedAt: timestamp
-    });
-    const answer = await readAnswer(
-      fetch('/api/markets', {
-        method: 'POST',
-        headers: getClientAdminHeaders(),
-        body: JSON.stringify(cleanData)
-      })
-    );
-    if (!answer.ok) return { id, saved: false, market: null };
-    triggerAdminDataRefresh();
-    const stored = answer.body?.data && typeof answer.body.data === 'object' ? answer.body.data : cleanData;
-    return { id, saved: true, market: normalizeStudioMarket(String(stored.id || id), stored) };
-  } catch (err: any) {
-    console.warn('[Server Sync] Failed to add market:', err);
-    return { id, saved: false, market: null };
-  }
-}
-
-/**
- * Updates a market via admin server endpoint
- */
-export async function updateFirestoreMarket(id: string, updates: Partial<StudioMarket>): Promise<boolean> {
-  try {
-    const cleanUpdates = sanitizeFirestoreData({
-      ...updates,
-      updatedAt: new Date().toISOString()
-    });
-    const answer = await readAnswer(
-      fetch(`/api/markets/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: getClientAdminHeaders(),
-        body: JSON.stringify(cleanUpdates)
-      })
-    );
-    if (answer.ok) triggerAdminDataRefresh();
-    return answer.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to update market ${id}:`, err);
-    return false;
-  }
-}
-
-/**
- * Deletes a market via admin server endpoint
- */
-export async function deleteFirestoreMarket(id: string): Promise<boolean> {
-  try {
-    const answer = await readAnswer(
-      fetch(`/api/markets/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: getClientAdminHeaders()
-      })
-    );
-    if (answer.ok) triggerAdminDataRefresh();
-    return answer.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to delete market ${id}:`, err);
-    return false;
-  }
-}
-
-

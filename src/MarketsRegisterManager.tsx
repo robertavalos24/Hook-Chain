@@ -45,7 +45,8 @@ import { useBodyScrollLock } from "./lib/useBodyScrollLock";
 import { dollars, shortDollars } from "./lib/money";
 import { leatherRegisterBag } from "./lib/leatherPieces";
 import { MATERIAL_FILTERS, type MaterialFilter } from "./lib/saleMaterial";
-import { readReply } from "./lib/studioSave";
+import { readReply, whyNotSaved } from "./lib/studioSave";
+import { useNewId } from "./lib/useNewId";
 import { dallasToday, pickRegisterMarket, sortStudioMarkets } from "./lib/publicMarkets";
 import {
   LAST_SALE_KEY,
@@ -585,36 +586,33 @@ export const MarketsRegisterManager: React.FC<{
     };
   }, []);
 
+  const newMarketId = useNewId('mkt', isQuickAddMarketOpen);
   const handleQuickAddMarket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickMarketName.trim()) return;
     setIsSavingQuickMarket(true);
-    try {
-      const added = await addFirestoreMarket({
-        name: quickMarketName.trim(),
-        venueAddress: quickMarketLocation.trim(),
-        location: quickMarketLocation.trim(),
-        status: 'active',
-        startDate: dallasToday()
-      });
-      const newMarket = added.market;
-      if (!added.saved || !newMarket) {
-        // Nothing was stored, so the sale stays where it was and the typed name stays in the box.
-        say("The market wasn't added. Check your connection and try again.", true);
-        return;
-      }
-      setMarkets((current) => (current.some((m) => String(m.id) === String(newMarket.id)) ? current : [...current, newMarket]));
-      setMarketId(newMarket.id);
-      setMarketName(newMarket.name);
-      say(`${newMarket.name} added. Sales are now saved under it.`);
-      setQuickMarketName('');
-      setQuickMarketLocation('');
-      setIsQuickAddMarketOpen(false);
-    } catch (err: any) {
-      say("The market wasn't added. Check your connection and try again.", true);
-    } finally {
-      setIsSavingQuickMarket(false);
+    const reply = await addFirestoreMarket({
+      id: newMarketId,
+      name: quickMarketName.trim(),
+      venueAddress: quickMarketLocation.trim(),
+      location: quickMarketLocation.trim(),
+      status: 'active',
+      startDate: dallasToday()
+    });
+    setIsSavingQuickMarket(false);
+    if (!reply.ok) {
+      // Nothing was stored, so the sale stays where it was and the typed name stays in the box.
+      say(whyNotSaved(reply, "The market wasn't added. Check your connection and try again."), true);
+      return;
     }
+    const added: StudioMarket = reply.body.data;
+    setMarkets((current) => [...current.filter((m) => String(m.id) !== added.id), added]);
+    setMarketId(added.id);
+    setMarketName(added.name);
+    say(`${added.name} added. Sales are now saved under it.`);
+    setQuickMarketName('');
+    setQuickMarketLocation('');
+    setIsQuickAddMarketOpen(false);
   };
 
   // What the customer is charged

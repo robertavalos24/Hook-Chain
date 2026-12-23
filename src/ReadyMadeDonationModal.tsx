@@ -1,13 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, Gift, Heart, Sparkles, Building2, Check, AlertCircle } from 'lucide-react';
 import CloseOnEscape from "./components/CloseOnEscape";
 import { bagSummary } from './lib/bagShape';
 import { dollars } from './lib/money';
-import { fieldsAfterTaking, readyCount } from './lib/readyMadeStock';
-import { readReply } from './lib/studioSave';
-
-/** Shown when the donation did not reach the shop's records. Nothing was changed. */
-const DONATION_NOT_SAVED = "The donation wasn't saved. Check your connection and try again.";
+import { readyCount } from './lib/readyMadeStock';
+import { useNewId } from './lib/useNewId';
 
 interface ReadyMadeBagItem {
   id: string;
@@ -25,11 +22,10 @@ interface ReadyMadeBagItem {
 }
 
 interface ReadyMadeDonationModalProps {
-  isOpen: boolean;
   onClose: () => void;
-  bag: ReadyMadeBagItem | null;
-  /** `saved` is what the donation changed on the bag. */
-  onDonated: (bag: ReadyMadeBagItem, quantity: number, eventName: string, saved: Record<string, any>) => void;
+  bag: ReadyMadeBagItem;
+  /** Saves the donation. Answers why it wasn't saved, or nothing when it was. */
+  onDonate: (donation: Record<string, unknown>) => Promise<string>;
 }
 
 const CHARITY_PRESETS = [
@@ -42,11 +38,11 @@ const CHARITY_PRESETS = [
 ];
 
 export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
-  isOpen,
   onClose,
   bag,
-  onDonated
+  onDonate
 }) => {
+  const id = useNewId('bk');
   const [selectedPreset, setSelectedPreset] = useState<string>('rc_dallas');
   const [customEventName, setCustomEventName] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
@@ -57,21 +53,8 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
   const isOutOfStock = onHandStock <= 0;
   const maxAvailable = isOutOfStock ? 99 : onHandStock;
   const left = onHandStock - quantity;
-  const retailUnitPrice = Number(bag?.retailPrice ?? bag?.price ?? bag?.salePrice ?? 0);
+  const retailUnitPrice = Number(bag.retailPrice ?? bag.price ?? bag.salePrice ?? 0);
   const totalDonationValue = retailUnitPrice * quantity;
-
-  // Reset form when modal opens or bag changes
-  useEffect(() => {
-    if (isOpen) {
-      setSelectedPreset('rc_dallas');
-      setCustomEventName('');
-      setQuantity(1);
-      setErrorMessage(null);
-      setIsSubmitting(false);
-    }
-  }, [isOpen, bag]);
-
-  if (!isOpen || !bag) return null;
 
   const currentEventTitle = selectedPreset === 'custom'
     ? (customEventName.trim() || 'General Community Donation')
@@ -96,29 +79,19 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
       return;
     }
 
+    // The pop-up stays open until the donation is saved.
     setIsSubmitting(true);
-
-    // Only a clear yes from the shop's records counts. The server's own wording is never shown.
-    const reply = await readReply(fetch('/api/donate-ready-made', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'donate_ready_made',
-        itemId: bag.id,
-        itemName: bag.name,
-        eventName: currentEventTitle,
-        quantity: quantity,
-        retailValue: retailUnitPrice
-      })
-    }));
+    const problem = await onDonate({
+      id,
+      itemId: bag.id,
+      itemName: bag.name,
+      eventName: currentEventTitle,
+      quantity,
+      amount: totalDonationValue
+    });
     setIsSubmitting(false);
-
-    if (!reply.ok || reply.body?.success !== true) {
-      setErrorMessage(DONATION_NOT_SAVED);
-      return;
-    }
-    onDonated(bag, quantity, currentEventTitle, { ...fieldsAfterTaking(bag, quantity, 'Donated'), ...reply.body.bag });
-    onClose();
+    if (problem) setErrorMessage(problem);
+    else onClose();
   };
 
   const imageSrc = bag.photoUrl || (bag.galleryImages && bag.galleryImages[0]);

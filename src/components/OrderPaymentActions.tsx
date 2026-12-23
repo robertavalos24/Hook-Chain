@@ -37,11 +37,14 @@ import {
   paymentNote,
 } from '../lib/orderPayments';
 import { customerLabel, customerRealName } from '../lib/customerName';
-import { bagToSave, deliveryChoices, deliveryToSave, nameToSave, orderEditStart, yarnInWords, type DeliveryChoice } from '../lib/orderEdit';
+import { addFirestorePayment, deleteFirestorePayment, updateFirestoreOrder, updateFirestorePayment } from '../lib/firebase';
+import { deliveryChoices, nameToSave, orderEditForm, orderEditToSave, priceNeedsReason, typedNumber, yarnInWords, type DeliveryChoice, type OrderEditForm } from '../lib/orderEdit';
 import { isDonatedBag } from '../lib/orderStatus';
 import { boardBagName } from '../lib/productionBoard';
 import { bagNameFrom } from '../lib/saleMaterial';
 import { orderDelivery } from '../lib/salePlace';
+import { whyNotSaved, type SaveReply } from '../lib/studioSave';
+import { useNewId } from '../lib/useNewId';
 import {
   OrderActivityTimeline,
   OrderMessagesTimeline,
@@ -131,81 +134,39 @@ export const OrderTrackingAndPickupControl: React.FC<
   // Nothing to send and nothing to collect.
   if (delivery === 'in-person' || isDonatedBag(order)) return null;
 
-  const handleSaveTracking = async (e?: React.MouseEvent | React.FormEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    const cleanTracking = trackingNumber.trim();
+  /** `said` is what the box shows for a moment once it is saved. */
+  const save = async (changes: Record<string, unknown>, notSaved: string, said: string) => {
     setIsSaving(true);
     setErrorMsg(null);
     setSavedNotice(null);
-    try {
-      const payload: Record<string, any> = {
-        carrier,
-        trackingNumber: cleanTracking,
-        saveTracking: true,
-        ...(cleanTracking ? { status: 'Shipped' } : {}),
-      };
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-        method: 'PUT',
-        headers: getAdminAuthHeaders(),
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || `status ${res.status}`);
-      }
-      const updated = applyOrderPaymentFields(data.order);
-      if (onOrderUpdated) {
-        onOrderUpdated(updated);
-      }
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('hc-admin-data-refresh'));
-      }
-      const notice = withEmailNotice(cleanTracking ? 'Saved. Order marked as shipped.' : 'Saved', data.emailing, updated);
-      setSavedNotice(notice);
-      setTimeout(() => setSavedNotice(null), Math.max(2500, notice.length * 80));
-    } catch (err: any) {
-      setErrorMsg(notDone("The tracking number wasn't saved.", err));
-    } finally {
-      setIsSaving(false);
+    const reply = await updateFirestoreOrder(orderId, changes);
+    setIsSaving(false);
+    if (!reply.ok) {
+      setErrorMsg(whyNotSaved(reply, notSaved));
+      return;
     }
+    const updated = applyOrderPaymentFields(reply.body.order);
+    onOrderUpdated?.(updated);
+    const notice = withEmailNotice(said, reply.body.emailing, updated);
+    setSavedNotice(notice);
+    setTimeout(() => setSavedNotice(null), Math.max(2500, notice.length * 80));
   };
 
-  const handleMarkPickedUp = async (e: React.MouseEvent) => {
+  const handleSaveTracking = (e?: React.MouseEvent | React.FormEvent) => {
+    e?.preventDefault();
+    e?.stopPropagation();
+    const cleanTracking = trackingNumber.trim();
+    return save(
+      { carrier, trackingNumber: cleanTracking, saveTracking: true, ...(cleanTracking ? { status: 'Shipped' } : {}) },
+      "The tracking number wasn't saved. Check your connection and try again.",
+      cleanTracking ? 'Saved. Order marked as shipped.' : 'Saved'
+    );
+  };
+
+  const handleMarkPickedUp = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsSaving(true);
-    setErrorMsg(null);
-    setSavedNotice(null);
-    try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-        method: 'PUT',
-        headers: getAdminAuthHeaders(),
-        body: JSON.stringify({
-          markPickedUp: true,
-          status: 'Picked Up',
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || `status ${res.status}`);
-      }
-      const updated = applyOrderPaymentFields(data.order);
-      if (onOrderUpdated) {
-        onOrderUpdated(updated);
-      }
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('hc-admin-data-refresh'));
-      }
-      setSavedNotice('Marked as picked up');
-      setTimeout(() => setSavedNotice(null), 2500);
-    } catch (err: any) {
-      setErrorMsg(notDone("The order wasn't marked as picked up.", err));
-    } finally {
-      setIsSaving(false);
-    }
+    return save({ markPickedUp: true, status: 'Picked Up' }, "The order wasn't marked as picked up. Check your connection and try again.", 'Marked as picked up');
   };
 
   const savedTracking = String(order?.trackingNumber || '').trim();
@@ -869,8 +830,23 @@ export const OrderPaymentSummary: React.FC<OrderPaymentSummaryProps> = ({
   );
 };
 
+interface PaymentForm {
+  amount: string;
+  method: string;
+  date: string;
+  note: string;
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** The boxes for a payment that is being changed, or for a new one over what is still owed. */
+const paymentForm = (payment: OrderPaymentEntry | null, owed = 0): PaymentForm =>
+  payment
+    ? { amount: Number(payment.amount).toFixed(2), method: payment.method || 'cash', date: String(payment.date || today()).slice(0, 10), note: paymentNote(payment) }
+    : { amount: owed > 0 ? owed.toFixed(2) : '', method: 'cash', date: today(), note: '' };
+
 interface RecordPaymentModalProps {
-  order: any | null;
+  order: any;
   onClose: () => void;
   onPaymentRecorded: (updatedOrder: any) => void;
 }
@@ -880,63 +856,21 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
   onClose,
   onPaymentRecorded,
 }) => {
-  const normalized = order ? normalizeOrderPayments(order) : null;
+  const normalized = normalizeOrderPayments(order);
 
+  // It opens for one payment, for the deposit of an order nobody has paid yet, or for a new payment.
   const [editingPayment, setEditingPayment] = useState<OrderPaymentEntry | null>(
-    null
+    order.__editPayment && !order.__editPayment.squarePaymentId ? order.__editPayment : null
   );
-  const [editingUnpaidDeposit, setEditingUnpaidDeposit] =
-    useState<boolean>(false);
+  const [editingUnpaidDeposit, setEditingUnpaidDeposit] = useState<boolean>(
+    !editingPayment && Boolean(order.__editUnpaidDeposit) && normalized.amountPaid === 0
+  );
   const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
-
-  const [amount, setAmount] = useState<string>('');
-  const [method, setMethod] = useState<string>('cash');
-  const [date, setDate] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
-  );
-  const [note, setNote] = useState<string>('');
+  const [form, setForm] = useState(() => paymentForm(editingPayment, editingUnpaidDeposit ? normalized.depositOwed : normalized.balanceDue));
+  const fill = (boxes: Partial<PaymentForm>) => setForm((now) => ({ ...now, ...boxes }));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (order) {
-      const norm = normalizeOrderPayments(order);
-      const preselectEdit: OrderPaymentEntry | null = order.__editPayment || null;
-      const preselectUnpaidDeposit = Boolean(order.__editUnpaidDeposit);
-
-      setConfirmingDelete(false);
-      setError(null);
-
-      if (preselectEdit && !preselectEdit.squarePaymentId) {
-        setEditingPayment(preselectEdit);
-        setEditingUnpaidDeposit(false);
-        setAmount(Number(preselectEdit.amount).toFixed(2));
-        setMethod(preselectEdit.method || 'cash');
-        setDate(
-          preselectEdit.date
-            ? String(preselectEdit.date).slice(0, 10)
-            : new Date().toISOString().slice(0, 10)
-        );
-        setNote(paymentNote(preselectEdit));
-      } else if (preselectUnpaidDeposit && norm.amountPaid === 0) {
-        setEditingPayment(null);
-        setEditingUnpaidDeposit(true);
-        setAmount(norm.depositOwed > 0 ? norm.depositOwed.toFixed(2) : '');
-        setMethod('cash');
-        setDate(new Date().toISOString().slice(0, 10));
-        setNote('');
-      } else {
-        setEditingPayment(null);
-        setEditingUnpaidDeposit(false);
-        setAmount(norm.balanceDue > 0 ? norm.balanceDue.toFixed(2) : '');
-        setMethod('cash');
-        setDate(new Date().toISOString().slice(0, 10));
-        setNote('');
-      }
-    }
-  }, [order]);
-
-  if (!order || !normalized) return null;
+  const newPaymentId = useNewId('pay');
 
   const orderId = String(order.id || order.orderId || '');
   const isUnpaidOrder =
@@ -948,14 +882,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     setEditingUnpaidDeposit(false);
     setConfirmingDelete(false);
     setError(null);
-    setAmount(Number(p.amount).toFixed(2));
-    setMethod(p.method || 'cash');
-    setDate(
-      p.date
-        ? String(p.date).slice(0, 10)
-        : new Date().toISOString().slice(0, 10)
-    );
-    setNote(paymentNote(p));
+    setForm(paymentForm(p));
   };
 
   const resetToNewPayment = () => {
@@ -963,134 +890,50 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     setEditingUnpaidDeposit(false);
     setConfirmingDelete(false);
     setError(null);
-    setAmount(
-      normalized.balanceDue > 0 ? normalized.balanceDue.toFixed(2) : ''
-    );
-    setMethod('cash');
-    setDate(new Date().toISOString().slice(0, 10));
-    setNote('');
+    setForm(paymentForm(null, normalized.balanceDue));
+  };
+
+  // The pop-up stays open, with what was typed, until the change is saved.
+  const finish = (reply: SaveReply, notSaved: string) => {
+    setIsSubmitting(false);
+    if (!reply.ok) {
+      setError(whyNotSaved(reply, notSaved));
+      return;
+    }
+    onPaymentRecorded(applyOrderPaymentFields(reply.body.order));
+    onClose();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numericAmount = roundCurrency(parseFloat(amount));
+    const numericAmount = roundCurrency(parseFloat(form.amount));
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setError('Type an amount above $0.');
       return;
     }
 
+    const payment = {
+      amount: numericAmount,
+      method: form.method,
+      date: (form.date ? new Date(form.date + 'T12:00:00Z') : new Date()).toISOString(),
+      note: form.note.trim(),
+    };
     setIsSubmitting(true);
     setError(null);
-    // What to say if the shop's records refuse it.
-    let notSaved = "The payment wasn't saved.";
-    try {
-      if (editingUnpaidDeposit) {
-        notSaved = "The deposit amount wasn't saved.";
-        const res = await fetch(
-          `/api/orders/${encodeURIComponent(orderId)}`,
-          {
-            method: 'PUT',
-            headers: getAdminAuthHeaders(),
-            body: JSON.stringify({
-              depositOwed: numericAmount,
-            }),
-          }
-        );
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || data.message || `status ${res.status}`);
-        }
-        onPaymentRecorded(applyOrderPaymentFields(data.order));
-        onClose();
-        return;
-      }
-
-      if (editingPayment && editingPayment.id) {
-        notSaved = "The payment wasn't changed.";
-        const res = await fetch(
-          `/api/orders/${encodeURIComponent(orderId)}/payments/${encodeURIComponent(
-            String(editingPayment.id)
-          )}`,
-          {
-            method: 'PUT',
-            headers: getAdminAuthHeaders(),
-            body: JSON.stringify({
-              amount: numericAmount,
-              method,
-              date: date
-                ? new Date(date + 'T12:00:00Z').toISOString()
-                : new Date().toISOString(),
-              note: note.trim(),
-              changedBy: 'Studio Admin',
-            }),
-          }
-        );
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || data.message || `status ${res.status}`);
-        }
-        onPaymentRecorded(applyOrderPaymentFields(data.order));
-        onClose();
-        return;
-      }
-
-      const res = await fetch(
-        `/api/orders/${encodeURIComponent(orderId)}/payments`,
-        {
-          method: 'POST',
-          headers: getAdminAuthHeaders(),
-          body: JSON.stringify({
-            amount: numericAmount,
-            method,
-            date: date
-              ? new Date(date + 'T12:00:00Z').toISOString()
-              : new Date().toISOString(),
-            note: note.trim(),
-          }),
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || data.message || `status ${res.status}`);
-      }
-      onPaymentRecorded(applyOrderPaymentFields(data.order));
-      onClose();
-    } catch (err: any) {
-      setError(notDone(notSaved, err));
-    } finally {
-      setIsSubmitting(false);
+    if (editingUnpaidDeposit) {
+      finish(await updateFirestoreOrder(orderId, { depositOwed: numericAmount }), "The deposit amount wasn't saved. Check your connection and try again.");
+    } else if (editingPayment) {
+      finish(await updateFirestorePayment(orderId, editingPayment.id, payment), "The payment wasn't changed. Check your connection and try again.");
+    } else {
+      finish(await addFirestorePayment(orderId, { ...payment, id: newPaymentId }), "The payment wasn't saved. Check your connection and try again.");
     }
   };
 
   const handleConfirmDelete = async () => {
-    if (!editingPayment || !editingPayment.id) return;
+    if (!editingPayment) return;
     setIsSubmitting(true);
     setError(null);
-    try {
-      const res = await fetch(
-        `/api/orders/${encodeURIComponent(orderId)}/payments/${encodeURIComponent(
-          String(editingPayment.id)
-        )}`,
-        {
-          method: 'DELETE',
-          headers: getAdminAuthHeaders(),
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        const errObj: any = new Error(data.error || data.message || `status ${res.status}`);
-        if (data.stack) {
-          errObj.ServerStack = data.stack;
-        }
-        throw errObj;
-      }
-      onPaymentRecorded(applyOrderPaymentFields(data.order));
-      onClose();
-    } catch (err: any) {
-      setError(notDone("The payment wasn't deleted.", err?.ServerStack || err));
-    } finally {
-      setIsSubmitting(false);
-    }
+    finish(await deleteFirestorePayment(orderId, editingPayment.id), "The payment wasn't deleted. Check your connection and try again.");
   };
 
   return (
@@ -1100,7 +943,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
     >
       <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div
-        className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
+        className="bg-white rounded-2xl max-w-md w-full max-h-full overflow-y-auto p-6 shadow-2xl border border-stone-200 animate-fadeIn font-sans"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between pb-3 border-b border-stone-100">
@@ -1164,7 +1007,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     onClick={() => {
                       setEditingUnpaidDeposit(true);
                       setEditingPayment(null);
-                      setAmount(normalized.depositOwed.toFixed(2));
+                      fill({ amount: normalized.depositOwed.toFixed(2) });
                     }}
                     className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[#7A5D33] hover:bg-teal-50 border border-teal-200 cursor-pointer"
                   >
@@ -1280,8 +1123,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 min="0.01"
                 max={normalized.total > 0 ? normalized.total : undefined}
                 required
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                value={form.amount}
+                onChange={(e) => fill({ amount: e.target.value })}
                 placeholder="0.00"
                 className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
               />
@@ -1310,8 +1153,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     step="0.01"
                     min="0.01"
                     required
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    value={form.amount}
+                    onChange={(e) => fill({ amount: e.target.value })}
                     placeholder="0.00"
                     className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-bold text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                   />
@@ -1322,8 +1165,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                     How they paid
                   </label>
                   <select
-                    value={method}
-                    onChange={(e) => setMethod(e.target.value)}
+                    value={form.method}
+                    onChange={(e) => fill({ method: e.target.value })}
                     className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-medium text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                   >
                     <option value="cash">Cash</option>
@@ -1341,8 +1184,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 <input
                   type="date"
                   required
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  value={form.date}
+                  onChange={(e) => fill({ date: e.target.value })}
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                 />
               </div>
@@ -1353,8 +1196,8 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
                 </label>
                 <input
                   type="text"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
+                  value={form.note}
+                  onChange={(e) => fill({ note: e.target.value })}
                   placeholder="For example: paid the balance at pickup"
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                 />
@@ -1455,7 +1298,7 @@ export const RecordPaymentModal: React.FC<RecordPaymentModalProps> = ({
 };
 
 interface SendBalanceLinkModalProps {
-  order: any | null;
+  order: any;
   onClose: () => void;
   onLinkCreated?: (updatedOrder: any) => void;
 }
@@ -1465,25 +1308,22 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
   onClose,
   onLinkCreated,
 }) => {
-  const normalized = order ? normalizeOrderPayments(order) : null;
-  const [isLoading, setIsLoading] = useState(false);
+  const normalized = normalizeOrderPayments(order);
+  const orderId = String(order.id || order.orderId || '');
+  const defaultRequestedAmount =
+    normalized.amountPaid === 0 && normalized.depositOwed > 0
+      ? normalized.depositOwed
+      : normalized.balanceDue;
+
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState<string>('');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const [linkAmount, setLinkAmount] = useState<number>(0);
+  const [linkAmount, setLinkAmount] = useState<number>(defaultRequestedAmount);
   const [showQr, setShowQr] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
-  const orderId = order ? String(order.id || order.orderId || '') : '';
-
-  const defaultRequestedAmount = normalized
-    ? normalized.amountPaid === 0 && normalized.depositOwed > 0
-      ? normalized.depositOwed
-      : normalized.balanceDue
-    : 0;
-
   const generateBalanceLink = async () => {
-    if (!order || !normalized) return;
     setIsLoading(true);
     setError(null);
     try {
@@ -1515,17 +1355,8 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
   };
 
   useEffect(() => {
-    if (order) {
-      setLinkUrl('');
-      setQrDataUrl('');
-      setLinkAmount(defaultRequestedAmount);
-      setShowQr(false);
-      setCopied(false);
-      generateBalanceLink();
-    }
-  }, [order?.id, order?.orderId, order?.depositOwed, order?.depositAmount]);
-
-  if (!order || !normalized) return null;
+    generateBalanceLink();
+  }, []);
 
   const displayedLinkAmount =
     linkAmount > 0 ? linkAmount : defaultRequestedAmount;
@@ -1575,7 +1406,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
       onClick={onClose}
     >
       <CloseOnEscape close={onClose} busy={isLoading} />
@@ -1747,7 +1578,7 @@ export const SendBalanceLinkModal: React.FC<SendBalanceLinkModalProps> = ({
 };
 
 interface EditOrderModalProps {
-  order: any | null;
+  order: any;
   onClose: () => void;
   /** `emailing` is the email this save sends the customer, if it sends one. */
   onOrderUpdated: (updatedOrder: any, emailing?: unknown) => void;
@@ -1776,30 +1607,11 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
   onClose,
   onOrderUpdated,
 }) => {
-  const normalized = order ? normalizeOrderPayments(order) : null;
+  const normalized = normalizeOrderPayments(order);
 
-  const [customerName, setCustomerName] = useState<string>('');
-  const [customerEmail, setCustomerEmail] = useState<string>('');
-  const [customerPhone, setCustomerPhone] = useState<string>('');
-  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryChoice>('shipping');
-  const [shippingAddress, setShippingAddress] = useState<string>('');
-  const [bagStyle, setBagStyle] = useState<string>('');
-  const [yarnColorName, setYarnColorName] = useState<string>('');
-  const [isPremiumYarn, setIsPremiumYarn] = useState<boolean>(false);
-  const [selectedAddOns, setSelectedAddOns] = useState<string[]>([]);
+  const [form, setForm] = useState<OrderEditForm>(() => orderEditForm(order));
+  const fill = (boxes: Partial<OrderEditForm>) => setForm((now) => ({ ...now, ...boxes }));
   const [customAddOnInput, setCustomAddOnInput] = useState<string>('');
-  const [dueDate, setDueDate] = useState<string>('');
-  const [notes, setNotes] = useState<string>('');
-
-  // Pricing & Estimate vs Final Price
-  const [estimatedPrice, setEstimatedPrice] = useState<number>(0);
-  const [finalPriceInput, setFinalPriceInput] = useState<string>('');
-  const [finalPriceReason, setFinalPriceReason] = useState<string>('');
-
-  // Labor Hours (Estimated vs Actual once bag is done) & Custom Materials Cost
-  const [estimatedHoursInput, setEstimatedHoursInput] = useState<string>('');
-  const [actualHoursInput, setActualHoursInput] = useState<string>('');
-  const [actualMaterialsCostInput, setActualMaterialsCostInput] = useState<string>('');
 
   const [availableStyles, setAvailableStyles] = useState<string[]>(DEFAULT_EDIT_BAG_STYLES);
   const [availableAddOns, setAvailableAddOns] = useState<string[]>(DEFAULT_EDIT_ADDONS);
@@ -1820,76 +1632,11 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    if (!order) return;
-    const norm = normalizeOrderPayments(order);
-    const start = orderEditStart(order);
-    setCustomerName(start.customerName);
-    setCustomerEmail(String(order.customerEmail || order.customerContact || ''));
-    setCustomerPhone(String(order.customerPhone || ''));
-    setDeliveryMethod(start.delivery);
-    setShippingAddress(start.address);
-    setBagStyle(start.bag);
-    setYarnColorName(start.yarn);
-    setIsPremiumYarn(start.premiumYarn);
-
-    const existingAddOns: string[] = [];
-    if (Array.isArray(order.selectedOptions)) {
-      order.selectedOptions.forEach((opt: any) => {
-        const name = String(opt?.optionName || opt?.name || '').trim();
-        if (name && !existingAddOns.includes(name)) existingAddOns.push(name);
-      });
-    }
-    if (Array.isArray(order.itemizedBreakdown?.addOns)) {
-      order.itemizedBreakdown.addOns.forEach((a: any) => {
-        const name = String(a?.name || '').trim();
-        if (name && !existingAddOns.includes(name)) existingAddOns.push(name);
-      });
-    }
-    if (Array.isArray(order.addOns)) {
-      order.addOns.forEach((a: any) => {
-        const name = typeof a === 'string' ? a.trim() : String(a?.name || '').trim();
-        if (name && !existingAddOns.includes(name)) existingAddOns.push(name);
-      });
-    }
-    setSelectedAddOns(existingAddOns);
-    setDueDate(norm.dueDate || '');
-    setNotes(String(order.notes || ''));
-
-    const baselineEst =
-      norm.estimatedPrice !== null && norm.estimatedPrice > 0
-        ? norm.estimatedPrice
-        : norm.total;
-    setEstimatedPrice(baselineEst);
-    setFinalPriceInput(norm.total.toFixed(2));
-    setFinalPriceReason(norm.finalPriceReason || '');
-
-    setEstimatedHoursInput(
-      norm.estimatedHours !== null ? String(norm.estimatedHours) : ''
-    );
-    setActualHoursInput(
-      norm.actualHours !== null ? String(norm.actualHours) : ''
-    );
-    const rawMatCost =
-      order.actualMaterialsCost !== undefined && order.actualMaterialsCost !== null && order.actualMaterialsCost !== ''
-        ? order.actualMaterialsCost
-        : order.materialsCost !== undefined && order.materialsCost !== null && order.materialsCost !== ''
-        ? order.materialsCost
-        : '';
-    setActualMaterialsCostInput(rawMatCost !== '' ? String(rawMatCost) : '');
-    setError(null);
-  }, [order]);
-
-  if (!order || !normalized) return null;
-
   const orderId = String(order.id || order.orderId || '');
-  const parsedFinalPrice = roundCurrency(parseFloat(finalPriceInput) || 0);
-  const isPriceChangedFromCurrent =
-    Math.abs(parsedFinalPrice - normalized.total) > 0.009;
-  const isPriceDifferentFromEstimate =
-    estimatedPrice > 0 && Math.abs(parsedFinalPrice - estimatedPrice) > 0.009;
-  const requiresPriceReason =
-    isPriceChangedFromCurrent || isPriceDifferentFromEstimate;
+  const estimatedPrice = normalized.estimatedPrice ?? normalized.total;
+  const parsedFinalPrice = typedNumber(form.price) ?? 0;
+  const isPriceChangedFromCurrent = parsedFinalPrice !== normalized.total;
+  const requiresPriceReason = priceNeedsReason(order, form.price);
 
   const previewAmountPaid = normalized.amountPaid;
   const previewBalanceDue = Math.max(
@@ -1911,117 +1658,44 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     String(order.balancePaymentLinkUrl || order.depositPaymentLinkUrl || '').trim()
   );
 
-  const parsedEstHours =
-    estimatedHoursInput.trim() !== '' && Number.isFinite(Number(estimatedHoursInput))
-      ? Math.max(0, Math.round(Number(estimatedHoursInput) * 100) / 100)
-      : null;
-  const parsedActualHours =
-    actualHoursInput.trim() !== '' && Number.isFinite(Number(actualHoursInput))
-      ? Math.max(0, Math.round(Number(actualHoursInput) * 100) / 100)
-      : null;
-  const parsedMaterialsCost =
-    actualMaterialsCostInput.trim() !== '' && Number.isFinite(Number(actualMaterialsCostInput))
-      ? Math.max(0, roundCurrency(Number(actualMaterialsCostInput)))
-      : null;
+  const parsedEstHours = typedNumber(form.estimatedHours);
+  const parsedActualHours = typedNumber(form.actualHours);
+  const parsedMaterialsCost = typedNumber(form.materialsCost);
   const defaultEstimatedMaterialsCost = roundCurrency(parsedFinalPrice * 0.25);
   const effectiveHourlyEarnings =
     parsedActualHours !== null && parsedActualHours > 0 && parsedFinalPrice > 0
       ? roundCurrency(parsedFinalPrice / parsedActualHours)
       : null;
 
-  const toggleAddOnChip = (addonName: string) => {
-    setSelectedAddOns((prev) =>
-      prev.includes(addonName)
-        ? prev.filter((a) => a !== addonName)
-        : [...prev, addonName]
-    );
-  };
+  const toggleAddOnChip = (addon: string) =>
+    fill({ addOns: form.addOns.includes(addon) ? form.addOns.filter((a) => a !== addon) : [...form.addOns, addon] });
 
   const handleAddCustomAddOn = () => {
     const clean = customAddOnInput.trim();
     if (!clean) return;
-    if (!selectedAddOns.includes(clean)) {
-      setSelectedAddOns((prev) => [...prev, clean]);
-    }
+    if (!form.addOns.includes(clean)) fill({ addOns: [...form.addOns, clean] });
     setCustomAddOnInput('');
   };
 
   const handleSaveOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    const { changes, problem } = orderEditToSave(order, form);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+
+    // The pop-up stays open, with what was typed, until the order is saved.
     setError(null);
-
-    const changedName = nameToSave(order, customerName);
-    if (!changedName) {
-      setError("Add the customer's name.");
-      return;
-    }
-    if (!Number.isFinite(parsedFinalPrice) || parsedFinalPrice <= 0) {
-      setError('Type a final price above $0.');
-      return;
-    }
-    if (requiresPriceReason && !finalPriceReason.trim()) {
-      setError(
-        'Say why the price changed, for example "extra yarn" or "design change".'
-      );
-      return;
-    }
-
     setIsSubmitting(true);
-    try {
-      const payload = {
-        ...changedName,
-        customerEmail: customerEmail.trim(),
-        customerPhone: customerPhone.trim(),
-        customerContact: customerEmail.trim() || customerPhone.trim(),
-        ...deliveryToSave(deliveryMethod, shippingAddress),
-        ...bagToSave(order, { bag: bagStyle, yarn: yarnColorName, premiumYarn: isPremiumYarn }),
-        isPremiumYarn,
-        selectedOptions: selectedAddOns.map((name) => {
-          const existingOpt = Array.isArray(order.selectedOptions)
-            ? order.selectedOptions.find(
-                (o: any) =>
-                  String(o?.optionName || o?.name || '').toLowerCase() ===
-                  name.toLowerCase()
-              )
-            : null;
-          return {
-            stepTitle: existingOpt?.stepTitle || 'Add-On',
-            optionName: name,
-            surcharge: Number(existingOpt?.surcharge ?? 0),
-          };
-        }),
-        addOns: selectedAddOns,
-        dueDate: dueDate.trim(),
-        notes: notes.trim(),
-        estimatedPrice,
-        total: parsedFinalPrice,
-        customPrice: parsedFinalPrice,
-        totalPrice: parsedFinalPrice,
-        finalPriceReason: finalPriceReason.trim(),
-        overrideReason: finalPriceReason.trim(),
-        estimatedHours: parsedEstHours,
-        actualHours: parsedActualHours,
-        actualMaterialsCost: parsedMaterialsCost,
-        materialsCost: parsedMaterialsCost,
-      };
-
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-        method: 'PUT',
-        headers: getAdminAuthHeaders(),
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || data.message || `status ${res.status}`);
-      }
-
-      onOrderUpdated(applyOrderPaymentFields(data.order), data.emailing);
-      onClose();
-    } catch (err: any) {
-      setError(notDone("The order wasn't saved.", err));
-    } finally {
-      setIsSubmitting(false);
+    const reply = await updateFirestoreOrder(orderId, changes);
+    setIsSubmitting(false);
+    if (!reply.ok) {
+      setError(whyNotSaved(reply, "The order wasn't saved. Check your connection and try again."));
+      return;
     }
+    onOrderUpdated(applyOrderPaymentFields(reply.body.order), reply.body.emailing);
+    onClose();
   };
 
   return (
@@ -2073,8 +1747,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   type="text"
                   required={nameToSave(order, '') === null}
                   placeholder={customerRealName(order) ? undefined : customerLabel(order)}
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
+                  value={form.customerName}
+                  onChange={(e) => fill({ customerName: e.target.value })}
                   data-testid="edit-order-customer-name"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
@@ -2085,8 +1759,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </label>
                 <input
                   type="email"
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  value={form.email}
+                  onChange={(e) => fill({ email: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
@@ -2096,8 +1770,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </label>
                 <input
                   type="tel"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  value={form.phone}
+                  onChange={(e) => fill({ phone: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
@@ -2109,8 +1783,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   Shipping or pickup
                 </label>
                 <select
-                  value={deliveryMethod}
-                  onChange={(e) => setDeliveryMethod(e.target.value as DeliveryChoice)}
+                  value={form.delivery}
+                  onChange={(e) => fill({ delivery: e.target.value as DeliveryChoice })}
                   data-testid="edit-order-delivery"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 >
@@ -2127,23 +1801,23 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </label>
                 <input
                   type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
+                  value={form.dueDate}
+                  onChange={(e) => fill({ dueDate: e.target.value })}
                   data-testid="edit-order-due-date"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
               </div>
             </div>
 
-            {deliveryMethod === 'shipping' && (
+            {form.delivery === 'shipping' && (
               <div>
                 <label className="block text-stone-700 font-semibold mb-1">
                   Shipping address
                 </label>
                 <input
                   type="text"
-                  value={shippingAddress}
-                  onChange={(e) => setShippingAddress(e.target.value)}
+                  value={form.address}
+                  onChange={(e) => fill({ address: e.target.value })}
                   placeholder="Street, city, state and ZIP"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
@@ -2164,8 +1838,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 <input
                   type="text"
                   list="edit-order-style-list"
-                  value={bagStyle}
-                  onChange={(e) => setBagStyle(e.target.value)}
+                  value={form.bag}
+                  onChange={(e) => fill({ bag: e.target.value })}
                   data-testid="edit-order-bag-style"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900 font-medium"
                 />
@@ -2181,20 +1855,20 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 </label>
                 <input
                   type="text"
-                  value={yarnColorName}
-                  onChange={(e) => setYarnColorName(e.target.value)}
+                  value={form.yarn}
+                  onChange={(e) => fill({ yarn: e.target.value })}
                   data-testid="edit-order-yarn-color"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
                 />
                 <label className="inline-flex items-center gap-1.5 mt-1.5 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={isPremiumYarn}
-                    onChange={(e) => setIsPremiumYarn(e.target.checked)}
+                    checked={form.premiumYarn}
+                    onChange={(e) => fill({ premiumYarn: e.target.checked })}
                     className="w-3.5 h-3.5 accent-[#7A5D33] rounded"
                   />
                   <span className="text-[11px] text-stone-600">
-                    Premium yarn (shows as &ldquo;{yarnInWords(yarnColorName, true)}&rdquo;)
+                    Premium yarn (shows as &ldquo;{yarnInWords(form.yarn, true)}&rdquo;)
                   </span>
                 </label>
               </div>
@@ -2205,9 +1879,9 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 Add-ons
               </label>
               <div className="flex flex-wrap gap-1.5 mb-2">
-                {Array.from(new Set([...availableAddOns, ...selectedAddOns])).map(
+                {Array.from(new Set([...availableAddOns, ...form.addOns])).map(
                   (addon) => {
-                    const active = selectedAddOns.includes(addon);
+                    const active = form.addOns.includes(addon);
                     return (
                       <button
                         key={addon}
@@ -2250,8 +1924,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
               </label>
               <textarea
                 rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                value={form.notes}
+                onChange={(e) => fill({ notes: e.target.value })}
                 data-testid="edit-order-notes"
                 className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
               />
@@ -2282,8 +1956,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   step="0.01"
                   min="0.01"
                   required
-                  value={finalPriceInput}
-                  onChange={(e) => setFinalPriceInput(e.target.value)}
+                  value={form.price}
+                  onChange={(e) => fill({ price: e.target.value })}
                   data-testid="edit-order-final-price-input"
                   className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-bold text-sm text-stone-900 focus:outline-none focus:border-[#7A5D33]"
                 />
@@ -2295,12 +1969,12 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                 <input
                   type="text"
                   required={requiresPriceReason}
-                  value={finalPriceReason}
-                  onChange={(e) => setFinalPriceReason(e.target.value)}
+                  value={form.priceReason}
+                  onChange={(e) => fill({ priceReason: e.target.value })}
                   placeholder='For example "extra yarn" or "design change"'
                   data-testid="edit-order-price-reason-input"
                   className={`w-full px-3 py-2 bg-white border rounded-lg text-stone-900 focus:outline-none ${
-                    requiresPriceReason && !finalPriceReason.trim()
+                    requiresPriceReason && !form.priceReason.trim()
                       ? 'border-rose-400 bg-rose-50/40'
                       : 'border-stone-300 focus:border-[#7A5D33]'
                   }`}
@@ -2369,8 +2043,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   type="number"
                   step="0.25"
                   min="0"
-                  value={estimatedHoursInput}
-                  onChange={(e) => setEstimatedHoursInput(e.target.value)}
+                  value={form.estimatedHours}
+                  onChange={(e) => fill({ estimatedHours: e.target.value })}
                   placeholder="For example 5"
                   data-testid="edit-order-estimated-hours-input"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
@@ -2384,8 +2058,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   type="number"
                   step="0.25"
                   min="0"
-                  value={actualHoursInput}
-                  onChange={(e) => setActualHoursInput(e.target.value)}
+                  value={form.actualHours}
+                  onChange={(e) => fill({ actualHours: e.target.value })}
                   placeholder="For example 5.5"
                   data-testid="edit-order-actual-hours-input"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
@@ -2399,8 +2073,8 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
                   type="number"
                   step="0.01"
                   min="0"
-                  value={actualMaterialsCostInput}
-                  onChange={(e) => setActualMaterialsCostInput(e.target.value)}
+                  value={form.materialsCost}
+                  onChange={(e) => fill({ materialsCost: e.target.value })}
                   placeholder={`Leave empty to use 25% (${dollars(defaultEstimatedMaterialsCost)})`}
                   data-testid="edit-order-materials-cost-input"
                   className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-stone-900"
@@ -2512,7 +2186,7 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
 };
 
 interface ResendConfirmationEmailModalProps {
-  order: any | null;
+  order: any;
   onClose: () => void;
   onResent?: (updatedOrder: any, message: string) => void;
 }
@@ -2522,13 +2196,6 @@ export const ResendConfirmationEmailModal: React.FC<
 > = ({ order, onClose, onResent }) => {
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setError(null);
-    setIsSending(false);
-  }, [order]);
-
-  if (!order) return null;
 
   const orderId = String(order.id || order.orderId || '');
   const recipientEmail = String(
@@ -2587,7 +2254,7 @@ export const ResendConfirmationEmailModal: React.FC<
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
       onClick={onClose}
     >
       <CloseOnEscape close={onClose} busy={isSending} />

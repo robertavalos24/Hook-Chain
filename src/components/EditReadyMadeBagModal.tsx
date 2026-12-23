@@ -1,86 +1,28 @@
-import React, { useState, useEffect } from 'react';
-import { formatMeasurements } from '../lib/bagDetails';
+import React, { useState } from 'react';
 import { X, Image as ImageIcon, Sparkles, DollarSign, Package } from 'lucide-react';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
-import { isItemPublished } from '../lib/publishedFilter';
-import { NOT_SAVED } from '../lib/studioSave';
-import { isDonatedReadyMadePiece, readyCount, saleFields } from '../lib/readyMadeStock';
+import { bagChanges, bagForm, type BagForm } from '../lib/bagEdit';
 import CloseOnEscape from './CloseOnEscape';
 import { bagHandle, bagShape, handleChoices, shapeChoices } from '../lib/bagShape';
 
 export interface EditReadyMadeBagModalProps {
-  isOpen: boolean;
   onClose: () => void;
-  bag: any | null;
+  bag: any;
   /** Given away: it stays "Donated", so there is no "Sold out" to tick. */
   donated?: boolean;
-  onSave: (updatedBag: any) => Promise<void> | void;
+  /** Saves what was changed. Answers why it wasn't saved, or nothing when it was. */
+  onSave: (bag: any, changes: Record<string, unknown>) => Promise<string>;
 }
 
 export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
-  isOpen,
   onClose,
   bag,
   donated = false,
   onSave
 }) => {
-  const [formData, setFormData] = useState<{
-    name: string;
-    retailPrice: number | '';
-    stock: number | '';
-    baseModel: string;
-    handleStyle: string;
-    colorway: string;
-    photoUrl: string;
-    notes: string;
-    isDraft: boolean;
-    width: string;
-    height: string;
-    depth: string;
-    handleDrop: string;
-  }>({
-    name: '',
-    retailPrice: '',
-    stock: 1,
-    baseModel: '',
-    handleStyle: '',
-    colorway: '',
-    photoUrl: '',
-    notes: '',
-    isDraft: false,
-    width: '',
-    height: '',
-    depth: '',
-    handleDrop: ''
-  });
+  const [formData, setFormData] = useState<BagForm>(() => bagForm(bag));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (bag) {
-      const rawPrice = bag.retailPrice ?? bag.price;
-      const numPrice = typeof rawPrice === 'number' && rawPrice > 0 ? rawPrice : (rawPrice ? Number(rawPrice) : '');
-      setFormData({
-        name: bag.name || '',
-        retailPrice: typeof numPrice === 'number' && !isNaN(numPrice) && numPrice > 0 ? numPrice : '',
-        stock: readyCount(bag),
-        // What was saved for this bag, or else what its own name says. Never a guess.
-        baseModel: bagShape(bag),
-        handleStyle: bagHandle(bag),
-        colorway: bag.colorway || bag.color || '',
-        photoUrl: bag.photoUrl || bag.imageUrl || (Array.isArray(bag.photos) ? bag.photos[0] : '') || bag.galleryImages?.[0] || '',
-        notes: bag.notes || bag.description || '',
-        isDraft: !isItemPublished(bag),
-        width: String(bag.measurements?.width ?? ''),
-        height: String(bag.measurements?.height ?? ''),
-        depth: String(bag.measurements?.depth ?? ''),
-        handleDrop: String(bag.measurements?.handleDrop ?? '')
-      });
-      setError(null);
-    }
-  }, [bag]);
-
-  if (!isOpen || !bag) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,52 +36,13 @@ export const EditReadyMadeBagModal: React.FC<EditReadyMadeBagModalProps> = ({
       return;
     }
 
-    try {
-      setIsSubmitting(true);
-      setError(null);
-
-      const safePrice = Math.max(0, Number(formData.retailPrice) || 0);
-
-      const updated = {
-        ...bag,
-        name: formData.name.trim(),
-        retailPrice: safePrice,
-        price: safePrice,
-        baseModel: formData.baseModel,
-        handleStyle: formData.handleStyle,
-        colorway: formData.colorway.trim(),
-        color: formData.colorway.trim() || bag.color,
-        photoUrl: formData.photoUrl.trim(),
-        imageUrl: formData.photoUrl.trim(),
-        notes: formData.notes.trim(),
-        description: formData.notes.trim(),
-        measurements: {
-          width: formData.width.trim(),
-          height: formData.height.trim(),
-          depth: formData.depth.trim(),
-          handleDrop: formData.handleDrop.trim()
-        },
-        dimensions: formatMeasurements({
-          width: formData.width, height: formData.height, depth: formData.depth, handleDrop: formData.handleDrop
-        }) || bag.dimensions || '',
-        ...saleFields({ count: Number(formData.stock), hidden: formData.isDraft, donated: isDonatedReadyMadePiece(bag) }),
-        isProductionReady: !formData.isDraft,
-        isDraft: formData.isDraft,
-        isHidden: false,
-        category: bag.category || 'Ready-Made Items',
-        isReadyMade: true,
-        type: 'ready-made',
-        updatedAt: new Date().toISOString()
-      };
-
-      await onSave(updated);
-      onClose();
-    } catch (err) {
-      console.error('Not saved:', err);
-      setError(NOT_SAVED);
-    } finally {
-      setIsSubmitting(false);
-    }
+    // The pop-up stays open, with what was typed, until the bag is saved.
+    setError(null);
+    setIsSubmitting(true);
+    const problem = await onSave(bag, bagChanges(bag, formData));
+    setIsSubmitting(false);
+    if (problem) setError(problem);
+    else onClose();
   };
 
   // "Sold out" is the number being 0, so the tick and the number can't say different things.

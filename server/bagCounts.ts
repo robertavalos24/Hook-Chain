@@ -9,9 +9,9 @@ import { BOOKS, DONATION_BOOKS } from "./books";
 import { LEATHER_COLLECTION } from "./leatherSales";
 
 /**
- * How many of each bag are ready to sell: what a register sale takes, and what comes back when an order
- * is deleted or a donation is undone. Each is one step in the database: it is saved whole or not at all,
- * and a second press finds nothing left to do.
+ * How many of each bag are ready to sell: what a register sale or a donation takes, and what comes back when
+ * an order is deleted or a donation is undone. Each is one step in the database: it is saved whole or not at
+ * all, and a second press finds nothing left to do.
  */
 
 type Db = FirebaseFirestore.Firestore;
@@ -147,6 +147,95 @@ const DONATION_MARKS = [
   "isDonated", "donated", "donatedAt", "donatedDate", "donatedTo", "donationEvent", "donationAmount",
   "taxWriteOff", "writeOff", "writeOffAmount", "donationNotes", "donationId", "donationRecordId"
 ];
+
+interface Donation {
+  /** The entry's. The same donation sent twice under one id gives the bag away once. */
+  id?: string;
+  bagId: string;
+  name: string;
+  quantity: number;
+  /** What they are worth together. */
+  amount: number;
+  to: string;
+  /** What else the books say of it: the day, the customer, notes. */
+  more?: any;
+}
+
+/**
+ * Gives a bag away: its count, its entry in the books and a note of it among the orders. `isNew` is false when it
+ * was put down before. Null when the bag is gone.
+ */
+export async function donateBag(
+  db: Db,
+  { id, bagId, name, quantity, amount, to, more = {} }: Donation,
+  nowIso = new Date().toISOString()
+): Promise<{ bag: any; entry: any; order: any; isNew: boolean } | null> {
+  const bagRef = db.collection(BAGS).doc(bagId);
+  const entryRef = id ? db.collection("bookkeeping").doc(id) : db.collection("bookkeeping").doc();
+  const newOrder = db.collection("orders").doc();
+
+  return db.runTransaction(async (transaction) => {
+    const [bagSnap, entrySnap] = await Promise.all([transaction.get(bagRef), transaction.get(entryRef)]);
+    const was = { ...bagSnap.data(), id: bagId };
+    if (entrySnap.exists) {
+      const entry: any = entrySnap.data();
+      return { bag: was, entry, order: (await transaction.get(db.collection("orders").doc(entry.orderId))).data(), isNew: false };
+    }
+    if (!bagSnap.exists) return null;
+
+    // While some are left the bag stays on sale. The last one marks it as donated.
+    const fields = fieldsAfterTaking(was, quantity, "Donated");
+    const changes = {
+      ...fields,
+      ...(fields.isDonated ? { donatedAt: nowIso, donatedTo: to, donationEvent: to, taxWriteOff: true, writeOffAmount: amount } : {}),
+      updatedAt: nowIso
+    };
+    const entry = {
+      ...more,
+      date: more.date || nowIso.split("T")[0],
+      description: more.description || `Donation: ${quantity}x ${name} to ${to}`,
+      receiptStatus: more.receiptStatus || "Completed",
+      id: entryRef.id,
+      orderId: newOrder.id,
+      selectedBagId: bagId,
+      itemId: bagId,
+      bagId,
+      createdAt: nowIso,
+      eventName: to,
+      itemName: name,
+      quantity,
+      takenFromStock: Math.min(readyCount(was), quantity),
+      amount,
+      totalBill: amount,
+      retailValue: amount,
+      category: "donation",
+      type: "donation"
+    };
+    const order = {
+      id: newOrder.id,
+      bookkeepingId: entry.id,
+      status: "Donated",
+      orderType: "DONATION",
+      items: [{ id: bagId, name, quantity }],
+      recipeId: name,
+      yarnColorName: "Donation",
+      totalPrice: 0,
+      customPrice: 0,
+      retailValue: amount,
+      createdAt: nowIso,
+      date: more.date || nowIso,
+      customerName: to,
+      customerContact: "Donation",
+      deliveryMethod: "pickup",
+      eventName: to,
+      notes: `Donation Receipt:\nItem: ${name} (x${quantity})\nRetail Value: $${amount.toFixed(2)}`
+    };
+    transaction.update(bagRef, changes);
+    transaction.set(entryRef, entry);
+    transaction.set(newOrder, order);
+    return { bag: { ...was, ...changes }, entry, order, isNew: true };
+  });
+}
 
 /**
  * Whether an entry in the books is a donation of exactly this bag. Another bag of the same name is not. An entry

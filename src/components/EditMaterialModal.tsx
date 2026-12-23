@@ -1,57 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, Sparkles, ExternalLink } from 'lucide-react';
 import CloseOnEscape from './CloseOnEscape';
-import { NOT_SAVED } from '../lib/studioSave';
-import { savedSurcharge, surchargeFields } from '../lib/yarnPricing';
+import { supplyChanges, supplyForm, type SupplyForm } from '../lib/bagEdit';
 
 export interface EditMaterialModalProps {
-  isOpen: boolean;
   onClose: () => void;
-  material: any | null;
-  onSave: (updatedMaterial: any) => Promise<void> | void;
+  material: any;
+  /** Saves what was changed. Answers why it wasn't saved, or nothing when it was. */
+  onSave: (material: any, changes: Record<string, unknown>) => Promise<string>;
 }
 
 export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
-  isOpen,
   onClose,
   material,
   onSave
 }) => {
-  const [formData, setFormData] = useState({
-    name: '',
-    category: 'Yarn',
-    unit: 'skein',
-    stock: 1,
-    unitCost: 7.0,
-    retailSurcharge: 0,
-    brand: '',
-    color: '',
-    hex: '#008080',
-    link: ''
-  });
+  const [formData, setFormData] = useState<SupplyForm>(() => supplyForm(material));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (material) {
-      setFormData({
-        name: material.name || '',
-        category: material.category || 'Yarn',
-        unit: material.unit || (material.category === 'Yarn' ? 'skein' : 'pcs'),
-        stock: Number(material.stock ?? material.Current_Stock ?? 0),
-        unitCost: Number(material.unitCost || material.cost || 0),
-        // Read the way the shop reads it, so the box shows what customers really pay.
-        retailSurcharge: savedSurcharge(material),
-        brand: material.brand || '',
-        color: material.color || '',
-        hex: material.hex || '#008080',
-        link: material.link || ''
-      });
-      setError(null);
-    }
-  }, [material]);
-
-  if (!isOpen || !material) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,35 +26,13 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
       return;
     }
 
-    try {
-      setIsSubmitting(true);
-      setError(null);
-
-      const updated = {
-        ...material,
-        name: formData.name.trim(),
-        category: formData.category,
-        unit: formData.unit.trim() || 'pcs',
-        stock: Math.max(0, Number(formData.stock) || 0),
-        unitCost: Math.max(0, Number(formData.unitCost) || 0),
-        cost: Math.max(0, Number(formData.unitCost) || 0),
-        // Saved under every name the shop reads it by, so the amount typed is the amount customers pay.
-        ...surchargeFields(formData.retailSurcharge),
-        brand: formData.brand.trim(),
-        color: formData.color.trim() || formData.name.trim(),
-        hex: formData.hex,
-        link: formData.link.trim(),
-        updatedAt: new Date().toISOString()
-      };
-
-      await onSave(updated);
-      onClose();
-    } catch (err) {
-      console.error('Not saved:', err);
-      setError(NOT_SAVED);
-    } finally {
-      setIsSubmitting(false);
-    }
+    // The pop-up stays open, with what was typed, until the material is saved.
+    setError(null);
+    setIsSubmitting(true);
+    const problem = await onSave(material, supplyChanges(material, formData));
+    setIsSubmitting(false);
+    if (problem) setError(problem);
+    else onClose();
   };
 
   return (

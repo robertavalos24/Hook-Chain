@@ -85,8 +85,6 @@ export type Kept = { file: string; text: string; why: string; times?: number };
 /** Words that stay as they are on purpose: the file, the exact words as the reader sees them, and why. */
 export const KEPT: Kept[] = [
   // src/pages/StudioWorkspace.tsx
-  { file: "src/pages/StudioWorkspace.tsx", text: "Artisan Goods", why: ON_RECORD },
-  { file: "src/pages/StudioWorkspace.tsx", text: 'notes: `Charitable Bag Donation:\\nPiece: ${payload.itemName} (x${payload.quantity})\\nBeneficiary: ${payload.eventName}\\nFair Market Value: $${(Number(payload.retailValue) || 0).toFixed(2)}`', why: SAVED_TEXT },
   { file: "src/components/CustomPriceBuilder.tsx", text: 'subject: `Custom order quote (${quote.styleName || \'Custom bag\'}, $${Number(', why: SAVED_TEXT },
   { file: "src/components/OrderPaymentActions.tsx", text: 'subject: `Square Balance Payment Link ($${displayedLinkAmount.toFixed(2)})`,', why: SAVED_TEXT },
   { file: "src/pages/StudioWorkspace.tsx", text: "Dallas Studio Portal • 75219", why: SIGN_IN },

@@ -70,8 +70,7 @@ assert.doesNotMatch(listed(styles).words, /reset/i, "no button puts old styles a
 
 // --- Saving ---
 const saved = await updateFirestoreRecipe("chelsea", { isProductionReady: false });
-const { updatedAt, ...sent } = asked[0].body;
-assert.deepStrictEqual([asked.length, asked[0].method, asked[0].at, sent, saved.ok], [1, "PUT", "/api/recipes/chelsea", { id: "chelsea", isProductionReady: false }, true], "a change is sent once, for that one style, with nothing but the change");
+assert.deepStrictEqual([asked.length, asked[0].method, asked[0].at, asked[0].body, saved.ok], [1, "PUT", "/api/recipes/chelsea", { isProductionReady: false }, true], "a change is sent once, for that one style, with nothing but the change");
 asked.length = 0;
 const deleted = await deleteFirestoreRecipe("mini/1");
 assert.deepStrictEqual([asked.length, asked[0].method, asked[0].at, deleted.ok], [1, "DELETE", "/api/recipes/mini%2F1", true], "a delete is sent once, for that one style");

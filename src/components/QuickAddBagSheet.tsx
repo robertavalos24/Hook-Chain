@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, X, ImagePlus } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { formatMeasurements } from '../lib/bagDetails';
-import { NOT_SAVED, readReply } from '../lib/studioSave';
+import { readReply } from '../lib/studioSave';
 
 export interface QuickBagFields {
   name: string;
@@ -21,9 +21,9 @@ export interface QuickBagFields {
 }
 
 interface Props {
-  isOpen: boolean;
   onClose: () => void;
-  onCreate: (fields: QuickBagFields) => Promise<void> | void;
+  /** Saves the bag. Answers why it wasn't saved, or nothing when it was. */
+  onCreate: (fields: QuickBagFields) => Promise<string>;
 }
 
 /** Shrink a phone photo to at most 1600px on its long side, as JPEG, before upload. */
@@ -59,7 +59,7 @@ const label = 'block text-[13px] font-medium text-[#1C1814] mb-1';
  * Add a ready-made bag in under a minute from a phone: photo, name, price, done.
  * Everything else can be filled in later in the full bag editor.
  */
-export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
+export default function QuickAddBagSheet({ onClose, onCreate }: Props) {
   const [uploadEnabled, setUploadEnabled] = useState<boolean | null>(null);
   const [preview, setPreview] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
@@ -77,16 +77,11 @@ export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setPreview(''); setPhotoUrl(''); setModel(''); setColour(''); setPrice(''); setQty(1); setWidth(''); setHeight(''); setNote('');
-    setPublishNow(true); setError(null); setSaving(false); setUploading(false);
     fetch('/api/admin/upload-photo/status', { headers: getAdminAuthHeaders() })
       .then((r) => (r.ok ? r.json() : { enabled: false }))
       .then((d) => setUploadEnabled(Boolean(d?.enabled)))
       .catch(() => setUploadEnabled(false));
-  }, [isOpen]);
-
-  if (!isOpen) return null;
+  }, []);
 
   const onPickFile = async (file?: File) => {
     if (!file) return;
@@ -128,27 +123,23 @@ export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
     };
     const url = photoUrl.trim();
     setSaving(true);
-    try {
-      await onCreate({
-        name,
-        salePrice: priceNum,
-        photoUrl: url,
-        imageUrl: url,
-        photos: url ? [url] : [],
-        description: note.trim(),
-        ...(Object.keys(measurements).length ? { measurements, dimensions: formatMeasurements(measurements) } : {}),
-        status: publishNow ? 'Available' : 'Draft',
-        isDraft: !publishNow,
-        isProductionReady: publishNow,
-        isHidden: false,
-        stockQty: Math.max(1, Math.min(99, Math.floor(qty) || 1))
-      });
-      onClose();
-    } catch {
-      setError(NOT_SAVED);
-    } finally {
-      setSaving(false);
-    }
+    const problem = await onCreate({
+      name,
+      salePrice: priceNum,
+      photoUrl: url,
+      imageUrl: url,
+      photos: url ? [url] : [],
+      description: note.trim(),
+      ...(Object.keys(measurements).length ? { measurements, dimensions: formatMeasurements(measurements) } : {}),
+      status: publishNow ? 'Available' : 'Draft',
+      isDraft: !publishNow,
+      isProductionReady: publishNow,
+      isHidden: false,
+      stockQty: Math.max(1, Math.min(99, Math.floor(qty) || 1))
+    });
+    setSaving(false);
+    if (problem) setError(problem);
+    else onClose();
   };
 
   return (

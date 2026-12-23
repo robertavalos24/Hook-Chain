@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Printer, Tag, X } from 'lucide-react';
 import CloseOnEscape from './CloseOnEscape';
 import { customerRealName } from '../lib/customerName';
@@ -13,7 +13,7 @@ import {
 } from '../lib/shippingLabel';
 
 interface ShippingLabelModalProps {
-  order: any | null;
+  order: any;
   onClose: () => void;
 }
 
@@ -49,24 +49,15 @@ function printDocument(html: string) {
 }
 
 export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, onClose }) => {
-  const [returnAddress, setReturnAddress] = useState<string>(DEFAULT_RETURN_ADDRESS);
-  const [toName, setToName] = useState('');
-  const [toAddress, setToAddress] = useState('');
+  const [returnAddress, setReturnAddress] = useState(readSavedReturnAddress);
+  const [toName, setToName] = useState(() => customerRealName(order));
+  const [toAddress, setToAddress] = useState(() => String(order.shippingAddress || ''));
   const [size, setSize] = useState<ShippingLabelSize>('4x6');
 
-  useEffect(() => {
-    if (!order) return;
-    setReturnAddress(readSavedReturnAddress());
-    setToName(customerRealName(order));
-    setToAddress(String(order.shippingAddress || ''));
-  }, [order?.id, order?.orderId]);
-
   const data = useMemo(
-    () => (order ? buildShippingLabelData(order, { returnAddress, toName, toAddress }) : null),
+    () => buildShippingLabelData(order, { returnAddress, toName, toAddress }),
     [order, returnAddress, toName, toAddress]
   );
-
-  if (!order || !data) return null;
 
   const handleReturnAddressChange = (value: string) => {
     setReturnAddress(value);

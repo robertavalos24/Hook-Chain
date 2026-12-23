@@ -119,7 +119,7 @@ const SAVES: Save[] = [
   ["edit an order by its number", "PUT", "/api/orders/o9", { notes: "gift wrap" }, "orders/doc9"],
   ["move an order along", "PUT", "/api/orders/o1", { status: "Crocheting" }, "orders/o1"],
   ["add a tracking number", "PUT", "/api/orders/o1", { trackingNumber: "9400100000000000000000", carrier: "USPS", saveTracking: true }, "orders/o1"],
-  ["add a payment", "POST", "/api/orders/o1/payments", { amount: 20, method: "cash" }, "orders/o1"],
+  ["add a payment", "POST", "/api/orders/o1/payments", { id: "pay_7", amount: 20, method: "cash" }, "orders/o1"],
   ["change a payment", "PUT", "/api/orders/o1/payments/p1", { amount: 60, method: "cash", date: "2026-12-02", note: "" }, "orders/o1"],
   ["delete a payment", "DELETE", "/api/orders/o1/payments/p1", undefined, "orders/o1"],
   ["make a link for the balance", "POST", "/api/orders/o1/balance-link", {}, "orders/o1"],
@@ -137,6 +137,7 @@ const SAVES: Save[] = [
   ["edit a bag", "PUT", "/api/materials/navy", { stock: 1, Current_Stock: 1 }, "materials/navy"],
   ["edit a bag kept under another name", "PUT", "/api/materials/older-bag", { stock: 1, Current_Stock: 1 }, "materials/doc7"],
   ["give a bag away", "POST", "/api/donate-ready-made", { itemId: "navy", itemName: "Chelsea in Navy", quantity: 1, eventName: "Dallas Hope Center", retailValue: 140 }, "bookkeeping/new_1 materials/navy orders/new_2"],
+  ["put down in the books that a bag was given away", "POST", "/api/donate-ready-made", { id: "e12", itemId: "navy", itemName: "Chelsea in Navy", quantity: 1, eventName: "Dallas Hope Center", amount: 140 }, "bookkeeping/e12 materials/navy orders/new_1"],
   ["undo a donation", "POST", "/api/ready-made/navy/undo-donation", {}, "bags/navy bookkeeping/e2 donations/e2 materials/navy"],
   ["delete a bag", "DELETE", "/api/ready-made/navy", undefined, "bags/navy materials/navy readyMadeItems/navy ready_made_items/navy"],
   ["delete a bag that is for sale", "DELETE", "/api/ready-made/sand", undefined, "materials/sand readyMadeItems/sand"],
@@ -482,6 +483,9 @@ async function run() {
     ["a change to an order that is gone", "PUT", "/api/orders/gone", { notes: "blue" }],
     ["a payment for an order that is gone", "POST", "/api/orders/gone/payments", { amount: 20, method: "cash" }],
     ["a message to an order that is gone", "POST", "/api/orders/gone/messages", { type: "quote", recipient: "Ana", subject: "Hi" }],
+    ["a change to a payment that is gone", "PUT", "/api/orders/o1/payments/gone", { amount: 20, method: "cash" }],
+    ["a donation of a bag that is gone", "POST", "/api/donate-ready-made", { itemId: "gone", itemName: "Ella B in Sand", quantity: 1, retailValue: 90 }],
+    ["taking back the donation of a bag that is gone", "POST", "/api/ready-made/gone/undo-donation", {}],
     ["a second review of an order", "POST", "/api/public/reviews", { orderId: "o8", rating: 5, firstName: "Dee", text: "The stitching is lovely." }],
     ["a second review of an order, the first one an older one", "POST", "/api/public/reviews", { orderId: "o7", rating: 5, firstName: "Fay", text: "The stitching is lovely." }]
   ];
@@ -490,9 +494,33 @@ async function run() {
     const reply = await make([what, ...request]);
     check([400, 404, 409].includes(reply.status), `${what}: answered with ${reply.status}`);
     check(isPlain(reply.body.error), `${what}: not said in a plain sentence (${reply.body.error})`);
+    // The pages show the shop's own sentence for a 409. For anything else they'd blame the connection.
+    if (what.includes("that is gone")) check(reply.status === 409 && /deleted on another device/.test(reply.body.error), `${what}: answered with ${reply.status} "${reply.body.error}"`);
     const off = different(before, await records());
     check(!off.length, `${what}: made or changed ${off.join(", ")}`);
   }
+  // ---- When no answer comes back, a page sends its save once more (sendSave). Twice is the same as once ----
+  const SENT_AGAIN = [
+    "add an order", "edit an order", "move an order along", "add a tracking number", "delete an order", "add a payment", "change a payment", "delete a payment",
+    "the general save: a new bag", "edit a bag", "put down in the books that a bag was given away", "undo a donation", "delete a bag", "delete a material",
+    "add an entry to the books", "add a donation entry to the books", "edit an entry", "delete an entry", "clear all expenses",
+    "add a recipe", "edit a recipe", "delete a recipe", "add a market", "edit a market", "delete a market"
+  ];
+  for (const what of SENT_AGAIN) {
+    const save = SAVES.find(([each]) => each === what)!;
+    await tell({ seed: SHOP });
+    await make(save);
+    const once = await records();
+    const second = await make(save);
+    const off = different(once, await records());
+    check(saidYes(second) && !off.length, `${what}, sent twice: answered with ${second.status}, and changed ${off.join(", ") || "nothing"}`);
+  }
+  // The first answer got lost, and the amount was corrected before the next press.
+  await tell({ seed: SHOP });
+  for (const amount of [20, 25]) await ask("POST", "/api/orders/o1/payments", { id: "pay_7", amount, method: "cash" });
+  const typed = (await saved("orders/o1")).payments.filter(({ id }: any) => id === "pay_7").map(({ amount }: any) => amount);
+  check(typed.join() === "25", `a payment that was corrected and sent again is kept as ${typed.join(" and ")}`);
+
   // A step that was deleted on another device doesn't stop the others from moving, and doesn't come back.
   await tell({ seed: SHOP });
   const moved = await ask("PUT", "/api/commission-steps/reorder", { stepOrders: [{ id: "gone", order: 0 }, { id: "s2", order: 1 }, { id: "s1", order: 2 }] });

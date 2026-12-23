@@ -58,6 +58,8 @@ jobs:
         run: npm run test:studio-markets
       - name: Bag shape and handle names
         run: npm run test:bag-shape
+      - name: Edit windows
+        run: npm run test:edit-windows
       - name: Yarn cost per bag
         run: npm run test:yarn-bag-cost
       - name: Bag counts, amounts, emails and pop-ups in the studio

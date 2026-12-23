@@ -9,6 +9,7 @@ import {
   OrderPaymentEntry,
 } from '../lib/orderPayments';
 import { customerRealName } from '../lib/customerName';
+import { emailOnOrder } from '../lib/orderStatusEmail';
 import { CUSTOM_DEPOSIT } from '../lib/registerSale';
 import { bagColour, bagNameFrom, lineNames, orderLines, orderMaterial, ownBagName } from '../lib/saleMaterial';
 import { howSold, orderDelivery, placeInWords } from '../lib/salePlace';
@@ -100,9 +101,7 @@ export function buildPrintableOrderInvoiceData(
       });
 
   const customerName = customerRealName(order) || 'Customer';
-  const customerEmail = String(
-    order?.customerEmail || order?.customerContact || ''
-  );
+  const customerEmail = emailOnOrder(order);
   const customerPhone = String(order?.customerPhone || '');
 
   // The register, a pay link or Square: the sale has no style, finish or delivery of its own.
@@ -508,7 +507,7 @@ export function generateOrderInvoicePdfBytes(order: any): Uint8Array {
 }
 
 interface PrintableOrderInvoiceModalProps {
-  order: any | null;
+  order: any;
   onClose: () => void;
 }
 
@@ -516,7 +515,6 @@ export const PrintableOrderInvoiceModal: React.FC<
   PrintableOrderInvoiceModalProps
 > = ({ order, onClose }) => {
   const [giftSlip, setGiftSlip] = React.useState(false);
-  if (!order) return null;
 
   const invoice = buildPrintableOrderInvoiceData(order);
 

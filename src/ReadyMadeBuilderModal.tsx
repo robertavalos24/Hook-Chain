@@ -90,34 +90,28 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
     return Object.entries(groups).sort((a,b) => a[0].localeCompare(b[0])) as [string, Material[]][];
   }, [rawMaterials]);
 
-  // Auto-generate listing title
-  useEffect(() => {
-    if (baseModel) {
-      let title = baseModel;
-      if (yarnId) {
-        const yarn = yarns.find(y => y.id === yarnId);
-        if (yarn && yarn.color) title = `${yarn.color} ${title}`;
-        else if (yarn) title = `${yarn.name} ${title}`;
-      }
-      
-
-      const addonNames = addonIds.map(id => rawMaterials.find(m => m.id === id)?.name).filter(Boolean);
-      if (handleType !== "inlaid") {
-        if (handleType === "none") {
-          title += " (No Handle)";
-        } else {
-          const hy = yarns.find(y => y.id === handleYarnId);
-          const hyName = hy ? (hy.color || hy.name) : "";
-          title += ` w/ ${hyName ? `${hyName} ` : ""}${handleType === "top" ? "Top Handle" : "Shoulder Strap"}`;
-        }
-      }
-
-      if (addonNames.length > 0) {
-        title += ` w/ ${addonNames.join(", ")}`;
-      }
-      setListingTitle(title);
+  // The name the choices suggest. It goes into the box when a choice changes it, not when the lists are only read again:
+  // a name that was typed stays.
+  const suggestedName = useMemo(() => {
+    let title = baseModel;
+    if (yarnId) {
+      const yarn = yarns.find(y => y.id === yarnId);
+      if (yarn) title = `${yarn.color || yarn.name} ${title}`;
     }
+    if (handleType === "none") {
+      title += " (No Handle)";
+    } else if (handleType !== "inlaid") {
+      const hy = yarns.find(y => y.id === handleYarnId);
+      const hyName = hy ? (hy.color || hy.name) : "";
+      title += ` w/ ${hyName ? `${hyName} ` : ""}${handleType === "top" ? "Top Handle" : "Shoulder Strap"}`;
+    }
+    const addonNames = addonIds.map(id => rawMaterials.find(m => m.id === id)?.name).filter(Boolean);
+    if (addonNames.length > 0) title += ` w/ ${addonNames.join(", ")}`;
+    return title;
   }, [baseModel, yarnId, yarns, addonIds, rawMaterials, handleType, handleYarnId]);
+  useEffect(() => {
+    setListingTitle(suggestedName);
+  }, [suggestedName]);
 
   useEffect(() => {
     setProblem(null);
