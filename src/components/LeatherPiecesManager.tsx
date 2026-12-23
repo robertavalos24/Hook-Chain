@@ -132,16 +132,18 @@ export default function LeatherPiecesManager({
     setUploading(true);
     try {
       const dataUrl = await shrinkPhoto(file);
-      const res = await fetch('/api/admin/upload-photo', {
-        method: 'POST',
-        headers: getAdminAuthHeaders(),
-        body: JSON.stringify({ dataUrl, folder: 'leather' })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.url) throw new Error(data.error || 'The photo didn’t upload. Please try again.');
-      addPhoto(String(data.url));
+      const answer = await readReply(
+        fetch('/api/admin/upload-photo', {
+          method: 'POST',
+          headers: getAdminAuthHeaders(),
+          body: JSON.stringify({ dataUrl, folder: 'leather' })
+        })
+      );
+      // The shop says in its own plain words why it can't take a photo.
+      if (answer.ok && answer.body.url) addPhoto(String(answer.body.url));
+      else setError(answer.body?.error || 'The photo didn’t upload. Check your connection and try again.');
     } catch (err: any) {
-      setError(err.message || 'The photo didn’t upload. Please try again.');
+      setError(err.message);
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -211,23 +213,20 @@ export default function LeatherPiecesManager({
   const changeStatus = async (p: LeatherPiece, status: LeatherStatus) => {
     if (p.status === status || savingStatusId) return;
     setSavingStatusId(p.id);
-    try {
-      const res = await fetch('/api/leather-pieces', {
+    const answer = await readReply(
+      fetch('/api/leather-pieces', {
         method: 'POST',
         headers: getAdminAuthHeaders(),
         body: JSON.stringify({ ...p, status })
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok || !j?.success) throw new Error(j?.error || 'Couldn’t change that. Please try again.');
+      })
+    );
+    if (answer.ok) {
       await load();
       // An open edit form must not put the old status back when it is saved.
       setDraft((d) => (d && d.id === p.id ? { ...d, status } : d));
       showToast?.(`${p.name} is now marked ${LEATHER_STATUS_LABEL[status].toLowerCase()}`);
-    } catch (err: any) {
-      showToast?.(err.message || 'Couldn’t change that. Please try again.', 'error');
-    } finally {
-      setSavingStatusId(null);
-    }
+    } else showToast?.(whyNotSaved(answer, NOT_SAVED), 'error');
+    setSavingStatusId(null);
   };
 
   const toggleVisible = async (p: LeatherPiece) => {

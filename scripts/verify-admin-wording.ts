@@ -3,7 +3,8 @@
  * owner sees (labels, buttons, messages, hints) use the site's inner workings or decoration:
  * database and code terms, accounting shorthand, trade words, emoji in messages, arrows on
  * buttons, middle-dot strings and trailing dots. It also holds the shop's own wording rules, and
- * checks that a message saying something did not happen is sent in the colour of a problem.
+ * checks that a message saying something did not happen is sent in the colour of a problem, and that
+ * what a program says about its own failure ("Failed to fetch") stays off the page.
  *
  * Words that stay on purpose are listed in KEPT, each with its reason. An entry that no longer
  * matches anything fails the run, so the list cannot outlive the words it excuses.
@@ -11,48 +12,33 @@
  * Run: npm run test:admin-wording
  */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
 import ts from "typescript";
 
-/** Every file that draws part of the admin. */
-export const ADMIN_FILES = [
-  "src/pages/StudioWorkspace.tsx",
-  "src/StudioSettingsHub.tsx",
-  "src/RecipeBuilderMatrix.tsx",
-  "src/MarketsRegisterManager.tsx",
-  "src/ProductionKanbanBoard.tsx",
-  "src/ReadyMadeBuilderModal.tsx",
-  "src/ReadyMadeDonationModal.tsx",
+/**
+ * Every screen the admin page draws: the page itself and each screen it pulls in, however deep.
+ * The imports are followed, so a new screen is read here without anyone adding it to a list.
+ */
+export function screensFrom(start: string): string[] {
+  const reached = new Set<string>();
+  const follow = (file: string) => {
+    if (reached.has(file)) return;
+    reached.add(file);
+    for (const { fileName } of ts.preProcessFile(readFileSync(file, "utf8")).importedFiles) {
+      if (!fileName.startsWith(".")) continue;
+      const base = path.posix.join(path.posix.dirname(file), fileName);
+      const real = [base, `${base}.tsx`, `${base}.ts`].find((f) => existsSync(f) && statSync(f).isFile());
+      if (real && /\.tsx?$/.test(real)) follow(real);
+    }
+  };
+  follow(start);
+  return [...reached].filter((f) => f.endsWith(".tsx")).sort();
+}
+
+/** Files that hold words those screens show, and a screen that is not in use at the moment. */
+const WORDS_ELSEWHERE = [
   "src/AdminRecipePicker.tsx",
-  "src/components/OrderPaymentActions.tsx",
-  "src/components/BookkeepingLedger.tsx",
-  "src/components/CustomPriceBuilder.tsx",
-  "src/components/StudioReviewsManager.tsx",
-  "src/components/PrintableOrderInvoiceModal.tsx",
-  "src/components/StudioMarketsHub.tsx",
-  "src/components/MoneyDashboard.tsx",
-  "src/components/EditReadyMadeBagModal.tsx",
-  "src/components/OrderActivityTimeline.tsx",
-  "src/components/LeatherPiecesManager.tsx",
-  "src/components/EditMaterialModal.tsx",
-  "src/components/QuickAddBagSheet.tsx",
-  "src/components/VisitorStatsCard.tsx",
-  "src/components/MoreMenu.tsx",
-  "src/components/ShippingLabelModal.tsx",
-  "src/components/EmailCustomerModal.tsx",
-  "src/components/StudioTodayPanel.tsx",
-  "src/components/TodayOrdersPanel.tsx",
-  "src/components/StudioSearch.tsx",
-  "src/components/DiscountCodesManager.tsx",
-  "src/components/SalesReport.tsx",
-  "src/components/MarketQrCard.tsx",
-  "src/components/CustomerList.tsx",
-  "src/components/ReviewReminderList.tsx",
-  "src/components/OrderNextStepButton.tsx",
-  "src/components/OrderRowMenu.tsx",
-  "src/components/YarnColoursCard.tsx",
-  "src/components/LeatherSignups.tsx",
-  "src/components/AdminErrorBoundary.tsx",
   "src/lib/orderRows.ts",
   "src/lib/studioTodo.ts",
   "src/lib/productionBoard.ts",
@@ -60,7 +46,12 @@ export const ADMIN_FILES = [
   "src/lib/studioReports.ts",
   "src/lib/studioSave.ts",
   "src/lib/reviewReminders.ts",
+  "src/lib/reviewRequests.ts",
+  "src/lib/signInWatch.ts",
 ];
+
+/** Everything read here. */
+export const ADMIN_FILES = [...new Set([...screensFrom("src/pages/StudioWorkspace.tsx"), ...WORDS_ELSEWHERE])];
 
 type Rule = { name: string; test: RegExp; why: string };
 
@@ -83,6 +74,8 @@ const SHOP_FRONT = "words shoppers read on the shop's own pages; the owner choos
 const ON_RECORD = "a name kept in the shop's records, which older orders and reports already carry";
 const PRINTED = "part of the printed invoice a customer is handed";
 const SQUARE_PAGE = "the name of a page on Square's own website, so the owner can find it there";
+const PUT_IN_WORDS = "saleErrorInWords puts this into plain words before the register shows it";
+const PHOTO_WORDS = "the photo reader's and the shop's own plain sentences about a photo they can't take";
 const NEXT_PASS = "reworded in the next pass: the Custom order styles editor and Bookkeeping's entry forms";
 
 /** A phrase that stays on purpose. `times` is how many places in the file carry it (one, unless said). */
@@ -152,6 +145,12 @@ export const KEPT: Kept[] = [
   { file: "src/components/BookkeepingLedger.tsx", text: "Charity donation receipt, gala auction notes, tax exemption deduction...", why: NEXT_PASS },
   { file: "src/components/BookkeepingLedger.tsx", text: "Slow-fashion artisan details, tax write-off justification, batch notes...", why: NEXT_PASS },
   { file: "src/components/BookkeepingLedger.tsx", text: "Artisan Piece", why: ON_RECORD },
+  // Caught errors whose text is fit to show
+  { file: "src/MarketsRegisterManager.tsx", text: 'setPaid({ status: "failed", total: sale.cartTotal, reason: String(err?.message || ""), sale });', why: PUT_IN_WORDS },
+  { file: "src/MarketsRegisterManager.tsx", text: 'setPaymentError({ message: err.message || "The pay link could not be made.", tender: "square_link" });', why: PUT_IN_WORDS },
+  { file: "src/MarketsRegisterManager.tsx", text: 'setPaymentError({ message: err.message || "", tender: "card" });', why: PUT_IN_WORDS },
+  { file: "src/components/LeatherPiecesManager.tsx", text: "setError(err.message);", why: PHOTO_WORDS },
+  { file: "src/components/QuickAddBagSheet.tsx", text: "setError(err.message);", why: PHOTO_WORDS },
   // src/components/PrintableOrderInvoiceModal.tsx
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "Free shipping or Dallas studio pickup · Ships in 3–5 business days", why: PRINTED },
   { file: "src/components/PrintableOrderInvoiceModal.tsx", text: "· {x}", why: PRINTED, times: 2 },
@@ -327,6 +326,45 @@ export function toneProblems(file: string, source: string): Problem[] {
 }
 
 /**
+ * What a failed request or a broken step says about itself ("Failed to fetch", a line from the
+ * database) belongs in the log. Reading a caught error's text anywhere else puts it on the page, or
+ * on its way there. The places where that text is the shop's own sentence, or is put into plain
+ * words before it shows, are in KEPT.
+ */
+export function ownErrorProblems(file: string, source: string): Problem[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const out: Problem[] = [];
+  const caught: string[] = [];
+  const caughtName = (node: ts.Node): string | undefined => {
+    if (ts.isCatchClause(node)) return node.variableDeclaration && ts.isIdentifier(node.variableDeclaration.name) ? node.variableDeclaration.name.text : undefined;
+    const isHandler = (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && ts.isCallExpression(node.parent) && /\.catch$/.test(node.parent.expression.getText(sf));
+    const first = isHandler ? (node as ts.ArrowFunction).parameters[0]?.name : undefined;
+    return first && ts.isIdentifier(first) ? first.text : undefined;
+  };
+  const isCaught = (node: ts.Node | undefined) => Boolean(node && ts.isIdentifier(node) && caught.includes(node.text));
+  const statementOf = (node: ts.Node): ts.Node => { let n = node; while (n.parent && !ts.isStatement(n)) n = n.parent; return n; };
+  const isLogged = (node: ts.Node): boolean => {
+    for (let n: ts.Node | undefined = node.parent; n && !ts.isStatement(n); n = n.parent) {
+      if (ts.isCallExpression(n) && /^console\./.test(n.expression.getText(sf))) return true;
+    }
+    return false;
+  };
+  const visit = (node: ts.Node) => {
+    const name = caughtName(node);
+    if (name) caught.push(name);
+    const reads = (ts.isPropertyAccessExpression(node) && node.name.text === "message" && isCaught(node.expression))
+      || (ts.isCallExpression(node) && node.expression.getText(sf) === "String" && isCaught(node.arguments[0]));
+    if (reads && !isLogged(node)) {
+      out.push({ file, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, rule: "a program's own error text", hit: node.getText(sf), text: statementOf(node).getText(sf).replace(/\s+/g, " ").trim() });
+    }
+    ts.forEachChild(node, visit);
+    if (name) caught.pop();
+  };
+  visit(sf);
+  return out;
+}
+
+/**
  * Sets the kept phrases aside; what is left is a problem. A kept entry has to match exactly as many
  * places as it says. None means the words changed or went, so the entry is stale. More means the
  * same words turned up somewhere new, and that new place is not excused.
@@ -444,6 +482,33 @@ export function sortOut(flagged: Problem[], kept: Kept[]): { found: Problem[]; s
     }`).map((p) => p.line);
   assert.deepEqual(tone, [4, 5, 6, 7, 12, 13], "the colour rule flagged the wrong messages");
 
+  // A program's own error text is for the log. Read anywhere else, it is on its way to the page.
+  const ownErrors = ownErrorProblems("errors.tsx", `
+    export function Demo({ showToast, setError, save, list }: any) {
+      const a = async () => { try { await save(); } catch (err: any) {
+        console.error('Not saved:', err?.message || err);
+        showToast(err.message);
+      } };
+      const b = async () => { try { await save(); } catch (e: any) {
+        setError(e?.message || "The bag wasn't saved.");
+        setError(String(e));
+      } };
+      save().catch((err: any) => showToast(err?.message || 'x', 'error'));
+      save().catch((err: any) => console.warn(err.message));
+      const c = async () => { try { await save(); } catch (err) { setError("The bag wasn't saved."); } };
+      list.map((err: any) => err.message);
+      return null;
+    }`);
+  assert.deepEqual(ownErrors.map((p) => p.line), [5, 8, 9, 11], "the rule about a program's own error text flagged the wrong places");
+  assert.equal(ownErrors[0].text, "showToast(err.message);", "a place is reported by its own line of code");
+
+  // The admin's screens are found by following the page's imports, however deep, and shop pages are not among them.
+  const screens = screensFrom("src/pages/StudioWorkspace.tsx");
+  for (const screen of ["src/pages/StudioWorkspace.tsx", "src/MarketsRegisterManager.tsx", "src/components/ReviewReminderList.tsx", "src/components/ReviewRequestList.tsx", "src/components/YarnColoursCard.tsx"]) {
+    assert.ok(screens.includes(screen), `following the admin's imports missed ${screen} (found ${screens.length})`);
+  }
+  assert.deepEqual(screens.filter((f) => /pages\/(Home|Boutique|Leather|CommissionBuilder|About|Contact)\.tsx|components\/shop\//.test(f)), [], "a page shoppers see was taken for an admin screen");
+
   // Kept phrases are excused in their own file only, as often as the list says, and never once they are gone.
   const at = (file: string, line: number, text: string): Problem => ({ file, line, rule: "inner name", hit: "Patron", text });
   const sampleFlags = [at("a.tsx", 3, "Walk-up Patron"), at("a.tsx", 3, "Walk-up Patron"), at("b.tsx", 9, "Walk-up Patron"), at("a.tsx", 20, "Patron"), at("a.tsx", 31, "Patron")];
@@ -464,8 +529,16 @@ assert.deepEqual(missing, [], `admin files in the list no longer exist (renamed 
 
 const flagged = ADMIN_FILES.flatMap((file) => {
   const source = readFileSync(file, "utf8");
-  return [...wordingProblems(file, source), ...toneProblems(file, source)];
+  return [...wordingProblems(file, source), ...toneProblems(file, source), ...ownErrorProblems(file, source)];
 });
+/** What to do about the two rules that are not about single words. */
+const OTHER_RULES: Record<string, string> = {
+  "a problem shown as good news": "send it as a problem: showToast(words, 'error'), or in the register say(words, true)",
+  "a program's own error text": "log it, and tell the owner in plain words what did not happen; see readReply, whyNotSaved and whyNotSent in src/lib/studioSave.ts",
+};
+// The shop's own sentences reach these screens too. One that sends the owner to a setting has to name one that is there.
+const shopSays = readFileSync("server.ts", "utf8");
+assert.ok(!/email login in Settings/.test(shopSays), "server.ts sends the owner to an email login in Settings, and Settings has none");
 // WORDING_LIST=1 prints everything the rules flag, kept or not (for looking after the KEPT list).
 if (process.env.WORDING_LIST) console.log(JSON.stringify(flagged));
 const { found, stale, miscounted } = sortOut(flagged, KEPT);
@@ -482,8 +555,8 @@ if (problems.length) {
   console.error(problems.join("\n"));
   const byRule = new Map<string, number>();
   for (const p of found) byRule.set(p.rule, (byRule.get(p.rule) || 0) + 1);
-  console.error(`\n${problems.length} places in the admin use words the owner should not have to read, or show a problem as good news:`);
-  for (const [rule, count] of byRule) console.error(`  ${count}  ${rule} (${RULES.find((r) => r.name === rule)?.why || "send it as a problem: showToast(words, 'error'), or in the register say(words, true)"})`);
+  console.error(`\n${problems.length} places in the admin use words the owner should not have to read, show a problem as good news, or pass on a program's own error text:`);
+  for (const [rule, count] of byRule) console.error(`  ${count}  ${rule} (${RULES.find((r) => r.name === rule)?.why || OTHER_RULES[rule]})`);
   process.exit(1);
 }
 console.log(`admin wording checks passed (${KEPT.length} phrases kept on purpose, each with its reason)`);

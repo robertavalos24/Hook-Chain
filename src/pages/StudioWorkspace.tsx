@@ -153,6 +153,7 @@ import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
 import ReviewRequestList from '../components/ReviewRequestList';
+import SignInRanOutNotice from '../components/SignInRanOutNotice';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 import MoreMenu from '../components/MoreMenu';
 
@@ -2568,6 +2569,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <span>{toastMessage}</span>
         </div>
       )}
+      <SignInRanOutNotice />
 
       {/* Studio Sidebar Navigation (Compact Menu on Mobile, Sticky Sidebar on Desktop) */}
       <aside className="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-[#1C1917]/10 flex flex-col shrink-0 md:sticky md:top-0 md:h-screen md:overflow-hidden z-30">
@@ -4386,7 +4388,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               onClose={() => setIsReadyMadeModalOpen(false)}
               inventory={materials}
               onAddBag={(bag: any) => {
-                saveNewReadyMadeBag(bag).catch((err: any) => showToast(err?.message || NOT_SAVED, 'error'));
+                saveNewReadyMadeBag(bag).catch(() => showToast(NOT_SAVED, 'error'));
               }}
             />
 
@@ -4449,6 +4451,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               orders={orders.filter((o) => !isDonationRow(o))}
               onOpenOrder={(order) => setEditOrderModalTarget(order)}
               onOrderUpdated={mergeUpdatedOrder}
+              showToast={showToast}
             />
             <StudioReviewsManager
               readyMadeBags={readyMadeBags}

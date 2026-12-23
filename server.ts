@@ -407,7 +407,7 @@ async function emailDiscountCode(d: DiscountCode): Promise<{ emailedAt: string; 
   if (d.expiresOn && discountToday() > d.expiresOn) return failed("This code has expired.");
   if (d.maxUses && (d.uses || 0) >= d.maxUses) return failed("This code has been used up.");
   const sent = await sendStudioMail({ to: d.customerEmail, ...discountCodeEmail({ ...d, label: discountLabel(d) }) });
-  if (!sent) return failed("The email didn’t send. Check the studio email login in Settings and try again.");
+  if (!sent) return failed(STUDIO_MAIL_NOT_SENT);
 
   // Only the sent date is written, so a use recorded while the email was going out isn't undone.
   const emailedAt = new Date().toISOString();
@@ -7552,6 +7552,9 @@ function emailPhotoUrl(url: string): string {
   return `${m[1]}f_auto,q_auto,w_1040,h_780,c_fill/${rest}`;
 }
 
+/** What the studio is told when its own email account didn't send. There is no email login in the admin to point to. */
+const STUDIO_MAIL_NOT_SENT = "The email didn’t send. Try again in a few minutes. If it keeps happening, the shop’s email password may need updating.";
+
 // Send one email with the studio's Gmail login (same senders as the order confirmation).
 async function sendStudioMail(msg: { to: string; subject: string; html: string; text: string; fromName?: string }): Promise<boolean> {
   const primaryPass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "").trim();
@@ -8263,7 +8266,7 @@ app.post("/api/orders/:id/studio-email", requireAdminAuth, async (req, res) => {
     if (!to) return res.status(400).json({ success: false, error: "This order has no email address. Add one to the order first." });
 
     const sent = await sendStudioMail({ to, ...built });
-    if (!sent) return res.status(502).json({ success: false, error: "The email didn’t send. Check the studio email login in Settings and try again." });
+    if (!sent) return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
 
     const sentAt = new Date().toISOString();
     const label = STUDIO_EMAIL_KINDS.find((k) => k.kind === kind)?.label || kind;
@@ -8301,7 +8304,7 @@ app.post("/api/orders/:id/review-request", requireAdminAuth, async (req, res) =>
     if (!to) return res.status(400).json({ success: false, error: "This order has no email address to send to." });
     const built = reviewRequestEmail(order, emailPhotoUrl(await resolveOrderBagPhotoUrl(order)));
     const sent = await sendStudioMail({ to, ...built });
-    if (!sent) return res.status(502).json({ success: false, error: "The email didn't send. Check the studio email login and try again." });
+    if (!sent) return res.status(502).json({ success: false, error: STUDIO_MAIL_NOT_SENT });
     const sentAt = new Date().toISOString();
     let saved: any = { ...order, reviewRequestDispatched: true, reviewRequestDispatchedAt: sentAt };
     try {

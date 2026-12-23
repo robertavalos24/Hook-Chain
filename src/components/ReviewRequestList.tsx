@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Check, Search } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { readReply, whyNotSent } from '../lib/studioSave';
 import {
   buildReviewRequests,
   type ReviewRequestBag,
@@ -13,6 +14,7 @@ interface ReviewRequestListProps {
   onOpenOrder: (order: any) => void;
   /** Called with the saved order after a request is sent. */
   onOrderUpdated: (order: any) => void;
+  showToast?: (message: string) => void;
 }
 
 const SHOWN_AT_FIRST = 8;
@@ -56,7 +58,7 @@ function StatusBadge({ status, sentAt }: { status: ReviewRequestStatus; sentAt: 
  * Who has been asked for a review and who hasn't, one entry per buyer.
  * Nothing is emailed until the studio presses Send and confirms.
  */
-export default function ReviewRequestList({ orders, onOpenOrder, onOrderUpdated }: ReviewRequestListProps) {
+export default function ReviewRequestList({ orders, onOpenOrder, onOrderUpdated, showToast }: ReviewRequestListProps) {
   // Null until loaded. Sending waits for it, so a buyer who already left a review isn't asked again.
   const [reviewedIds, setReviewedIds] = useState<Set<string> | null>(null);
   const [reviewedError, setReviewedError] = useState(false);
@@ -111,20 +113,19 @@ export default function ReviewRequestList({ orders, onOpenOrder, onOrderUpdated 
     if (!window.confirm(`${askedBefore}Email ${buyer.name} (${bag.email}) a review request for their ${bag.bagName}?`)) return;
     setSendingId(bag.id);
     setErrors((prev) => ({ ...prev, [bag.id]: '' }));
-    try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(bag.id)}/review-request`, {
-        method: 'POST',
-        headers: getAdminAuthHeaders(),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) throw new Error(data.error || 'The review request didn’t send.');
+    const answer = await readReply(
+      fetch(`/api/orders/${encodeURIComponent(bag.id)}/review-request`, { method: 'POST', headers: getAdminAuthHeaders() })
+    );
+    if (answer.ok) {
       setJustSent((prev) => ({ ...prev, [bag.id]: new Date().toISOString() }));
-      if (data.order) onOrderUpdated(data.order);
-    } catch (err: any) {
-      setErrors((prev) => ({ ...prev, [bag.id]: err?.message || 'The review request didn’t send.' }));
-    } finally {
-      setSendingId(null);
+      if (answer.body.order) onOrderUpdated(answer.body.order);
+      // A buyer who has been asked moves down the list, often out of sight, so the page says it went out.
+      showToast?.(`Review request sent to ${buyer.name}.`);
+    } else {
+      const why = whyNotSent(answer, 'The review request wasn’t sent. Check your connection and try again.');
+      setErrors((prev) => ({ ...prev, [bag.id]: why }));
     }
+    setSendingId(null);
   };
 
   const shown = showAll ? matching : matching.slice(0, SHOWN_AT_FIRST);

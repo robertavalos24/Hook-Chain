@@ -82,8 +82,9 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
 
       await onSave(updated);
       onClose();
-    } catch (err: any) {
-      setError(err?.message || NOT_SAVED);
+    } catch (err) {
+      console.error('Not saved:', err);
+      setError(NOT_SAVED);
     } finally {
       setIsSubmitting(false);
     }

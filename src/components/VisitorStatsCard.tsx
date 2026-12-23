@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BarChart3 } from "lucide-react";
 import { getAdminAuthHeaders } from "./OrderPaymentActions";
+import { readReply } from "../lib/studioSave";
 
 type DayRow = {
   day: string;
@@ -50,28 +51,22 @@ function formatDay(day: string) {
 export default function VisitorStatsCard() {
   const [range, setRange] = useState<(typeof RANGE_OPTIONS)[number]>(7);
   const [data, setData] = useState<StatsResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [hovered, setHovered] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setError(null);
-    fetch("/api/admin/site-stats?days=30", { headers: getAdminAuthHeaders() })
-      .then(async (res) => {
-        const body = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(body?.error || "Couldn't load visitor numbers.");
-        return body as StatsResponse;
-      })
-      .then((body) => {
-        if (!cancelled) setData(body);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err.message);
-      });
+    setLoadFailed(false);
+    void readReply(fetch("/api/admin/site-stats?days=30", { headers: getAdminAuthHeaders() })).then((answer) => {
+      if (cancelled) return;
+      if (answer.ok && Array.isArray(answer.body.days)) setData(answer.body as StatsResponse);
+      else setLoadFailed(true);
+    });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   const days = useMemo(() => (data?.days || []).slice(-range), [data, range]);
 
@@ -114,8 +109,11 @@ export default function VisitorStatsCard() {
         </div>
       </div>
 
-      {error ? (
-        <p className="px-6 py-6 text-sm text-stone-600">{error}</p>
+      {loadFailed ? (
+        <div className="px-6 py-4 text-sm text-stone-600 flex flex-wrap items-center gap-x-4" role="alert">
+          <p>Your visitor numbers couldn’t be loaded. Check your connection and try again.</p>
+          <button type="button" onClick={() => setAttempt((n) => n + 1)} className="min-h-[44px] underline text-[#7A5D33] cursor-pointer">Try again</button>
+        </div>
       ) : !data ? (
         <p className="px-6 py-6 text-sm text-stone-500">Loading visitor numbers…</p>
       ) : (

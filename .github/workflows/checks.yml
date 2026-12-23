@@ -34,6 +34,8 @@ jobs:
 
       - name: Review reminders
         run: npm run test:review-reminders
+      - name: Review request list
+        run: npm run test:review-requests
       - name: Yarn pricing
         run: npm run test:yarn-pricing
       - name: Register sale rules
@@ -48,6 +50,8 @@ jobs:
         run: npm run test:admin-wording
       - name: Admin save rules
         run: npm run test:studio-save
+      - name: Sign-in that ran out
+        run: npm run test:sign-in-watch
       - name: Markets list rules
         run: npm run test:studio-markets
       - name: Bag shape and handle names
