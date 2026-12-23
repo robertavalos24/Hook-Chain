@@ -51,6 +51,7 @@ async function run() {
       ["/boutique", PAGE_META.boutique],
       ["/commission", PAGE_META.commission],
       ["/policies", PAGE_META.policies],
+      ["/terms", PAGE_META.terms],
       ["/about", PAGE_META.about],
       ["/contact", PAGE_META.contact],
       ["/archive", PAGE_META.archive],

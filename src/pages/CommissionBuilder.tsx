@@ -13,6 +13,7 @@ import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogF
 import { PAGE_META } from '../lib/pageMeta';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
 import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
+import TermsNotice from '../components/shop/TermsNotice';
 import { hasRealPhoto, withRealPhotos } from '../lib/realPhotos';
 import { isExtraCostYarn, yarnSurchargeFor } from '../lib/yarnPricing';
 import { buildPhotoLibrary, chelseaVariantOf, featuresIn, modelOf, photosInColour, pickPreviewPhoto, previewCaption, type BagFeature, type PreviewChoice } from '../lib/previewPhotos';
@@ -3967,6 +3968,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                           <Link to="/policies#refund" className="underline underline-offset-2 text-[#7A5D33]">Read the policy</Link>
                         </span>
                       </label>
+                      <TermsNotice />
 
                       {/* Express Digital Wallets: Apple Pay & Google Pay */}
                       {(isApplePayAvailable || isGooglePayAvailable) && (
