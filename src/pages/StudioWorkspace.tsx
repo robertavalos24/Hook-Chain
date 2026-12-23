@@ -12,7 +12,6 @@ import {
   Users,
   CreditCard,
   Settings,
-  LogOut,
   ArrowLeft,
   Lock,
   Unlock,
@@ -32,9 +31,7 @@ import {
   X,
   Gift,
   Receipt,
-  Archive,
   RotateCcw,
-  Minus,
   Compass,
   Store,
   DollarSign,
@@ -54,13 +51,15 @@ import PreorderDesk from '../components/PreorderDesk';
 
 import StudioTodayPanel from '../components/StudioTodayPanel';
 import VisitorStatsCard from '../components/VisitorStatsCard';
-import { FALLBACK_BAG_IMAGE } from '../constants/images';
 import { isItemPublished, normalizePublishFields } from '../lib/publishedFilter';
 import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
 import { ReadyMadeBuilderModal } from '../ReadyMadeBuilderModal';
 import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
 import { EditMaterialModal } from '../components/EditMaterialModal';
 import { EditReadyMadeBagModal } from '../components/EditReadyMadeBagModal';
+import ReadyMadeBagCard from '../components/ReadyMadeBagCard';
+import CloseOnEscape from '../components/CloseOnEscape';
+import { bagState, countMessage, isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields, type BagState } from '../lib/readyMadeStock';
 import { MarketsRegisterManager } from '../MarketsRegisterManager';
 import { StudioSettingsHub } from '../StudioSettingsHub';
 import { ProductionKanbanBoard } from '../ProductionKanbanBoard';
@@ -97,8 +96,7 @@ import {
   subscribeToRecipes,
   updateFirestoreRecipe,
   deleteFirestoreRecipe,
-  isReadyMadeBag,
-  updateFirestoreReadyMadeStatus
+  isReadyMadeBag
 } from '../lib/firebase';
 import { Kanban } from 'lucide-react';
 import {
@@ -121,14 +119,16 @@ import {
   getAdminAuthHeaders,
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
+import { dollars, shortDollars } from '../lib/money';
 import { NOT_SAVED, createChangeQueue, savedAnyWay } from '../lib/studioSave';
-import { bagSummary } from '../lib/bagShape';
+import { withEmailNotice } from '../lib/orderStatusEmail';
 import { savedSurcharge, surchargeFields, yarnSurchargeFor } from '../lib/yarnPricing';
-import { shortDollars, yarnBagCosts } from '../lib/yarnBagCost';
+import { yarnBagCosts } from '../lib/yarnBagCost';
 import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
 import { ShippingLabelModal } from '../components/ShippingLabelModal';
 import OrderNextStepButton from '../components/OrderNextStepButton';
 import OrderRowMenu from '../components/OrderRowMenu';
+import UnsentEmailHint from '../components/UnsentEmailHint';
 import EmailCustomerModal from '../components/EmailCustomerModal';
 import { LatestOrders, OrdersInProgress } from '../components/TodayOrdersPanel';
 import {
@@ -158,7 +158,6 @@ import { StudioReviewsManager, StudioReviewItem } from '../components/StudioRevi
 import ReviewRequestList from '../components/ReviewRequestList';
 import SignInRanOutNotice from '../components/SignInRanOutNotice';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
-import MoreMenu from '../components/MoreMenu';
 
 interface StudioWorkspaceProps {
   initialTab?: 'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts' | 'leather';
@@ -404,7 +403,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const [isReadyMadeModalOpen, setIsReadyMadeModalOpen] = useState(false);
   const [isDonateModalOpen, setIsDonateModalOpen] = useState(false);
   const [donateBag, setDonateBag] = useState<any | null>(null);
-  const [readyMadeFilter, setReadyMadeFilter] = useState<'all' | 'active' | 'donated' | 'phased-out'>('all');
+  const [readyMadeFilter, setReadyMadeFilter] = useState<'all' | BagState>('all');
 
   // Materials Filter & Search
   const [materialCategoryFilter, setMaterialCategoryFilter] = useState('All');
@@ -436,13 +435,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     lowStockThreshold: 3
   });
 
-  // A message that something went wrong stays up longer and looks different from "done".
+  // A message that something went wrong stays up longer and looks different from "done". A long one gets time to be read.
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = useCallback((msg: string, tone: 'success' | 'error' = 'success') => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToastMessage(msg);
     setToastIsError(tone === 'error');
-    toastTimer.current = setTimeout(() => setToastMessage(null), tone === 'error' ? 7000 : 3500);
+    toastTimer.current = setTimeout(() => setToastMessage(null), Math.max(tone === 'error' ? 7000 : 3500, msg.length * 80));
   }, []);
 
   // Fetch Full Atelier State from Server with Graceful Retry & Cache Hydration
@@ -783,7 +782,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             ? applyOrderPaymentFields({ ...prev, ...savedOrder })
             : prev
         );
-        showToast(`Order is now "${orderStatusLabel(newStatus)}".`);
+        showToast(withEmailNotice(`Order is now "${orderStatusLabel(newStatus)}".`, data.emailing, savedOrder));
         return;
       }
     } catch (err) {
@@ -1057,6 +1056,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
       // 1. The server saves it first, so it can compare with what was there and note the change on the order
       let savedOrder = updates;
+      let emailing: unknown = null;
       let saved = false;
       try {
         const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
@@ -1070,6 +1070,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         const data = await res.json().catch(() => ({}));
         if (res.ok && data?.order) {
           savedOrder = applyOrderPaymentFields(data.order);
+          emailing = data.emailing;
           saved = true;
         }
       } catch (_) {
@@ -1094,7 +1095,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       setOrders(prev => prev.map(o => (o.id === orderId || o.orderId === orderId) ? savedOrder : o));
       setEditingOrder(savedOrder);
 
-      showToast(`Order #${orderId} saved.`);
+      showToast(withEmailNotice(`Order #${orderId} saved.`, emailing, savedOrder));
       setIsEditOrderModalOpen(false);
       setEditingOrder(null);
     } catch (err: any) {
@@ -1467,28 +1468,26 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     showToast(`"${updatedBag.name}" saved.`);
   };
 
-  // Toggle Live / Draft Status for Ready-Made Bag
+  // A change to one bag from its card: shown at once, and put back if nothing saved it.
+  const saveShownBagChange = (bag: any, updates: Record<string, any>) =>
+    saveShownMaterialChange(bag, updates, [
+      () => updateFirestoreMaterial(bag.id, updates),
+      () => syncServerEntity('materials', bag.id, updates)
+    ]);
+
+  // Show a bag in the shop, or hide it.
   const handleToggleDraftReadyMade = async (bag: any) => {
-    const currentlyPublished = isItemPublished(bag);
-    const nextPublished = !currentlyPublished;
-    const isPhased = isBagPhasedOut(bag);
+    const nextPublished = !isItemPublished(bag);
+    const { status } = saleFields({ count: readyCount(bag, isSoldOut(bag)), hidden: !nextPublished });
     const updates = normalizePublishFields({
       isProductionReady: nextPublished,
       isDraft: !nextPublished,
       isHidden: false,
-      status: nextPublished ? (isPhased ? 'Phased Out' : 'Available') : 'Draft',
+      status,
       updatedAt: new Date().toISOString()
     }, bag);
 
-    const saved = await saveShownMaterialChange(bag, updates, [
-      () => updateFirestoreMaterial(bag.id, updates),
-      () => syncServerEntity('materials', bag.id, updates),
-      () => fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
-        body: JSON.stringify(updates)
-      }).then((res) => res.ok)
-    ]);
+    const saved = await saveShownBagChange(bag, updates);
     if (saved) showToast(nextPublished ? `"${bag.name}" is now showing in the shop.` : `"${bag.name}" is now hidden from the shop.`);
   };
 
@@ -1606,10 +1605,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         })
       );
 
-      const stockQty = Number(targetBag.stock ?? targetBag.Current_Stock ?? 0);
+      const count = readyCount(targetBag, false);
+      const hidden = !isItemPublished(targetBag);
       showToast(
-        stockQty > 0
-          ? `Donation undone. "${targetBag.name}" is back on sale with ${stockQty} ready to sell.`
+        count > 0 || hidden
+          ? `Donation undone. ${countMessage(targetBag.name, { before: 0, count, hidden })}`
           : `Donation undone. "${targetBag.name}" has none ready to sell, so it shows as sold out.`
       );
       setBagToUndoDonation(null);
@@ -1621,55 +1621,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   };
 
-  // Toggle Phased-Out Status for Ready-Made Bag
-  const handleTogglePhaseOutReadyMade = async (bag: any) => {
-    const currentlyPhased = isBagPhasedOut(bag);
-    const willPhaseOut = !currentlyPhased;
-    const newStock = willPhaseOut ? 0 : Math.max(1, Number(bag.stock ?? bag.Current_Stock ?? 0) || 1);
-    const updates = {
-      phasedOut: willPhaseOut,
-      status: willPhaseOut ? 'Phased Out' : 'Available',
-      stock: newStock,
-      Current_Stock: newStock,
-      updatedAt: new Date().toISOString()
-    };
-
-    const saved = await saveShownMaterialChange(bag, updates, [
-      () => updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock),
-      () => syncServerEntity('materials', bag.id, updates),
-      () => fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
-        body: JSON.stringify(updates)
-      }).then((res) => res.ok)
-    ]);
-    if (saved) showToast(willPhaseOut ? `"${bag.name}" now shows as sold out.` : `"${bag.name}" is back on sale.`);
-  };
-
-  // Quick Stock Adjustment for Ready-Made Piece
-  const handleQuickAdjustBagStock = async (bag: any, delta: number) => {
-    const current = Number(bag.stock ?? bag.Current_Stock ?? 0);
-    const newStock = Math.max(0, current + delta);
-    const willPhaseOut = newStock === 0;
-    const updates = {
-      stock: newStock,
-      Current_Stock: newStock,
-      phasedOut: willPhaseOut,
-      status: willPhaseOut ? 'Phased Out' : 'Available',
-      updatedAt: new Date().toISOString()
-    };
-
-    const saved = await saveShownMaterialChange(bag, updates, [
-      () => updateFirestoreMaterialStock(bag.id, newStock),
-      () => updateFirestoreReadyMadeStatus(bag.id, willPhaseOut, updates.status, newStock),
-      () => syncServerEntity('materials', bag.id, updates),
-      () => fetch(`/api/materials/${encodeURIComponent(bag.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
-        body: JSON.stringify(updates)
-      }).then((res) => res.ok)
-    ]);
-    if (saved) showToast(newStock === 0 ? `"${bag.name}" now shows as sold out.` : `"${bag.name}" now has ${newStock} ready to sell.`);
+  // How many of a bag are ready to sell. The count never shows or hides the bag: a hidden one stays hidden.
+  const saveBagCount = async (bag: any, count: number) => {
+    const before = readyCount(bag, isSoldOut(bag));
+    const hidden = !isItemPublished(bag);
+    const donated = isBagDonated(bag);
+    const updates = { ...saleFields({ count, hidden, donated: isDonatedReadyMadePiece(bag) }), updatedAt: new Date().toISOString() };
+    const saved = await saveShownBagChange(bag, updates);
+    if (saved) showToast(countMessage(bag.name, { before, count: updates.stock, hidden, donated }));
   };
 
   const handleUpdateMaterialStock = async (id: string, newStock: number) => {
@@ -1934,25 +1893,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     [getBagDonationInfo]
   );
 
-  // Phased-out detection helper (Donated pieces are categorized as Donated, not Phased Out)
-  const isBagPhasedOut = useCallback((bag: any): boolean => {
-    if (isBagDonated(bag)) return false;
-    return Boolean(
-      bag.phasedOut === true ||
-      bag.status === 'Phased Out' ||
-      bag.status === 'Archived' ||
-      (Number(bag.stock ?? bag.Current_Stock ?? 0) <= 0)
-    );
-  }, [isBagDonated]);
+  // Sold out by the same rule the shop uses. A donated bag is neither for sale nor sold out.
+  const isBagPhasedOut = useCallback((bag: any): boolean => !isBagDonated(bag) && isSoldOut(bag), [isBagDonated]);
 
   // Ready-Made Bags Extraction (Universal atelier check across all category & tag variants)
   const readyMadeBags = useMemo(() => {
     return materials.filter(isReadyMadeBag);
   }, [materials]);
-
-  const donatedReadyMadeBags = useMemo(() => {
-    return readyMadeBags.filter(b => isBagDonated(b));
-  }, [readyMadeBags, isBagDonated]);
 
   const activeReadyMadeBags = useMemo(() => {
     return readyMadeBags.filter(b => !isBagPhasedOut(b) && !isBagDonated(b));
@@ -1962,12 +1909,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     return readyMadeBags.filter(b => isBagPhasedOut(b) && !isBagDonated(b));
   }, [readyMadeBags, isBagPhasedOut, isBagDonated]);
 
-  const filteredReadyMadeBags = useMemo(() => {
-    if (readyMadeFilter === 'active') return activeReadyMadeBags;
-    if (readyMadeFilter === 'donated') return donatedReadyMadeBags;
-    if (readyMadeFilter === 'phased-out') return phasedOutReadyMadeBags;
-    return readyMadeBags;
-  }, [readyMadeBags, readyMadeFilter, activeReadyMadeBags, donatedReadyMadeBags, phasedOutReadyMadeBags]);
+  // Each bag is in one group, the one its badge names.
+  const readyMadeGroups = useMemo(() => {
+    const groups: Record<BagState, any[]> = { 'for-sale': [], hidden: [], 'sold-out': [], donated: [] };
+    readyMadeBags.forEach((bag) => groups[bagState(bag, isBagDonated(bag))].push(bag));
+    return groups;
+  }, [readyMadeBags, isBagDonated]);
+  const filteredReadyMadeBags = readyMadeFilter === 'all' ? readyMadeBags : readyMadeGroups[readyMadeFilter];
 
   // Dedicated helper to identify donation orders
   const isOrderDonation = useCallback((o: any): boolean => {
@@ -2565,7 +2513,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // VIEW: AUTHENTICATED ATELIER WORKSPACE
   // ==========================================
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#7A5D33] selection:text-white overflow-x-hidden">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1C1917] flex flex-col md:flex-row antialiased selection:bg-[#7A5D33] selection:text-white overflow-x-hidden supports-[overflow-x:clip]:overflow-x-clip">
       {/* Message banner. It sits above every pop-up (those are raised to 9999999 by the shared pop-up rule), so a
           save that fails inside a pop-up can be read; and it lets taps through, so it never covers a button. */}
       {toastMessage && (
@@ -2704,10 +2652,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </Link>
           <button
             onClick={handleLogout}
-            className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2 text-stone-400 hover:text-rose-600 text-xs transition-colors"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 py-2 text-stone-600 hover:text-rose-700 text-xs transition-colors cursor-pointer"
           >
-            <LogOut size={14} />
-            <span>Lock Studio</span>
+            <Lock size={14} />
+            <span>Lock the studio</span>
           </button>
         </div>
       </aside>
@@ -2771,15 +2719,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 Live updates off
               </span>
             )}
-
-            <button
-              onClick={handleLogout}
-              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border border-stone-200 hover:border-rose-200 transition-colors cursor-pointer"
-              title="Lock Admin Workspace"
-            >
-              <LogOut size={12} />
-              <span>Lock Studio</span>
-            </button>
           </div>
         </header>
 
@@ -2787,29 +2726,29 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab 1: STUDIO OVERVIEW (Dashboard) */}
         {activeTab === 'dashboard' && (
           <div className="p-3 sm:p-8 space-y-5 sm:space-y-6 max-w-7xl">
-            {/* ONE row of 4 KPI cards: Active orders, Ready-to-ship, Balance due, Paid this month */}
+            {/* Four numbers: active orders, bags for sale, balance due, paid this month */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
                 <span className="text-xs text-stone-500">Active orders</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
                   <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{activeOrders.length}</span>
-                  <span className="text-xs text-stone-400">not finished yet</span>
+                  <span className="text-xs text-stone-500">not finished yet</span>
                 </div>
               </div>
 
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
-                <span className="text-xs text-stone-500">Ready-to-ship</span>
+                <span className="text-xs text-stone-500">Bags for sale</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
-                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{activeReadyMadeBags.length}</span>
-                  <span className="text-xs text-stone-400">in stock</span>
+                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{readyMadeGroups['for-sale'].length}</span>
+                  <span className="text-xs text-stone-500">in the shop</span>
                 </div>
               </div>
 
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
                 <span className="text-xs text-stone-500">Balance due</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
-                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">${totalBalanceDue.toFixed(2)}</span>
-                  <span className="text-xs text-stone-400">{owedOrders.length} owed</span>
+                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{dollars(totalBalanceDue)}</span>
+                  <span className="text-xs text-stone-500">{owedOrders.length} owed</span>
                 </div>
               </div>
 
@@ -2823,7 +2762,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">
                     ${paidThisMonth.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                   </span>
-                  <span className="text-xs text-stone-400">see report</span>
+                  <span className="text-xs text-stone-500">see report</span>
                 </div>
               </button>
             </div>
@@ -2914,18 +2853,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   ...prev.filter((o) => String(o.id) !== String(norm.id)),
                 ]);
                 fetchStudioState();
-                showToast(
-                  `Order #${String(norm.id).slice(-6)} created ($${Number(
-                    norm.total
-                  ).toFixed(2)}).`
-                );
+                showToast(`Order #${String(norm.id).slice(-6)} created (${dollars(norm.total)}).`);
               }}
               onQuoteSaved={(savedQuote) => {
-                showToast(
-                  `Quote #${String(savedQuote.id).slice(-6)} saved ($${Number(
-                    savedQuote.breakdown?.finalTotal || 0
-                  ).toFixed(2)}).`
-                );
+                showToast(`Quote #${String(savedQuote.id).slice(-6)} saved (${dollars(savedQuote.breakdown?.finalTotal)}).`);
               }}
             />
 
@@ -3194,20 +3125,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 data-testid="owed-row-total"
                                 className="py-3.5 px-4 font-bold text-stone-900 whitespace-nowrap"
                               >
-                                ${paymentNorm.total.toFixed(2)}
+                                {dollars(paymentNorm.total)}
                               </td>
                               <td
                                 data-testid="owed-row-paid"
                                 className="py-3.5 px-4 font-semibold text-emerald-800 whitespace-nowrap"
                               >
-                                ${paymentNorm.amountPaid.toFixed(2)}
+                                {dollars(paymentNorm.amountPaid)}
                               </td>
                               <td
                                 data-testid="owed-row-balance-due"
                                 className="py-3.5 px-4 font-bold text-amber-900 whitespace-nowrap"
                               >
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200">
-                                  ${paymentNorm.balanceDue.toFixed(2)}
+                                  {dollars(paymentNorm.balanceDue)}
                                 </span>
                               </td>
                               <td
@@ -3369,12 +3300,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </div>
                               <div className="text-right shrink-0">
                                 {donation ? (
-                                  <span className="block text-xs text-stone-600">${donationValueOf(o).toFixed(2)} value</span>
+                                  <span className="block text-xs text-stone-600">{dollars(donationValueOf(o))} value</span>
                                 ) : (
                                   <>
-                                    <span className="font-semibold text-sm text-stone-900 block">${paymentNorm.total.toFixed(2)}</span>
+                                    <span className="font-semibold text-sm text-stone-900 block">{dollars(paymentNorm.total)}</span>
                                     {paymentNorm.balanceDue > 0.009 ? (
-                                      <span className="block text-[11px] text-rose-700">${paymentNorm.balanceDue.toFixed(2)} due</span>
+                                      <span className="block text-[11px] text-rose-700">{dollars(paymentNorm.balanceDue)} due</span>
                                     ) : paymentNorm.total > 0 ? (
                                       <span className="block text-[11px] text-emerald-700">Paid</span>
                                     ) : null}
@@ -3426,6 +3357,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     No tracking number yet
                                   </button>
                                 )}
+                                <UnsentEmailHint order={o} onOpen={setEmailOrder} className="text-xs" />
                               </div>
 
                               <OrderNextStepButton
@@ -3567,20 +3499,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                         No tracking number yet
                                       </button>
                                     )}
+                                    <UnsentEmailHint order={o} onOpen={setEmailOrder} className="text-[11px]" />
                                   </td>
                                   <td className="py-3 px-3 whitespace-nowrap text-stone-900">
                                     {donation ? (
                                       <div>
                                         <div className="text-stone-500">$0.00</div>
                                         <div className="text-[11px] text-amber-800" title="Fair market value, for the tax deduction">
-                                          ${donationValueOf(o).toFixed(2)} value
+                                          {dollars(donationValueOf(o))} value
                                         </div>
                                       </div>
                                     ) : (
                                       <div data-testid={`order-total-${o.id}`}>
-                                        <div className="font-semibold text-stone-900">${paymentNorm.total.toFixed(2)}</div>
+                                        <div className="font-semibold text-stone-900">{dollars(paymentNorm.total)}</div>
                                         {paymentNorm.balanceDue > 0.009 ? (
-                                          <div className="text-[11px] text-rose-700">${paymentNorm.balanceDue.toFixed(2)} due</div>
+                                          <div className="text-[11px] text-rose-700">{dollars(paymentNorm.balanceDue)} due</div>
                                         ) : paymentNorm.total > 0 ? (
                                           <div className="text-[11px] text-emerald-700">Paid</div>
                                         ) : null}
@@ -3700,9 +3633,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               resolveModel={resolveOrderModel}
               resolveColor={resolveOrderColor}
               onOrderUpdated={(orderId, newStatus) => updateOrderStatus(orderId, newStatus)}
-              onOrderPaymentUpdated={(updated) => {
+              onOrderPaymentUpdated={(updated, emailing) => {
                 if (updated && updated.id) {
                   const normalizedUpdated = applyOrderPaymentFields(updated);
+                  if (emailing) showToast(withEmailNotice('Order saved.', emailing, normalizedUpdated));
                   setOrders((prev) =>
                     prev.map((o) =>
                       o.id === normalizedUpdated.id || o.orderId === normalizedUpdated.id
@@ -3863,10 +3797,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </div>
                             </td>
                             <td className="py-3 px-4 font-medium text-stone-700">
-                              ${unitCost.toFixed(2)}
+                              {dollars(unitCost)}
                             </td>
                             <td className="py-3 px-4 font-bold text-[#7A5D33]">
-                              +${surcharge.toFixed(2)}
+                              +{dollars(surcharge)}
                             </td>
                             <td className="py-3 px-4 text-[11px]">
                               {isYarn ? (
@@ -3874,7 +3808,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   {bagCosts.map((bag) => (
                                     <div key={bag.shape} className="flex items-center justify-between gap-2">
                                       <span className="text-stone-500">{bag.shape}</span>
-                                      <span className="font-bold text-stone-800">${bag.cost.toFixed(2)}</span>
+                                      <span className="font-bold text-stone-800">{dollars(bag.cost)}</span>
                                       {bag.price !== null && bag.margin !== null && (
                                         <span
                                           title={`Profit margin at a price of ${shortDollars(bag.price)}`}
@@ -4000,14 +3934,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <ChevronRight size={16} className="text-stone-400" />
             </button>
             <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
                 <div>
                   <h3 className="font-serif text-xl">Your finished bags</h3>
                   <p className="text-xs text-stone-500 mt-1">
                     What's here shows in the shop and the in-person register. Set the number ready to sell; at 0 the bag shows as sold out.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:shrink-0">
                   <button
                     type="button"
                     data-testid="open-quick-add-bag"
@@ -4027,70 +3961,29 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 </div>
               </div>
 
-              {/* Ready-Made Filter Controls */}
-              <div className="flex flex-wrap items-center gap-2 mb-6 p-1.5 bg-stone-50 border border-stone-200/80 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setReadyMadeFilter('all')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${
-                    readyMadeFilter === 'all'
-                      ? 'bg-stone-900 text-white shadow-2xs'
-                      : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
-                  }`}
-                >
-                  <span>All</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'all' ? 'bg-stone-700 text-stone-200' : 'bg-stone-200/80 text-stone-600'}`}>
-                    {readyMadeBags.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setReadyMadeFilter('active')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${
-                    readyMadeFilter === 'active'
-                      ? 'bg-emerald-800 text-white shadow-2xs'
-                      : 'text-stone-600 hover:text-emerald-900 hover:bg-emerald-50'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                  <span>For sale</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'active' ? 'bg-emerald-950 text-emerald-200' : 'bg-emerald-100 text-emerald-800'}`}>
-                    {activeReadyMadeBags.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setReadyMadeFilter('donated')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${
-                    readyMadeFilter === 'donated'
-                      ? 'bg-amber-900 text-white shadow-2xs'
-                      : 'text-amber-900 hover:text-amber-950 hover:bg-amber-50'
-                  }`}
-                >
-                  <Gift size={13} className={readyMadeFilter === 'donated' ? 'text-amber-200' : 'text-amber-700'} />
-                  <span>Donated</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'donated' ? 'bg-amber-950 text-amber-200' : 'bg-amber-100 text-amber-900'}`}>
-                    {donatedReadyMadeBags.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setReadyMadeFilter('phased-out')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${
-                    readyMadeFilter === 'phased-out'
-                      ? 'bg-stone-800 text-white shadow-2xs'
-                      : 'text-stone-600 hover:text-stone-900 hover:bg-stone-100'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
-                  <span>Sold out</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${readyMadeFilter === 'phased-out' ? 'bg-stone-900 text-stone-200' : 'bg-stone-100 text-stone-700'}`}>
-                    {phasedOutReadyMadeBags.length}
-                  </span>
-                </button>
+              {/* One filter per badge. "Hidden" is offered only when a bag is hidden. */}
+              <div data-testid="bag-filters" role="group" aria-label="Show" className="flex flex-wrap items-center gap-1.5 mb-6">
+                {([
+                  ['all', 'All', readyMadeBags.length],
+                  ['for-sale', 'For sale', readyMadeGroups['for-sale'].length],
+                  ['hidden', 'Hidden', readyMadeGroups.hidden.length],
+                  ['sold-out', 'Sold out', readyMadeGroups['sold-out'].length],
+                  ['donated', 'Donated', readyMadeGroups.donated.length]
+                ] as const)
+                  .filter(([id, , count]) => id !== 'hidden' || count > 0 || readyMadeFilter === 'hidden')
+                  .map(([id, label, count]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={readyMadeFilter === id}
+                      onClick={() => setReadyMadeFilter(id)}
+                      className={`min-h-10 px-3.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        readyMadeFilter === id ? 'bg-[#1C1917] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                      }`}
+                    >
+                      {label} <span className={`tabular-nums ${readyMadeFilter === id ? 'text-stone-300' : 'text-stone-500'}`}>{count}</span>
+                    </button>
+                  ))}
               </div>
 
               {/* Ready-Made Grid */}
@@ -4101,20 +3994,22 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <ShoppingBag size={20} className="text-stone-400" aria-hidden="true" />
                     </div>
                     <h4 className="font-serif font-bold text-stone-900">
-                      {readyMadeFilter === 'phased-out'
-                        ? 'No sold-out bags.'
-                        : readyMadeFilter === 'active'
-                        ? 'No bags for sale right now.'
-                        : readyMadeFilter === 'donated'
-                        ? 'No donated bags.'
-                        : 'No ready-made bags yet.'}
+                      {{
+                        all: 'No ready-made bags yet.',
+                        'for-sale': 'No bags for sale right now.',
+                        hidden: 'No hidden bags.',
+                        'sold-out': 'No sold-out bags.',
+                        donated: 'No donated bags.'
+                      }[readyMadeFilter]}
                     </h4>
                     <p className="text-xs text-stone-500 max-w-sm mx-auto mt-1 mb-4 font-sans">
-                      {readyMadeFilter === 'phased-out'
-                        ? 'Bags with none ready to sell, or marked sold out, show here.'
-                        : readyMadeFilter === 'donated'
-                        ? 'Bags you give away show here.'
-                        : 'Use "Add a bag" above to add one.'}
+                      {{
+                        all: 'Use "Add a bag" above to add one.',
+                        'for-sale': 'Use "Add a bag" above to add one.',
+                        hidden: 'Bags you hide from the shop show here.',
+                        'sold-out': 'Bags with none ready to sell, or marked sold out, show here.',
+                        donated: 'Bags you give away show here.'
+                      }[readyMadeFilter]}
                     </p>
                     {readyMadeFilter !== 'all' && (
                       <button
@@ -4127,276 +4022,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     )}
                   </div>
                 ) : (
-                  filteredReadyMadeBags.map((bag) => {
-                    const isPhased = isBagPhasedOut(bag);
-                    const stock = Number(bag.stock ?? bag.Current_Stock ?? 0);
-                    const photoSrc = bag.photoUrl || bag.imageUrl || (Array.isArray((bag as any).photos) ? (bag as any).photos[0] : undefined) || bag.galleryImages?.[0];
-
-                    return (
-                      <div
-                        key={bag.id}
-                        data-testid={`bag-card-${bag.id}`}
-                        className={`bg-stone-50/70 border rounded-2xl p-4 flex flex-col justify-between transition-all ${
-                          isPhased
-                            ? 'border-stone-200/70 opacity-90 hover:opacity-100 bg-stone-100/50'
-                            : 'border-stone-200 hover:border-stone-300 shadow-2xs'
-                        }`}
-                      >
-                        <div>
-                          {/* Image Presentation */}
-                          <div className="relative aspect-square rounded-xl overflow-hidden bg-stone-100 mb-3 border border-stone-200">
-                            {photoSrc ? (
-                              <img
-                                src={photoSrc}
-                                alt={bag.name}
-                                className={`w-full h-full object-cover transition-transform duration-300 ${
-                                  isPhased ? 'filter grayscale-20 opacity-85' : ''
-                                }`}
-                                onError={(e) => {
-                                  const img = e.currentTarget;
-                                  if (!img.dataset.fallback) {
-                                    img.dataset.fallback = 'true';
-                                    img.src = FALLBACK_BAG_IMAGE;
-                                    img.className = 'w-full h-full object-contain p-8 opacity-40 bg-stone-100';
-                                  }
-                                }}
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-stone-400 text-xs">
-                                No photo attached
-                              </div>
-                            )}
-
-                            {/* Status Badge Tag */}
-                            <div className="absolute top-2.5 left-2.5 z-10">
-                              {(() => {
-                                const donInfo = getBagDonationInfo(bag);
-                                const isDonated = isBagDonated(bag);
-                                const isDraftBag = !isItemPublished(bag);
-
-                                if (isDraftBag) {
-                                  return (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-stone-800/90 text-stone-200 border border-white/20 backdrop-blur-xs shadow-2xs">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-stone-400"></span>
-                                      <span>Hidden from shop</span>
-                                    </span>
-                                  );
-                                }
-
-                                if (isDonated) {
-                                  return (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-950/95 text-amber-200 border border-amber-300/50 backdrop-blur-xs shadow-2xs">
-                                      <Gift size={11} className="text-amber-300" />
-                                      <span>Donated</span>
-                                    </span>
-                                  );
-                                }
-
-                                if (isPhased) {
-                                  return (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-stone-900/90 text-amber-200 border border-white/20 backdrop-blur-xs shadow-2xs">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-                                      <span>Sold out</span>
-                                    </span>
-                                  );
-                                }
-
-                                return (
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-900/90 text-emerald-100 border border-white/20 backdrop-blur-xs shadow-2xs">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                    <span>For sale, {stock} ready</span>
-                                  </span>
-                                );
-                              })()}
-                            </div>
-                          </div>
-
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="w-full">
-                              <h4 className="font-serif font-bold text-base text-stone-900 leading-snug">
-                                {bag.name}
-                              </h4>
-                              <p className="text-xs text-stone-500 mt-0.5">
-                                {bagSummary(bag)}
-                              </p>
-
-                              {(() => {
-                                const donInfo = getBagDonationInfo(bag);
-                                const isDonated = isBagDonated(bag);
-                                if (!isDonated) return null;
-                                return (
-                                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50/90 border border-amber-200/80 text-[11px] text-amber-950 space-y-2">
-                                    <div>
-                                      <div className="font-semibold flex items-center gap-1.5 text-amber-900">
-                                        <Gift size={12} className="text-amber-700 shrink-0" />
-                                        <span className="truncate">
-                                          Donated to: {donInfo?.eventName || bag.donatedTo || bag.donationEvent || 'Charitable Beneficiary'}
-                                        </span>
-                                      </div>
-                                      <div className="text-stone-500 text-[10px] mt-0.5 flex items-center justify-between">
-                                        <span>{donInfo?.date || (bag.donatedAt ? String(bag.donatedAt).split('T')[0] : 'Recorded')}</span>
-                                        <span className="font-semibold text-amber-900">
-                                          ${Number(donInfo?.amount ?? bag.writeOffAmount ?? bag.retailPrice ?? bag.price ?? 0).toFixed(2)} value
-                                        </span>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => setBagToUndoDonation(bag)}
-                                        className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100/80 hover:border-amber-400 transition-colors cursor-pointer shadow-2xs"
-                                        title="Undo the donation and put this bag back on sale"
-                                      >
-                                        <RotateCcw size={12} className="text-amber-800" />
-                                        <span>Undo donation</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
-                                        className="min-h-[36px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-700 bg-white border border-rose-200 hover:bg-rose-50 hover:border-rose-300 transition-colors cursor-pointer shadow-2xs"
-                                        title="Delete this bag permanently"
-                                      >
-                                        <Trash2 size={12} className="text-rose-600" />
-                                        <span>Delete</span>
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })()}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 pt-3 border-t border-stone-200 flex flex-col gap-3">
-                          {/* Price & Stock Adjustment Controls */}
-                          <div className="flex items-center justify-between gap-2">
-                            <div>
-                              {(() => {
-                                const donInfo = getBagDonationInfo(bag);
-                                const isDonated = isBagDonated(bag);
-                                return (
-                                  <div>
-                                    {isDonated && <span className="text-[11px] text-stone-500">Value </span>}
-                                    <span className="font-serif font-bold text-lg text-stone-900">
-                                      ${Number(bag.retailPrice || bag.price || donInfo?.amount || 0).toFixed(2)}
-                                    </span>
-                                    {isDonated && (
-                                      <span className="block text-[11px] text-amber-800">
-                                        Tax write-off
-                                      </span>
-                                    )}
-                                  </div>
-                                );
-                              })()}
-                            </div>
-
-                            {/* Quick Stock Stepper: how many are ready to sell. 0 shows "Sold out" in the shop; + puts it back on sale. */}
-                            <div className="flex flex-col items-end gap-0.5">
-                              <span className="text-[10px] text-stone-500">Ready to sell</span>
-                              <div className="flex items-center gap-1 bg-white border border-stone-200 rounded-xl p-0.5 shadow-2xs">
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickAdjustBagStock(bag, -1)}
-                                  disabled={stock <= 0}
-                                  className="w-9 h-9 rounded-lg flex items-center justify-center text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                  title="One fewer ready to sell"
-                                  aria-label={`One fewer ${bag.name} ready to sell`}
-                                >
-                                  <Minus size={14} />
-                                </button>
-                                <span className="text-sm font-bold text-stone-800 min-w-6 text-center" data-testid="bag-stock-count">
-                                  {stock}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickAdjustBagStock(bag, 1)}
-                                  className="w-9 h-9 rounded-lg flex items-center justify-center text-stone-600 hover:bg-stone-100 cursor-pointer"
-                                  title={stock <= 0 ? 'Made another? Put it back on sale' : 'One more ready to sell'}
-                                  aria-label={`One more ${bag.name} ready to sell`}
-                                >
-                                  <Plus size={14} />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Admin Action Buttons: Edit, Live/Draft Toggle, Phase Out / Reactivate, Donate, Delete */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {/* Edit Button */}
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditReadyMadeBag(bag)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-stone-800 bg-white border border-stone-200 hover:bg-[#7A5D33] hover:text-white hover:border-[#7A5D33] transition-colors shadow-2xs cursor-pointer"
-                                title="Change the name, price, photos and details"
-                              >
-                                <Edit3 size={12} />
-                                <span>Edit</span>
-                              </button>
-
-                              {/* Live / Draft Toggle */}
-                              <button
-                                type="button"
-                                onClick={() => handleToggleDraftReadyMade(bag)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer shadow-2xs ${
-                                  isItemPublished(bag)
-                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-stone-100 text-stone-600 border border-stone-300 hover:bg-stone-200'
-                                }`}
-                                title={isItemPublished(bag) ? 'Showing in the shop. Click to hide it.' : 'Hidden from the shop. Click to show it.'}
-                              >
-                                <span className={`w-1.5 h-1.5 rounded-full ${isItemPublished(bag) ? 'bg-emerald-500' : 'bg-stone-400'}`} />
-                                <span>{isItemPublished(bag) ? 'In shop' : 'Hidden'}</span>
-                              </button>
-
-                              {/* Phase Out / Reactivate Toggle */}
-                              <button
-                                type="button"
-                                onClick={() => handleTogglePhaseOutReadyMade(bag)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer shadow-2xs ${
-                                  isPhased
-                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-white text-stone-700 border border-stone-200 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-200'
-                                }`}
-                                title={isPhased ? 'Put this bag back on sale' : 'Show this bag as sold out in the shop'}
-                              >
-                                {isPhased ? (
-                                  <>
-                                    <RotateCcw size={12} className="text-emerald-700" />
-                                    <span>Back on sale</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Archive size={12} className="text-stone-500" />
-                                    <span>Mark sold out</span>
-                                  </>
-                                )}
-                              </button>
-                            </div>
-
-                            <MoreMenu
-                              label={`More for ${bag.name}`}
-                              testId={`bag-more-menu-${bag.id}`}
-                              items={[
-                                {
-                                  label: stock <= 0 ? 'Record a donation' : 'Donate this bag',
-                                  icon: <Gift size={14} className="text-amber-700" />,
-                                  onSelect: () => handleOpenDonateModal(bag),
-                                },
-                                {
-                                  label: 'Delete bag',
-                                  icon: <Trash2 size={14} className="text-rose-600" />,
-                                  danger: true,
-                                  testId: `bag-delete-${bag.id}`,
-                                  onSelect: () => handleDeleteReadyMadePiece(bag.id, bag.name),
-                                },
-                              ]}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
+                  filteredReadyMadeBags.map((bag) => (
+                    <ReadyMadeBagCard
+                      key={bag.id}
+                      bag={bag}
+                      state={bagState(bag, isBagDonated(bag))}
+                      donation={getBagDonationInfo(bag)}
+                      onEdit={() => handleOpenEditReadyMadeBag(bag)}
+                      onChangeCount={(by) => saveBagCount(bag, Math.max(0, readyCount(bag, isSoldOut(bag)) + by))}
+                      onShowOrHide={() => handleToggleDraftReadyMade(bag)}
+                      onSoldOutOrBack={() => saveBagCount(bag, readyCount(bag, isSoldOut(bag)) === 0 ? 1 : 0)}
+                      onDonate={() => handleOpenDonateModal(bag)}
+                      onUndoDonation={() => setBagToUndoDonation(bag)}
+                      onDelete={() => handleDeleteReadyMadePiece(bag.id, bag.name)}
+                    />
+                  ))
                 )}
               </div>
             </div>
@@ -4447,6 +4087,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 setEditingReadyMadeBag(null);
               }}
               bag={editingReadyMadeBag}
+              donated={isBagDonated(editingReadyMadeBag)}
               onSave={handleSaveEditedReadyMadeBag}
             />
           </div>
@@ -4591,6 +4232,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {/* MODAL: ADD MATERIAL */}
       {isAddMaterialModalOpen && (
         <div className="fixed inset-0 z-[99999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <CloseOnEscape close={() => setIsAddMaterialModalOpen(false)} busy={isAddingMaterial} />
           <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <h3 className="font-serif font-bold text-lg text-stone-900">Add a material</h3>
@@ -4734,21 +4376,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           </div>
                           <div className="flex justify-between text-stone-500 text-[10px]">
                             <span>Yarn, {bag.skeins} skeins</span>
-                            <span>${bag.yarn.toFixed(2)}</span>
+                            <span>{dollars(bag.yarn)}</span>
                           </div>
                           <div className="flex justify-between text-stone-500 text-[10px]">
                             <span>Hardware</span>
-                            <span>${bag.hardware.toFixed(2)}</span>
+                            <span>{dollars(bag.hardware)}</span>
                           </div>
                           <div className="flex justify-between font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
                             <span>Cost to make</span>
-                            <span>${bag.cost.toFixed(2)}</span>
+                            <span>{dollars(bag.cost)}</span>
                           </div>
                           {bag.profit !== null && bag.margin !== null && (
                             <div className="flex justify-between font-bold text-[10px] pt-0.5">
                               <span>Profit</span>
                               <span className={bag.margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
-                                {bag.profit < 0 ? '-' : ''}${Math.abs(bag.profit).toFixed(2)} ({bag.margin.toFixed(0)}%)
+                                {dollars(bag.profit)} ({bag.margin.toFixed(0)}%)
                               </span>
                             </div>
                           )}
@@ -4802,6 +4444,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           data-testid="delete-order-confirm-dialog"
           className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4"
         >
+          <CloseOnEscape close={() => setOrderToDelete(null)} busy={isDeletingOrder} />
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-red-700">
@@ -4889,6 +4532,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {/* Ready-Made Piece Deletion Confirmation Modal */}
       {pieceToDelete && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <CloseOnEscape close={() => setPieceToDelete(null)} busy={isDeletingPiece} />
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-red-700">
@@ -4948,6 +4592,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {/* Ready-Made Piece Undo Donation Confirmation Modal */}
       {bagToUndoDonation && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <CloseOnEscape close={() => setBagToUndoDonation(null)} busy={isUndoingDonation} />
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-amber-800">
@@ -5015,6 +4660,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {/* Raw Material Deletion Confirmation Modal */}
       {materialToDelete && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <CloseOnEscape close={() => setMaterialToDelete(null)} busy={isDeletingMaterial} />
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-red-700">
@@ -5079,6 +4725,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       {/* "Order details": status, delivery, tracking and the customer. ("Edit order" is the other pop-up, for the bag and its price.) */}
       {isEditOrderModalOpen && editingOrder && (
         <div className="fixed inset-0 z-50 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <CloseOnEscape
+            close={() => {
+              setIsEditOrderModalOpen(false);
+              setEditingOrder(null);
+            }}
+            busy={isSavingOrderEdit}
+          />
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 animate-fadeIn max-h-[90vh] overflow-y-auto font-sans">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2 text-stone-900">
@@ -5318,7 +4971,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
                         <span className="block text-[10px] text-stone-500">Order total</span>
                         <span className="font-bold text-stone-900">
-                          ${liveNorm.total.toFixed(2)}
+                          {dollars(liveNorm.total)}
                         </span>
                       </div>
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
@@ -5327,7 +4980,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           data-testid="detail-total-deposit-paid"
                           className="font-bold text-emerald-800"
                         >
-                          ${liveNorm.amountPaid.toFixed(2)}
+                          {dollars(liveNorm.amountPaid)}
                         </span>
                       </div>
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
@@ -5336,7 +4989,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           data-testid="detail-balance-due"
                           className="font-bold text-amber-900"
                         >
-                          ${liveNorm.balanceDue.toFixed(2)}
+                          {dollars(liveNorm.balanceDue)}
                         </span>
                       </div>
                     </div>
@@ -5441,18 +5094,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     ...prev.filter((o) => String(o.id) !== String(norm.id)),
                   ]);
                   fetchStudioState();
-                  showToast(
-                    `Order #${String(norm.id).slice(-6)} created ($${Number(
-                      norm.total
-                    ).toFixed(2)}).`
-                  );
+                  showToast(`Order #${String(norm.id).slice(-6)} created (${dollars(norm.total)}).`);
                 }}
                 onQuoteSaved={(savedQuote) => {
-                  showToast(
-                    `Quote #${String(savedQuote.id).slice(-6)} saved ($${Number(
-                      savedQuote.breakdown?.finalTotal || 0
-                    ).toFixed(2)}).`
-                  );
+                  showToast(`Quote #${String(savedQuote.id).slice(-6)} saved (${dollars(savedQuote.breakdown?.finalTotal)}).`);
                 }}
                 onCloseModal={() => setIsManualOrderModalOpen(false)}
               />
@@ -5672,7 +5317,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <option value="none">No hardware</option>
                       {hardwareMaterials.map((h) => (
                         <option key={h.id} value={h.id}>
-                          {h.name}{h.stock !== undefined ? `, ${h.stock} in stock` : ''}{h.cost || h.unitCost ? ` ($${Number(h.cost || h.unitCost).toFixed(2)})` : ''}
+                          {h.name}{h.stock !== undefined ? `, ${h.stock} in stock` : ''}{h.cost || h.unitCost ? ` (${dollars(Number(h.cost || h.unitCost))})` : ''}
                         </option>
                       ))}
                     </select>
@@ -5816,11 +5461,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             fetchStudioState();
             showToast(
-              `Payment saved for order #${normalizedUpdated.id}. Paid so far $${Number(
-                normalizedUpdated.amountPaid || 0
-              ).toFixed(2)}, balance due $${Number(
-                normalizedUpdated.balanceDue || 0
-              ).toFixed(2)}.`
+              `Payment saved for order #${normalizedUpdated.id}. Paid so far ${dollars(normalizedUpdated.amountPaid)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`
             );
           }
         }}
@@ -5877,7 +5518,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       <EditOrderModal
         order={editOrderModalTarget}
         onClose={() => setEditOrderModalTarget(null)}
-        onOrderUpdated={(updatedOrder) => {
+        onOrderUpdated={(updatedOrder, emailing) => {
           if (updatedOrder && updatedOrder.id) {
             const normalizedUpdated = applyOrderPaymentFields(updatedOrder);
             setOrders((prev) =>
@@ -5895,11 +5536,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             fetchStudioState();
             showToast(
-              `Order #${String(normalizedUpdated.id).slice(-6)} saved. Final price $${Number(
-                normalizedUpdated.total || 0
-              ).toFixed(2)}, balance due $${Number(
-                normalizedUpdated.balanceDue || 0
-              ).toFixed(2)}.`
+              withEmailNotice(
+                `Order #${String(normalizedUpdated.id).slice(-6)} saved. Final price ${dollars(normalizedUpdated.total)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`,
+                emailing,
+                normalizedUpdated
+              )
             );
           }
         }}

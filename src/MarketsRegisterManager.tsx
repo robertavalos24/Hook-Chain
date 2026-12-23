@@ -42,6 +42,7 @@ import {
   readyMadePieceStock
 } from "./lib/readyMadeStock";
 import { useBodyScrollLock } from "./lib/useBodyScrollLock";
+import { dollars, shortDollars } from "./lib/money";
 import { leatherRegisterBag } from "./lib/leatherPieces";
 import { MATERIAL_FILTERS, type MaterialFilter } from "./lib/saleMaterial";
 import { readReply } from "./lib/studioSave";
@@ -309,8 +310,6 @@ type PaidScreen =
   | { status: "saved"; total: number; message: string }
   | { status: "failed"; total: number; reason: string; sale: PendingSale };
 
-const money = (amount: number) => `$${(Number(amount) || 0).toFixed(2)}`;
-const tilePrice = (amount: number) => (Number.isInteger(amount) ? `$${amount}` : money(amount));
 const lineAmount = (line: CartItem) => (Math.round(bagPrice(line.item) * 100) * line.quantity) / 100;
 const tilePhoto = (url?: string) => {
   if (!url) return "";
@@ -638,7 +637,7 @@ export const MarketsRegisterManager: React.FC<{
   );
   const soldOut = useMemo(() => soldOutCount(shelf), [shelf]);
   const soldOutLabel = showOutOfStock ? "Hide sold-out bags" : `Show ${soldOut} sold-out bag${soldOut === 1 ? "" : "s"}`;
-  const chargeLabel = totals.canCharge ? `Charge ${money(cartTotal)}` : "Charge";
+  const chargeLabel = totals.canCharge ? `Charge ${dollars(cartTotal)}` : "Charge";
 
   const tapBag = (bag: BagItem) => {
     if (editMode) {
@@ -1299,9 +1298,9 @@ export const MarketsRegisterManager: React.FC<{
   }, []);
 
   const submitLabel = (() => {
-    if (tenderMethod === "app_switch") return `Charge ${money(cartTotal)} in Square`;
-    if (tenderMethod === "square_link") return isProcessing ? "Making the pay link…" : `Open pay link for ${money(cartTotal)}`;
-    return isProcessing ? "Charging the card…" : `Charge ${money(cartTotal)} to card`;
+    if (tenderMethod === "app_switch") return `Charge ${dollars(cartTotal)} in Square`;
+    if (tenderMethod === "square_link") return isProcessing ? "Making the pay link…" : `Open pay link for ${dollars(cartTotal)}`;
+    return isProcessing ? "Charging the card…" : `Charge ${dollars(cartTotal)} to card`;
   })();
 
   const crochetInSale = cart.some((line) => line.item.material !== "leather");
@@ -1352,7 +1351,7 @@ export const MarketsRegisterManager: React.FC<{
                 <div className="reg-ln">
                   <span className="n">{line.item.name}</span>
                   <span className="dots" aria-hidden="true" />
-                  <span className="a">{money(lineAmount(line))}</span>
+                  <span className="a">{dollars(lineAmount(line))}</span>
                   <button
                     type="button"
                     className="x"
@@ -1380,7 +1379,7 @@ export const MarketsRegisterManager: React.FC<{
                     >
                       <Plus size={16} />
                     </button>
-                    <span>{money(bagPrice(line.item))} each</span>
+                    <span>{dollars(bagPrice(line.item))} each</span>
                   </div>
                 )}
               </div>
@@ -1392,7 +1391,7 @@ export const MarketsRegisterManager: React.FC<{
           <div className="reg-ln reg-ln--disc">
             <span className="n">Discount</span>
             <span className="dots" aria-hidden="true" />
-            <span className="a">−{money(totals.discount)}</span>
+            <span className="a">−{dollars(totals.discount)}</span>
           </div>
         )}
 
@@ -1462,7 +1461,7 @@ export const MarketsRegisterManager: React.FC<{
         <div className="reg-tear" aria-hidden="true" />
         <div className="reg-tot">
           <span className="k reg-money">Total</span>
-          <span className="v reg-money" data-testid="register-total">{money(cartTotal)}</span>
+          <span className="v reg-money" data-testid="register-total">{dollars(cartTotal)}</span>
         </div>
       </div>
 
@@ -1767,7 +1766,7 @@ export const MarketsRegisterManager: React.FC<{
                   </span>
                   <span className="reg-row1">
                     <span className="reg-nm">{style}</span>
-                    <span className="reg-pr">{tilePrice(bagPrice(bag))}</span>
+                    <span className="reg-pr">{shortDollars(bagPrice(bag))}</span>
                   </span>
                   <span className="reg-col">{colour}</span>
                 </button>
@@ -1823,7 +1822,7 @@ export const MarketsRegisterManager: React.FC<{
           </span>
           <span>
             <span className="reg-dock-n">{cart.length > 0 ? countLabel : "Tap a bag to start"}</span>
-            <span className="reg-dock-t reg-money">{money(cartTotal)}</span>
+            <span className="reg-dock-t reg-money">{dollars(cartTotal)}</span>
           </span>
         </button>
         <button
@@ -1922,7 +1921,7 @@ export const MarketsRegisterManager: React.FC<{
               </button>
             </div>
             <div className="reg-pay-total reg-money" data-testid="register-pay-total">
-              {money(cartTotal)}
+              {dollars(cartTotal)}
             </div>
             <div className="reg-pay-sub" data-testid="register-pay-sub">
               {countLabel} at {placeName(registerMode, marketName)}
@@ -2185,7 +2184,7 @@ export const MarketsRegisterManager: React.FC<{
               <h2>Did the payment go through?</h2>
               <p>
                 {waitingSale
-                  ? `${money(waitingSale.cartTotal)} for ${saleCountLabel(waitingSale.cart)} went to the Square app.`
+                  ? `${dollars(waitingSale.cartTotal)} for ${saleCountLabel(waitingSale.cart)} went to the Square app.`
                   : "This sale went to the Square app."}{" "}
                 Answer once the customer has paid.
               </p>
@@ -2458,7 +2457,7 @@ export const MarketsRegisterManager: React.FC<{
                 <Loader2 size={38} className="reg-spin" />
               </span>
               <h2>Saving the sale…</h2>
-              <p>{money(paid.total)} through the Square app. Marking the bags sold.</p>
+              <p>{dollars(paid.total)} through the Square app. Marking the bags sold.</p>
             </>
           )}
           {paid.status === "saved" && (
@@ -2466,7 +2465,7 @@ export const MarketsRegisterManager: React.FC<{
               <span className="reg-ok">
                 <Check size={46} strokeWidth={2.6} />
               </span>
-              <h2>Paid {money(paid.total)}</h2>
+              <h2>Paid {dollars(paid.total)}</h2>
               <p>{paid.message}</p>
               <button type="button" className="reg-charge" data-testid="register-new-sale" autoFocus onClick={() => setPaid(null)}>
                 New sale
@@ -2491,7 +2490,7 @@ export const MarketsRegisterManager: React.FC<{
               </span>
               <h2>Not saved yet</h2>
               <p role="alert">
-                {saleErrorInWords(paid.reason)} If Square took the {money(paid.total)}, save the sale here so the bags
+                {saleErrorInWords(paid.reason)} If Square took the {dollars(paid.total)}, save the sale here so the bags
                 are not sold twice.
               </p>
               <button type="button" className="reg-charge" onClick={() => saveSquareAppSale(paid.sale)}>

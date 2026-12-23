@@ -24,6 +24,7 @@ import {
   roundCurrency,
   OrderPaymentEntry,
 } from '../lib/orderPayments';
+import { dollars } from '../lib/money';
 
 export type MoneyTimeRange = 'week' | 'month' | 'all';
 
@@ -92,12 +93,6 @@ function parsePaymentTimestamp(dateVal: any, fallbackOrderDate?: any): number {
     tryParse(fallbackOrderDate) ||
     Date.now()
   );
-}
-
-/** An amount as the owner reads it: $1,234.50. */
-export function dollars(amount: unknown): string {
-  const n = Number(amount);
-  return `$${(Number.isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function getStartOfWeekTimestamp(refDate = new Date()): number {

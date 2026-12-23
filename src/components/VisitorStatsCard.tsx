@@ -103,7 +103,7 @@ export default function VisitorStatsCard() {
               onClick={() => setRange(r)}
               className={`px-3 min-h-[36px] cursor-pointer ${range === r ? "bg-[#1C1917] text-white" : "bg-white text-stone-700 hover:bg-stone-50"}`}
             >
-              Last {r} days
+              {r} days
             </button>
           ))}
         </div>

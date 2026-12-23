@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X, ShoppingBag, Package, User, Briefcase } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
+import { dollars } from '../lib/money';
 import { LEATHER_STATUS_LABEL, formatLeatherPrice, type LeatherPiece } from '../lib/leatherPieces';
 
 type Result =
@@ -22,7 +23,7 @@ interface Props {
 const norm = (v: unknown) => String(v ?? '').toLowerCase().trim();
 const money = (n: unknown) => {
   const v = Number(n);
-  return Number.isFinite(v) && v > 0 ? `$${v.toFixed(2)}` : '';
+  return Number.isFinite(v) && v > 0 ? dollars(v) : '';
 };
 
 /** One search box for the whole studio: orders, bags, leather bags and customers. Opens with ⌘K, Ctrl+K or "/". */

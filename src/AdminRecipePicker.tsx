@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { dollars } from './lib/money';
 
 // Specific obsolete test/duplicate IDs identified from database analysis
 const OBSOLETE_RECIPE_IDS = new Set([
@@ -275,7 +276,7 @@ export function AdminRecipePicker({ value, onChange, recipes = [] }: any) {
                   </div>
                   <div className="flex items-center justify-between w-full text-[11px] text-stone-500 font-medium">
                     <span className="text-stone-700 font-semibold">
-                      ${price.toFixed(2)}
+                      {dollars(price)}
                     </span>
                     {r.materials && r.materials.length > 0 && (
                       <span className="text-[10px] text-stone-400">

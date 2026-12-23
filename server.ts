@@ -30,7 +30,7 @@ import {
   normalizePublicImageUrl,
   stripBagNameArticle
 } from "./src/lib/publicMedia";
-import { htmlStatusForPath, isAdminWorkspacePath, isCustomerPrivatePath } from "./src/lib/publicRoutes";
+import { adminPageFor, htmlStatusForPath, isAdminWorkspacePath, isCustomerPrivatePath } from "./src/lib/publicRoutes";
 import { readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from "./src/lib/neededBy";
 import { toPublicMarkets } from "./src/lib/publicMarkets";
@@ -66,7 +66,7 @@ import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/re
 import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, newReviewNoticeEmail, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
-import { customerEmailOnFile, statusEmailAfterSave } from "./src/lib/orderStatusEmail";
+import { customerEmailOnFile, statusEmailAfterSave, statusEmailRecord, type StatusEmailKind } from "./src/lib/orderStatusEmail";
 import {
   CHECKOUT_HOLD_MESSAGE,
   checkoutHoldExpiryIso,
@@ -6218,10 +6218,11 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
           String(incomingUpdates.changedBy || "Studio Admin")
         );
 
-        // Strip any client-supplied activityLog or payments so existing payments are never modified or removed
+        // The shop keeps the activity, the payments and the emails sent; a page with an older copy never overwrites them
         const {
           activityLog: _ignoredClientLog,
           payments: _ignoredClientPayments,
+          emailsSent: _ignoredClientEmails,
           ...safeIncoming
         } = incomingUpdates;
 
@@ -6244,11 +6245,15 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
       }
     );
 
-    void sendOrderStatusEmailIfNeeded(updatedOrder, orderBefore);
+    // The page is told which email this save sends the customer, if any. The sending itself never holds up the answer.
+    const claim = claimOrderStatusEmail(updatedOrder, orderBefore);
+    void claim.then((kind) => kind && sendOrderStatusEmail(updatedOrder, kind));
+    const emailing = await Promise.race([claim, new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000))]);
 
     return res.json({
       success: true,
-      order: updatedOrder
+      order: updatedOrder,
+      emailing
     });
   } catch (err: any) {
     console.error("Error updating order:", err);
@@ -7662,24 +7667,45 @@ const orderCustomerEmail = customerEmailOnFile;
 
 // Shipped / ready-for-pickup emails, after an order is saved in the studio.
 // `before` is the order as it was: only the save that made the email due sends it, so editing a note never emails anyone.
-async function sendOrderStatusEmailIfNeeded(order: any, before?: any): Promise<void> {
+// Answers with the email to send, or null when nobody is emailed (none is due, or that order already had it).
+async function claimOrderStatusEmail(order: any, before?: any): Promise<StatusEmailKind | null> {
+  const kind = statusEmailAfterSave(before, order);
+  const id = String(order?.id || order?.orderId || "");
+  return kind && id && (await claimCustomerEmail(id, kind)) ? kind : null;
+}
+
+// Sends the claimed email, then keeps on the order whether it went out, so the studio can see who still needs telling.
+async function sendOrderStatusEmail(order: any, kind: StatusEmailKind): Promise<void> {
+  const id = String(order.id || order.orderId || "");
+  const to = orderCustomerEmail(order);
+  let sent = false;
   try {
-    if (!order) return;
-    const to = orderCustomerEmail(order);
-    if (!to) return;
-    const id = String(order.id || order.orderId || "");
-    let built: { subject: string; html: string; text: string } | null = null;
-    const kind = statusEmailAfterSave(before, order);
-    if (!kind || !id || !(await claimCustomerEmail(id, kind))) return;
     const photo = emailPhotoUrl(await resolveOrderBagPhotoUrl(order));
-    built = kind === "shipped"
+    const built = kind === "shipped"
       ? shippedEmail(order, carrierTrackingUrl(order.carrier, order.trackingNumber), photo)
       : pickupReadyEmail(order, photo);
-    const sent = await sendStudioMail({ to, ...built });
-    if (!sent) await releaseCustomerEmail(id, kind);
-    else console.log(`[Order Email] ${kind} email sent for ${id}`);
+    sent = await sendStudioMail({ to, ...built });
+    if (sent) console.log(`[Order Email] ${kind} email sent for ${id}`);
   } catch (err: any) {
     console.warn("[Order Email] notice:", err?.message || err);
+  }
+  if (!sent) await releaseCustomerEmail(id, kind);
+  try {
+    const at = new Date().toISOString();
+    const { entry, summary } = statusEmailRecord(kind, to, sent, at);
+    await runStudioOrderPaymentTransaction(id, (existing) => ({
+      updatedOrder: {
+        ...existing,
+        emailsSent: [...(Array.isArray(existing.emailsSent) ? existing.emailsSent : []), entry].slice(-30),
+        activityLog: [
+          ...(Array.isArray(existing.activityLog) ? existing.activityLog : []),
+          createActivityLogEntry({ action: "details_edited", actor: "Studio System", timestamp: at, summary })
+        ],
+        updatedAt: at
+      }
+    }));
+  } catch (err: any) {
+    console.warn("[Order Email] couldn't keep a record of it:", err?.message || err);
   }
 }
 
@@ -13282,45 +13308,13 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
     }
   }));
 
-  const VALID_FRONTEND_ROUTES = new Set([
-    "/",
-    "/home",
-    "/commission",
-    "/boutique",
-    "/archive",
-    "/policies",
-    "/about",
-    "/our-story",
-    "/story",
-    "/contact",
-    "/find-us",
-    "/leather",
-    "/admin",
-    "/admin/dashboard",
-    "/admin/orders",
-    "/admin/quotes",
-    "/admin/materials",
-    "/admin/recipes",
-    "/admin/ready-made",
-    "/admin/markets",
-    "/admin/discounts",
-    "/admin/leather",
-    "/admin/reviews",
-    "/admin/bookkeeping",
-    "/admin/settings",
-    "/admin/pos",
-    "/pos",
-    "/register",
-    "/orders",
-    "/quotes",
-    "/markets",
-    "/reviews",
-    "/bookkeeping",
-    "/materials",
-    "/recipes",
-    "/ready-made",
-    "/settings"
-  ]);
+  // The studio's short addresses (/register, /pos, /orders and so on) lead straight to the studio page they stand for.
+  app.get("*", (req, res, next) => {
+    const studioPage = adminPageFor(req.path);
+    if (!studioPage) return next();
+    const query = req.originalUrl.indexOf("?");
+    return res.redirect(302, studioPage + (query < 0 ? "" : req.originalUrl.slice(query)));
+  });
 
   const escapeHtmlAttr = (str: string) =>
     String(str || "")

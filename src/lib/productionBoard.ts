@@ -7,6 +7,7 @@ import { isOrderFinished } from './orderStatus';
 import { isPickupOrder, normalizeOrderPayments } from './orderPayments';
 import { buildDueOrders, describeDue } from './studioTodo';
 import { orderFinishedDate } from './reviewReminders';
+import { shortDollars } from './money';
 import { orderMaterial } from './saleMaterial';
 
 export type BoardColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
@@ -84,13 +85,8 @@ export function boardWho(order: any): string {
   return [name, isPickupOrder(order) ? 'pickup' : 'shipping', order?.isGift ? 'gift' : ''].filter(Boolean).join(', ');
 }
 
-function money(amount: number): string {
-  const value = Math.round((Number(amount) || 0) * 100) / 100;
-  return `$${Number.isInteger(value) ? value : value.toFixed(2)}`;
-}
-
 export function boardPrice(order: any): string {
-  return money(normalizeOrderPayments(order).total);
+  return shortDollars(normalizeOrderPayments(order).total);
 }
 
 const sameDay = (a: Date | null, b: Date | null) => Boolean(a && b && a.toDateString() === b.toDateString());
@@ -123,11 +119,11 @@ export function boardFlags(order: any, today: Date = new Date()): BoardFlag[] {
   const pay = normalizeOrderPayments(order);
 
   if (pay.overpaidAmount > 0.009) {
-    flags.push({ text: `Overpaid by ${money(pay.overpaidAmount)}`, tone: 'owes' });
+    flags.push({ text: `Overpaid by ${shortDollars(pay.overpaidAmount)}`, tone: 'owes' });
   } else if (pay.balanceDue > 0.009) {
     // Name the handover only when this card's next tap hands the bag over.
     const before = column === 'in_production' && !pickup ? ' before shipping' : column === 'ready_fulfillment' && pickup ? ' before pickup' : '';
-    flags.push({ text: `Owes ${money(pay.balanceDue)}${before}`, tone: 'owes' });
+    flags.push({ text: `Owes ${shortDollars(pay.balanceDue)}${before}`, tone: 'owes' });
   }
 
   if (column === 'pending' || column === 'in_production') {

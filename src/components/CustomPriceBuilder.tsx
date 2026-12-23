@@ -28,6 +28,7 @@ import {
 } from '../lib/priceBuilder';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { readAnswer } from '../lib/studioSave';
+import { dollars } from '../lib/money';
 import { auth, db, onAuthStateChanged } from '../lib/firebase';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 
@@ -557,7 +558,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
 
       const savedOrder = answer.body.order || orderPayload;
       setToastMsg(
-        `Order #${String(savedOrder.id).slice(-6)} created for ${orderPayload.customerName}. Total $${breakdown.finalTotal.toFixed(2)}, estimated ship time ${estimatedShipTime || '1-2 weeks'}.`
+        `Order #${String(savedOrder.id).slice(-6)} created for ${orderPayload.customerName}. Total ${dollars(breakdown.finalTotal)}, estimated ship time ${estimatedShipTime || '1-2 weeks'}.`
       );
       if (onOrderCreated) onOrderCreated(savedOrder);
       if (onCloseModal) {
@@ -617,7 +618,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
       setToastMsg(
         `Quote #${String(savedQuote.id || '').slice(-6)} saved as ${quoteInitialStatus}${
           quotePayload.customerName ? ` for ${quotePayload.customerName}` : ''
-        }. Total $${breakdown.finalTotal.toFixed(2)}.`
+        }. Total ${dollars(breakdown.finalTotal)}.`
       );
       if (onQuoteSaved) onQuoteSaved(savedQuote);
     } catch (err: any) {
@@ -689,7 +690,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     </div>
                     <span className="text-xs font-semibold text-[#7A5D33] shrink-0">
                       {style.basePrice !== null && style.basePrice !== undefined
-                        ? `$${Number(style.basePrice).toFixed(2)}`
+                        ? dollars(style.basePrice)
                         : 'Price not set'}
                     </span>
                   </button>
@@ -770,7 +771,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   <option value="Gold Hardware">
                     Gold Hardware (
                     {goldHardwareAddOn?.price !== null && goldHardwareAddOn?.price !== undefined
-                      ? `+$${Number(goldHardwareAddOn.price).toFixed(2)}`
+                      ? `+${dollars(goldHardwareAddOn.price)}`
                       : '$0.00'}
                     )
                   </option>
@@ -794,14 +795,14 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   <option value="Braided Handle">
                     Braided Handle (
                     {braidedHandleAddOn?.price !== null && braidedHandleAddOn?.price !== undefined
-                      ? `+$${Number(braidedHandleAddOn.price).toFixed(2)}`
+                      ? `+${dollars(braidedHandleAddOn.price)}`
                       : '$0.00'}
                     )
                   </option>
                   <option value="Crossbody Strap">
                     Crossbody Strap (
                     {strapAddOn?.price !== null && strapAddOn?.price !== undefined
-                      ? `+$${Number(strapAddOn.price).toFixed(2)}`
+                      ? `+${dollars(strapAddOn.price)}`
                       : '$0.00'}
                     )
                   </option>
@@ -826,7 +827,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 const priceTag = hasPrice
                   ? addOn.type === 'percent'
                     ? `+${Number(addOn.price)}% of the bag price`
-                    : `+$${Number(addOn.price).toFixed(2)}`
+                    : `+${dollars(addOn.price)}`
                   : 'No price set';
                 const hrsTag =
                   addOn.estimatedHours !== null &&
@@ -958,7 +959,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 {plainMakeTime(breakdown.estimatedMakeTimeLabel)}
               </span>
               <span className="text-[#1C1917] font-semibold">
-                Labor: {hoursText(breakdown.estimatedHours)} &times; ${breakdown.hourlyRate.toFixed(2)} an hour = ${breakdown.laborCost.toFixed(2)}
+                Labor: {hoursText(breakdown.estimatedHours)} &times; {dollars(breakdown.hourlyRate)} an hour = {dollars(breakdown.laborCost)}
                 {!breakdown.includeLaborInPrice ? ' (not added to the price)' : ''}
               </span>
             </div>
@@ -983,7 +984,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 </div>
                 <span className="text-xs text-[#92400E] font-semibold">
                   {config.rushFee !== null && config.rushFee !== undefined
-                    ? `+$${Number(config.rushFee).toFixed(2)}`
+                    ? `+${dollars(config.rushFee)}`
                     : 'Not set'}
                 </span>
               </label>
@@ -1001,7 +1002,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 </div>
                 <span className="text-xs text-[#92400E] font-semibold">
                   {config.customDesignFee !== null && config.customDesignFee !== undefined
-                    ? `+$${Number(config.customDesignFee).toFixed(2)}`
+                    ? `+${dollars(config.customDesignFee)}`
                     : 'Not set'}
                 </span>
               </label>
@@ -1161,7 +1162,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
               <div className="flex items-center justify-between py-1">
                 <span className="text-[#44403C]">Bag style ({breakdown.styleName})</span>
                 <span className="font-semibold text-[#1C1917]" data-testid="builder-base-price">
-                  ${breakdown.basePrice.toFixed(2)}
+                  {dollars(breakdown.basePrice)}
                 </span>
               </div>
 
@@ -1186,7 +1187,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                       {addon.type === 'percent' ? ` (${addon.rate}% of the bag price)` : ''}
                     </span>
                     <span className="font-medium text-[#7A5D33]">
-                      +${addon.amount.toFixed(2)}
+                      +{dollars(addon.amount)}
                     </span>
                   </div>
                 ))
@@ -1202,7 +1203,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 data-testid="builder-labor-line"
               >
                 <span>
-                  + Labor ({hoursText(breakdown.estimatedHours)} &times; ${breakdown.hourlyRate.toFixed(2)} an hour)
+                  + Labor ({hoursText(breakdown.estimatedHours)} &times; {dollars(breakdown.hourlyRate)} an hour)
                   {!breakdown.includeLaborInPrice ? ' (not added)' : ''}
                 </span>
                 <span
@@ -1212,8 +1213,8 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   data-testid="builder-labor-cost"
                 >
                   {breakdown.includeLaborInPrice
-                    ? `+$${breakdown.laborCost.toFixed(2)}`
-                    : `$${breakdown.laborCost.toFixed(2)} (not added)`}
+                    ? `+${dollars(breakdown.laborCost)}`
+                    : `${dollars(breakdown.laborCost)} (not added)`}
                 </span>
               </div>
 
@@ -1223,7 +1224,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   className="flex items-center justify-between py-1 text-[#92400E]"
                 >
                   <span>+ {fee.id === 'rush_fee' ? 'Rush fee' : fee.id === 'custom_design_fee' ? 'Custom design fee' : fee.name}</span>
-                  <span className="font-medium">+${fee.amount.toFixed(2)}</span>
+                  <span className="font-medium">+{dollars(fee.amount)}</span>
                 </div>
               ))}
 
@@ -1233,7 +1234,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                   className="font-semibold"
                   data-testid="builder-calculated-subtotal"
                 >
-                  ${breakdown.calculatedSubtotal.toFixed(2)}
+                  {dollars(breakdown.calculatedSubtotal)}
                 </span>
               </div>
 
@@ -1247,7 +1248,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                       </span>
                     )}
                   </div>
-                  <span className="font-bold">${breakdown.overridePrice.toFixed(2)}</span>
+                  <span className="font-bold">{dollars(breakdown.overridePrice)}</span>
                 </div>
               )}
             </div>
@@ -1269,7 +1270,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                 className="text-2xl font-bold text-[#1C1917]"
                 data-testid="builder-final-total"
               >
-                ${breakdown.finalTotal.toFixed(2)}
+                {dollars(breakdown.finalTotal)}
               </span>
             </div>
 
@@ -1288,7 +1289,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     }}
                     className="text-[11px] text-[#7A5D33] underline"
                   >
-                    Reset to ${breakdown.calculatedSubtotal.toFixed(2)}
+                    Reset to {dollars(breakdown.calculatedSubtotal)}
                   </button>
                 )}
               </div>
@@ -1336,7 +1337,7 @@ export const CustomPriceBuilder: React.FC<CustomPriceBuilderProps> = ({
                     Deposit due (usually {liveDepositPercent}%)
                   </span>
                   <span className="text-[11px] text-emerald-800">
-                    Remaining balance after deposit: ${breakdown.balanceAfterDeposit.toFixed(2)}
+                    Remaining balance after deposit: {dollars(breakdown.balanceAfterDeposit)}
                   </span>
                 </div>
                 {isDepositManuallyEdited && (
@@ -1839,7 +1840,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
             const addOnsText =
               Array.isArray(bd?.addOns) && bd.addOns.length > 0
                 ? bd.addOns
-                    .map((a) => `${a.name} (+$${Number(a.amount).toFixed(2)})`)
+                    .map((a) => `${a.name} (+${dollars(a.amount)})`)
                     .join(', ')
                 : 'none';
             const estHours = Number(bd?.estimatedHours ?? quote.estimatedHours ?? 0);
@@ -1899,8 +1900,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                   </div>
 
                   <p className="text-xs text-[#44403C]">
-                    <strong>{quote.styleName}</strong> ($
-                    {Number(bd?.basePrice || 0).toFixed(2)}),{' '}
+                    <strong>{quote.styleName}</strong> ({dollars(bd?.basePrice)}),{' '}
                     <span className="text-[#7A5D33] font-medium">
                       {quote.yarnDisplayLabel || quote.yarnColorName}
                     </span>
@@ -1910,7 +1910,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                       <>
                         {' '}
                         Labor: {hoursText(estHours)}
-                        {hrRate > 0 ? ` × $${hrRate.toFixed(2)} an hour = $${laborAmt.toFixed(2)}` : ''}.
+                        {hrRate > 0 ? ` × ${dollars(hrRate)} an hour = ${dollars(laborAmt)}` : ''}.
                       </>
                     )}
                   </p>
@@ -1932,7 +1932,7 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
 
                   {bd?.overridePrice !== null && bd?.overridePrice !== undefined && (
                     <p className="text-[11px] text-[#92400E]">
-                      Final price changed to ${Number(bd.overridePrice).toFixed(2)}
+                      Final price changed to {dollars(bd.overridePrice)}
                       {bd.overrideReason ? ` (${bd.overrideReason})` : ''}
                     </p>
                   )}
@@ -1941,18 +1941,18 @@ export const QuotesManagerPanel: React.FC<QuotesManagerPanelProps> = ({
                     <span>
                       Total:{' '}
                       <strong className="text-[#1C1917]">
-                        ${Number(bd?.finalTotal || 0).toFixed(2)}
+                        {dollars(bd?.finalTotal)}
                       </strong>
                     </span>
                     <span>
                       Deposit due:{' '}
                       <strong className="text-[#7A5D33]">
-                        ${Number(bd?.depositDue || 0).toFixed(2)}
+                        {dollars(bd?.depositDue)}
                       </strong>
                     </span>
                     <span>
                       Balance after deposit:{' '}
-                      <strong>${Number(bd?.balanceAfterDeposit || 0).toFixed(2)}</strong>
+                      <strong>{dollars(bd?.balanceAfterDeposit)}</strong>
                     </span>
                   </div>
                 </div>

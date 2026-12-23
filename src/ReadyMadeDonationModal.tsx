@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Gift, Heart, Sparkles, Building2, Check, AlertCircle } from 'lucide-react';
+import CloseOnEscape from "./components/CloseOnEscape";
 import { bagSummary } from './lib/bagShape';
+import { dollars } from './lib/money';
 import { readReply } from './lib/studioSave';
 
 /** Shown when the donation did not reach the shop's records. Nothing was changed. */
@@ -126,6 +128,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
       aria-labelledby="donate-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs animate-fadeIn"
     >
+      <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div 
         className="w-full max-w-xl bg-[#FAF8F5] text-[#1C1917] rounded-3xl border border-stone-200 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
@@ -190,7 +193,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                   </span>
                 )}
                 <span className="text-xs text-stone-500">
-                  Value: <strong className="text-stone-900">${retailUnitPrice.toFixed(2)}</strong>
+                  Value: <strong className="text-stone-900">{dollars(retailUnitPrice)}</strong>
                 </span>
               </div>
             </div>
@@ -298,7 +301,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
           <div className="p-4 rounded-2xl bg-[#F0FDF4] border border-emerald-200 text-xs text-emerald-900 space-y-1.5 font-sans">
             <div className="flex items-center justify-between">
               <span className="text-emerald-700 font-bold">Value for your books</span>
-              <span className="font-bold text-sm text-emerald-950">${totalDonationValue.toFixed(2)}</span>
+              <span className="font-bold text-sm text-emerald-950">{dollars(totalDonationValue)}</span>
             </div>
             <p className="text-[11px] text-emerald-800 leading-relaxed">
               {isOutOfStock ? 'This adds' : 'This takes the bag out of stock, adds'} a $0 order marked <strong>&ldquo;Donated&rdquo;</strong>, and adds its value to your books as a donation.

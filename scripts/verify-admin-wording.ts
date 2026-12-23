@@ -73,6 +73,7 @@ const SIGN_IN = "the sign-in screen stays exactly as it is, so nothing about get
 const SHOP_FRONT = "words shoppers read on the shop's own pages; the owner chooses those";
 const ON_RECORD = "a name kept in the shop's records, which older orders and reports already carry";
 const PRINTED = "part of the printed invoice a customer is handed";
+const SAVED_TEXT = "saved with the record or used as an email's subject, not shown as an amount on a screen";
 const SQUARE_PAGE = "the name of a page on Square's own website, so the owner can find it there";
 const PUT_IN_WORDS = "saleErrorInWords puts this into plain words before the register shows it";
 const PHOTO_WORDS = "the photo reader's and the shop's own plain sentences about a photo they can't take";
@@ -85,6 +86,10 @@ export type Kept = { file: string; text: string; why: string; times?: number };
 export const KEPT: Kept[] = [
   // src/pages/StudioWorkspace.tsx
   { file: "src/pages/StudioWorkspace.tsx", text: "Artisan Goods", why: ON_RECORD },
+  { file: "src/pages/StudioWorkspace.tsx", text: 'notes: `Charitable Bag Donation:\\nPiece: ${payload.itemName} (x${qtyToDeduct})\\nBeneficiary: ${payload.eventName}\\nFair Market Value: $${(Number(payload.retailValue) || 0).toFixed(2)}`', why: SAVED_TEXT },
+  { file: "src/components/BookkeepingLedger.tsx", text: '? `Donation: ${itemsDesc} to ${eventName}, value $${rawPrice.toFixed(2)}`', why: SAVED_TEXT },
+  { file: "src/components/CustomPriceBuilder.tsx", text: 'subject: `Custom order quote (${quote.styleName || \'Custom bag\'}, $${Number(', why: SAVED_TEXT },
+  { file: "src/components/OrderPaymentActions.tsx", text: 'subject: `Square Balance Payment Link ($${displayedLinkAmount.toFixed(2)})`,', why: SAVED_TEXT },
   { file: "src/pages/StudioWorkspace.tsx", text: "Dallas Studio Portal • 75219", why: SIGN_IN },
   { file: "src/pages/StudioWorkspace.tsx", text: "Enter your studio PIN to access the materials inventory matrix, live order queues, and bespoke recipe costing.", why: SIGN_IN },
   { file: "src/pages/StudioWorkspace.tsx", text: "Verifying PIN...", why: SIGN_IN },
@@ -106,7 +111,7 @@ export const KEPT: Kept[] = [
   { file: "src/RecipeBuilderMatrix.tsx", text: "Reset all handle & strap tags back to the standard artisan catalog?", why: NEXT_PASS },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Notions", why: NEXT_PASS },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Enter bag description...", why: NEXT_PASS },
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Surcharge: +$", why: NEXT_PASS },
+  { file: "src/RecipeBuilderMatrix.tsx", text: "Surcharge: +", why: NEXT_PASS },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Commission Add-on Surcharge ($)", why: NEXT_PASS },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Retail Surcharge ($)", why: NEXT_PASS },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Displayed under bag title & pricing in Commission Builder", why: NEXT_PASS },
@@ -280,6 +285,25 @@ export function wordingProblems(file: string, source: string): Problem[] {
     }
   }
   return out;
+}
+
+/** The invoice a customer is handed keeps the amounts it has always shown. */
+const CUSTOMER_PAPER = ["src/components/PrintableOrderInvoiceModal.tsx"];
+
+/** An amount put together by hand ("$", then a number cut to its decimals) has no comma from a thousand up. */
+export function amountProblems(file: string, source: string): Problem[] {
+  if (CUSTOMER_PAPER.includes(file)) return [];
+  return [...source.matchAll(/\$\s*\$?\{[^{}]*\.toFixed\(\s*[02]\s*\)/g)].map((found) => {
+    const start = source.lastIndexOf("\n", found.index) + 1;
+    const end = source.indexOf("\n", found.index);
+    return {
+      file,
+      line: source.slice(0, start).split("\n").length,
+      rule: "an amount written by hand",
+      hit: found[0].replace(/\s+/g, " "),
+      text: source.slice(start, end < 0 ? undefined : end).trim(),
+    };
+  });
 }
 
 /** Words that say something did not happen. */
@@ -502,6 +526,19 @@ export function sortOut(flagged: Problem[], kept: Kept[]): { found: Problem[]; s
   assert.deepEqual(ownErrors.map((p) => p.line), [5, 8, 9, 11], "the rule about a program's own error text flagged the wrong places");
   assert.equal(ownErrors[0].text, "showToast(err.message);", "a place is reported by its own line of code");
 
+  // An amount goes through dollars() or shortDollars(), so none goes without its comma.
+  const byHand = amountProblems("amounts.tsx", `
+    <b>\${total.toFixed(2)}</b>
+    <b>{dollars(total)}</b>
+    say(\`Paid $\${Number(paid).toFixed(2)}.\`);
+    so you can make a new one for $
+    {balance.toFixed(2)}.
+    <b>{hours.toFixed(1)} hours</b>
+    csv.push(amount.toFixed(2));
+    <b>from $\${price.toFixed(0)}</b>`);
+  assert.deepEqual(byHand.map((p) => p.line), [2, 4, 5, 9], "the rule about amounts written by hand flagged the wrong places");
+  assert.deepEqual(amountProblems(CUSTOMER_PAPER[0], "<b>${total.toFixed(2)}</b>"), [], "the customer's own invoice is left as it is");
+
   // The admin's screens are found by following the page's imports, however deep, and shop pages are not among them.
   const screens = screensFrom("src/pages/StudioWorkspace.tsx");
   for (const screen of ["src/pages/StudioWorkspace.tsx", "src/MarketsRegisterManager.tsx", "src/components/ReviewReminderList.tsx", "src/components/ReviewRequestList.tsx", "src/components/YarnColoursCard.tsx"]) {
@@ -529,12 +566,13 @@ assert.deepEqual(missing, [], `admin files in the list no longer exist (renamed 
 
 const flagged = ADMIN_FILES.flatMap((file) => {
   const source = readFileSync(file, "utf8");
-  return [...wordingProblems(file, source), ...toneProblems(file, source), ...ownErrorProblems(file, source)];
+  return [...wordingProblems(file, source), ...toneProblems(file, source), ...ownErrorProblems(file, source), ...amountProblems(file, source)];
 });
 /** What to do about the two rules that are not about single words. */
 const OTHER_RULES: Record<string, string> = {
   "a problem shown as good news": "send it as a problem: showToast(words, 'error'), or in the register say(words, true)",
   "a program's own error text": "log it, and tell the owner in plain words what did not happen; see readReply, whyNotSaved and whyNotSent in src/lib/studioSave.ts",
+  "an amount written by hand": "use dollars() or shortDollars() from src/lib/money.ts, so every amount has its comma",
 };
 // The shop's own sentences reach these screens too. One that sends the owner to a setting has to name one that is there.
 const shopSays = readFileSync("server.ts", "utf8");

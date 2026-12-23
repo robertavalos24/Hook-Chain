@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Printer, Tag, X } from 'lucide-react';
+import CloseOnEscape from './CloseOnEscape';
 import {
   DEFAULT_RETURN_ADDRESS,
   RETURN_ADDRESS_STORAGE_KEY,
@@ -87,6 +88,7 @@ export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, o
       className="fixed inset-0 z-50 bg-stone-900/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
       onClick={onClose}
     >
+      <CloseOnEscape close={onClose} />
       <div
         className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-stone-200 overflow-hidden my-auto animate-fadeIn"
         onClick={(e) => e.stopPropagation()}

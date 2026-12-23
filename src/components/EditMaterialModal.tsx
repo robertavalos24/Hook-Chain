@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Sparkles, ExternalLink } from 'lucide-react';
+import CloseOnEscape from './CloseOnEscape';
 import { NOT_SAVED } from '../lib/studioSave';
 import { savedSurcharge, surchargeFields } from '../lib/yarnPricing';
 
@@ -92,6 +93,7 @@ export const EditMaterialModal: React.FC<EditMaterialModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+      <CloseOnEscape close={onClose} busy={isSubmitting} />
       <div 
         className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 my-8 animate-in fade-in zoom-in-95 duration-150"
         role="dialog"
