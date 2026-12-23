@@ -66,7 +66,8 @@ import {
   setPreorderLimit,
   studioPreorders
 } from "./server/leatherPreorders";
-import { MAX_PREORDER_LIMIT, readPreorderLimit } from "./src/lib/preorders";
+import { listCrochetSignups, readCrochetSignup, saveCrochetSignup } from "./server/crochetSignups";
+import { MAX_PREORDER_LIMIT,readPreorderLimit } from "./src/lib/preorders";
 import { orderMaterial } from "./src/lib/saleMaterial";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagDetails } from "./src/lib/bagDetails";
@@ -9010,6 +9011,14 @@ const leatherSignupLimiter = rateLimit({
   message: { success: false, error: "Too many tries. Please wait a few minutes and try again." }
 });
 
+const crochetSignupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many tries. Please wait a few minutes and try again." }
+});
+
 app.post("/api/public/leather-signup", leatherSignupLimiter, async (req, res) => {
   try {
     // Hidden field real people never fill in; bots usually do.
@@ -9050,6 +9059,31 @@ app.post("/api/public/leather-signup", leatherSignupLimiter, async (req, res) =>
   } catch (err: any) {
     console.error("[Leather Sign-up] error:", err);
     return res.status(500).json({ success: false, error: "Couldn’t save your sign-up. Please try again." });
+  }
+});
+
+// ==========================================
+// Crochet shop: "hear about new bags" sign-ups. Its own list, so leather news and crochet news stay apart.
+// ==========================================
+app.post("/api/public/crochet-signup", crochetSignupLimiter, async (req, res) => {
+  try {
+    const signup = readCrochetSignup(req.body);
+    if (signup.kind === "ignored") return res.json({ success: true });
+    if (signup.kind === "refused") return res.status(400).json({ success: false, error: signup.error });
+    await saveCrochetSignup(getFirestoreInstance(), signup);
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Crochet Sign-up] error:", err?.message || err);
+    return res.status(500).json({ success: false, error: "Your email wasn’t saved. Please try again in a moment." });
+  }
+});
+
+app.get("/api/crochet-signups", requireAdminAuth, async (_req, res) => {
+  try {
+    return res.json({ success: true, data: await listCrochetSignups(getFirestoreInstance()) });
+  } catch (err: any) {
+    console.error("[Crochet Sign-ups] error:", err?.message || err);
+    return res.status(500).json({ success: false, error: "Couldn’t load sign-ups." });
   }
 });
 
@@ -12799,6 +12833,44 @@ app.post(
     }
     return routedBagsInflight;
   };
+
+  // One bag that has left the shop. Google and old links still lead to its page, but the catalog
+  // leaves some of these out (a bag that was given away, for one), so the page asks here instead.
+  // Always sold out: the catalog alone decides what can be bought.
+  app.get("/api/public/past-bag/:slug", async (req, res) => {
+    try {
+      const slug = String(req.params.slug || "").toLowerCase();
+      const bags = await loadBoutiqueBagsForRoutingCached();
+      const bag = bags.find((b) => b.slug === slug);
+      if (!bag) return res.status(404).json({ success: false, error: "We couldn’t find that bag." });
+      res.setHeader("Cache-Control", "public, max-age=60");
+      return res.json({
+        success: true,
+        data: {
+          id: bag.id,
+          name: bag.name,
+          slug: bag.slug,
+          price: bag.price,
+          retailPrice: bag.price,
+          imageUrl: bag.imageUrl,
+          photoUrl: bag.imageUrl,
+          photos: [bag.imageUrl],
+          description: bag.description,
+          dimensions: bag.dimensions,
+          measurements: bag.measurements || undefined,
+          color: bag.color,
+          handleStyle: bag.handleStyle,
+          hardwareColor: bag.hardwareColor,
+          stock: 0,
+          status: "Sold Out",
+          isBuyable: false
+        }
+      });
+    } catch (err: any) {
+      console.error("[Past Bag] error:", err?.message || err);
+      return res.status(500).json({ success: false, error: "The bag couldn’t be loaded. Please try again." });
+    }
+  });
 
   // Search Engine Sitemap & Robots.txt Routes (Google, Yahoo, Bing Indexing)
   // Google Merchant Center product feed (RSS 2.0 with the g: namespace).

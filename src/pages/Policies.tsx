@@ -314,7 +314,7 @@ export default function Policies() {
               1. Information We Collect
             </h3>
             <p>
-              We collect customer names, delivery addresses, email addresses, and phone numbers strictly for fulfilling bespoke commissions, communicating about production milestones, and providing digital receipts. We do not engage in unsolicited marketing campaigns.
+              We collect customer names, delivery addresses, email addresses, and phone numbers strictly for fulfilling bespoke commissions, communicating about production milestones, and providing digital receipts. If you sign up to hear about new bags, we use your email for that too, until you ask us to stop. We do not engage in unsolicited marketing campaigns.
             </p>
 
             <h3 className="font-serif text-base font-normal text-[#1C1814] pt-2">

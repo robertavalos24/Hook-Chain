@@ -27,6 +27,8 @@ import {
   type ProductReviewItem
 } from '../lib/shopBag';
 import ProductReviews from '../components/shop/ProductReviews';
+import CrochetSignup from '../components/shop/CrochetSignup';
+import { usePastBag } from '../lib/usePastBag';
 import PhoneBuyBar from '../components/shop/PhoneBuyBar';
 import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
 import DiscountCodeField, { type AppliedDiscount } from '../components/shop/DiscountCodeField';
@@ -312,7 +314,7 @@ export default function Boutique() {
   }, [visibleBags, familyFilter, priceOrder]);
 
   // Resolve product page bag when /boutique/:slug is active (checks published active and sold-out ready-made bags)
-  const matchedProductBag = useMemo(() => {
+  const catalogProductBag = useMemo(() => {
     if (!normalizedRouteSlug) return null;
     const pool = (allCatalogBags.length > 0 ? allCatalogBags : bags).filter(isItemPublished);
     // 1. Exact slug match on available bag first
@@ -337,6 +339,11 @@ export default function Boutique() {
     });
     return baseAny || null;
   }, [normalizedRouteSlug, allCatalogBags, bags]);
+
+  // A bag the catalog no longer lists still gets its sold-out page, with "Order it again".
+  const pastBag = usePastBag(!isLoading && !loadError && normalizedRouteSlug && !catalogProductBag ? normalizedRouteSlug : '');
+  const matchedProductBag = catalogProductBag || pastBag.bag;
+  const isProductLoading = isLoading || pastBag.looking;
 
   useEffect(() => {
     setActivePhotoIndex(0);
@@ -459,7 +466,7 @@ export default function Boutique() {
       setMetaTag('name', 'twitter:description', prodDesc);
       setMetaTag('name', 'twitter:image', formattedBagImg);
       canonicalEl.setAttribute('href', canonicalUrl);
-    } else if (normalizedRouteSlug && !matchedProductBag && !isLoading) {
+    } else if (normalizedRouteSlug && !matchedProductBag && !isProductLoading) {
       document.title = 'Bag Not Found | Hook & Chain Boutique • Dallas, TX';
       setMetaTag('name', 'description', 'This ready-made bag could not be found in the Hook & Chain Dallas boutique.');
     } else {
@@ -513,7 +520,7 @@ export default function Boutique() {
         canonicalEl.setAttribute('href', prevCanonical);
       }
     };
-  }, [bags, normalizedRouteSlug, matchedProductBag, isLoading]);
+  }, [bags, normalizedRouteSlug, matchedProductBag, isProductLoading]);
 
   // Mount Square Web Payments SDK (Digital Wallets & Card) when selectedBag is active
   useEffect(() => {
@@ -1168,7 +1175,7 @@ export default function Boutique() {
           /* ==========================================================
              PUBLIC PRODUCT PAGE VIEW (/boutique/<slug>)
              ========================================================== */
-          isLoading ? (
+          isProductLoading ? (
             <div className="mb-14" aria-hidden="true" data-testid="product-detail-skeleton" data-page-loading>
               <div className="mb-6 h-10" />
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 bg-white border border-[#1C1814]/10 rounded-2xl p-6 sm:p-10 shadow-xs">
@@ -1751,6 +1758,10 @@ export default function Boutique() {
             <Link to="/archive" className="mx-btn mx-btn--light !border-[#F5F0E8]/30">The archive</Link>
           </div>
         </section>
+
+        <div className="mt-16 sm:mt-24">
+          <CrochetSignup />
+        </div>
       </main>
 
       {/* Live Square Checkout Drawer / Modal (Zero Simulation) */}

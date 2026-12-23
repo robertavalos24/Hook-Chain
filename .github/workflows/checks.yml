@@ -77,6 +77,8 @@ jobs:
         run: npm run test:discounts
       - name: Contact form spam filter
         run: npm run test:spam
+      - name: Crochet email sign-ups
+        run: npm run test:crochet-signups
       - name: Leather pieces
         run: npm run test:leather
       - name: Leather sales

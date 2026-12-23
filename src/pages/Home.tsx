@@ -10,6 +10,7 @@ import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
 import { PAGE_META } from '../lib/pageMeta';
 import InstagramStrip from '../components/InstagramStrip';
+import CrochetSignup from '../components/shop/CrochetSignup';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
 import { realPhoto } from '../lib/realPhotos';
 import { useScrollCover } from '../lib/useScrollCover';
@@ -676,6 +677,9 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
             </div>
           </div>
         </section>
+
+        {/* ── EMAIL SIGN-UP ───────────────────────────────────────── */}
+        <CrochetSignup />
 
         {/* ── THE MARK: the H&C monogram as a maker's sign-off ─────── */}
         <section aria-label="Our mark" className="px-6 py-24 sm:py-32 text-center">

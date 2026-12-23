@@ -95,6 +95,17 @@ async function run() {
 
     const adminApi = await fetch(`${BASE}/api/orders`);
     check(adminApi.status === 401 || adminApi.status === 403, `/api/orders without login returned ${adminApi.status}, expected 401/403`);
+
+    const noSuchBag = await fetch(`${BASE}/api/public/past-bag/this-bag-does-not-exist`);
+    check(noSuchBag.status === 404, `unknown past bag returned ${noSuchBag.status}, expected 404`);
+    const badSignup = await fetch(`${BASE}/api/public/crochet-signup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "not-an-address" })
+    });
+    check(badSignup.status === 400, `crochet sign-up with a bad address returned ${badSignup.status}, expected 400`);
+    const signupList = await fetch(`${BASE}/api/crochet-signups`);
+    check(signupList.status === 401 || signupList.status === 403, `/api/crochet-signups without login returned ${signupList.status}, expected 401/403`);
   } finally {
     server.kill();
   }
