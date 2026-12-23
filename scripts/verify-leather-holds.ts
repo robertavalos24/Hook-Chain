@@ -15,7 +15,7 @@ import { startStudioServer } from "./studioServer";
 const KEY = "made-up-key";
 const STUDIO = "studio@example.com";
 const ANA = "ana@example.com";
-const { base, ask, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.LEATHER_HOLDS_PORT || 3983), {
+const { base, ask, askAsCustomer, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.LEATHER_HOLDS_PORT || 3983), {
   SQUARE_ACCESS_TOKEN: "made-up",
   SQUARE_LOCATION_ID: "made-up",
   SQUARE_WEBHOOK_SIGNATURE_KEY: KEY,
@@ -129,6 +129,12 @@ async function run() {
   assert.deepStrictEqual([done.amountPaid, done.balanceDue, done.payments.length, done.status], [1100, 0, 2, "Paid In Full"]);
   assert.deepStrictEqual([(await piece()).status, (await piece()).soldOrderId], ["sold-out", holdId]);
   assert.strictEqual(orderRowNextStep(done)?.kind, "ship");
+  // Square repeats a notice for a day, also to a server that has started afresh. The studio put the bag back on sale meanwhile.
+  const repeated = `${rest.id}b`;
+  const kept = { ...done, payments: done.payments.map((p: any) => (p.squarePaymentId === rest.id ? { ...p, squarePaymentId: repeated } : p)) };
+  await tell({ seed: { [`leatherPieces/${BAG}`]: { ...bag, soldOrderId: holdId }, [`orders/${holdId}`]: kept } });
+  await squareTells({ ...rest, id: repeated });
+  assert.deepStrictEqual([(await saved(`orders/${holdId}`)).payments.length, (await piece()).status], [2, "available"], "a repeated notice sells the bag again");
 
   // ---- Or in cash ----
   await seed();
@@ -187,6 +193,80 @@ async function run() {
   await mark("on-hold");
   assert.deepStrictEqual([(await piece()).status, (await listed()).deposit], ["on-hold", undefined]);
   assert.strictEqual((await hold()).status, 200);
+
+  // A pay link that isn't paid yet leaves its bag for sale, whatever else changes on that order.
+  await seed();
+  const owed = { customerName: "Ana Ruiz", bagName: bag.name, items: [{ item: { id: BAG, name: bag.name, material: "leather", price: 1100 }, quantity: 1 }], total: 1100, status: "Pending_Payment", payments: [] };
+  assert.strictEqual((await ask("POST", "/api/orders", { id: "remote_inv_1", ...owed })).status, 200);
+  assert.strictEqual((await ask("PUT", "/api/orders/remote_inv_1", { notes: "gift wrap" })).status, 200);
+  assert.strictEqual((await piece()).status, "available");
+
+  // ---- While something can't be looked up or saved, the studio is told so, and can go on afterwards ----
+  const works = { refuseSaves: false, refuseReads: false };
+  const workingLinks = async () => (await tell({ squareAsked: true })).length - new Set(await cancelled()).size;
+  /** Takes the step as usual, then again and again: with each of its looks failing and each of its saves refused. */
+  const whateverFails = async (start: () => Promise<any>, step: () => Promise<any>, check: (when: string, done: boolean, trouble: any) => Promise<any>) => {
+    const take = async (trouble: any) => {
+      await start();
+      await tell({ ...works, ...trouble });
+      const { status } = await step();
+      const counts = [await tell({ looks: true }), await tell({ taken: true })];
+      await tell(works);
+      return { done: status === 200, counts };
+    };
+    const usual = await take({});
+    assert.ok(usual.done);
+    await check("as usual", true, {});
+    const [looks, saves] = usual.counts;
+    const troubles: any[] = [{ refuseReads: true }, { refuseSaves: true }];
+    for (let n = 1; n <= looks; n++) troubles.push({ refuseReads: n });
+    for (let n = 1; n <= saves; n++) troubles.push({ refuseSaves: n }, { refuseSaves: true, afterTaking: n });
+    for (const trouble of troubles) await check(JSON.stringify(trouble), (await take(trouble)).done, trouble);
+  };
+
+  await whateverFails(seed, hold, async (when, done, trouble) => {
+    assert.strictEqual(await workingLinks(), done ? 1 : 0, `putting a bag on hold, ${when}: a link still works that the studio doesn't have`);
+    assert.strictEqual((await mailTo(ANA)).length, done ? 1 : 0, `putting a bag on hold, ${when}: emailed`);
+    if (done) assert.strictEqual((await listed()).deposit.status, "sent", when);
+    // One refused save is put right by itself. Once nothing is taken any more, the bag can stay on hold, and the studio sees that.
+    else if (!trouble.afterTaking) assert.strictEqual((await piece()).status, "available", `putting a bag on hold, ${when}: refused, and it is on hold`);
+    assert.strictEqual((await mark("available")).status, 200, `${when}: it can be ended`);
+    assert.strictEqual((await hold()).status, 200, `${when}: and the bag held again`);
+  });
+
+  const ENDINGS: Array<[string, () => Promise<any>]> = [["putting it back on sale", () => mark("available")], ["removing it", () => ask("DELETE", `/api/leather-pieces/${BAG}`)]];
+  for (const [what, end] of ENDINGS) {
+    const onHold = () => seed().then(() => hold());
+    await whateverFails(onHold, end, async (when, done) => {
+      if (!done) assert.strictEqual((await piece()).status, "on-hold", `${what}, ${when}: refused, and it is no longer on hold`);
+      if (!done) assert.strictEqual((await end()).status, 200, `${what}, ${when}: it can't be done afterwards`);
+      const bagNow = await piece();
+      assert.deepStrictEqual([await workingLinks(), bagNow?.holdId, bagNow?.status ?? "gone"], [0, undefined, what === "removing it" ? "gone" : "available"], `${what}, ${when}`);
+    });
+  }
+
+  // The list never leaves out who a bag is on hold for.
+  await seed();
+  await hold();
+  await tell(works);
+  const whole = await ask("GET", "/api/leather-pieces");
+  const looks: number = await tell({ looks: true });
+  assert.ok(looks > 1 && whole.body.data[0].deposit);
+  for (let n = 1; n <= looks; n++) {
+    await tell({ refuseReads: n });
+    assert.strictEqual((await ask("GET", "/api/leather-pieces")).status, 500, `the list, when look ${n} of ${looks} fails`);
+  }
+  // While the records are out of reach, shoppers go on seeing that it's on hold. The studio can't email a link it can't look up.
+  await tell({ refuseReads: true });
+  assert.strictEqual((await askAsCustomer("GET", "/api/public/leather-pieces")).body.data[0].status, "on-hold");
+  assert.strictEqual((await ask("POST", `/api/leather-pieces/${BAG}/hold/email`)).status, 500);
+  await tell(works);
+  assert.strictEqual((await mailTo(ANA)).length, 1);
+  // An email that went out isn't called unsent when only its time can't be noted.
+  await tell({ refuseSaves: true });
+  assert.strictEqual((await ask("POST", `/api/leather-pieces/${BAG}/hold/email`)).status, 200);
+  await tell(works);
+  assert.strictEqual((await mailTo(ANA)).length, 2);
 }
 
 try {

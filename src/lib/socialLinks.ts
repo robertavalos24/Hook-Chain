@@ -23,10 +23,9 @@ export function normalizeInstagramUrl(raw?: string): string {
 }
 
 export function normalizeInstagramHandle(raw?: string): string {
-  const value = String(raw || "").trim();
-  const bare = value.replace(/^@/, "");
+  const bare = instagramHandleFrom(String(raw || ""));
   if (!bare || bare.toLowerCase() === "hook_an_chain" || bare.toLowerCase() === "hookandchain") {
     return STUDIO_INSTAGRAM_HANDLE;
   }
-  return value.startsWith("@") ? value : `@${bare}`;
+  return `@${bare}`;
 }

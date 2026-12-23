@@ -1,11 +1,12 @@
 /**
  * A small in-memory stand-in for the shop's database, for the checks: documents, lists of them, batches,
  * and transactions that run one at a time. Both save everything or nothing. It refuses what the real one
- * refuses, and can be told to refuse everything, as when the real one is out of reach.
+ * refuses, and can be told to stop saving or reading, as when the real one is out of reach.
  */
 import assert from "assert";
 
 const isDelete = (value: any) => value?.constructor?.name === "DeleteTransform";
+const isMap = (value: any) => value?.constructor === Object;
 
 /**
  * What the real database saves of this. It refuses the whole record for one `undefined`, at any depth, unless
@@ -28,23 +29,36 @@ export function memoryDb(seed: Record<string, any> = {}) {
   let turn: Promise<any> = Promise.resolve();
   let failing = 0;
   let leaveOut = false;
-  let refusing = false;
-  let refused = 0;
+  let saves = 0; // how many were tried, and how many of them it took
+  let taken = 0;
+  let refuses: (nth: number) => boolean = () => false;
+  let looks = 0; // how many times something was read
+  let hides: (collection: string, nth: number) => boolean = () => false;
+  const next = new Map<string, any>(); // what somebody else makes of a record, right after the next look at it
   const allowed = () => {
-    if (!refusing) return;
-    refused++;
-    throw new Error("database unavailable");
+    if (refuses(++saves)) throw new Error("database unavailable");
+    taken++;
+  };
+  const readable = (collection: string) => {
+    if (hides(collection, ++looks)) throw new Error("database unavailable");
+  };
+  /** Where a document is kept. Like the real one, it takes no empty name, and none with a slash in it. */
+  const placeOf = (collection: string, id: unknown) => {
+    if (typeof id !== "string" || !id || id.includes("/")) throw new Error(`"${id}" can't be the name of a document (in "${collection}")`);
+    return `${collection}/${id}`;
   };
 
-  const save = (path: string, data: any, onto: any = {}) => {
-    const next = { ...onto };
-    for (const [key, value] of Object.entries(asSaved(data, path, leaveOut))) {
+  /** `deep`: also puts a map's fields over those of the map that is there. An empty map takes its place. */
+  const over = (there: any, fields: any, deep: boolean): any => {
+    const next = { ...there };
+    for (const [key, value] of Object.entries(fields)) {
       if (isDelete(value)) delete next[key];
-      else next[key] = value;
+      else next[key] = deep && isMap(value) && Object.keys(value as any).length && isMap(next[key]) ? over(next[key], value, deep) : value;
     }
-    store.set(path, next);
+    return next;
   };
-  const setDoc = (path: string, data: any, opts?: { merge?: boolean }) => save(path, data, opts?.merge ? store.get(path) : {});
+  const save = (path: string, data: any, onto: any = {}, deep = false) => void store.set(path, over(onto, asSaved(data, path, leaveOut), deep));
+  const setDoc = (path: string, data: any, opts?: { merge?: boolean }) => save(path, data, opts?.merge ? store.get(path) : {}, Boolean(opts?.merge));
   const updateDoc = (path: string, data: any) => {
     if (!store.has(path)) throw new Error(`No document to update: ${path}`);
     save(path, data, store.get(path));
@@ -52,8 +66,9 @@ export function memoryDb(seed: Record<string, any> = {}) {
 
   /** Saves everything or nothing. */
   const saveAll = (writes: Array<() => void>) => {
-    allowed();
+    if (!writes.length) return;
     if (failing > 0 && failing--) throw new Error("database unavailable");
+    allowed();
     const before = [...store];
     try {
       writes.forEach((write) => write());
@@ -77,7 +92,16 @@ export function memoryDb(seed: Record<string, any> = {}) {
   const refFor = (path: string): any => ({
     id: path.slice(path.indexOf("/") + 1),
     path,
-    get: async () => snapFor(path),
+    get: async () => {
+      readable(path.slice(0, path.indexOf("/")));
+      const snap = snapFor(path);
+      if (next.has(path)) {
+        if (next.get(path)) store.set(path, structuredClone(next.get(path)));
+        else store.delete(path);
+        next.delete(path);
+      }
+      return snap;
+    },
     set: async (data: any, opts?: any) => (allowed(), setDoc(path, data, opts)),
     create: async (data: any) => {
       allowed();
@@ -87,14 +111,14 @@ export function memoryDb(seed: Record<string, any> = {}) {
     update: async (data: any) => (allowed(), updateDoc(path, data)),
     delete: async () => (allowed(), void store.delete(path))
   });
-  const snapFor = (path: string): any => ({
-    id: path.slice(path.indexOf("/") + 1),
-    ref: refFor(path),
-    exists: store.has(path),
-    data: () => structuredClone(store.get(path))
-  });
+  /** What is there now. A later change makes a new record, so this stays what was read. */
+  const snapFor = (path: string): any => {
+    const there = store.get(path);
+    return { id: path.slice(path.indexOf("/") + 1), ref: refFor(path), exists: store.has(path), data: () => structuredClone(there) };
+  };
   const listOf = (collection: string, fits: (data: any) => boolean = () => true): any => ({
     get: async () => {
+      readable(collection);
       const docs = [...store.keys()].filter((path) => path.startsWith(`${collection}/`) && fits(store.get(path))).map(snapFor);
       return { docs, empty: docs.length === 0, size: docs.length, forEach: (each: any) => docs.forEach(each) };
     },
@@ -106,7 +130,7 @@ export function memoryDb(seed: Record<string, any> = {}) {
     settings: (given: { ignoreUndefinedProperties?: boolean }) => { leaveOut = Boolean(given.ignoreUndefinedProperties); },
     collection: (name: string) => ({
       ...listOf(name),
-      doc: (id: string = `new_${++made}`) => refFor(`${name}/${id}`),
+      doc: (...id: unknown[]) => refFor(placeOf(name, id.length ? id[0] : `new_${++made}`)),
       add: async (data: any) => {
         const ref = refFor(`${name}/new_${++made}`);
         await ref.set(data);
@@ -141,10 +165,25 @@ export function memoryDb(seed: Record<string, any> = {}) {
     saved: (path: string) => structuredClone(store.get(path)),
     /** Every path that holds something, in order. */
     paths: () => [...store.keys()].sort(),
+    /** Everything that is saved, by path. */
+    everything: () => structuredClone(Object.fromEntries([...store].sort(([a], [b]) => (a < b ? -1 : 1)))),
     failNextSaves: (times: number) => { failing = times; },
-    /** Refuses everything until told otherwise. */
-    refuseSaves: (on: boolean) => { refusing = on; refused = 0; },
-    /** How many times it has refused since. */
-    refusals: () => refused
+    /** Refuses every save until told otherwise, or every one after the first few. With a number: only that one from now. */
+    refuseSaves: (which: boolean | number, afterTaking = 0) => {
+      refuses = (nth) => (typeof which === "number" ? nth === which : which && nth > afterTaking);
+      saves = taken = 0;
+    },
+    /** Lets nothing be read until told otherwise, or nothing from one collection. With a number: only that look from now fails. */
+    refuseReads: (which: boolean | string | number) => {
+      hides = (collection, nth) => which === true || which === collection || which === nth;
+      looks = 0;
+    },
+    /** Somebody else is quicker: right after the next look at such a record it becomes this, or it is gone (null). */
+    meanwhile: (changes: Record<string, any>) => Object.entries(changes).forEach(([path, data]) => next.set(path, data)),
+    /** How many times it was read, since the start or since it was last told which looks fail. */
+    looks: () => looks,
+    /** How many saves it has taken, and how many it has refused, since the start or since it was last told what to refuse. */
+    taken: () => taken,
+    refusals: () => saves - taken
   };
 }

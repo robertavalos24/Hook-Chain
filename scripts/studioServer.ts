@@ -27,6 +27,13 @@ export async function startStudioServer(port: number, settings: Record<string, s
   let log = "";
   server.stdout?.on("data", (chunk) => { log += chunk; });
   server.stderr?.on("data", (chunk) => { log += chunk; });
+  // Once the server is gone nothing answers any more, and a check would end quietly, as if all was well.
+  let ending = false;
+  server.on("exit", (code, signal) => {
+    if (ending) return;
+    console.error(`The test server stopped by itself (${signal || code}).\n${log.slice(-1500)}`);
+    process.exit(1);
+  });
 
   /** Fills, breaks or looks into the server's database: see scripts/memoryServer.cjs. */
   let asked = 0;
@@ -42,17 +49,26 @@ export async function startStudioServer(port: number, settings: Record<string, s
       server.send({ id, ...message });
     });
 
-  let token = "";
-  const ask = async (method: string, at: string, body?: unknown) => {
+  const send = async (method: string, at: string, body: unknown, headers: Record<string, string>) => {
     const reply = await fetch(`${base}${at}`, {
       method,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: body ? JSON.stringify(body) : undefined
+      headers: { "Content-Type": "application/json", ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(20000)
+    }).catch((error) => {
+      throw new Error(`${method} ${at} was not answered: ${error.message}`);
     });
     return { status: reply.status, body: (await reply.json().catch(() => ({}))) as any };
   };
+  let token = "";
+  /** Asks as the studio. */
+  const ask = (method: string, at: string, body?: unknown) => send(method, at, body, token ? { Authorization: `Bearer ${token}` } : {});
+  /** Asks as a customer: not signed in, and each time from another address, so the site's limits don't get in the way. */
+  let customers = 0;
+  const askAsCustomer = (method: string, at: string, body?: unknown) => send(method, at, body, { "X-Forwarded-For": `10.0.${++customers >> 8}.${customers & 255}` });
 
   const stop = () => {
+    ending = true;
     server.kill();
     fs.rmSync(room, { recursive: true, force: true });
   };
@@ -72,11 +88,14 @@ export async function startStudioServer(port: number, settings: Record<string, s
   return {
     base,
     ask,
+    askAsCustomer,
     tell,
     /** What is saved under a path such as "materials/navy". */
     saved: (at: string) => tell({ saved: at }),
     /** Every path of a collection that holds something. */
     paths: async (collection: string): Promise<string[]> => (await tell({ paths: true })).filter((at: string) => at.startsWith(`${collection}/`)),
+    /** The copy of the records that the server keeps for itself, as it was last written down. */
+    ownCopy: () => fs.readFileSync(path.join(room, "data/database.json"), "utf8"),
     /** The end of what the server wrote down, to show when a check fails. */
     log: () => log.slice(-1500),
     stop

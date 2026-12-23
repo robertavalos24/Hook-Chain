@@ -16,6 +16,7 @@ import DiscountCodeField, { type AppliedDiscount } from '../components/shop/Disc
 import TermsNotice from '../components/shop/TermsNotice';
 import { hasRealPhoto, withRealPhotos } from '../lib/realPhotos';
 import { isExtraCostYarn, yarnSurchargeFor } from '../lib/yarnPricing';
+import { joinWaitlist } from '../lib/waitlist';
 import { buildPhotoLibrary, chelseaVariantOf, featuresIn, modelOf, photosInColour, pickPreviewPhoto, previewCaption, type BagFeature, type PreviewChoice } from '../lib/previewPhotos';
 
 declare global {
@@ -820,9 +821,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
     setWaitlistError(prev => ({ ...prev, [key]: '' }));
 
     try {
-      // Firebase is loaded only when a shopper joins a waitlist, keeping the builder page light.
-      const { addWaitlistEntry } = await import('../lib/firebase');
-      await addWaitlistEntry({
+      await joinWaitlist({
         variationName: `${opt.name} (${selectedModel.name})`,
         customerEmail: email,
         stepId,
@@ -831,7 +830,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       setWaitlistSubmitted(prev => ({ ...prev, [key]: true }));
     } catch (err: any) {
       console.error('Waitlist submission failed:', err);
-      setWaitlistError(prev => ({ ...prev, [key]: 'Could not join waitlist. Please try again.' }));
+      setWaitlistError(prev => ({ ...prev, [key]: err.message }));
     } finally {
       setWaitlistSubmitting(prev => ({ ...prev, [key]: false }));
     }
@@ -3473,7 +3472,7 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
                                               if (errorMsg) setWaitlistError(prev => ({ ...prev, [waitlistKey]: '' }));
                                             }}
                                             placeholder="Enter your email"
-                                            className="flex-1 bg-white border border-[#1C1814]/25 rounded-lg px-3 py-2 text-xs text-[#1C1814] placeholder:text-[#1C1814]/60 outline-none focus:border-[#1C1814] transition-colors"
+                                            className="flex-1 min-w-0 bg-white border border-[#1C1814]/25 rounded-lg px-3 py-2 text-xs text-[#1C1814] placeholder:text-[#1C1814]/60 outline-none focus:border-[#1C1814] transition-colors"
                                           />
                                           <button
                                             type="button"

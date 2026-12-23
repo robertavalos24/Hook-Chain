@@ -41,6 +41,7 @@ import {
   LEATHER_ORDER_PREFIX,
   leatherRegisterProblem,
   lockLeatherForRegister,
+  lockOrderLeather,
   markOrderLeatherSold,
   readLeatherCheckout,
   sellLeatherOnline
@@ -58,7 +59,8 @@ import {
   takenByCopies,
   undoDonation
 } from "./server/bagCounts";
-import { bookEntries, changeEntry, clearExpenses, deleteEntry, isExpense, readBooks } from "./server/books";
+import { addEntry, bookEntries, changeEntry, clearExpenses, deleteEntry, isExpense, readBooks } from "./server/books";
+import { changeItem, deleteMaterial, deleteRecipe, isWhole, saveItem } from "./server/catalog";
 import { isEntryOfOrder } from "./src/lib/orderEntries";
 import {
   inviteFromWaitlist,
@@ -317,56 +319,181 @@ async function getAuthedClientFirestore() {
   return getPublicClientFirestoreInstance();
 }
 
-async function readPublicCollectionDocs(colName: string): Promise<any[]> {
+/**
+ * Every record of a collection, for the studio. It fails when the records can't be read, so that a list never
+ * passes for all there is. The server's own copy follows what was read.
+ */
+async function readRecords(name: string): Promise<any[]> {
+  const own = await getStoredDatabase();
   const db = getFirestoreInstance();
-  if (db) {
+  if (db) own[name] = (await db.collection(name).get()).docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+  return Array.isArray(own[name]) ? [...own[name]] : [];
+}
+
+/** One record, or null when it isn't there. It fails when it can't be read. */
+async function readRecord(name: string, id: unknown): Promise<any | null> {
+  const key = String(id ?? "");
+  const db = getFirestoreInstance();
+  if (!db) return ((await getStoredDatabase())[name] || []).find((entry: any) => String(entry?.id) === key) || null;
+  // Nothing can be kept under an empty id, or under one with a slash in it
+  const record = key && !key.includes("/") ? await db.collection(name).doc(key).get() : null;
+  return record?.exists ? { id: record.id, ...record.data() } : null;
+}
+
+/** The same for visitors. While the records can't be read they are shown what this server read last. */
+async function readPublicCollectionDocs(name: string): Promise<any[]> {
+  if (getFirestoreInstance()) {
     try {
-      const snap = await db.collection(colName).get();
-      const results: any[] = [];
-      snap.forEach((d: any) => results.push({ id: d.id, ...d.data() }));
-      return results;
-    } catch (_) {}
+      return await readRecords(name);
+    } catch (err: any) {
+      console.warn(`[Records] ${name} couldn't be read:`, err?.message || err);
+    }
   }
   const pubDb = getPublicClientFirestoreInstance();
   if (pubDb) {
     try {
-      const snap = await getPublicDocs(publicCollection(pubDb, colName));
-      const results: any[] = [];
-      snap.forEach((d: any) => results.push({ id: d.id, ...d.data() }));
-      return results;
+      const snap = await getPublicDocs(publicCollection(pubDb, name));
+      // Out of reach, this way of reading answers with an empty list and no error
+      if (!snap.empty) return snap.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
     } catch (_) {}
   }
-  return [];
+  const own = await getStoredDatabase();
+  return Array.isArray(own[name]) ? [...own[name]] : [];
 }
 
-function mergeCollectionWithLocal(cloudDocs: any[], localDocs: any[]): any[] {
-  const merged = new Map<string, any>();
-  if (Array.isArray(cloudDocs)) {
-    cloudDocs.forEach((doc) => {
-      if (doc && doc.id) {
-        merged.set(String(doc.id), doc);
-      }
-    });
+/**
+ * The bags and supplies, for visitors. A few older bags are only left in the older places. One that the studio's own
+ * list has as well reads as in that list, because its count, price and hold are kept there alone.
+ */
+async function readPublicItems(): Promise<any[]> {
+  const lists = await Promise.all(["materials", "ready_made_items", "readyMadeItems"].map(readPublicCollectionDocs));
+  const items = new Map<string, any>();
+  for (const item of lists.flat()) if (!items.has(String(item.id))) items.set(String(item.id), item);
+  return [...items.values()];
+}
+
+/**
+ * Once the records took a save, the server's own copy follows. `item` is what was saved, or null for what was
+ * deleted. A change alone (`isWhole` false) adds nothing to the copy, so half a record never stands in it.
+ */
+async function followSave(name: string, id: string, item: Record<string, any> | null, isWhole = true): Promise<void> {
+  const own = await getStoredDatabase();
+  const list: any[] = Array.isArray(own[name]) ? own[name] : [];
+  const isIt = (entry: any) => String(entry?.id) === id;
+  if (!item) own[name] = list.filter((entry) => !isIt(entry));
+  else if (list.some(isIt)) own[name] = list.map((entry) => (isIt(entry) ? { ...entry, ...item } : entry));
+  else if (isWhole) own[name] = [...list, item];
+  await saveStoredDatabase(own);
+}
+
+/** Saves a change to a record. False when it isn't there any more, so that a change never makes half a record. */
+async function changeRecord(name: string, id: string, updates: Record<string, any>): Promise<boolean> {
+  const db = getFirestoreInstance();
+  if (db) {
+    const record = db.collection(name).doc(id);
+    if (!(await record.get()).exists) return false;
+    await record.update(updates);
   }
-  if (Array.isArray(localDocs)) {
-    localDocs.forEach((localDoc) => {
-      if (!localDoc || !localDoc.id) return;
-      const key = String(localDoc.id);
-      const existing = merged.get(key);
-      if (!existing) {
-        if (!Array.isArray(cloudDocs) || cloudDocs.length === 0 || Boolean(localDoc.updatedAt)) {
-          merged.set(key, localDoc);
-        }
-        return;
-      }
-      const localTs = localDoc.updatedAt ? new Date(localDoc.updatedAt).getTime() : 0;
-      const cloudTs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
-      if (localTs > 0 && localTs >= cloudTs) {
-        merged.set(key, { ...existing, ...localDoc });
-      }
-    });
+  await followSave(name, id, updates, false);
+  return true;
+}
+
+/** What the studio reads when it changes something that is no longer there. */
+const GONE = "This isn't in the studio any more. It may have been deleted on another device.";
+
+/** The books. It fails when a part can't be read. The server's own copy follows what was read. */
+async function readStudioBooks() {
+  const own = await getStoredDatabase();
+  const db = getFirestoreInstance();
+  if (!db) return { bookkeeping: own.bookkeeping || [], expenses: own.expenses || [], donations: own.donations || [] };
+  const books = await readBooks(db);
+  Object.assign(own, books);
+  return books;
+}
+
+/** Deletes a bag or a supply, wherever it is kept. Its orders and its entries in the books stay. */
+async function deleteStudioItem(id: string): Promise<void> {
+  const db = getFirestoreInstance();
+  if (db) await deleteMaterial(db, id);
+  for (const place of ["materials", "ready_made_items", "readyMadeItems"]) await followSave(place, id, null);
+}
+
+/** Deletes a recipe, with any copy of it. */
+async function deleteStudioRecipe(idOrName: string): Promise<void> {
+  const db = getFirestoreInstance();
+  for (const id of db ? await deleteRecipe(db, idOrName) : [idOrName]) await followSave("recipes", id, null);
+}
+
+/** Deletes an entry from the books, wherever it is kept. */
+async function deleteStudioEntry(id: string): Promise<void> {
+  const db = getFirestoreInstance();
+  if (db) await deleteEntry(db, id);
+  for (const book of ["bookkeeping", "donations", "expenses"]) await followSave(book, id, null);
+}
+
+/** One part of the shop's settings, {} while nothing is saved. It fails when the part can't be read. */
+async function readSettings(part: string): Promise<Record<string, any>> {
+  const own = await getStoredDatabase();
+  own.appSettings = own.appSettings || {};
+  const db = getFirestoreInstance();
+  if (db) own.appSettings[part] = stripServerSecretsFromPublicData((await db.collection("settings").doc(part).get()).data() || {});
+  return { ...own.appSettings[part] };
+}
+
+/** The same for visitors. While the settings can't be read they get what this server read last. */
+async function readSettingsOrLast(part: string): Promise<Record<string, any>> {
+  try {
+    return await readSettings(part);
+  } catch (err: any) {
+    console.warn(`[Settings] ${part} couldn't be read:`, err?.message || err);
+    return { ...(await getStoredDatabase()).appSettings?.[part] };
   }
-  return Array.from(merged.values());
+}
+
+/** For a page that visitors and the studio both ask. The studio is told, so it never saves stand-ins over the real ones. */
+async function settingsFor(req: any, part: string): Promise<Record<string, any>> {
+  const isStudio = await verifyAdminSessionToken(extractAdminToken(req));
+  return isStudio ? readSettings(part) : readSettingsOrLast(part);
+}
+
+/** Saves parts of the shop's settings in one step. The server's own copy follows once the records took them. */
+async function saveSettings(parts: Record<string, Record<string, any>>): Promise<void> {
+  const db = getFirestoreInstance();
+  if (db) {
+    const batch = db.batch();
+    for (const [part, fields] of Object.entries(parts)) batch.set(db.collection("settings").doc(part), fields, { merge: true });
+    await batch.commit();
+  }
+  const own = await getStoredDatabase();
+  own.appSettings = own.appSettings || {};
+  for (const [part, fields] of Object.entries(parts)) {
+    own.appSettings[part] = { ...own.appSettings[part], ...stripServerSecretsFromPublicData(fields) };
+  }
+  await saveStoredDatabase(own);
+}
+
+/** A sentence that a customer can read as it is, with the status of the answer. */
+class ForCustomer extends Error {
+  constructor(sentence: string, readonly status: number) {
+    super(sentence);
+  }
+}
+
+/** How a checkout that stopped is answered. */
+const checkoutStatus = (err: unknown) => (err instanceof ForCustomer ? err.status : 500);
+
+/**
+ * Something a checkout looks up or writes down before the card is charged. When that fails, the customer reads the
+ * reason that was meant for them, or else that nothing was charged.
+ */
+async function beforeCharging<T>(step: Promise<T>): Promise<T> {
+  try {
+    return await step;
+  } catch (err: any) {
+    if (err instanceof ForCustomer) throw err;
+    console.error("[Checkout] Stopped before the charge:", err?.message || err);
+    throw new ForCustomer("Checkout isn’t available right now. Nothing was charged. Please try again in a moment.", 503);
+  }
 }
 
 function extractBagPrice(b: any): number {
@@ -391,28 +518,25 @@ function extractBagPrice(b: any): number {
 }
 
 // Discount code helpers (routes are further down, near checkout)
+/** Null when there is no such code. It fails when the codes can't be read, so a code in use is never taken for a new one. */
 async function loadDiscountCode(rawCode: unknown): Promise<DiscountCode | null> {
   const code = normalizeDiscountCode(rawCode);
   if (!isValidDiscountCode(code)) return null;
   const db = getFirestoreInstance();
-  if (db) {
-    try {
-      const snap = await db.collection("discountCodes").doc(code).get();
-      if (snap.exists) return snap.data() as DiscountCode;
-    } catch (err: any) {
-      console.warn("[Discounts] read notice:", err?.message || err);
-    }
-  }
+  if (db) return ((await db.collection("discountCodes").doc(code).get()).data() as DiscountCode | undefined) || null;
   const localDb = await getStoredDatabase();
   const found = (Array.isArray(localDb.discountCodes) ? localDb.discountCodes : []).find((d: any) => d?.code === code);
   return found || null;
 }
 
-/** Null when no code was entered; otherwise the checked result (ok or a reason). */
+/** Null when no code was entered; otherwise the checked result (ok or a reason). It fails when the code can't be looked up. */
 async function resolveCheckoutDiscount(rawCode: unknown, kind: DiscountKind, subtotal: number, customerEmail: unknown) {
   const code = normalizeDiscountCode(rawCode);
   if (!code) return null;
-  const found = await loadDiscountCode(code);
+  const found = await loadDiscountCode(code).catch((err: any) => {
+    console.warn("[Discounts] A code couldn't be looked up:", err?.message || err);
+    throw new ForCustomer("Couldn't check that code. Try again.", 503);
+  });
   const result = evaluateDiscount(found, { kind, subtotal, today: discountToday(), customerEmail: normalizeCustomerEmail(customerEmail) });
   return { code, ...result };
 }
@@ -473,14 +597,8 @@ async function emailDiscountCode(d: DiscountCode): Promise<{ emailedAt: string; 
 async function listDiscountCodes(): Promise<DiscountCode[]> {
   const db = getFirestoreInstance();
   if (db) {
-    try {
-      const snap = await db.collection("discountCodes").get();
-      const out: DiscountCode[] = [];
-      snap.forEach((d) => out.push(d.data() as DiscountCode));
-      return out.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-    } catch (err: any) {
-      console.warn("[Discounts] list notice:", err?.message || err);
-    }
+    const codes = (await db.collection("discountCodes").get()).docs.map((doc) => doc.data() as DiscountCode);
+    return codes.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
   }
   const localDb = await getStoredDatabase();
   return Array.isArray(localDb.discountCodes) ? localDb.discountCodes : [];
@@ -570,16 +688,16 @@ async function claimCheckoutHold(
     const bagRef = db.collection("materials").doc(String(bagId));
     const bagSnap = await transaction.get(bagRef);
     if (!bagSnap.exists) {
-      throw new Error("This piece is no longer in the studio.");
+      throw new ForCustomer("This piece is no longer in the studio.", 409);
     }
     const data = bagSnap.data() || {};
     bagName = String(data.name || bagName).replace(/^The\s+/i, "");
     if (bagIsAlreadySold(data)) {
-      throw new Error(`${bagName} has already been acquired.`);
+      throw new ForCustomer(`${bagName} has already been acquired.`, 409);
     }
     const hold = readCheckoutHold(data);
     if (isCheckoutHoldActive(data) && hold && hold.sessionId !== sessionId) {
-      throw new Error(CHECKOUT_HOLD_MESSAGE);
+      throw new ForCustomer(CHECKOUT_HOLD_MESSAGE, 409);
     }
     transaction.update(bagRef, {
       checkoutHold: {
@@ -730,61 +848,17 @@ async function releaseExpiredCheckoutHolds(db: FirebaseFirestore.Firestore, bags
   await Promise.all(expired.map((bag) => releaseCheckoutHold(db, String(bag.id)).catch(() => false)));
 }
 
-async function getLiveAdminPricing(): Promise<{ samClutch: number; chelsea: number; chelseaMini: number; chelseaDouble: number; ellaB: number }> {
-  const defaultPricing = { samClutch: 80, chelsea: 80, chelseaMini: 60, chelseaDouble: 180, ellaB: 80 };
-  const db = getFirestoreInstance();
-  if (db) {
-    try {
-      const snap = await db.collection("settings").doc("pricing").get();
-      if (snap.exists && typeof snap.data() === "object") {
-        const d: any = snap.data() || {};
-        return {
-          samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
-          chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
-          chelseaMini: typeof d.chelseaMini === "number" && d.chelseaMini > 0 ? d.chelseaMini : defaultPricing.chelseaMini,
-          chelseaDouble: typeof d.chelseaDouble === "number" && d.chelseaDouble > 0 ? d.chelseaDouble : defaultPricing.chelseaDouble,
-          ellaB: typeof d.ellaB === "number" && d.ellaB > 0 ? d.ellaB : (typeof d.ellaBag === "number" && d.ellaBag > 0 ? d.ellaBag : (typeof d.ella === "number" && d.ella > 0 ? d.ella : defaultPricing.ellaB))
-        };
-      }
-    } catch (_) {}
-  }
-  try {
-    const localDb = await getStoredDatabase();
-    if (localDb.appSettings?.pricing) {
-      const d = localDb.appSettings.pricing;
-      return {
-        samClutch: typeof d.samClutch === "number" && d.samClutch > 0 ? d.samClutch : defaultPricing.samClutch,
-        chelsea: typeof d.chelsea === "number" && d.chelsea > 0 ? d.chelsea : (typeof d.chelseaBase === "number" && d.chelseaBase > 0 ? d.chelseaBase : defaultPricing.chelsea),
-        chelseaMini: typeof d.chelseaMini === "number" && d.chelseaMini > 0 ? d.chelseaMini : defaultPricing.chelseaMini,
-        chelseaDouble: typeof d.chelseaDouble === "number" && d.chelseaDouble > 0 ? d.chelseaDouble : defaultPricing.chelseaDouble,
-        ellaB: typeof d.ellaB === "number" && d.ellaB > 0 ? d.ellaB : (typeof d.ellaBag === "number" && d.ellaBag > 0 ? d.ellaBag : (typeof d.ella === "number" && d.ella > 0 ? d.ella : defaultPricing.ellaB))
-      };
-    }
-  } catch (_) {}
-  return defaultPricing;
-}
-
-async function getLiveAdminShippingFee(): Promise<number> {
-  let fee = 0;
-  const db = getFirestoreInstance();
-  if (db) {
-    try {
-      const snap = await db.collection("settings").doc("shipping").get();
-      if (snap.exists && typeof snap.data()?.standardShippingFee === "number") {
-        return snap.data()!.standardShippingFee;
-      }
-    } catch (_) {}
-  }
-  try {
-    const localDb = await getStoredDatabase();
-    if (typeof localDb.appSettings?.shipping?.standardShippingFee === "number") {
-      return localDb.appSettings.shipping.standardShippingFee;
-    }
-    if (typeof localDb.appSettings?.standardShippingFee === "number") {
-      return localDb.appSettings.standardShippingFee;
-    }
-  } catch (_) {}
-  return fee;
+/** The starting prices of the custom bags. */
+async function getLiveAdminPricing(read = readSettingsOrLast): Promise<{ samClutch: number; chelsea: number; chelseaMini: number; chelseaDouble: number; ellaB: number }> {
+  const saved = await read("pricing");
+  const price = (...names: string[]): number | undefined => names.map((name) => saved[name]).find((value) => typeof value === "number" && value > 0);
+  return {
+    samClutch: price("samClutch") ?? 80,
+    chelsea: price("chelsea", "chelseaBase") ?? 80,
+    chelseaMini: price("chelseaMini") ?? 60,
+    chelseaDouble: price("chelseaDouble") ?? 180,
+    ellaB: price("ellaB", "ellaBag", "ella") ?? 80
+  };
 }
 
 const app = express();
@@ -1686,107 +1760,51 @@ app.get("/api/public/catalog", async (req, res) => {
     const db = getFirestoreInstance();
     const stored = await getStoredDatabase();
 
-    // 1. Ready-Made Boutique Bags: Built directly from live Firestore materials & ready_made_items collections (same as admin Ready-Made page)
-    let rawMaterials: any[] = [];
-    try {
-      const [matDocs, rmiDocs, rmDocs] = await Promise.all([
-        readPublicCollectionDocs("materials"),
-        readPublicCollectionDocs("ready_made_items"),
-        readPublicCollectionDocs("readyMadeItems")
-      ]);
-      const merged = new Map<string, any>();
-      [matDocs, rmiDocs, rmDocs].forEach((list) => {
-        list.forEach((item: any) => {
-          if (item && item.id) merged.set(String(item.id), item);
-        });
-      });
-      rawMaterials = mergeCollectionWithLocal(
-        Array.from(merged.values()),
-        Array.isArray(stored.materials) ? stored.materials : []
-      );
-    } catch (err: any) {
-      console.warn("[CATALOG] Materials read notice:", err.message);
-    }
-    if (rawMaterials.length === 0) {
-      const localMerged = new Map<string, any>();
-      if (Array.isArray(stored.materials)) {
-        stored.materials.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
-      }
-      if (Array.isArray((stored as any).readyMadeBags)) {
-        (stored as any).readyMadeBags.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
-      }
-      if (Array.isArray((stored as any).ready_made_items)) {
-        (stored as any).ready_made_items.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
-      }
-      rawMaterials = Array.from(localMerged.values());
-    }
+    // 1. Ready-made bags and supplies
+    const rawMaterials = await readPublicItems();
 
-    // Build set of donated bags from Firestore / local database donation ledger
+    // Build set of donated bags from the donation ledger
     const donatedBagKeys = new Set<string>();
 
-    // 1. Check the donations in the books
-    try {
-      if (db) {
-        const books = await readBooks(db);
-        const donations = books.bookkeeping.filter((entry) => String(entry.category || entry.type || "").toLowerCase().includes("donation"));
-        books.donations.forEach((entry) => donatedBagKeys.add(String(entry.id).trim()));
-        [...books.donations, ...donations].forEach((entry) => {
-          if (entry.selectedBagId) donatedBagKeys.add(String(entry.selectedBagId).trim());
-          if (entry.itemId) donatedBagKeys.add(String(entry.itemId).trim());
-          if (entry.itemName) donatedBagKeys.add(String(entry.itemName).toLowerCase().trim());
-        });
-      }
-    } catch (_) {}
+    // 1. Check the donations in the books, or in what this server read last while they can't be read
+    const { bookkeeping = [], donations = [] } = await readStudioBooks().catch(() => stored);
+    donations.forEach((entry: any) => donatedBagKeys.add(String(entry.id).trim()));
+    [...donations, ...bookkeeping.filter((entry: any) => String(entry.category || entry.type || "").toLowerCase().includes("donation"))].forEach((entry: any) => {
+      if (entry.selectedBagId) donatedBagKeys.add(String(entry.selectedBagId).trim());
+      if (entry.itemId) donatedBagKeys.add(String(entry.itemId).trim());
+      if (entry.itemName) donatedBagKeys.add(String(entry.itemName).toLowerCase().trim());
+    });
 
     // 2. Check orders collection for donation records
-    try {
-      if (db) {
-        const ordSnap = await db.collection("orders").get();
-        ordSnap.forEach((d: any) => {
-          const o = d.data();
-          const s = String(o.status || "").toLowerCase();
-          const type = String(o.orderType || o.tenderType || "").toUpperCase();
-          const notes = String(o.notes || "").toLowerCase();
-          const cust = String(o.customerName || "").toLowerCase();
-          const isDonation =
-            s.includes("donat") ||
-            type === "DONATION" ||
-            notes.includes("tender: donation") ||
-            notes.includes("[tax write-off donation]") ||
-            notes.includes("charitable bag donation") ||
-            notes.includes("donation") ||
-            cust.includes("(donation)") ||
-            o.customerContact === "Donation";
-          if (isDonation) {
-            if (Array.isArray(o.items)) {
-              o.items.forEach((it: any) => {
-                if (it.id) donatedBagKeys.add(String(it.id).trim());
-                if (it.name) donatedBagKeys.add(String(it.name).toLowerCase().trim());
-              });
-            }
-            if (o.recipeId) donatedBagKeys.add(String(o.recipeId).trim());
-            if (o.bagName) donatedBagKeys.add(String(o.bagName).toLowerCase().trim());
-            const pieceMatch = String(o.notes || "").match(/(?:Piece|Item):\s*([^\n(]+)/i);
-            if (pieceMatch && pieceMatch[1].trim()) {
-              donatedBagKeys.add(pieceMatch[1].trim().toLowerCase());
-            }
-          }
-        });
-      }
-    } catch (_) {}
-
-    // Also check local database fallback
-    if (Array.isArray((stored as any).bookkeepingRecords || stored.bookkeeping)) {
-      const records = (stored as any).bookkeepingRecords || stored.bookkeeping || [];
-      records.forEach((b: any) => {
-        const cat = String(b.category || b.type || "").toLowerCase();
-        if (cat.includes("donation")) {
-          if (b.selectedBagId) donatedBagKeys.add(String(b.selectedBagId).trim());
-          if (b.itemId) donatedBagKeys.add(String(b.itemId).trim());
-          if (b.itemName) donatedBagKeys.add(String(b.itemName).toLowerCase().trim());
+    (await readPublicCollectionDocs("orders")).forEach((o: any) => {
+      const s = String(o.status || "").toLowerCase();
+      const type = String(o.orderType || o.tenderType || "").toUpperCase();
+      const notes = String(o.notes || "").toLowerCase();
+      const cust = String(o.customerName || "").toLowerCase();
+      const isDonation =
+        s.includes("donat") ||
+        type === "DONATION" ||
+        notes.includes("tender: donation") ||
+        notes.includes("[tax write-off donation]") ||
+        notes.includes("charitable bag donation") ||
+        notes.includes("donation") ||
+        cust.includes("(donation)") ||
+        o.customerContact === "Donation";
+      if (isDonation) {
+        if (Array.isArray(o.items)) {
+          o.items.forEach((it: any) => {
+            if (it.id) donatedBagKeys.add(String(it.id).trim());
+            if (it.name) donatedBagKeys.add(String(it.name).toLowerCase().trim());
+          });
         }
-      });
-    }
+        if (o.recipeId) donatedBagKeys.add(String(o.recipeId).trim());
+        if (o.bagName) donatedBagKeys.add(String(o.bagName).toLowerCase().trim());
+        const pieceMatch = String(o.notes || "").match(/(?:Piece|Item):\s*([^\n(]+)/i);
+        if (pieceMatch && pieceMatch[1].trim()) {
+          donatedBagKeys.add(pieceMatch[1].trim().toLowerCase());
+        }
+      }
+    });
 
     const slugifyBagName = (rawName: string): string =>
       String(rawName || "handcrafted-crochet-bag")
@@ -1886,14 +1904,7 @@ app.get("/api/public/catalog", async (req, res) => {
     const readyMadeBags = allReadyMadeBags.filter(b => isItemPublished(b) && (b.isBuyable || b.onHold));
 
     // 2. Namesake Silhouettes (Public Models Only)
-    const cloudRecipes: any[] = await readPublicCollectionDocs("recipes");
-    let rawRecipes: any[] = mergeCollectionWithLocal(
-      cloudRecipes,
-      Array.isArray(stored.recipes) ? stored.recipes : []
-    );
-    if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
-      rawRecipes = stored.recipes;
-    }
+    const rawRecipes = await readPublicCollectionDocs("recipes");
 
     const adminPricing = await getLiveAdminPricing();
 
@@ -1971,18 +1982,6 @@ app.get("/api/public/catalog", async (req, res) => {
       });
 
     // 3. Yarn Palette (Public Swatches Only - Zero Wholesale Cost, Zero Supplier Info)
-    if (rawMaterials.length === 0 && db) {
-      try {
-        const matSnap = await db.collection("materials").get();
-        matSnap.forEach((d: any) => rawMaterials.push({ id: d.id, ...d.data() }));
-      } catch (err: any) {
-        console.warn("[CATALOG] Admin SDK materials notice:", err.message);
-      }
-    }
-    if (rawMaterials.length === 0 && Array.isArray(stored.materials)) {
-      rawMaterials = stored.materials;
-    }
-
     const ATELIER_YARN_COLOR_MAP: Record<string, { hex: string; isAnimalPrint?: boolean }> = {
       'red': { hex: '#B91C1C' },
       'navy blue': { hex: '#1E293B' },
@@ -2078,12 +2077,12 @@ app.get("/api/public/catalog", async (req, res) => {
       });
     }
 
-    const localDb = await getStoredDatabase();
-    const appSettings = localDb.appSettings || {};
     const shippingFee = 0;
     const freeShippingThreshold = 0;
-    const makerPhotoUrl = String(appSettings.makerPhotoUrl || appSettings.makerPhoto || "");
-    const testimonials = Array.isArray(appSettings.testimonials) ? appSettings.testimonials : [];
+    const story = await readSettingsOrLast("story");
+    // A photo the shop never shows counts as none chosen, and the About page keeps its own
+    const makerPhotoUrl = isAiPhoto(story.makerPhotoUrl) ? "" : String(story.makerPhotoUrl || "");
+    const testimonials = Array.isArray(story.testimonials) ? story.testimonials : [];
 
     let activeInstagram = STUDIO_INSTAGRAM_URL;
     let activeHandle = STUDIO_INSTAGRAM_HANDLE;
@@ -2093,33 +2092,20 @@ app.get("/api/public/catalog", async (req, res) => {
     let activePinterest = "";
     let activeFacebook = "";
 
-    if (db) {
-      try {
-        const socSnap = await db.collection("settings").doc("socials").get();
-        if (socSnap.exists) {
-          const socData = socSnap.data();
-          if (socData?.instagram) {
-            activeInstagram = normalizeInstagramUrl(socData.instagram);
-          }
-          if (socData?.handle) {
-            activeHandle = normalizeInstagramHandle(socData.handle);
-          }
-          if (
-            socData?.tiktok &&
-            socData.tiktok !== "https://www.tiktok.com/@hookandchain" &&
-            socData.tiktok !== "https://tiktok.com/hookandchain2"
-          ) {
-            activeTikTok = socData.tiktok;
-          }
-          if (socData?.tiktokHandle) {
-            activeTikTokHandle = socData.tiktokHandle;
-          }
-          if (socData?.etsy) activeEtsy = socData.etsy;
-          if (socData?.pinterest) activePinterest = socData.pinterest;
-          if (socData?.facebook) activeFacebook = socData.facebook;
-        }
-      } catch (_) {}
+    const socData = await readSettingsOrLast("socials");
+    if (socData.instagram) activeInstagram = normalizeInstagramUrl(socData.instagram);
+    if (socData.handle) activeHandle = normalizeInstagramHandle(socData.handle);
+    if (
+      socData.tiktok &&
+      socData.tiktok !== "https://www.tiktok.com/@hookandchain" &&
+      socData.tiktok !== "https://tiktok.com/hookandchain2"
+    ) {
+      activeTikTok = socData.tiktok;
     }
+    if (socData.tiktokHandle) activeTikTokHandle = socData.tiktokHandle;
+    if (socData.etsy) activeEtsy = socData.etsy;
+    if (socData.pinterest) activePinterest = socData.pinterest;
+    if (socData.facebook) activeFacebook = socData.facebook;
 
     const socialProfiles = {
       instagram: activeInstagram,
@@ -2133,29 +2119,7 @@ app.get("/api/public/catalog", async (req, res) => {
 
     const depositPercent = await getLiveDepositPercent();
 
-    // Load approved product reviews for public boutique pages
-    let approvedReviews: any[] = [];
-    try {
-      const rawReviews = await readPublicCollectionDocs("reviews");
-      const mergedReviews = new Map<string, any>();
-      if (Array.isArray(localDb.reviews)) {
-        localDb.reviews.forEach((r: any) => {
-          if (r && r.id && r.approved === true) mergedReviews.set(String(r.id), r);
-        });
-      }
-      rawReviews.forEach((r: any) => {
-        if (r && r.id) {
-          if (r.approved === true) {
-            mergedReviews.set(String(r.id), r);
-          } else {
-            mergedReviews.delete(String(r.id));
-          }
-        }
-      });
-      approvedReviews = Array.from(mergedReviews.values()).sort(
-        (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-      ).map(publicReviewFields);
-    } catch (_) {}
+    const reviews = (await readApprovedReviews()).map(publicReviewFields);
 
     const publicPricing = filterPublishedPricing(adminPricing, silhouettes);
 
@@ -2176,7 +2140,7 @@ app.get("/api/public/catalog", async (req, res) => {
         shippingNotice: "Free shipping or Dallas studio pickup · Ships in 3–5 business days",
         makerPhotoUrl,
         testimonials,
-        reviews: approvedReviews,
+        reviews,
         socialProfiles
       }
     });
@@ -2189,29 +2153,15 @@ app.get("/api/public/catalog", async (req, res) => {
   }
 });
 
-// Public Approved Reviews Endpoint (Strictly approved == true)
+/** The approved reviews, the newest first. Nothing else is for visitors. */
+async function readApprovedReviews(): Promise<any[]> {
+  const when = (review: any) => new Date(review.createdAt || 0).getTime();
+  return (await readPublicCollectionDocs("reviews")).filter((review) => review.approved === true).sort((a, b) => when(b) - when(a));
+}
+
 app.get("/api/public/reviews", async (req, res) => {
   try {
-    const localDb = await getStoredDatabase();
-    const rawReviews = await readPublicCollectionDocs("reviews");
-    const merged = new Map<string, any>();
-    if (Array.isArray(localDb.reviews)) {
-      localDb.reviews.forEach((r: any) => {
-        if (r && r.id && r.approved === true) merged.set(String(r.id), r);
-      });
-    }
-    rawReviews.forEach((r: any) => {
-      if (r && r.id) {
-        if (r.approved === true) {
-          merged.set(String(r.id), r);
-        } else {
-          merged.delete(String(r.id));
-        }
-      }
-    });
-    let list = Array.from(merged.values()).sort(
-      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-    );
+    let list = await readApprovedReviews();
     const bagIdFilter = String(req.query.bagId || "").trim();
     const slugFilter = String(req.query.slug || "").trim().toLowerCase();
     if (bagIdFilter || slugFilter) {
@@ -2401,19 +2351,19 @@ function reviewOrderDocId(orderKey: string): string {
   return encodeURIComponent(String(orderKey)).slice(0, 700);
 }
 
-async function linkReviewToOrder(reviewId: string, orderKeys: string[]): Promise<void> {
-  const keys = Array.from(new Set(orderKeys.filter(Boolean).map(String)));
-  const nowIso = new Date().toISOString();
+/** Saves a buyer's review together with the order it is for, so that each order leaves one. */
+async function saveBuyerReview(review: any, orderKeys: string[]): Promise<void> {
+  const links = Array.from(new Set(orderKeys.filter(Boolean).map(String))).map((orderId) => ({ reviewId: review.id, orderId, createdAt: review.createdAt }));
   const db = getFirestoreInstance();
   if (db) {
-    await Promise.all(keys.map((k) =>
-      db.collection(REVIEW_ORDER_COLLECTION).doc(reviewOrderDocId(k)).set({ reviewId, orderId: k, createdAt: nowIso }, { merge: true })
-    ));
+    const batch = db.batch();
+    batch.set(db.collection("reviews").doc(review.id), review, { merge: true });
+    links.forEach((link) => batch.set(db.collection(REVIEW_ORDER_COLLECTION).doc(reviewOrderDocId(link.orderId)), link, { merge: true }));
+    await batch.commit();
   }
   const localDb = await getStoredDatabase();
-  const links = Array.isArray(localDb.reviewOrders) ? localDb.reviewOrders : [];
-  keys.forEach((k) => { if (!links.some((l: any) => l?.orderId === k)) links.push({ reviewId, orderId: k, createdAt: nowIso }); });
-  localDb.reviewOrders = links;
+  localDb.reviews = [review, ...(Array.isArray(localDb.reviews) ? localDb.reviews : [])];
+  localDb.reviewOrders = [...(Array.isArray(localDb.reviewOrders) ? localDb.reviewOrders : []), ...links];
   await saveStoredDatabase(localDb);
 }
 
@@ -2466,20 +2416,16 @@ function publicReviewFields(r: any) {
   };
 }
 
+/** The review an order already left, or null. It fails when that can't be read, so nobody leaves a second one. */
 async function findReviewForOrder(orderKeys: string[]): Promise<any | null> {
   const keys = new Set(orderKeys.filter(Boolean).map(String));
   const db = getFirestoreInstance();
   if (db) {
-    try {
-      for (const k of keys) {
-        const link = await db.collection(REVIEW_ORDER_COLLECTION).doc(reviewOrderDocId(k)).get();
-        if (link.exists) return { id: link.data()?.reviewId, ...link.data() };
-      }
-      const snap = await db.collection("reviews").get();
-      let hit: any = null;
-      snap.forEach((d: any) => { const r = d.data(); if (r && keys.has(String(r.orderId || ""))) hit = { id: d.id, ...r }; });
-      if (hit) return hit;
-    } catch (_) {}
+    for (const key of keys) {
+      const link = await db.collection(REVIEW_ORDER_COLLECTION).doc(reviewOrderDocId(key)).get();
+      if (link.exists) return { id: link.data()?.reviewId, ...link.data() };
+    }
+    return (await readRecords("reviews")).find((review) => keys.has(String(review.orderId || ""))) || null;
   }
   const localDb = await getStoredDatabase();
   const link = (Array.isArray(localDb.reviewOrders) ? localDb.reviewOrders : []).find((l: any) => l && keys.has(String(l.orderId || "")));
@@ -2634,13 +2580,7 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
       createdAt: nowIso,
       updatedAt: nowIso
     });
-    const db = getFirestoreInstance();
-    if (db) await db.collection("reviews").doc(reviewId).set(reviewDoc, { merge: true });
-    const localDb = await getStoredDatabase();
-    if (!Array.isArray(localDb.reviews)) localDb.reviews = [];
-    localDb.reviews = [reviewDoc, ...localDb.reviews];
-    await saveStoredDatabase(localDb);
-    await linkReviewToOrder(reviewId, [order.id, order.orderId, orderId]);
+    await saveBuyerReview(reviewDoc, [order.id, order.orderId, orderId]);
     publicCatalogCache = null;
     // Let the studio know a review is waiting (it stays hidden until approved).
     const noticeTo = String(process.env.OWNER_NOTIFY_EMAIL || "hookanchain@gmail.com").trim();
@@ -2658,25 +2598,7 @@ app.post("/api/public/reviews", buyerReviewLimiter, async (req, res) => {
 // Admin Reviews CRUD Endpoints (Strictly Admin-Only)
 app.get("/api/reviews", requireAdminAuth, async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    const localDb = await getStoredDatabase();
-    const merged = new Map<string, any>();
-    if (Array.isArray(localDb.reviews)) {
-      localDb.reviews.forEach((r: any) => {
-        if (r && r.id) merged.set(String(r.id), r);
-      });
-    }
-    if (db) {
-      try {
-        const snap = await db.collection("reviews").get();
-        snap.forEach((d: any) => {
-          merged.set(d.id, { id: d.id, ...d.data() });
-        });
-      } catch (e: any) {
-        console.warn("[Admin Reviews GET Notice]:", e.message);
-      }
-    }
-    const list = Array.from(merged.values()).map((review: any) => ({
+    const list = (await readRecords("reviews")).map((review: any) => ({
       ...review,
       id: String(review?.id || ""),
       createdAt: review?.createdAt?.toDate ? review.createdAt.toDate().toISOString() : review?.createdAt,
@@ -2770,13 +2692,8 @@ app.put("/api/reviews/:id", requireAdminAuth, async (req, res) => {
     const localDb = await getStoredDatabase();
     if (!Array.isArray(localDb.reviews)) localDb.reviews = [];
 
-    let existing: any = localDb.reviews.find((r: any) => String(r?.id) === reviewId) || null;
-    if (db) {
-      try {
-        const snap = await db.collection("reviews").doc(reviewId).get();
-        if (snap.exists) existing = { id: snap.id, ...snap.data() };
-      } catch (_) {}
-    }
+    const snap = db ? await db.collection("reviews").doc(reviewId).get() : null;
+    const existing: any = snap ? snap.exists && { id: snap.id, ...snap.data() } : localDb.reviews.find((r: any) => String(r?.id) === reviewId);
     if (!existing) {
       return res.status(404).json({ error: `Review ${reviewId} not found.` });
     }
@@ -2849,13 +2766,7 @@ app.delete("/api/reviews/:id", requireAdminAuth, async (req, res) => {
       return res.status(400).json({ error: "Review ID is required." });
     }
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("reviews").doc(reviewId).delete();
-      } catch (e: any) {
-        console.warn("[Admin Reviews DELETE Firestore Notice]:", e.message);
-      }
-    }
+    if (db) await db.collection("reviews").doc(reviewId).delete();
     const localDb = await getStoredDatabase();
     if (Array.isArray(localDb.reviews)) {
       localDb.reviews = localDb.reviews.filter((r: any) => String(r?.id) !== reviewId);
@@ -2963,31 +2874,7 @@ app.get("/api/config/socials", async (req, res) => {
   };
 
   try {
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snap = await db.collection("settings").doc("socials").get();
-        if (snap.exists) {
-          return res.json({
-            success: true,
-            data: normalizeSocialData(snap.data())
-          });
-        }
-      } catch (fErr: any) {
-        console.warn("Firestore socials read notice:", fErr.message);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    const socials = normalizeSocialData(localDb.appSettings?.socialProfiles || {
-      instagram: STUDIO_INSTAGRAM_URL,
-      tiktok: STUDIO_TIKTOK_URL,
-      tiktokHandle: STUDIO_TIKTOK_HANDLE,
-      etsy: STUDIO_ETSY_URL,
-      pinterest: "",
-      facebook: "",
-      handle: STUDIO_INSTAGRAM_HANDLE
-    });
+    const socials = normalizeSocialData({ pinterest: "", facebook: "", ...(await settingsFor(req, "socials")) });
     res.json({ success: true, data: socials });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load social profiles" });
@@ -3032,21 +2919,7 @@ app.post("/api/config/socials", requireAdminAuth, async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    // Save to Firestore via Firebase Admin SDK
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("settings").doc("socials").set(socialPayload, { merge: true });
-      } catch (fErr: any) {
-        console.warn("Firestore socials write notice:", fErr.message);
-      }
-    }
-
-    // Save to Local DB
-    const localDb = await getStoredDatabase();
-    localDb.appSettings = localDb.appSettings || {};
-    localDb.appSettings.socialProfiles = socialPayload;
-    await saveStoredDatabase(localDb);
+    await saveSettings({ socials: socialPayload });
 
     res.json({ success: true, data: socialPayload });
   } catch (err: any) {
@@ -3061,26 +2934,8 @@ const DEFAULT_REAL_HERO_IMAGE = "https://res.cloudinary.com/k8ue88kp/image/uploa
 
 app.get("/api/config/hero", async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snap = await db.collection("settings").doc("hero").get();
-        if (snap.exists) {
-          const d: any = snap.data() || {};
-          return res.json({ success: true, data: { ...d, imageUrl: realPhoto(d.imageUrl) || DEFAULT_REAL_HERO_IMAGE, title: String(d.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "") } });
-        }
-      } catch (fErr: any) {
-        console.warn("Firestore hero config read notice:", fErr.message);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    const hero = localDb.appSettings?.heroShowcase || {
-      imageUrl: DEFAULT_REAL_HERO_IMAGE,
-      title: "Sam Clutch in black",
-      badge: "Heirloom #01",
-      fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE
-    };
+    const saved = await settingsFor(req, "hero");
+    const hero = Object.keys(saved).length ? saved : { title: "Sam Clutch in black", badge: "Heirloom #01", fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE };
     // Only real photos reach the storefront, whatever is saved in settings.
     hero.imageUrl = realPhoto(hero.imageUrl) || DEFAULT_REAL_HERO_IMAGE;
     hero.title = String(hero.title || "Sam Clutch in Natural Linen").replace(/^The\s+/i, "");
@@ -3109,19 +2964,7 @@ app.post("/api/config/hero", requireAdminAuth, async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("settings").doc("hero").set(heroPayload, { merge: true });
-      } catch (fErr: any) {
-        console.warn("Firestore hero config write notice:", fErr.message);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    localDb.appSettings = localDb.appSettings || {};
-    localDb.appSettings.heroShowcase = heroPayload;
-    await saveStoredDatabase(localDb);
+    await saveSettings({ hero: heroPayload });
 
     res.json({ success: true, data: heroPayload });
   } catch (err: any) {
@@ -3132,26 +2975,7 @@ app.post("/api/config/hero", requireAdminAuth, async (req, res) => {
 // Maker Story & Testimonials Configuration
 app.get("/api/config/story", async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snap = await db.collection("settings").doc("story").get();
-        if (snap.exists) {
-          return res.json({ success: true, data: snap.data() });
-        }
-      } catch (fErr: any) {
-        console.warn("Firestore story config read notice:", fErr.message);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    res.json({
-      success: true,
-      data: {
-        makerPhotoUrl: localDb.appSettings?.makerPhotoUrl || "",
-        testimonials: Array.isArray(localDb.appSettings?.testimonials) ? localDb.appSettings.testimonials : []
-      }
-    });
+    res.json({ success: true, data: { makerPhotoUrl: "", testimonials: [], ...(await settingsFor(req, "story")) } });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to load story configuration" });
   }
@@ -3166,20 +2990,7 @@ app.post("/api/config/story", requireAdminAuth, async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("settings").doc("story").set(payload, { merge: true });
-      } catch (fErr: any) {
-        console.warn("Firestore story config write notice:", fErr.message);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    localDb.appSettings = localDb.appSettings || {};
-    localDb.appSettings.makerPhotoUrl = payload.makerPhotoUrl;
-    localDb.appSettings.testimonials = payload.testimonials;
-    await saveStoredDatabase(localDb);
+    await saveSettings({ story: payload });
 
     res.json({ success: true, data: payload });
   } catch (err: any) {
@@ -3207,23 +3018,7 @@ app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
     const feeNum = typeof standardShippingFee === "number" ? Math.max(0, standardShippingFee) : 0;
     const threshNum = 0;
 
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("settings").doc("shipping").set({ standardShippingFee: feeNum, freeShippingThreshold: threshNum, updatedAt: new Date().toISOString() }, { merge: true });
-      } catch (fErr: any) {
-        console.warn("Firestore shipping config write notice:", fErr.message);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    localDb.appSettings = localDb.appSettings || {};
-    localDb.appSettings.shipping = localDb.appSettings.shipping || {};
-    localDb.appSettings.shipping.standardShippingFee = feeNum;
-    localDb.appSettings.shipping.freeShippingThreshold = threshNum;
-    localDb.appSettings.standardShippingFee = feeNum;
-    localDb.appSettings.freeShippingThreshold = threshNum;
-    await saveStoredDatabase(localDb);
+    await saveSettings({ shipping: { standardShippingFee: feeNum, freeShippingThreshold: threshNum, updatedAt: new Date().toISOString() } });
 
     res.json({ success: true, data: { standardShippingFee: feeNum, freeShippingThreshold: threshNum } });
   } catch (err: any) {
@@ -3232,95 +3027,23 @@ app.post("/api/config/shipping", requireAdminAuth, async (req, res) => {
 });
 
 // Live Default Deposit (%) and General Studio Settings
-async function getLiveDepositPercent(): Promise<number> {
-  try {
-    const db = getFirestoreInstance();
-    if (db) {
-      const genSnap = await db.collection("settings").doc("general").get();
-      if (genSnap.exists) {
-        const d = genSnap.data();
-        const val = Number(d?.depositPercent ?? d?.defaultDepositPercent);
-        if (Number.isFinite(val) && val > 0 && val <= 100) {
-          return val;
-        }
-      }
-    }
-  } catch (_) {}
-
-  try {
-    const localDb = await getStoredDatabase();
-    const localVal = Number(localDb?.appSettings?.depositPercent);
-    if (Number.isFinite(localVal) && localVal > 0 && localVal <= 100) {
-      return localVal;
-    }
-  } catch (_) {}
-
-  return 50;
+async function getLiveDepositPercent(read = readSettingsOrLast): Promise<number> {
+  const saved = await read("general");
+  const percent = Number(saved.depositPercent ?? saved.defaultDepositPercent);
+  return percent > 0 && percent <= 100 ? percent : 50;
 }
 
+/** The studio's hourly rate, or null when none is set. */
 async function getLiveLaborRate(): Promise<number | null> {
-  try {
-    const db = getFirestoreInstance();
-    if (db) {
-      const genSnap = await db.collection("settings").doc("general").get();
-      if (genSnap.exists) {
-        const d = genSnap.data();
-        const val = Number(d?.laborRate);
-        if (Number.isFinite(val) && val > 0) {
-          return val;
-        }
-      }
-      const pbSnap = await db.collection("settings").doc("priceBuilder").get();
-      if (pbSnap.exists) {
-        const pb = pbSnap.data();
-        const val = Number(pb?.hourlyRate);
-        if (Number.isFinite(val) && val > 0) {
-          return val;
-        }
-      }
-    }
-  } catch (_) {}
-
-  try {
-    const localDb = await getStoredDatabase();
-    const localVal = Number(
-      localDb?.appSettings?.general?.laborRate ??
-        localDb?.appSettings?.laborRate ??
-        localDb?.appSettings?.priceBuilderConfig?.hourlyRate
-    );
-    if (Number.isFinite(localVal) && localVal > 0) {
-      return localVal;
-    }
-  } catch (_) {}
-
-  return null;
+  const rates = [(await readSettings("general")).laborRate, (await readSettings("priceBuilder")).hourlyRate];
+  return rates.map(Number).find((rate) => Number.isFinite(rate) && rate > 0) ?? null;
 }
 
 app.get("/api/config/general", requireAdminAuth, async (req, res) => {
   try {
-    const depositPercent = await getLiveDepositPercent();
+    const depositPercent = await getLiveDepositPercent(readSettings);
     const laborRate = await getLiveLaborRate();
-    const localDb = await getStoredDatabase();
-    let rawGeneral: Record<string, any> = { ...(localDb?.appSettings?.general || {}) };
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snap = await db.collection("settings").doc("general").get();
-        if (snap.exists) {
-          rawGeneral = { ...rawGeneral, ...(snap.data() || {}) };
-        }
-      } catch (_) {}
-    } else {
-      try {
-        const pubDb = getPublicClientFirestoreInstance();
-        if (pubDb) {
-          const snap = await getPublicDoc(publicDoc(pubDb, "settings", "general"));
-          if (snap.exists()) {
-            rawGeneral = { ...rawGeneral, ...(snap.data() as any) };
-          }
-        }
-      } catch (_) {}
-    }
+    const rawGeneral = await readSettings("general");
 
     const sanitizedGeneral = stripServerSecretsFromPublicData({
       storeName: typeof rawGeneral.storeName === "string" && rawGeneral.storeName.trim() ? rawGeneral.storeName.trim() : "Hook & Chain",
@@ -3359,46 +3082,12 @@ app.post("/api/config/general", requireAdminAuth, async (req, res) => {
       updatedAt: new Date().toISOString()
     });
 
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("settings").doc("general").set(
-          {
-            ...payload,
-            _srvKey: FieldValue.delete(),
-            adminPin: FieldValue.delete()
-          },
-          { merge: true }
-        );
-        if (laborRate !== undefined) {
-          await db.collection("settings").doc("priceBuilder").set(
-            {
-              hourlyRate: laborRate,
-              updatedAt: payload.updatedAt,
-              _srvKey: FieldValue.delete()
-            },
-            { merge: true }
-          );
-        }
-      } catch (fErr: any) {
-        console.warn("Firestore general config write notice:", fErr.message);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    localDb.appSettings = localDb.appSettings || {};
-    localDb.appSettings.depositPercent = depositPercent;
-    if (laborRate !== undefined) {
-      localDb.appSettings.laborRate = laborRate;
-      if (localDb.appSettings.priceBuilderConfig) {
-        localDb.appSettings.priceBuilderConfig.hourlyRate = laborRate;
-      }
-    }
-    localDb.appSettings.general = stripServerSecretsFromPublicData({
-      ...(localDb.appSettings.general || {}),
-      ...payload
+    await saveSettings({
+      general: { ...payload, _srvKey: FieldValue.delete(), adminPin: FieldValue.delete() },
+      ...(laborRate !== undefined
+        ? { priceBuilder: { hourlyRate: laborRate, updatedAt: payload.updatedAt, _srvKey: FieldValue.delete() } }
+        : {})
     });
-    await saveStoredDatabase(localDb);
 
     res.json({ success: true, data: payload });
   } catch (err: any) {
@@ -3409,21 +3098,11 @@ app.post("/api/config/general", requireAdminAuth, async (req, res) => {
 // Custom Silhouette Base Starting Prices (Flat Rates & Admin Pricing)
 app.get("/api/config/pricing", async (req, res) => {
   try {
+    if (await verifyAdminSessionToken(extractAdminToken(req))) {
+      return res.json({ success: true, data: await getLiveAdminPricing(readSettings) });
+    }
     const pricing = await getLiveAdminPricing();
-    const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
-    if (isAuth) {
-      return res.json({ success: true, data: pricing });
-    }
-    const cloudRecipes: any[] = await readPublicCollectionDocs("recipes");
-    const stored = await getStoredDatabase();
-    let rawRecipes: any[] = mergeCollectionWithLocal(
-      cloudRecipes,
-      Array.isArray(stored.recipes) ? stored.recipes : []
-    );
-    if (rawRecipes.length === 0 && Array.isArray(stored.recipes)) {
-      rawRecipes = stored.recipes;
-    }
-    const publishedRecipes = rawRecipes.filter(isItemPublished);
+    const publishedRecipes = (await readPublicCollectionDocs("recipes")).filter(isItemPublished);
     const filteredPricing = filterPublishedPricing(pricing, publishedRecipes);
     return res.json({ success: true, data: filteredPricing });
   } catch (err: any) {
@@ -3443,19 +3122,7 @@ app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
       ellaB: resolvedElla
     };
 
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("settings").doc("pricing").set({ ...updated, updatedAt: new Date().toISOString() }, { merge: true });
-      } catch (fErr: any) {
-        console.warn("Firestore pricing config write notice:", fErr.message);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    localDb.appSettings = localDb.appSettings || {};
-    localDb.appSettings.pricing = updated;
-    await saveStoredDatabase(localDb);
+    await saveSettings({ pricing: { ...updated, updatedAt: new Date().toISOString() } });
 
     res.json({ success: true, data: updated });
   } catch (err: any) {
@@ -3466,15 +3133,7 @@ app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
 app.get("/api/materials", requireAdminAuth, async (req, res) => {
   try {
     const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
-    const cloudMaterials = await readPublicCollectionDocs("materials");
-    const localDb = await getStoredDatabase();
-    let items: any[] = mergeCollectionWithLocal(
-      cloudMaterials,
-      Array.isArray(localDb.materials) ? localDb.materials : []
-    );
-    if (items.length === 0) {
-      items = localDb.materials || [];
-    }
+    let items = await readRecords("materials");
 
     if (!isAuth) {
       items = items
@@ -3511,17 +3170,7 @@ app.get("/api/materials", requireAdminAuth, async (req, res) => {
 app.get("/api/bags", requireAdminAuth, async (req, res) => {
   try {
     const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
-    const cloudMaterials = await readPublicCollectionDocs("materials");
-    const localDb = await getStoredDatabase();
-    let materials: any[] = mergeCollectionWithLocal(
-      cloudMaterials,
-      Array.isArray(localDb.materials) ? localDb.materials : []
-    );
-    if (materials.length === 0) {
-      materials = localDb.materials || [];
-    }
-
-    const filteredReadyMade = materials
+    const filteredReadyMade = (await readRecords("materials"))
       .filter(isReadyMadeItemRecord)
       .filter(b => isAuth || isItemPublished(b));
 
@@ -3584,44 +3233,20 @@ app.get("/api/public/markets", async (_req, res) => {
     if (publicMarketsCache && Date.now() - publicMarketsCache.at < 5 * 60 * 1000) {
       return res.json({ success: true, data: publicMarketsCache.data });
     }
-    let items: any[] = [];
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snapshot = await db.collection("markets").get();
-        snapshot.forEach((docSnap) => {
-          items.push({ id: docSnap.id, ...docSnap.data() });
-        });
-      } catch (fsErr: any) {
-        console.warn("[Public Markets] Firestore notice:", fsErr?.message || fsErr);
-      }
-    }
-    if (items.length === 0) {
-      const localDb = await getStoredDatabase();
-      items = Array.isArray(localDb.markets) ? localDb.markets : [];
-    }
-    const data = toPublicMarkets(items);
+    const data = toPublicMarkets(await readRecords("markets"));
     publicMarketsCache = { at: Date.now(), data };
     res.setHeader("Cache-Control", "public, max-age=300");
     return res.json({ success: true, data });
-  } catch (err) {
-    return res.json({ success: true, data: [] });
+  } catch (err: any) {
+    // What this server read last, for this visitor only: the next one gets the list as soon as it can be read
+    console.warn("[Markets] They couldn't be read:", err?.message || err);
+    return res.json({ success: true, data: toPublicMarkets((await getStoredDatabase()).markets || []) });
   }
 });
 
 app.get("/api/markets", requireAdminAuth, async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    if (db) {
-      const snapshot = await db.collection("markets").get();
-      const items: any[] = [];
-      snapshot.forEach(docSnap => {
-        items.push({ id: docSnap.id, ...docSnap.data() });
-      });
-      return res.json({ success: true, data: items });
-    }
-    const localDb = await getStoredDatabase();
-    res.json({ success: true, data: localDb.markets || [] });
+    res.json({ success: true, data: await readRecords("markets") });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch markets" });
   }
@@ -3646,23 +3271,9 @@ app.post("/api/markets", requireAdminAuth, async (req, res) => {
     });
 
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("markets").doc(id).set(cleanMarket, { merge: true });
-      } catch (fsErr) {
-        console.warn("Firestore market save notice:", fsErr);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    if (!Array.isArray(localDb.markets)) localDb.markets = [];
-    const idx = localDb.markets.findIndex((m: any) => String(m.id) === String(id));
-    if (idx !== -1) {
-      localDb.markets[idx] = { ...localDb.markets[idx], ...cleanMarket };
-    } else {
-      localDb.markets.unshift(cleanMarket);
-    }
-    await saveStoredDatabase(localDb);
+    if (db) await db.collection("markets").doc(id).set(cleanMarket, { merge: true });
+    await followSave("markets", id, cleanMarket);
+    publicMarketsCache = null;
 
     res.json({ success: true, data: cleanMarket });
   } catch (err: any) {
@@ -3681,23 +3292,8 @@ app.put("/api/markets/:id", requireAdminAuth, async (req, res) => {
       updatedAt: timestamp
     });
 
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("markets").doc(id).update(cleanUpdates);
-      } catch (fsErr) {
-        console.warn("Firestore market update notice:", fsErr);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    if (Array.isArray(localDb.markets)) {
-      const idx = localDb.markets.findIndex((m: any) => String(m.id) === String(id));
-      if (idx !== -1) {
-        localDb.markets[idx] = { ...localDb.markets[idx], ...cleanUpdates };
-      }
-    }
-    await saveStoredDatabase(localDb);
+    if (!(await changeRecord("markets", id, cleanUpdates))) return res.status(409).json({ error: GONE });
+    publicMarketsCache = null;
 
     res.json({ success: true, message: `Market ${id} updated` });
   } catch (err: any) {
@@ -3710,19 +3306,9 @@ app.delete("/api/markets/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("markets").doc(id).delete();
-      } catch (fsErr) {
-        console.warn("Firestore market delete notice:", fsErr);
-      }
-    }
-
-    const localDb = await getStoredDatabase();
-    if (Array.isArray(localDb.markets)) {
-      localDb.markets = localDb.markets.filter((m: any) => String(m.id) !== String(id));
-    }
-    await saveStoredDatabase(localDb);
+    if (db) await db.collection("markets").doc(id).delete();
+    await followSave("markets", id, null);
+    publicMarketsCache = null;
 
     res.json({ success: true, message: `Market ${id} deleted` });
   } catch (err: any) {
@@ -3768,91 +3354,47 @@ async function migrateOrderLegacyFieldsInFirestoreIfNeeded(
   return normalized;
 }
 
+/** Every order, with its payments worked out. It fails when they can't be read. */
+async function readOrders(): Promise<any[]> {
+  const db = getFirestoreInstance();
+  if (!db) return ((await getStoredDatabase()).orders || []).map((order: any) => applyOrderPaymentFields(order));
+  const orders: any[] = [];
+  for (const doc of (await db.collection("orders").get()).docs) {
+    orders.push(await migrateOrderLegacyFieldsInFirestoreIfNeeded({ id: doc.id, ...doc.data() }));
+  }
+  return orders;
+}
+
 app.get("/api/orders", requireAdminAuth, async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    const orders: any[] = [];
-    if (db) {
-      try {
-        const snap = await db.collection("orders").get();
-        for (const docSnap of snap.docs) {
-          const raw = { id: docSnap.id, ...docSnap.data() };
-          const migrated = await migrateOrderLegacyFieldsInFirestoreIfNeeded(raw);
-          orders.push(migrated);
-        }
-      } catch (_) {}
-    }
-    if (orders.length === 0) {
-      const stored = await getStoredDatabase();
-      if (Array.isArray(stored.orders)) {
-        for (const o of stored.orders) {
-          orders.push(applyOrderPaymentFields(o));
-        }
-      }
-    }
+    const orders = await readOrders();
     res.json({ success: true, orders, data: orders });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to fetch orders" });
+    console.error("[Orders] They couldn't be read:", err?.message || err);
+    res.status(500).json({ success: false, error: "Couldn't load the orders. Try again." });
   }
 });
 
+/** What the admin opens with: all of it, or an error. A part of it would pass for all there is. */
 app.get("/api/db/state", requireAdminAuth, async (req, res) => {
-  const data = await getStoredDatabase();
   try {
-    const db = getFirestoreInstance();
-    if (db) {
-      // 1. Live Orders from Firestore (with automatic migration of legacy deposit fields)
-      const ordersSnap = await db.collection("orders").get();
-      if (!ordersSnap.empty) {
-        const cloudOrders: any[] = [];
-        for (const d of ordersSnap.docs) {
-          const migrated = await migrateOrderLegacyFieldsInFirestoreIfNeeded({ id: d.id, ...d.data() });
-          cloudOrders.push(migrated);
-        }
-        data.orders = cloudOrders;
-      }
-
-      // 2. Live Recipes from Firestore
-      const snap = await db.collection("recipes").get();
-      if (!snap.empty) {
-        const cloudRecipes: any[] = [];
-        snap.forEach(d => cloudRecipes.push({ id: d.id, ...d.data() }));
-        if (cloudRecipes.length > 0) {
-          data.recipes = cloudRecipes;
-        }
-      }
-
-      // 3. Live Materials from Firestore
-      const matsSnap = await db.collection("materials").get();
-      if (!matsSnap.empty) {
-        const cloudMaterials: any[] = [];
-        matsSnap.forEach(d => cloudMaterials.push({ id: d.id, ...d.data() }));
-        if (cloudMaterials.length > 0) {
-          data.materials = cloudMaterials;
-        }
-      }
-
-      // 3b. Live Reviews from Firestore
-      try {
-        const revSnap = await db.collection("reviews").get();
-        const cloudReviews: any[] = [];
-        revSnap.forEach(d => cloudReviews.push({ id: d.id, ...d.data() }));
-        cloudReviews.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-        data.reviews = cloudReviews;
-      } catch (_) {}
-
-      // 4. The books
-      const books = await readBooks(db);
-      data.expenses = books.expenses;
-      data.bookkeeping = bookEntries(books);
-    }
-  } catch (err) {
-    console.warn("Notice: /api/db/state Firestore sync:", err);
+    const [orders, recipes, materials, reviews, markets, books, depositPercent] = await Promise.all([
+      readOrders(),
+      readRecords("recipes"),
+      readRecords("materials"),
+      readRecords("reviews"),
+      readRecords("markets"),
+      readStudioBooks(),
+      getLiveDepositPercent(readSettings)
+    ]);
+    (await getStoredDatabase()).orders = orders;
+    const when = (review: any) => new Date(review.createdAt || 0).getTime();
+    reviews.sort((a, b) => when(b) - when(a));
+    res.json({ success: true, data: { orders, recipes, materials, reviews, markets, bookkeeping: bookEntries(books), appSettings: { depositPercent } } });
+  } catch (err: any) {
+    console.error("[Studio] The page couldn't be loaded:", err?.message || err);
+    res.status(500).json({ success: false, error: "Couldn't load the studio. Try again." });
   }
-  if (Array.isArray(data.orders)) {
-    data.orders = data.orders.map((o: any) => applyOrderPaymentFields(o));
-  }
-  res.json({ success: true, data });
 });
 
 // Environment Configuration (Dedicated Live vs. Testing Google Sheets and Database)
@@ -4367,128 +3909,62 @@ app.post("/api/db/restore-raw", requireAdminAuth, async (req, res) => {
   }
 });
 
+/** The admin's general way to save or delete one record. */
 app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
   try {
-    const { collection: colName, id, data, action } = req.body;
-    if (!colName) {
+    const { collection: name, data, action } = req.body;
+    if (!name) {
       return res.status(400).json({ error: "Missing collection name" });
     }
-    const current = await getStoredDatabase();
+    const id = String(req.body.id || data?.id || "").trim();
+    if (!id) {
+      return res.status(400).json({ error: "This save doesn't say what to change. Refresh the page and try again." });
+    }
+    const db = getFirestoreInstance();
 
-    // 1. Direct Firestore cloud synchronization
-    try {
-      const db = getFirestoreInstance();
-      if (db && id) {
-        if (action === "delete") {
-          await db.collection(colName).doc(String(id)).delete();
-          if (colName === "materials") {
-            try { await db.collection("bags").doc(String(id)).delete(); } catch (_) {}
-          }
-          if (colName === "bookkeeping" || colName === "donations") {
-            try { await db.collection("bookkeeping").doc(String(id)).delete(); } catch (_) {}
-            try { await db.collection("Bookkeeping").doc(String(id)).delete(); } catch (_) {}
-            try { await db.collection("donations").doc(String(id)).delete(); } catch (_) {}
-            try { await db.collection("Donations").doc(String(id)).delete(); } catch (_) {}
-          }
-        } else if (data) {
-          if (colName === "orders") {
-            const targetOrderId = String(id || data.id);
-            const existingOrder = await findStudioOrderById(targetOrderId);
-            const existingLog = existingOrder ? normalizeOrderActivityLog(existingOrder) : [];
-            const diffEntries = existingOrder
-              ? buildOrderDiffActivityEntries(existingOrder, data, "Studio Admin")
-              : [
-                  createActivityLogEntry({
-                    action: "order_created",
-                    actor: "Studio Admin",
-                    summary: `Order created for ${data.customerName || "Patron"}`,
-                    oldValue: "None",
-                    newValue: `Status: ${data.status || "Placed"} · Total: $${roundCurrency(Number(data.total ?? data.customPrice ?? 0)).toFixed(2)}`
-                  })
-                ];
-            const normalizedPayload = applyOrderPaymentFields({
-              ...(existingOrder || {}),
-              ...data,
-              id: targetOrderId,
-              activityLog: [...existingLog, ...diffEntries],
-              updatedAt: new Date().toISOString()
-            });
-            const cleanData = sanitizeForFirestore({
-              ...normalizedPayload,
-              depositAmount: FieldValue.delete(),
-              depositPaid: FieldValue.delete(),
-              remainingBalance: FieldValue.delete()
-            });
-            await db.collection(colName).doc(targetOrderId).set(cleanData, { merge: true });
-            data.activityLog = normalizedPayload.activityLog;
-          } else {
-            const payloadToSave =
-              colName === "recipes" || colName === "materials" || colName === "bags"
-                ? normalizePublishFields(data)
-                : data;
-            const cleanData = sanitizeForFirestore(payloadToSave);
-            await db.collection(colName).doc(String(id || data.id)).set({
-              ...cleanData,
-              id: String(id || data.id),
-              updatedAt: new Date().toISOString()
-            }, { merge: true });
-          }
-        }
+    if (action === "delete") {
+      if (name === "bookkeeping" || name === "donations") await deleteStudioEntry(id);
+      else if (name === "materials") await deleteStudioItem(id);
+      else if (name === "recipes") await deleteStudioRecipe(id);
+      else {
+        if (db) await db.collection(name).doc(id).delete();
+        await followSave(name, id, null);
       }
-    } catch (fsErr: any) {
-      console.warn(`[Firestore Cloud Sync Notice on ${colName}]:`, fsErr?.message);
+      return res.json({ success: true, count: 1 });
     }
 
-    // 2. Local persistence update
-    let syncedOrderRecord: any = null;
-    if (colName === "settings" || colName === "appSettings") {
-      current.appSettings = { ...current.appSettings, ...(data || {}) };
-    } else {
-      if (!Array.isArray(current[colName])) {
-        current[colName] = [];
-      }
-      if (action === "delete") {
-        current[colName] = current[colName].filter((item: any) => String(item.id) !== String(id));
-        if (colName === "bookkeeping" && Array.isArray(current.donations)) {
-          current.donations = current.donations.filter((item: any) => String(item.id) !== String(id));
-        }
-        if (colName === "donations" && Array.isArray(current.bookkeeping)) {
-          current.bookkeeping = current.bookkeeping.filter((item: any) => String(item.id) !== String(id));
-        }
-      } else if (data) {
-        const idx = current[colName].findIndex((item: any) => String(item.id) === String(id || data.id));
-        if (idx >= 0) {
-          const existingItem = current[colName][idx];
-          if (colName === "orders" && !Array.isArray(data.activityLog)) {
-            const existingLog = normalizeOrderActivityLog(existingItem);
-            const diffEntries = buildOrderDiffActivityEntries(existingItem, data, "Studio Admin");
-            data.activityLog = [...existingLog, ...diffEntries];
-          }
-          const mergedItem = colName === "orders"
-            ? applyOrderPaymentFields({ ...existingItem, ...data })
-            : (colName === "recipes" || colName === "materials" || colName === "bags"
-                ? { ...existingItem, ...normalizePublishFields(data, existingItem) }
-                : { ...existingItem, ...data });
-          current[colName][idx] = mergedItem;
-          if (colName === "orders") syncedOrderRecord = mergedItem;
-        } else {
-          const createdItem = colName === "orders"
-            ? applyOrderPaymentFields({ ...data, id: id || data.id })
-            : (colName === "recipes" || colName === "materials" || colName === "bags"
-                ? { ...normalizePublishFields(data), id: id || data.id }
-                : { ...data, id: id || data.id });
-          current[colName].unshift(createdItem);
-          if (colName === "orders") syncedOrderRecord = createdItem;
-        }
-      }
+    const updatedAt = new Date().toISOString();
+    if (name === "orders") {
+      const existing = await findStudioOrderById(id);
+      const changes = existing
+        ? buildOrderDiffActivityEntries(existing, data, "Studio Admin")
+        : [
+            createActivityLogEntry({
+              action: "order_created",
+              actor: "Studio Admin",
+              summary: `Order created for ${data?.customerName || "Patron"}`,
+              oldValue: "None",
+              newValue: `Status: ${data?.status || "Placed"} · Total: $${roundCurrency(Number(data?.total ?? data?.customPrice ?? 0)).toFixed(2)}`
+            })
+          ];
+      const order = await saveUpdatedStudioOrder({
+        ...existing,
+        ...data,
+        id: existing?.id || id,
+        activityLog: [...(existing ? normalizeOrderActivityLog(existing) : []), ...changes],
+        updatedAt
+      });
+      return res.json({ success: true, count: 1, order });
     }
 
-    await saveStoredDatabase(current);
-    res.json({
-      success: true,
-      count: Array.isArray(current[colName]) ? current[colName].length : 1,
-      ...(syncedOrderRecord ? { order: syncedOrderRecord } : {})
-    });
+    const isItem = name === "materials" || name === "recipes";
+    const item = { ...sanitizeForFirestore(isItem || name === "bags" ? normalizePublishFields(data || {}) : data || {}), id, updatedAt };
+    if (db) {
+      if (!isItem) await db.collection(name).doc(id).set(item, { merge: true });
+      else if (!(await saveItem(db, name, id, item))) return res.status(409).json({ error: GONE });
+    }
+    await followSave(name, id, item, !isItem || isWhole(item));
+    res.json({ success: true, count: 1 });
   } catch (err: any) {
     console.error("Error in /api/db/sync:", err);
     res.status(500).json({ error: err.message || "Failed to sync" });
@@ -4499,11 +3975,7 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
 app.get("/api/bookkeeping", requireAdminAuth, async (req, res) => {
   try {
     // When the records can't be read this fails, and the page keeps the entries it already shows.
-    const db = getFirestoreInstance();
-    if (db) return res.json({ success: true, data: bookEntries(await readBooks(db)) });
-
-    const current = await getStoredDatabase();
-    res.json({ success: true, data: Array.isArray(current.bookkeeping) ? current.bookkeeping : [] });
+    res.json({ success: true, data: bookEntries(await readStudioBooks()) });
   } catch (err: any) {
     console.error("Error fetching bookkeeping records:", err);
     res.status(500).json({ error: "Failed to fetch bookkeeping records" });
@@ -4513,40 +3985,14 @@ app.get("/api/bookkeeping", requireAdminAuth, async (req, res) => {
 // Dedicated Donations Endpoints
 app.get("/api/donations", requireAdminAuth, async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    const records: any[] = [];
-    if (db) {
-      try {
-        const snap = await db.collection("donations").get();
-        snap.forEach((d: any) => records.push({ id: d.id, ...d.data() }));
-      } catch (_) {}
-      try {
-        const bkSnap = await db.collection("bookkeeping").get();
-        bkSnap.forEach((d: any) => {
-          const data = d.data();
-          if (String(data.category || data.type || '').toLowerCase().includes('donation')) {
-            records.push({ id: d.id, ...data });
-          }
-        });
-      } catch (_) {}
+    const { donations, bookkeeping } = await readStudioBooks();
+    const isDonation = (entry: any) => String(entry.category || entry.type || "").toLowerCase().includes("donation");
+    const byId = new Map<string, any>();
+    for (const entry of [...donations, ...bookkeeping.filter(isDonation)]) {
+      if (!byId.has(String(entry.id))) byId.set(String(entry.id), entry);
     }
-
-    const current = await getStoredDatabase();
-    if (Array.isArray(current.donations)) {
-      current.donations.forEach((d: any) => records.push(d));
-    }
-
-    // Deduplicate by ID
-    const map = new Map<string, any>();
-    for (const r of records) {
-      if (r?.id && !map.has(r.id)) {
-        map.set(r.id, r);
-      }
-    }
-    const result = Array.from(map.values()).sort(
-      (a: any, b: any) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime()
-    );
-    res.json({ success: true, data: result });
+    const when = (entry: any) => new Date(entry.date || entry.createdAt || 0).getTime();
+    res.json({ success: true, data: Array.from(byId.values()).sort((a, b) => when(b) - when(a)) });
   } catch (err: any) {
     console.error("Error fetching donations:", err);
     res.status(500).json({ error: err.message || "Failed to fetch donations" });
@@ -4580,28 +4026,8 @@ app.post("/api/donations", requireAdminAuth, async (req, res) => {
     };
 
     const db = getFirestoreInstance();
-    if (db) {
-      try { await db.collection("donations").doc(id).set(cleanRecord, { merge: true }); } catch (_) {}
-      try { await db.collection("bookkeeping").doc(id).set(cleanRecord, { merge: true }); } catch (_) {}
-    }
-
-    const current = await getStoredDatabase();
-    if (!Array.isArray(current.donations)) current.donations = [];
-    const donIdx = current.donations.findIndex((d: any) => String(d.id) === String(id));
-    if (donIdx >= 0) {
-      current.donations[donIdx] = { ...current.donations[donIdx], ...cleanRecord };
-    } else {
-      current.donations.unshift(cleanRecord);
-    }
-
-    if (!Array.isArray(current.bookkeeping)) current.bookkeeping = [];
-    const bkIdx = current.bookkeeping.findIndex((b: any) => String(b.id) === String(id));
-    if (bkIdx >= 0) {
-      current.bookkeeping[bkIdx] = { ...current.bookkeeping[bkIdx], ...cleanRecord };
-    } else {
-      current.bookkeeping.unshift(cleanRecord);
-    }
-    await saveStoredDatabase(current);
+    if (db) await addEntry(db, cleanRecord);
+    for (const book of ["donations", "bookkeeping"]) await followSave(book, String(id), cleanRecord);
 
     res.json({ success: true, data: cleanRecord });
   } catch (err: any) {
@@ -4628,33 +4054,9 @@ app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
       receiptStatus: record.receiptStatus || "Completed"
     };
 
-    const isDonation = String(cleanRecord.category || cleanRecord.type || '').toLowerCase().includes('donation');
     const db = getFirestoreInstance();
-    if (db) {
-      try { await db.collection("bookkeeping").doc(id).set(cleanRecord, { merge: true }); } catch (_) {}
-      if (isDonation) {
-        try { await db.collection("donations").doc(id).set(cleanRecord, { merge: true }); } catch (_) {}
-      }
-    }
-
-    const current = await getStoredDatabase();
-    if (!Array.isArray(current.bookkeeping)) current.bookkeeping = [];
-    const idx = current.bookkeeping.findIndex((b: any) => String(b.id) === String(id));
-    if (idx >= 0) {
-      current.bookkeeping[idx] = { ...current.bookkeeping[idx], ...cleanRecord };
-    } else {
-      current.bookkeeping.unshift(cleanRecord);
-    }
-    if (isDonation) {
-      if (!Array.isArray(current.donations)) current.donations = [];
-      const dIdx = current.donations.findIndex((b: any) => String(b.id) === String(id));
-      if (dIdx >= 0) {
-        current.donations[dIdx] = { ...current.donations[dIdx], ...cleanRecord };
-      } else {
-        current.donations.unshift(cleanRecord);
-      }
-    }
-    await saveStoredDatabase(current);
+    const books = db ? await addEntry(db, cleanRecord) : ["bookkeeping"];
+    for (const book of books) await followSave(book, String(id), cleanRecord);
 
     res.json({ success: true, data: cleanRecord });
   } catch (err: any) {
@@ -4694,21 +4096,7 @@ const handleDeleteBookkeepingRecordRoute = async (req: any, res: any) => {
       return res.status(400).json({ success: false, error: "Missing record ID" });
     }
 
-    const db = getFirestoreInstance();
-    if (db) await deleteEntry(db, targetId);
-
-    const current = await getStoredDatabase();
-    if (Array.isArray(current.bookkeeping)) {
-      current.bookkeeping = current.bookkeeping.filter((b: any) => String(b?.id) !== targetId);
-    }
-    if (Array.isArray(current.donations)) {
-      current.donations = current.donations.filter((b: any) => String(b?.id) !== targetId);
-    }
-    if (Array.isArray(current.expenses)) {
-      current.expenses = current.expenses.filter((b: any) => String(b?.id) !== targetId);
-    }
-    await saveStoredDatabase(current);
-
+    await deleteStudioEntry(targetId);
     return res.json({ success: true, id: targetId, message: `Bookkeeping record ${targetId} deleted.` });
   } catch (err: any) {
     console.error("Error deleting bookkeeping record:", err);
@@ -4759,44 +4147,7 @@ app.delete("/api/recipes/:id", requireAdminAuth, async (req, res) => {
     if (!targetId) {
       return res.status(400).json({ error: "Missing recipe ID" });
     }
-    const targetLower = targetId.toLowerCase().trim();
-
-    // 1. Delete from Firestore if available
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("recipes").doc(targetId).delete();
-      } catch (fErr) {
-        console.warn("Firestore recipe direct delete notice:", fErr);
-      }
-      try {
-        const snap = await db.collection("recipes").get();
-        for (const docItem of snap.docs) {
-          const dData = docItem.data();
-          if (
-            docItem.id.toLowerCase() === targetLower ||
-            (dData.id && String(dData.id).toLowerCase() === targetLower) ||
-            (dData.name && String(dData.name).toLowerCase().trim() === targetLower)
-          ) {
-            await docItem.ref.delete().catch(() => {});
-          }
-        }
-      } catch (fScanErr) {
-        console.warn("Firestore recipe scan notice:", fScanErr);
-      }
-    }
-
-    // 2. Remove from stored database
-    const current = await getStoredDatabase();
-    if (Array.isArray(current.recipes)) {
-      current.recipes = current.recipes.filter((r: any) => {
-        if (!r) return false;
-        if (String(r.id).toLowerCase() === targetLower) return false;
-        if (r.name && String(r.name).toLowerCase().trim() === targetLower) return false;
-        return true;
-      });
-      await saveStoredDatabase(current);
-    }
+    await deleteStudioRecipe(targetId);
     res.json({ success: true, message: `Recipe ${targetId} deleted from database and cloud` });
   } catch (err: any) {
     console.error("Error in DELETE /api/recipes/:id:", err);
@@ -4811,53 +4162,7 @@ const handleDeleteReadyMadeOrMaterial = async (req: any, res: any) => {
     if (!targetId) {
       return res.status(400).json({ success: false, error: "Missing ready-made item ID." });
     }
-    const targetLower = targetId.toLowerCase();
-
-    const db = getFirestoreInstance();
-    if (db) {
-      // 1. Delete item document with Firebase Admin SDK (never delete orders or bookkeeping/donation records)
-      try {
-        await db.collection("materials").doc(targetId).delete();
-      } catch (_) {}
-
-      // Also delete any matching document in materials where data.id matches targetId
-      try {
-        const matSnap = await db.collection("materials").where("id", "==", targetId).get();
-        for (const docSnap of matSnap.docs) {
-          if (docSnap.id !== targetId) {
-            await docSnap.ref.delete();
-          }
-        }
-      } catch (_) {}
-
-      for (const extraCol of ["bags", "ready_made_items", "readyMadeItems"]) {
-        try {
-          await db.collection(extraCol).doc(targetId).delete();
-        } catch (_) {}
-      }
-    }
-
-    // 2. Remove from stored database (materials/bags only; orders, bookkeeping, and donations stay untouched)
-    const current = await getStoredDatabase();
-    let changedLocal = false;
-    if (Array.isArray(current.materials)) {
-      const prevLen = current.materials.length;
-      current.materials = current.materials.filter((m: any) => {
-        if (!m) return false;
-        if (String(m.id).trim().toLowerCase() === targetLower) return false;
-        return true;
-      });
-      if (current.materials.length !== prevLen) changedLocal = true;
-    }
-    if (Array.isArray(current.bags)) {
-      const prevLen = current.bags.length;
-      current.bags = current.bags.filter((b: any) => !b || String(b.id).trim().toLowerCase() !== targetLower);
-      if (current.bags.length !== prevLen) changedLocal = true;
-    }
-    if (changedLocal) {
-      await saveStoredDatabase(current);
-    }
-
+    await deleteStudioItem(targetId);
     return res.json({
       success: true,
       id: targetId,
@@ -4880,38 +4185,11 @@ app.put(["/api/materials/:id", "/api/bags/:id", "/api/ready-made/:id"], requireA
   try {
     const targetId = req.params.id;
     if (!targetId) return res.status(400).json({ error: "Missing material or bag ID" });
-    const rawUpdates = req.body || {};
-    const updates = normalizePublishFields(rawUpdates);
-    const cleanUpdates = sanitizeForFirestore(updates);
+    const cleanUpdates = { ...sanitizeForFirestore(normalizePublishFields(req.body || {})), updatedAt: new Date().toISOString() };
 
-    // 1. Update in Firestore if available
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("materials").doc(targetId).update({
-          ...cleanUpdates,
-          updatedAt: new Date().toISOString()
-        });
-      } catch (fErr) {
-        console.warn("Firestore material update notice:", fErr);
-      }
-      try {
-        await db.collection("bags").doc(targetId).update({
-          ...cleanUpdates,
-          updatedAt: new Date().toISOString()
-        });
-      } catch (_) {}
-    }
-
-    // 2. Update in stored database
-    const current = await getStoredDatabase();
-    if (Array.isArray(current.materials)) {
-      const idx = current.materials.findIndex((m: any) => String(m.id).toLowerCase() === targetId.toLowerCase());
-      if (idx >= 0) {
-        current.materials[idx] = { ...current.materials[idx], ...cleanUpdates, updatedAt: new Date().toISOString() };
-        await saveStoredDatabase(current);
-      }
-    }
+    if (db && !(await changeItem(db, "materials", targetId, cleanUpdates))) return res.status(409).json({ error: GONE });
+    await followSave("materials", targetId, cleanUpdates, false);
 
     res.json({ success: true, message: `Piece/material ${targetId} successfully updated`, data: cleanUpdates });
   } catch (err: any) {
@@ -5011,54 +4289,7 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
       activityLog: [...existingLog, creationLogEntry, ...extraPriceLogs]
     });
 
-    // 1. Update in-memory / state
-    const dbData = await getStoredDatabase();
-    if (!Array.isArray(dbData.orders)) {
-      dbData.orders = [];
-    }
-    const existingIdx = dbData.orders.findIndex((o: any) => String(o.id) === String(orderId) || String(o.orderId) === String(orderId));
-    if (existingIdx >= 0) {
-      dbData.orders[existingIdx] = fullOrder;
-    } else {
-      dbData.orders.unshift(fullOrder);
-    }
-    await saveStoredDatabase(dbData);
-
-    // Also persist directly to data/database.json on disk if present
-    try {
-      const dbPath = path.join(process.cwd(), "data", "database.json");
-      if (fs.existsSync(dbPath)) {
-        const fileData = JSON.parse(fs.readFileSync(dbPath, "utf8"));
-        if (!Array.isArray(fileData.orders)) fileData.orders = [];
-        const fIdx = fileData.orders.findIndex((o: any) => String(o.id) === String(orderId) || String(o.orderId) === String(orderId));
-        if (fIdx >= 0) {
-          fileData.orders[fIdx] = fullOrder;
-        } else {
-          fileData.orders.unshift(fullOrder);
-        }
-        fs.writeFileSync(dbPath, JSON.stringify(fileData, null, 2), "utf8");
-      }
-    } catch (diskErr) {
-      console.warn("Disk database.json write notice for manual order:", diskErr);
-    }
-
-    // 2. Persist to Firestore if available
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const orderRef = db.collection("orders").doc(orderId);
-        await orderRef.set(sanitizeForFirestore({
-          ...fullOrder,
-          depositAmount: FieldValue.delete(),
-          depositPaid: FieldValue.delete(),
-          remainingBalance: FieldValue.delete()
-        }), { merge: true });
-        console.log(`[Firestore] Manual order ${orderId} saved successfully.`);
-      } catch (fErr: any) {
-        console.warn("[Firestore] Manual order save notice:", fErr.message);
-      }
-    }
-
+    await saveUpdatedStudioOrder(fullOrder);
     return res.json({ success: true, order: fullOrder });
   } catch (err: any) {
     console.error("Error creating manual order:", err);
@@ -5066,33 +4297,19 @@ app.post("/api/orders", requireAdminAuth, async (req, res) => {
   }
 });
 
-// Helper to locate an order by ID across Firestore and local database
+/** An order by its id or its order number, or null. It fails when the orders can't be read: null means it isn't there. */
 async function findStudioOrderById(targetId: string): Promise<any | null> {
   const db = getFirestoreInstance();
-  if (db) {
-    try {
-      const directSnap = await db.collection("orders").doc(targetId).get();
-      if (directSnap.exists) {
-        const rawOrder = { id: directSnap.id, ...directSnap.data() };
-        const normalized = applyOrderPaymentFields(rawOrder);
-        await migrateOrderLegacyFieldsInFirestoreIfNeeded(db, directSnap.id, rawOrder, normalized);
-        return normalized;
-      }
-      const allSnap = await db.collection("orders").get();
-      let matched: any = null;
-      allSnap.forEach((d: any) => {
-        const data = d.data();
-        if (String(d.id) === String(targetId) || String(data.orderId) === String(targetId)) {
-          matched = { id: d.id, ...data };
-        }
-      });
-      if (matched) {
-        const normalized = applyOrderPaymentFields(matched);
-        await migrateOrderLegacyFieldsInFirestoreIfNeeded(db, matched.id, matched, normalized);
-        return normalized;
-      }
-    } catch (err: any) {
-      console.warn(`[Order Lookup] Firestore notice for ${targetId}:`, err?.stack || err?.message || err);
+  // Nothing can be kept under an empty id, or under one with a slash in it
+  if (db && targetId && !targetId.includes("/")) {
+    const orders = db.collection("orders");
+    const named = await orders.doc(targetId).get();
+    const found = named.exists ? named : (await orders.get()).docs.filter((doc: any) => String(doc.data().orderId) === targetId).pop();
+    if (found) {
+      const rawOrder = { id: found.id, ...found.data() };
+      const normalized = applyOrderPaymentFields(rawOrder);
+      await migrateOrderLegacyFieldsInFirestoreIfNeeded(db, found.id, rawOrder, normalized);
+      return normalized;
     }
   }
 
@@ -5137,26 +4354,16 @@ async function syncStudioOrderLocalCache(updatedOrder: any): Promise<any> {
   return normalizedOrder;
 }
 
-// Helper to persist an updated order across Firestore and local database
+/** An order the way it is kept: what its payments already say is not kept a second time. */
+const orderForRecords = (order: any) =>
+  sanitizeForFirestore({ ...order, depositAmount: FieldValue.delete(), depositPaid: FieldValue.delete(), remainingBalance: FieldValue.delete() });
+
+/** Saves an order. It fails when the records don't take it, and then the server's own copy stays as it was. */
 async function saveUpdatedStudioOrder(updatedOrder: any): Promise<any> {
   const normalizedOrder = applyOrderPaymentFields(updatedOrder);
   const targetId = String(normalizedOrder.id || normalizedOrder.orderId);
   const db = getFirestoreInstance();
-  if (db && targetId) {
-    try {
-      await db.collection("orders").doc(targetId).set(
-        sanitizeForFirestore({
-          ...normalizedOrder,
-          depositAmount: FieldValue.delete(),
-          depositPaid: FieldValue.delete(),
-          remainingBalance: FieldValue.delete()
-        }),
-        { merge: true }
-      );
-    } catch (err: any) {
-      console.warn(`[Firestore] Order ${targetId} save notice:`, err.message);
-    }
-  }
+  if (db) await db.collection("orders").doc(targetId).set(orderForRecords(normalizedOrder), { merge: true });
   return syncStudioOrderLocalCache(normalizedOrder);
 }
 
@@ -5409,101 +4616,73 @@ async function runStudioOrderPaymentTransaction(
 ): Promise<{ order: any; extra: Record<string, any> }> {
   const db = getFirestoreInstance();
   const fallbackOrder = await findStudioOrderById(targetId);
-  const resolvedDocId = String(fallbackOrder?.id || targetId);
-
-  if (db) {
-    try {
-      const orderDocRef = db.collection("orders").doc(resolvedDocId);
-      const txResult = await db.runTransaction(async (tx: any) => {
-        const snap = await tx.get(orderDocRef);
-        const currentOrder = snap && snap.exists
-          ? { id: snap.id, ...snap.data() }
-          : fallbackOrder;
-
-        if (!currentOrder) {
-          const notFoundErr: any = new Error(`Order ${targetId} not found.`);
-          notFoundErr.statusCode = 404;
-          throw notFoundErr;
-        }
-
-        const norm = normalizeOrderPayments(currentOrder);
-        const { updatedOrder, extra } = mutateFn(currentOrder, norm);
-
-        // Recompute amountPaid, balanceDue, and paymentStatus strictly from updatedOrder.payments
-        const finalOrder = applyOrderPaymentFields({
-          ...updatedOrder,
-          id: resolvedDocId,
-          orderId: currentOrder.orderId || resolvedDocId,
-        });
-
-        const previousStatus = String(currentOrder.status || "Placed");
-        // While an order is new its status follows the money; once the bag has moved on, a payment changes nothing.
-        const settledStatus = statusAfterPayment(finalOrder.status, finalOrder.paymentStatus, tookItHome(finalOrder));
-        if (settledStatus !== String(finalOrder.status || "")) finalOrder.status = settledStatus;
-
-        // If the payment transaction automatically moved the order status, record a status_change entry
-        if (
-          String(finalOrder.status || "") !== previousStatus &&
-          String(updatedOrder.status || previousStatus) === previousStatus
-        ) {
-          const statusEntry = createActivityLogEntry({
-            action: "status_change",
-            actor: "Studio System",
-            summary: `Order status automatically updated from "${previousStatus}" to "${finalOrder.status}"`,
-            oldValue: previousStatus,
-            newValue: String(finalOrder.status),
-            changes: [
-              {
-                field: "Order Status",
-                oldValue: previousStatus,
-                newValue: String(finalOrder.status)
-              }
-            ]
-          });
-          finalOrder.activityLog = [
-            ...normalizeOrderActivityLog(finalOrder),
-            statusEntry
-          ];
-        }
-
-        const firestorePayload = sanitizeForFirestore({
-          ...finalOrder,
-          depositAmount: FieldValue.delete(),
-          depositPaid: FieldValue.delete(),
-          remainingBalance: FieldValue.delete(),
-          ...(extra?.clearLegacyPaymentFields
-            ? {
-                depositAmount: FieldValue.delete(),
-                depositPaid: FieldValue.delete(),
-                remainingBalance: FieldValue.delete()
-              }
-            : {})
-        });
-        tx.set(orderDocRef, firestorePayload, { merge: true });
-        return { order: finalOrder, extra: extra || {}, heldBagPaidOff: isHeldOwing(currentOrder) && !isHeldOwing(finalOrder) };
-      });
-
-      // However the rest was paid, by link or in cash, the held bag is sold now.
-      if (txResult.heldBagPaidOff) {
-        await markOrderLeatherSold(db, txResult.order)
-          .catch((err: any) => console.warn("[Leather Hold] The bag was not marked sold:", err?.message || err));
-        publicLeatherCache = null;
-      }
-      await syncStudioOrderLocalCache(txResult.order);
-      return { order: txResult.order, extra: txResult.extra };
-    } catch (txErr: any) {
-      if (txErr?.statusCode) {
-        throw txErr;
-      }
-      console.warn(`[Firestore Order Transaction Notice for ${targetId}]:`, txErr.message);
-    }
-  }
-
   if (!fallbackOrder) {
     const notFoundErr: any = new Error(`Order ${targetId} not found.`);
     notFoundErr.statusCode = 404;
     throw notFoundErr;
   }
+  const resolvedDocId = String(fallbackOrder.id || targetId);
+
+  if (db) {
+    // When this can't be saved it fails, and nothing has changed
+    const orderDocRef = db.collection("orders").doc(resolvedDocId);
+    const txResult = await db.runTransaction(async (tx: any) => {
+      const snap = await tx.get(orderDocRef);
+      const currentOrder = snap && snap.exists
+        ? { id: snap.id, ...snap.data() }
+        : fallbackOrder;
+
+      const norm = normalizeOrderPayments(currentOrder);
+      const { updatedOrder, extra } = mutateFn(currentOrder, norm);
+
+      // Recompute amountPaid, balanceDue, and paymentStatus strictly from updatedOrder.payments
+      const finalOrder = applyOrderPaymentFields({
+        ...updatedOrder,
+        id: resolvedDocId,
+        orderId: currentOrder.orderId || resolvedDocId,
+      });
+
+      const previousStatus = String(currentOrder.status || "Placed");
+      // While an order is new its status follows the money; once the bag has moved on, a payment changes nothing.
+      const settledStatus = statusAfterPayment(finalOrder.status, finalOrder.paymentStatus, tookItHome(finalOrder));
+      if (settledStatus !== String(finalOrder.status || "")) finalOrder.status = settledStatus;
+
+      // If the payment transaction automatically moved the order status, record a status_change entry
+      if (
+        String(finalOrder.status || "") !== previousStatus &&
+        String(updatedOrder.status || previousStatus) === previousStatus
+      ) {
+        const statusEntry = createActivityLogEntry({
+          action: "status_change",
+          actor: "Studio System",
+          summary: `Order status automatically updated from "${previousStatus}" to "${finalOrder.status}"`,
+          oldValue: previousStatus,
+          newValue: String(finalOrder.status),
+          changes: [
+            {
+              field: "Order Status",
+              oldValue: previousStatus,
+              newValue: String(finalOrder.status)
+            }
+          ]
+        });
+        finalOrder.activityLog = [
+          ...normalizeOrderActivityLog(finalOrder),
+          statusEntry
+        ];
+      }
+
+      // However the rest was paid, by link or in cash, the held bag is sold now.
+      const markSold = isHeldOwing(currentOrder) ? await lockOrderLeather(db, tx, finalOrder) : null;
+      tx.set(orderDocRef, orderForRecords(finalOrder), { merge: true });
+      return { order: finalOrder, extra: extra || {}, soldLeather: markSold ? markSold() : [] };
+    });
+
+    await followLeatherSale(txResult.soldLeather);
+    await syncStudioOrderLocalCache(txResult.order);
+    return { order: txResult.order, extra: txResult.extra };
+  }
+
   const norm = normalizeOrderPayments(fallbackOrder);
   const { updatedOrder, extra } = mutateFn(fallbackOrder, norm);
   const finalOrder = await saveUpdatedStudioOrder({
@@ -5840,12 +5019,9 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
       deletedPaymentId: paymentId
     });
   } catch (err: any) {
-    console.error("Error deleting manual payment:", err?.stack || err);
+    console.error("Error deleting manual payment:", err);
     const status = err?.statusCode || 500;
-    return res.status(status).json({
-      error: err?.message || "Failed to delete payment.",
-      stack: err?.stack || undefined
-    });
+    return res.status(status).json({ error: err?.message || "Failed to delete payment." });
   }
 });
 
@@ -6226,30 +5402,8 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
 // Custom-Item Price Builder Settings & Quotes Endpoints
 // ==========================================
 async function loadStudioPriceBuilderConfig() {
-  const db = getFirestoreInstance();
-  const localDb = await getStoredDatabase();
-  let catalogRecipes: any[] = Array.isArray(localDb.recipes) ? [...localDb.recipes] : [];
-  let rawSavedConfig: any = localDb.appSettings?.priceBuilderConfig || null;
-
-  if (db) {
-    try {
-      const snap = await db.collection("settings").doc("priceBuilder").get();
-      if (snap.exists) {
-        rawSavedConfig = snap.data();
-      }
-    } catch (err: any) {
-      console.warn("[PriceBuilder Config] Firestore read notice:", err.message);
-    }
-    try {
-      const recSnap = await db.collection("recipes").get();
-      recSnap.forEach((d: any) => {
-        catalogRecipes.push({ id: d.id, ...d.data() });
-      });
-    } catch (_) {}
-  }
-
-  const generalLaborRate = await getLiveLaborRate();
-  const normalized = normalizePriceBuilderConfig(rawSavedConfig || DEFAULT_PRICE_BUILDER_CONFIG, catalogRecipes);
+  const [saved, catalogRecipes, generalLaborRate] = await Promise.all([readSettings("priceBuilder"), readRecords("recipes"), getLiveLaborRate()]);
+  const normalized = normalizePriceBuilderConfig(Object.keys(saved).length ? saved : DEFAULT_PRICE_BUILDER_CONFIG, catalogRecipes);
   if ((normalized.hourlyRate === null || normalized.hourlyRate === undefined) && generalLaborRate !== null) {
     normalized.hourlyRate = generalLaborRate;
   }
@@ -6259,7 +5413,7 @@ async function loadStudioPriceBuilderConfig() {
 app.get("/api/config/price-builder", requireAdminAuth, async (req, res) => {
   try {
     const config = await loadStudioPriceBuilderConfig();
-    const depositPercent = await getLiveDepositPercent();
+    const depositPercent = await getLiveDepositPercent(readSettings);
     const laborRate = await getLiveLaborRate();
     return res.json({
       success: true,
@@ -6275,36 +5429,12 @@ app.get("/api/config/price-builder", requireAdminAuth, async (req, res) => {
 
 app.post("/api/config/price-builder", requireAdminAuth, async (req, res) => {
   try {
-    const incoming = req.body || {};
-    const localDb = await getStoredDatabase();
-    const catalogRecipes = Array.isArray(localDb.recipes) ? localDb.recipes : [];
-    const normalized = normalizePriceBuilderConfig(incoming, catalogRecipes);
-
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("settings").doc("priceBuilder").set(sanitizeForFirestore(normalized), { merge: true });
-        if (normalized.hourlyRate !== null && normalized.hourlyRate !== undefined) {
-          await db.collection("settings").doc("general").set(
-            { laborRate: normalized.hourlyRate, updatedAt: new Date().toISOString() },
-            { merge: true }
-          );
-        }
-      } catch (err: any) {
-        console.warn("[PriceBuilder Config] Firestore write notice:", err.message);
-      }
-    }
-
-    localDb.appSettings = localDb.appSettings || {};
-    localDb.appSettings.priceBuilderConfig = normalized;
-    if (normalized.hourlyRate !== null && normalized.hourlyRate !== undefined) {
-      localDb.appSettings.laborRate = normalized.hourlyRate;
-      localDb.appSettings.general = {
-        ...(localDb.appSettings.general || {}),
-        laborRate: normalized.hourlyRate
-      };
-    }
-    await saveStoredDatabase(localDb);
+    const normalized = normalizePriceBuilderConfig(req.body || {}, await readRecords("recipes"));
+    const laborRate = normalized.hourlyRate;
+    await saveSettings({
+      priceBuilder: sanitizeForFirestore(normalized),
+      ...(laborRate !== null && laborRate !== undefined ? { general: { laborRate, updatedAt: new Date().toISOString() } } : {})
+    });
 
     return res.json({
       success: true,
@@ -6317,55 +5447,15 @@ app.post("/api/config/price-builder", requireAdminAuth, async (req, res) => {
 });
 
 async function loadAllStudioQuotes(): Promise<StudioQuote[]> {
-  const quoteMap = new Map<string, StudioQuote>();
-  const localDb = await getStoredDatabase();
-  if (Array.isArray((localDb as any).quotes)) {
-    for (const q of (localDb as any).quotes) {
-      if (q && q.id) quoteMap.set(String(q.id), q);
-    }
-  }
-
-  const db = getFirestoreInstance();
-  if (db) {
-    try {
-      const snap = await db.collection("quotes").get();
-      snap.forEach((d: any) => {
-        const data = d.data();
-        const id = String(d.id || data.id);
-        quoteMap.set(id, { ...data, id } as StudioQuote);
-      });
-    } catch (err: any) {
-      console.warn("[Quotes] Firestore read notice:", err.message);
-    }
-  }
-
-  return Array.from(quoteMap.values()).sort(
-    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-  );
+  const when = (quote: StudioQuote) => new Date(quote.createdAt || 0).getTime();
+  return ((await readRecords("quotes")) as StudioQuote[]).sort((a, b) => when(b) - when(a));
 }
 
 async function saveStudioQuoteRecord(quote: StudioQuote): Promise<StudioQuote> {
   const cleanQuote = sanitizeForFirestore(quote) as StudioQuote;
   const db = getFirestoreInstance();
-  if (db) {
-    try {
-      await db.collection("quotes").doc(String(cleanQuote.id)).set(cleanQuote, { merge: true });
-    } catch (err: any) {
-      console.warn("[Quotes] Firestore save notice:", err.message);
-    }
-  }
-
-  const localDb = await getStoredDatabase();
-  if (!Array.isArray((localDb as any).quotes)) {
-    (localDb as any).quotes = [];
-  }
-  const idx = (localDb as any).quotes.findIndex((q: any) => String(q.id) === String(cleanQuote.id));
-  if (idx >= 0) {
-    (localDb as any).quotes[idx] = cleanQuote;
-  } else {
-    (localDb as any).quotes.unshift(cleanQuote);
-  }
-  await saveStoredDatabase(localDb);
+  if (db) await db.collection("quotes").doc(String(cleanQuote.id)).set(cleanQuote, { merge: true });
+  await followSave("quotes", String(cleanQuote.id), cleanQuote);
   return cleanQuote;
 }
 
@@ -6383,7 +5473,7 @@ app.post("/api/quotes", requireAdminAuth, async (req, res) => {
   try {
     const body = req.body || {};
     const config = await loadStudioPriceBuilderConfig();
-    const defaultDepositPct = await getLiveDepositPercent();
+    const defaultDepositPct = await getLiveDepositPercent(readSettings);
     const nowIso = new Date().toISOString();
     const quoteId = body.id ? String(body.id) : `hc_quote_${Date.now()}`;
 
@@ -6475,16 +5565,8 @@ app.delete("/api/quotes/:id", requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("quotes").doc(String(targetId)).delete();
-      } catch (_) {}
-    }
-    const localDb = await getStoredDatabase();
-    if (Array.isArray((localDb as any).quotes)) {
-      (localDb as any).quotes = (localDb as any).quotes.filter((q: any) => String(q.id) !== String(targetId));
-      await saveStoredDatabase(localDb);
-    }
+    if (db) await db.collection("quotes").doc(String(targetId)).delete();
+    await followSave("quotes", String(targetId), null);
     return res.json({ success: true, deletedId: targetId });
   } catch (err: any) {
     console.error("Error deleting quote:", err);
@@ -6707,8 +5789,6 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       updatedAt: nowIso
     });
 
-    await saveUpdatedStudioOrder(newOrder);
-
     const updatedQuote: StudioQuote = {
       ...existingQuote,
       status: "accepted",
@@ -6716,7 +5796,17 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
       depositLinkUrl,
       updatedAt: nowIso
     };
-    await saveStudioQuoteRecord(updatedQuote);
+    // The order and the quote are saved together, so a quote never makes a second order
+    const cleanQuote = sanitizeForFirestore(updatedQuote);
+    const db = getFirestoreInstance();
+    if (db) {
+      const batch = db.batch();
+      batch.set(db.collection("orders").doc(orderId), orderForRecords(newOrder), { merge: true });
+      batch.set(db.collection("quotes").doc(String(existingQuote.id)), cleanQuote, { merge: true });
+      await batch.commit();
+    }
+    await syncStudioOrderLocalCache(newOrder);
+    await followSave("quotes", String(existingQuote.id), cleanQuote);
 
     return res.json({
       success: true,
@@ -6730,7 +5820,7 @@ app.post("/api/quotes/:id/convert-to-order", requireAdminAuth, async (req, res) 
   }
 });
 
-// Helper to append a customer message entry to an order's messages array in Firestore & local DB
+/** Keeps a message to a customer with their order. It fails when the order isn't there or can't be saved. */
 async function appendOrderMessageEntry(
   orderId: string,
   entry: {
@@ -6740,8 +5830,7 @@ async function appendOrderMessageEntry(
     status: "sent" | "failed" | "copied by admin";
     date?: string;
   }
-): Promise<{ order: any; messageEntry: OrderMessageEntry } | null> {
-  if (!orderId) return null;
+): Promise<{ order: any; messageEntry: OrderMessageEntry }> {
   const nowIso = entry.date || new Date().toISOString();
   const messageEntry: OrderMessageEntry = {
     id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -6752,26 +5841,21 @@ async function appendOrderMessageEntry(
     status: entry.status
   };
 
-  try {
-    const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
-      orderId,
-      (existingOrder, norm) => {
-        const currentMessages = normalizeOrderMessages(existingOrder.messages);
-        const nextOrder = applyOrderPaymentFields({
-          ...existingOrder,
-          total: norm.total,
-          payments: norm.payments,
-          messages: [...currentMessages, messageEntry],
-          updatedAt: nowIso
-        });
-        return { updatedOrder: nextOrder };
-      }
-    );
-    return { order: updatedOrder, messageEntry };
-  } catch (err: any) {
-    console.warn(`[Order Message Log] Could not append message to order ${orderId}:`, err.message);
-    return null;
-  }
+  const { order } = await runStudioOrderPaymentTransaction(orderId, (existingOrder, norm) => ({
+    updatedOrder: applyOrderPaymentFields({
+      ...existingOrder,
+      total: norm.total,
+      payments: norm.payments,
+      messages: [...normalizeOrderMessages(existingOrder.messages), messageEntry],
+      updatedAt: nowIso
+    })
+  }));
+  return { order, messageEntry };
+}
+
+/** The same where the message itself is already on its way: then only the note about it is missing. */
+async function noteOrderMessage(...message: Parameters<typeof appendOrderMessageEntry>): Promise<void> {
+  await appendOrderMessageEntry(...message).catch((err: any) => console.warn(`[Order Message Log] Not kept with order ${message[0]}:`, err?.message || err));
 }
 
 app.post(["/api/orders/:id/messages", "/api/orders/:id/log-message"], requireAdminAuth, async (req, res) => {
@@ -6792,22 +5876,15 @@ app.post(["/api/orders/:id/messages", "/api/orders/:id/log-message"], requireAdm
     const validStatus =
       status === "failed" || status === "copied by admin" ? status : "sent";
 
-    const result = await appendOrderMessageEntry(targetId, {
+    const { order, messageEntry } = await appendOrderMessageEntry(targetId, {
       type: validType,
       recipient: String(recipient || "Patron"),
       subject: String(subject || `Studio ${validType}`),
       status: validStatus
     });
-    if (!result) {
-      return res.status(404).json({ error: `Order ${targetId} not found.` });
-    }
-    return res.json({
-      success: true,
-      order: result.order,
-      messageEntry: result.messageEntry
-    });
+    return res.json({ success: true, order, messageEntry });
   } catch (err: any) {
-    return res.status(500).json({ error: err.message || "Failed to log order message" });
+    return res.status(err?.statusCode || 500).json({ error: err.message || "Failed to log order message" });
   }
 });
 
@@ -6838,7 +5915,7 @@ app.post(["/api/quotes/:id/messages", "/api/quotes/:id/log-message"], requireAdm
     await saveStudioQuoteRecord(updatedQuote);
 
     if (existingQuote.convertedOrderId) {
-      await appendOrderMessageEntry(existingQuote.convertedOrderId, {
+      await noteOrderMessage(existingQuote.convertedOrderId, {
         type: "quote",
         recipient: messageEntry.recipient,
         subject: messageEntry.subject,
@@ -7849,7 +6926,7 @@ export async function sendOrderConfirmationEmailOnce(params: {
     }
   }
 
-  await appendOrderMessageEntry(orderId, {
+  await noteOrderMessage(orderId, {
     type: "receipt",
     recipient: customerEmail,
     subject,
@@ -8000,24 +7077,17 @@ app.post("/api/orders/:id/review-request", requireAdminAuth, async (req, res) =>
 // Reviews don't carry order numbers (see review_orders), so the studio reads the links here.
 // Read-only: nothing is sent.
 app.get("/api/admin/reviewed-order-ids", requireAdminAuth, async (_req, res) => {
-  const ids = new Set<string>();
-  const db = getFirestoreInstance();
-  if (db) {
-    try {
-      const links = await db.collection(REVIEW_ORDER_COLLECTION).get();
-      links.forEach((d: any) => { const k = String(d.data()?.orderId || ""); if (k) ids.add(k); });
-      const reviews = await db.collection("reviews").get();
-      reviews.forEach((d: any) => { const k = String(d.data()?.orderId || ""); if (k) ids.add(k); });
-    } catch (err: any) {
-      console.warn("[Review Reminder] Could not read review links:", err?.message || err);
-    }
-  }
   try {
-    const localDb = await getStoredDatabase();
-    (Array.isArray(localDb.reviewOrders) ? localDb.reviewOrders : []).forEach((l: any) => { if (l?.orderId) ids.add(String(l.orderId)); });
-    (Array.isArray(localDb.reviews) ? localDb.reviews : []).forEach((r: any) => { if (r?.orderId) ids.add(String(r.orderId)); });
-  } catch (_) {}
-  return res.json({ success: true, ids: Array.from(ids) });
+    const db = getFirestoreInstance();
+    const links = db
+      ? (await db.collection(REVIEW_ORDER_COLLECTION).get()).docs.map((doc: any) => doc.data())
+      : (await getStoredDatabase()).reviewOrders || [];
+    const ids = [...links, ...(await readRecords("reviews"))].map((entry: any) => String(entry?.orderId || "")).filter(Boolean);
+    return res.json({ success: true, ids: Array.from(new Set(ids)) });
+  } catch (err: any) {
+    console.error("[Review Reminder] The reviewed orders couldn't be read:", err?.message || err);
+    return res.status(500).json({ success: false, error: "Couldn't check which orders have a review. Try again." });
+  }
 });
 
 // "Skip" on the front-page review reminder: hides the order from the reminder. Sends nothing.
@@ -8326,52 +7396,34 @@ const DEFAULT_COMMISSION_STEPS = [
   }
 ];
 
+/** The order steps. A shop that has none yet starts with the examples, but only once it is sure there are none. */
+async function readOrderSteps(): Promise<any[]> {
+  const steps = await readRecords("commissionSteps");
+  if (steps.length) return steps;
+  const db = getFirestoreInstance();
+  if (db) {
+    const batch = db.batch();
+    DEFAULT_COMMISSION_STEPS.forEach(({ id, ...step }) => batch.set(db.collection("commissionSteps").doc(id), step));
+    await batch.commit().catch((err: any) => console.warn("[Order steps] The examples weren't saved:", err?.message || err));
+  }
+  const own = await getStoredDatabase();
+  own.commissionSteps = structuredClone(DEFAULT_COMMISSION_STEPS);
+  await saveStoredDatabase(own);
+  return [...own.commissionSteps];
+}
+
 app.get("/api/commission-steps", async (req, res) => {
+  const inOrder = (steps: any[]) => steps.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
   try {
-    let steps: any[] = [];
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snapshot = await db.collection("commissionSteps").get();
-        snapshot.forEach((docSnap: any) => {
-          steps.push({ id: docSnap.id, ...docSnap.data() });
-        });
-      } catch (fErr: any) {
-        console.warn("Firestore commission-steps notice, falling back to local database:", fErr?.message || fErr);
-      }
-    }
-
-    const currentDb = await getStoredDatabase();
-    if (steps.length === 0) {
-      if (Array.isArray(currentDb.commissionSteps) && currentDb.commissionSteps.length > 0) {
-        steps = currentDb.commissionSteps;
-      } else {
-        steps = DEFAULT_COMMISSION_STEPS;
-        currentDb.commissionSteps = DEFAULT_COMMISSION_STEPS;
-        await saveStoredDatabase(currentDb);
-        if (db) {
-          for (const step of DEFAULT_COMMISSION_STEPS) {
-            try {
-              const { id, ...rest } = step;
-              await db.collection("commissionSteps").doc(id).set(rest);
-            } catch (seedErr) {
-              console.warn("Firestore step seed notice:", seedErr);
-            }
-          }
-        }
-      }
-    } else {
-      if (JSON.stringify(currentDb.commissionSteps) !== JSON.stringify(steps)) {
-        currentDb.commissionSteps = steps;
-        await saveStoredDatabase(currentDb, false);
-      }
-    }
-
-    steps.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
-    res.json({ success: true, data: steps });
+    return res.json({ success: true, data: inOrder(await readOrderSteps()) });
   } catch (err: any) {
-    console.error("Commission Steps GET Error:", err);
-    res.json({ success: true, data: DEFAULT_COMMISSION_STEPS });
+    console.error("[Order steps] They couldn't be read:", err?.message || err);
+    if (await verifyAdminSessionToken(extractAdminToken(req))) {
+      return res.status(500).json({ success: false, error: "Couldn't load the order steps. Try again." });
+    }
+    // A customer goes on with the steps this server read last
+    const last = (await getStoredDatabase()).commissionSteps;
+    return res.json({ success: true, data: inOrder([...(last?.length ? last : DEFAULT_COMMISSION_STEPS)]) });
   }
 });
 
@@ -8392,8 +7444,6 @@ function sanitizeFirestorePayload(data: any): any {
 }
 
 app.post("/api/commission-steps", requireAdminAuth, async (req, res) => {
-  console.log(`\n============================================================`);
-  console.log(`[CommissionSteps:POST] INCOMING CREATE REQUEST:`, JSON.stringify(req.body, null, 2));
   try {
     const { title, description, selectionType, isRequired, order, options, targetBag, targetBags } = req.body;
     const db = getFirestoreInstance();
@@ -8424,22 +7474,9 @@ app.post("/api/commission-steps", requireAdminAuth, async (req, res) => {
     };
 
     const sanitizedStep = sanitizeFirestorePayload(newStep);
-    let generatedId = `step_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    if (db) {
-      try {
-        console.log(`[CommissionSteps:POST] Creating document in Firestore collection "commissionSteps"...`);
-        const docRef = await db.collection("commissionSteps").add(sanitizedStep);
-        generatedId = docRef.id;
-        console.log(`[CommissionSteps:POST] Firestore create SUCCESSFUL. Generated ID: "${generatedId}".`);
-      } catch (fErr: any) {
-        console.error("[CommissionSteps:POST] Firestore commission-steps add error:", {
-          code: fErr?.code,
-          message: fErr?.message,
-          stack: fErr?.stack
-        });
-      }
-    }
-    sanitizedStep.id = generatedId;
+    sanitizedStep.id = db
+      ? (await db.collection("commissionSteps").add(sanitizedStep)).id
+      : `step_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
     const currentDb = await getStoredDatabase();
     if (!Array.isArray(currentDb.commissionSteps)) {
@@ -8447,12 +7484,10 @@ app.post("/api/commission-steps", requireAdminAuth, async (req, res) => {
     }
     currentDb.commissionSteps.push(sanitizedStep);
     await saveStoredDatabase(currentDb);
-    console.log(`[CommissionSteps:POST] Complete. Final step payload ID: "${sanitizedStep.id}"`);
-    console.log(`============================================================\n`);
 
     res.json({ success: true, data: sanitizedStep });
   } catch (err: any) {
-    console.error("[CommissionSteps:POST] Fatal error creating commission step:", err);
+    console.error("[Order steps] Not added:", err?.message || err);
     res.status(500).json({ error: err.message || "Failed to create commission step" });
   }
 });
@@ -8465,16 +7500,14 @@ app.put("/api/commission-steps/reorder", requireAdminAuth, async (req, res) => {
     }
     const db = getFirestoreInstance();
     if (db) {
+      // A step that another device deleted meanwhile is left out: it must not come back as a number only
+      const there = new Set((await db.collection("commissionSteps").get()).docs.map((doc: any) => doc.id));
+      const batch = db.batch();
       for (const item of stepOrders) {
-        if (item && item.id) {
-          try {
-            const docRef = db.collection("commissionSteps").doc(item.id);
-            await docRef.update({ order: Number(item.order) || 0, updatedAt: new Date().toISOString() });
-          } catch (fErr) {
-            console.warn("Firestore step reorder notice:", fErr);
-          }
-        }
+        if (!there.has(String(item?.id || ""))) continue;
+        batch.update(db.collection("commissionSteps").doc(String(item.id)), { order: Number(item.order) || 0, updatedAt: new Date().toISOString() });
       }
+      await batch.commit();
     }
 
     const currentDb = await getStoredDatabase();
@@ -8502,16 +7535,9 @@ app.put("/api/commission-steps/reorder", requireAdminAuth, async (req, res) => {
 
 app.put("/api/commission-steps/:id", requireAdminAuth, async (req, res) => {
   const stepId = req.params.id;
-  console.log(`\n============================================================`);
-  console.log(`[CommissionSteps:PUT] INCOMING UPDATE REQUEST FOR STEP: "${stepId}"`);
-  console.log(`[CommissionSteps:PUT] Request headers content-type:`, req.headers["content-type"]);
-  console.log(`[CommissionSteps:PUT] Raw request body:`, JSON.stringify(req.body, null, 2));
-
   try {
     const { title, description, selectionType, isRequired, order, options, targetBag, targetBags } = req.body;
-    const db = getFirestoreInstance();
 
-    // Verify and structure payload
     const updateData: Record<string, any> = {};
     if (title !== undefined) updateData.title = String(title).trim();
     if (description !== undefined) updateData.description = String(description).trim();
@@ -8528,88 +7554,23 @@ app.put("/api/commission-steps/:id", requireAdminAuth, async (req, res) => {
     if (order !== undefined) updateData.order = Number(order);
     
     if (options !== undefined) {
-      if (!Array.isArray(options)) {
-        console.warn(`[CommissionSteps:PUT] Warning: options is not an array (type: ${typeof options})`);
-        updateData.options = [];
-      } else {
-        console.log(`[CommissionSteps:PUT] Verifying structure of ${options.length} options...`);
-        updateData.options = options.map((opt: any, idx: number) => {
-          const cleanOpt = {
-            id: opt.id || `opt_${Date.now()}_${idx}`,
-            name: String(opt.name || "Option").trim(),
-            surcharge: Number(opt.surcharge) || 0,
-            imageUrl: opt.imageUrl ? String(opt.imageUrl) : null,
-            badge: opt.badge ? String(opt.badge).trim() : null,
-            isActive: opt.isActive !== false
-          };
-          console.log(`  [Option #${idx}] id: "${cleanOpt.id}", name: "${cleanOpt.name}", surcharge: $${cleanOpt.surcharge}, isActive: ${cleanOpt.isActive}`);
-          return cleanOpt;
-        });
-      }
+      updateData.options = (Array.isArray(options) ? options : []).map((opt: any, idx: number) => ({
+        id: opt.id || `opt_${Date.now()}_${idx}`,
+        name: String(opt.name || "Option").trim(),
+        surcharge: Number(opt.surcharge) || 0,
+        imageUrl: opt.imageUrl ? String(opt.imageUrl) : null,
+        badge: opt.badge ? String(opt.badge).trim() : null,
+        isActive: opt.isActive !== false
+      }));
     }
     updateData.updatedAt = new Date().toISOString();
 
-    const sanitizedData = sanitizeFirestorePayload(updateData);
-    console.log(`[CommissionSteps:PUT] Sanitized update payload:`, JSON.stringify(sanitizedData, null, 2));
-
-    let firestoreStatus = "skipped (no db instance)";
-    let firestoreErrorDetails: any = null;
-
-    if (db) {
-      console.log(`[CommissionSteps:PUT] Attempting Firestore sync on collection "commissionSteps", doc "${stepId}"...`);
-      try {
-        const docRef = db.collection("commissionSteps").doc(stepId);
-        // Using set with { merge: true } ensures atomic update and prevents "NOT_FOUND: No document to update" errors
-        await docRef.set(sanitizedData, { merge: true });
-        firestoreStatus = "success";
-        console.log(`[CommissionSteps:PUT] Firestore update SUCCESSFUL for document "${stepId}".`);
-      } catch (fErr: any) {
-        firestoreStatus = "failed";
-        firestoreErrorDetails = {
-          code: fErr?.code || "unknown",
-          message: fErr?.message || String(fErr),
-          name: fErr?.name,
-          stack: fErr?.stack
-        };
-        console.error(`[CommissionSteps:PUT] FIRESTORE WRITE ERROR for step "${stepId}":`, firestoreErrorDetails);
-      }
-    } else {
-      console.warn(`[CommissionSteps:PUT] Firestore DB instance not available. Operating in local mode.`);
-    }
-
-    // Local storage database sync
-    const currentDb = await getStoredDatabase();
-    let localFound = false;
-    if (Array.isArray(currentDb.commissionSteps)) {
-      const idx = currentDb.commissionSteps.findIndex((s: any) => s && String(s.id) === String(stepId));
-      if (idx !== -1) {
-        currentDb.commissionSteps[idx] = {
-          ...currentDb.commissionSteps[idx],
-          ...sanitizedData
-        };
-        localFound = true;
-        await saveStoredDatabase(currentDb);
-        console.log(`[CommissionSteps:PUT] Local DB updated at index ${idx}.`);
-      } else {
-        console.log(`[CommissionSteps:PUT] Step "${stepId}" not found in currentDb.commissionSteps array. Adding it.`);
-        currentDb.commissionSteps.push({ id: stepId, ...sanitizedData });
-        await saveStoredDatabase(currentDb);
-      }
-    }
-    console.log(`[CommissionSteps:PUT] Complete. Firestore: ${firestoreStatus} | Local: ${localFound ? "updated" : "added"}`);
-    console.log(`============================================================\n`);
-
-    res.json({
-      success: true,
-      message: "Updated",
-      stepId,
-      firestoreStatus,
-      firestoreError: firestoreErrorDetails,
-      data: sanitizedData
-    });
+    const data = sanitizeFirestorePayload(updateData);
+    if (!(await changeRecord("commissionSteps", stepId, data))) return res.status(409).json({ success: false, error: GONE });
+    return res.json({ success: true, message: "Updated", stepId, data });
   } catch (err: any) {
-    console.error(`[CommissionSteps:PUT] Fatal route handler error for step "${stepId}":`, err);
-    res.status(500).json({ error: err.message || "Failed to update commission step", stepId });
+    console.error(`[Order steps] ${stepId} wasn't saved:`, err);
+    return res.status(500).json({ error: err.message || "Failed to update commission step", stepId });
   }
 });
 
@@ -8617,19 +7578,8 @@ app.delete("/api/commission-steps/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("commissionSteps").doc(id).delete();
-      } catch (fErr) {
-        console.warn("Firestore step delete notice:", fErr);
-      }
-    }
-
-    const currentDb = await getStoredDatabase();
-    if (Array.isArray(currentDb.commissionSteps)) {
-      currentDb.commissionSteps = currentDb.commissionSteps.filter((s: any) => s && String(s.id) !== String(id));
-      await saveStoredDatabase(currentDb);
-    }
+    if (db) await db.collection("commissionSteps").doc(id).delete();
+    await followSave("commissionSteps", id, null);
 
     res.json({ success: true, message: "Deleted" });
   } catch (err: any) {
@@ -8643,27 +7593,7 @@ app.delete("/api/commission-steps/:id", requireAdminAuth, async (req, res) => {
 // ==========================================
 app.get("/api/waitlists", requireAdminAuth, async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    const waitlists: any[] = [];
-    if (db) {
-      try {
-        const snap = await db.collection("waitlists").get();
-        snap.forEach((docSnap: any) => {
-          waitlists.push({ id: docSnap.id, ...docSnap.data() });
-        });
-      } catch (fErr) {
-        console.warn("[Waitlist GET Firestore Notice]:", fErr);
-      }
-    }
-
-    if (waitlists.length === 0) {
-      const currentDb = await getStoredDatabase();
-      if (Array.isArray(currentDb.waitlists)) {
-        return res.json({ success: true, data: currentDb.waitlists });
-      }
-    }
-
-    res.json({ success: true, data: waitlists });
+    return res.json({ success: true, data: await readRecords("waitlists") });
   } catch (err: any) {
     console.error("Waitlists GET Error:", err);
     res.status(500).json({ error: err.message || "Failed to fetch waitlists" });
@@ -8690,37 +7620,22 @@ app.post("/api/waitlists", waitlistLimiter, async (req, res) => {
       return res.status(400).json({ error: "Please check the email address." });
     }
 
-    const newEntry = {
+    const newEntry = sanitizeForFirestore({
       variationName: name,
       customerEmail: email,
       timestamp: new Date().toISOString(),
       stepId: stepId ? String(stepId).slice(0, 80) : undefined,
       optionId: optionId ? String(optionId).slice(0, 80) : undefined
-    };
+    });
 
-    let generatedId = `wait_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const docRef = await db.collection("waitlists").add(newEntry);
-        generatedId = docRef.id;
-      } catch (fErr) {
-        console.warn("[Waitlist POST Firestore Notice]:", fErr);
-      }
-    }
-
-    const currentDb = await getStoredDatabase();
-    if (!Array.isArray(currentDb.waitlists)) {
-      currentDb.waitlists = [];
-    }
-    const fullEntry = { id: generatedId, ...newEntry };
-    currentDb.waitlists.push(fullEntry);
-    await saveStoredDatabase(currentDb);
+    const generatedId = db ? (await db.collection("waitlists").add(newEntry)).id : `wait_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    await followSave("waitlists", generatedId, { id: generatedId, ...newEntry });
 
     res.json({ success: true, data: { id: generatedId } });
   } catch (err: any) {
     console.error("Waitlists POST Error:", err);
-    res.status(500).json({ error: err.message || "Failed to add waitlist entry" });
+    res.status(500).json({ error: "Your email wasn’t saved. Please try again in a moment." });
   }
 });
 
@@ -8758,27 +7673,14 @@ app.post("/api/public/leather-signup", leatherSignupLimiter, async (req, res) =>
       .filter((v: string) => allowed.has(v));
     const now = new Date().toISOString();
     const id = crypto.createHash("sha256").update(email).digest("hex").slice(0, 24);
-    const entry = { id, email, name, interests, source: "leather_coming_soon", createdAt: now, updatedAt: now };
-
+    // Signing up again keeps the first day, and the name unless there is a new one
+    const before = await readRecord("leatherSignups", id);
+    const signup = before
+      ? { name: name || before.name || "", interests, updatedAt: now }
+      : { id, email, name, interests, source: "leather_coming_soon", createdAt: now, updatedAt: now };
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const ref = db.collection("leatherSignups").doc(id);
-        const existing = await ref.get();
-        await ref.set(
-          sanitizeForFirestore(existing.exists ? { name: name || existing.data()?.name || "", interests, updatedAt: now } : entry),
-          { merge: true }
-        );
-      } catch (fsErr: any) {
-        console.warn("[Leather Sign-up] Firestore notice:", fsErr?.message || fsErr);
-      }
-    }
-    const localDb = await getStoredDatabase();
-    if (!Array.isArray(localDb.leatherSignups)) localDb.leatherSignups = [];
-    const i = localDb.leatherSignups.findIndex((e: any) => e?.id === id);
-    if (i >= 0) localDb.leatherSignups[i] = { ...localDb.leatherSignups[i], name: name || localDb.leatherSignups[i].name, interests, updatedAt: now };
-    else localDb.leatherSignups.unshift(entry);
-    await saveStoredDatabase(localDb);
+    if (db) await db.collection("leatherSignups").doc(id).set(signup, { merge: true });
+    await followSave("leatherSignups", id, signup, !before);
     return res.json({ success: true });
   } catch (err: any) {
     console.error("[Leather Sign-up] error:", err);
@@ -8813,21 +7715,7 @@ app.get("/api/crochet-signups", requireAdminAuth, async (_req, res) => {
 
 app.get("/api/leather-signups", requireAdminAuth, async (_req, res) => {
   try {
-    let list: any[] = [];
-    const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snap = await db.collection("leatherSignups").get();
-        snap.forEach((d: any) => list.push(d.data()));
-      } catch (fsErr: any) {
-        console.warn("[Leather Sign-ups] Firestore notice:", fsErr?.message || fsErr);
-      }
-    }
-    if (list.length === 0) {
-      const localDb = await getStoredDatabase();
-      list = Array.isArray(localDb.leatherSignups) ? localDb.leatherSignups : [];
-    }
-    list.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    const list = (await readRecords("leatherSignups")).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
     return res.json({ success: true, data: list });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: "Couldn’t load sign-ups." });
@@ -8962,27 +7850,6 @@ async function centerBelgrave25Photo(): Promise<void> {
     await saveStoredDatabase(localDb);
     publicLeatherCache = null;
   } catch (_) {}
-}
-
-async function listLeatherPieces(): Promise<any[]> {
-  let list: any[] = [];
-  let fromFirestore = false;
-  const db = getFirestoreInstance();
-  if (db) {
-    try {
-      const snap = await db.collection("leatherPieces").get();
-      snap.forEach((d: any) => list.push(d.data()));
-      fromFirestore = true;
-    } catch (fsErr: any) {
-      console.warn("[Leather Pieces] Firestore notice:", fsErr?.message || fsErr);
-    }
-  }
-  if (!fromFirestore || list.length === 0) {
-    const localDb = await getStoredDatabase();
-    const local = Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : [];
-    if (list.length === 0) list = local;
-  }
-  return sortLeatherPieces(list.filter((p) => p && p.id));
 }
 
 const leatherCheckoutLimiter = rateLimit({
@@ -9261,11 +8128,23 @@ app.delete("/api/leather-waitlist/:id", requireAdminAuth, async (req, res) => {
 // Saving or removing a bag clears it straight away.
 let publicLeatherCache: { at: number; data: any[] } | null = null;
 
+/** Once leather bags are marked sold, the server's own copy follows, and shoppers see it straight away. */
+async function followLeatherSale(ids: string[]): Promise<void> {
+  for (const id of ids) await followSave("leatherPieces", id, { status: "sold-out" }, false);
+  if (ids.length) publicLeatherCache = null;
+}
+
 async function loadPublicLeatherPieces(): Promise<any[]> {
   if (publicLeatherCache && Date.now() - publicLeatherCache.at <= 30000) return publicLeatherCache.data;
-  const fresh = (await listLeatherPieces()).filter((p) => p.visible !== false).map(publicLeatherFields);
-  publicLeatherCache = { at: Date.now(), data: fresh };
-  return fresh;
+  const forVisitors = (pieces: any[]) => sortLeatherPieces(pieces).filter((p) => p.visible !== false).map(publicLeatherFields);
+  try {
+    publicLeatherCache = { at: Date.now(), data: forVisitors(await readRecords("leatherPieces")) };
+    return publicLeatherCache.data;
+  } catch (err: any) {
+    // What this server read last, for this visitor only: the next one gets the bags as soon as they can be read
+    console.warn("[Leather Pieces] They couldn't be read:", err?.message || err);
+    return forVisitors((await getStoredDatabase()).leatherPieces || []);
+  }
 }
 
 app.get("/api/public/leather-pieces", async (_req, res) => {
@@ -9280,7 +8159,7 @@ app.get("/api/public/leather-pieces", async (_req, res) => {
 
 app.get("/api/leather-pieces", requireAdminAuth, async (_req, res) => {
   try {
-    const list = await listLeatherPieces();
+    const list = sortLeatherPieces(await readRecords("leatherPieces"));
     const db = getFirestoreInstance();
     return res.json({ success: true, data: db ? await withHoldDeposits(db, list) : list });
   } catch (err: any) {
@@ -9329,16 +8208,7 @@ app.post("/api/leather-pieces/:id/hold", requireAdminAuth, async (req, res) => {
 
     // The link works from here on, so nothing below may turn this into an error.
     const { hold } = result as { hold: HoldRecord };
-    try {
-      const localDb = await getStoredDatabase();
-      const copy = (Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : []).find((p: any) => p?.id === bagId);
-      if (copy) {
-        Object.assign(copy, { status: "on-hold", holdId: hold.id });
-        await saveStoredDatabase(localDb);
-      }
-    } catch (copyErr: any) {
-      console.warn("[Leather Hold] Backup copy notice:", copyErr?.message || copyErr);
-    }
+    await followSave("leatherPieces", bagId, { status: "on-hold", holdId: hold.id }, false);
     const emailed = hold.customerEmail ? await emailHoldLink(db, hold) : false;
     return res.json({ success: true, url: hold.url, emailed });
   } catch (err: any) {
@@ -9350,7 +8220,7 @@ app.post("/api/leather-pieces/:id/hold", requireAdminAuth, async (req, res) => {
 app.post("/api/leather-pieces/:id/hold/email", requireAdminAuth, async (req, res) => {
   try {
     const db = getFirestoreInstance();
-    const bag = (await listLeatherPieces()).find((p) => p.id === String(req.params.id || ""));
+    const bag = await readRecord("leatherPieces", req.params.id);
     const hold = db && bag?.status === "on-hold" && bag.holdId ? await readHold(db, bag.holdId) : null;
     if (!db || !hold || hold.status !== "sent") return res.status(409).json({ success: false, error: "This bag has no unpaid deposit link. Refresh the page." });
     if (!hold.customerEmail) return res.status(400).json({ success: false, error: `There is no email address for ${hold.customerName}. Copy the link instead.` });
@@ -9369,43 +8239,43 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
     const now = new Date().toISOString();
     const askedId = String(req.body?.id || "").trim();
     const id = /^[a-z0-9-]{6,40}$/.test(askedId) ? askedId : `lp-${crypto.randomBytes(6).toString("hex")}`;
-    const localDb = await getStoredDatabase();
-    if (!Array.isArray(localDb.leatherPieces)) localDb.leatherPieces = [];
-    const existing = (await listLeatherPieces()).find((p) => p.id === id);
-    const piece = { ...(cleaned as { piece: any }).piece, id, createdAt: existing?.createdAt || now, updatedAt: now };
-    if (existing) {
-      // A save that wasn't about the status keeps the one on file, so a page opened before a sale
-      // can't put a sold bag back up for sale.
-      const seen = String(req.body?.statusSeen || "");
-      if (seen && seen === piece.status) piece.status = existing.status;
-      if (isCheckoutHoldActive(existing)) piece.checkoutHold = existing.checkoutHold;
-      if (existing.soldOrderId) piece.soldOrderId = existing.soldOrderId;
-      if (existing.soldAt) piece.soldAt = existing.soldAt;
-      if (existing.holdId && piece.status === "on-hold") piece.holdId = existing.holdId;
-      else if (existing.holdId) {
-        const problem = await endLeatherHold(existing.holdId);
-        if (problem) return res.status(409).json({ success: false, error: problem });
+    /** What was typed in, with what only the bag on file knows. */
+    const withFile = (existing: any) => {
+      const piece = { ...(cleaned as { piece: any }).piece, id, createdAt: existing?.createdAt || now, updatedAt: now };
+      if (existing) {
+        // A save that wasn't about the status keeps the one on file, so a page opened before a sale
+        // can't put a sold bag back up for sale.
+        const seen = String(req.body?.statusSeen || "");
+        if (seen && seen === piece.status) piece.status = existing.status;
+        if (isCheckoutHoldActive(existing)) piece.checkoutHold = existing.checkoutHold;
+        if (existing.soldOrderId) piece.soldOrderId = existing.soldOrderId;
+        if (existing.soldAt) piece.soldAt = existing.soldAt;
+        if (existing.holdId && piece.status === "on-hold") piece.holdId = existing.holdId;
+        // A page opened before these boxes existed doesn't send them, and must not clear them.
+        if (piece.preorder === undefined && existing.preorder !== undefined) {
+          piece.preorder = existing.preorder;
+          piece.preorderReady = existing.preorderReady || "";
+        }
+        if (piece.cost === undefined) piece.cost = existing.cost ?? null;
+        if (piece.hours === undefined) piece.hours = existing.hours ?? null;
       }
-      // A page opened before these boxes existed doesn't send them, and must not clear them.
-      if (piece.preorder === undefined && existing.preorder !== undefined) {
-        piece.preorder = existing.preorder;
-        piece.preorderReady = existing.preorderReady || "";
-      }
-      if (piece.cost === undefined) piece.cost = existing.cost ?? null;
-      if (piece.hours === undefined) piece.hours = existing.hours ?? null;
-    }
+      return sanitizeForFirestore(piece);
+    };
+    // A bag that goes off hold: the link for its deposit has to stop working first
+    const onFile = await readRecord("leatherPieces", id);
+    const problem = withFile(onFile).status === "on-hold" ? "" : await endLeatherHold(onFile?.holdId);
+    if (problem) return res.status(409).json({ success: false, error: problem });
+    // Read and saved in one step, so that a sale in between is never undone
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("leatherPieces").doc(id).set(sanitizeForFirestore(piece));
-      } catch (fsErr: any) {
-        console.warn("[Leather Pieces] Firestore save notice:", fsErr?.message || fsErr);
-      }
-    }
-    const i = localDb.leatherPieces.findIndex((p: any) => p?.id === id);
-    if (i >= 0) localDb.leatherPieces[i] = piece;
-    else localDb.leatherPieces.unshift(piece);
-    await saveStoredDatabase(localDb);
+    const piece = db
+      ? await db.runTransaction(async (transaction: any) => {
+          const ref = db.collection("leatherPieces").doc(id);
+          const next = withFile((await transaction.get(ref)).data());
+          transaction.set(ref, next);
+          return next;
+        })
+      : withFile(await readRecord("leatherPieces", id));
+    await followSave("leatherPieces", id, piece);
     publicLeatherCache = null;
     return res.json({ success: true, data: piece });
   } catch (err: any) {
@@ -9417,21 +8287,11 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
 app.delete("/api/leather-pieces/:id", requireAdminAuth, async (req, res) => {
   try {
     const id = String(req.params.id || "");
-    const problem = await endLeatherHold((await listLeatherPieces()).find((p) => p.id === id)?.holdId);
+    const problem = await endLeatherHold((await readRecord("leatherPieces", id))?.holdId);
     if (problem) return res.status(409).json({ success: false, error: problem });
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        await db.collection("leatherPieces").doc(id).delete();
-      } catch (fsErr: any) {
-        console.warn("[Leather Pieces] Firestore delete notice:", fsErr?.message || fsErr);
-      }
-    }
-    const localDb = await getStoredDatabase();
-    if (Array.isArray(localDb.leatherPieces)) {
-      localDb.leatherPieces = localDb.leatherPieces.filter((p: any) => p?.id !== id);
-      await saveStoredDatabase(localDb);
-    }
+    if (db) await db.collection("leatherPieces").doc(id).delete();
+    await followSave("leatherPieces", id, null);
     publicLeatherCache = null;
     return res.json({ success: true });
   } catch (err: any) {
@@ -9445,16 +8305,7 @@ app.delete("/api/leather-pieces/:id", requireAdminAuth, async (req, res) => {
 app.get("/api/recipes", requireAdminAuth, async (req, res) => {
   try {
     const { productionOnly } = req.query;
-    const cloudRecipes = await readPublicCollectionDocs("recipes");
-    const current = await getStoredDatabase();
-    let recipes: any[] = mergeCollectionWithLocal(
-      cloudRecipes,
-      Array.isArray(current.recipes) ? current.recipes : []
-    );
-
-    if (recipes.length === 0) {
-      recipes = Array.isArray(current.recipes) ? current.recipes : [];
-    }
+    let recipes = await readRecords("recipes");
 
     const isAuth = await verifyAdminSessionToken(extractAdminToken(req));
     // Filter by isItemPublished if productionOnly query param is true or caller is unauthenticated public
@@ -9485,32 +8336,11 @@ app.get("/api/recipes", requireAdminAuth, async (req, res) => {
 app.put("/api/recipes/:id", requireAdminAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const nowIso = new Date().toISOString();
-    const updates = { ...normalizePublishFields(req.body || {}), updatedAt: nowIso };
+    const updates = { ...sanitizeForFirestore(normalizePublishFields(req.body || {})), id, updatedAt: new Date().toISOString() };
+
     const db = getFirestoreInstance();
-
-    // 1. Update in Firestore if available (merge updates safely)
-    if (db) {
-      try {
-        const docRef = db.collection("recipes").doc(id);
-        await docRef.set({ ...updates, id }, { merge: true });
-      } catch (fErr) {
-        console.warn("Firestore recipe update notice:", fErr);
-      }
-    }
-
-    // 2. Update in stored database
-    const current = await getStoredDatabase();
-    current.recipes = Array.isArray(current.recipes) ? current.recipes : [];
-    const idx = current.recipes.findIndex((r: any) => String(r.id) === String(id));
-    if (idx >= 0) {
-      current.recipes[idx] = { ...current.recipes[idx], ...normalizePublishFields(updates, current.recipes[idx]), id, updatedAt: nowIso };
-    } else {
-      const cloudRecipes = await readPublicCollectionDocs("recipes");
-      const cloudMatch = cloudRecipes.find((r: any) => String(r.id) === String(id));
-      current.recipes.push({ ...(cloudMatch || {}), id, ...updates, updatedAt: nowIso });
-    }
-    await saveStoredDatabase(current);
+    if (db && !(await saveItem(db, "recipes", id, updates))) return res.status(409).json({ error: GONE });
+    await followSave("recipes", id, updates, isWhole(updates));
 
     res.json({ success: true, message: "Recipe updated successfully" });
   } catch (err: any) {
@@ -9667,50 +8497,47 @@ async function atomicDecrementBagStock(bagId: string, transactionId: string, ord
   let finalStock = -1;
   let countedBefore = false;
 
-  // 1. Atomic Firestore transaction: Lock and decrement stock, abort if stock <= 0
+  // 1. Atomic Firestore transaction: Lock and decrement stock, abort if stock <= 0. When it can't be saved this fails
+  // before anything is written down here, or Square's next notice of the payment would be taken for a repeat.
   if (db && bagId) {
-    try {
-      const bagRef = db.collection("materials").doc(bagId);
-      const txRef = db.collection("squareTransactions").doc(transactionId);
+    const bagRef = db.collection("materials").doc(bagId);
+    const txRef = db.collection("squareTransactions").doc(transactionId);
 
-      await db.runTransaction(async (transaction: any) => {
-        // Square repeats a notice it got no answer to, and by then this server may have started afresh.
-        const [bagSnap, txSnap] = await Promise.all([transaction.get(bagRef), transaction.get(txRef)]);
-        countedBefore = txSnap.exists;
-        if (countedBefore) return;
-        if (!bagSnap.exists) {
-          console.warn(`[Firestore Transaction] Bag document ${bagId} not found in materials collection.`);
-          return;
-        }
-        const data = bagSnap.data();
-        const currentStock = readyMadePieceStock(data);
-        if (currentStock <= 0) {
-          console.warn(`[Firestore Transaction] Bag ${bagId} stock is ${currentStock}. Aborting decrement to prevent overselling.`);
-          finalStock = 0;
-          return;
-        }
-        finalStock = currentStock - 1;
-        const soldUpdate: Record<string, any> = {
-          stock: finalStock,
-          Current_Stock: finalStock,
-          current_stock: finalStock,
-          checkoutHold: FieldValue.delete(),
-          updatedAt: new Date().toISOString()
-        };
-        if (finalStock === 0) soldUpdate.status = "Sold";
-        transaction.update(bagRef, soldUpdate);
-        transaction.set(txRef, {
-          id: transactionId,
-          bagId,
-          bagName: data.name || orderDetails?.bagName || "Ready-Made Bag",
-          processedAt: new Date().toISOString(),
-          inventoryDecremented: true
-        });
+    await db.runTransaction(async (transaction: any) => {
+      // Square repeats a notice it got no answer to, and by then this server may have started afresh.
+      const [bagSnap, txSnap] = await Promise.all([transaction.get(bagRef), transaction.get(txRef)]);
+      countedBefore = txSnap.exists;
+      if (countedBefore) return;
+      if (!bagSnap.exists) {
+        console.warn(`[Firestore Transaction] Bag document ${bagId} not found in materials collection.`);
+        return;
+      }
+      const data = bagSnap.data();
+      const currentStock = readyMadePieceStock(data);
+      if (currentStock <= 0) {
+        console.warn(`[Firestore Transaction] Bag ${bagId} stock is ${currentStock}. Aborting decrement to prevent overselling.`);
+        finalStock = 0;
+        return;
+      }
+      finalStock = currentStock - 1;
+      const soldUpdate: Record<string, any> = {
+        stock: finalStock,
+        Current_Stock: finalStock,
+        current_stock: finalStock,
+        checkoutHold: FieldValue.delete(),
+        updatedAt: new Date().toISOString()
+      };
+      if (finalStock === 0) soldUpdate.status = "Sold";
+      transaction.update(bagRef, soldUpdate);
+      transaction.set(txRef, {
+        id: transactionId,
+        bagId,
+        bagName: data.name || orderDetails?.bagName || "Ready-Made Bag",
+        processedAt: new Date().toISOString(),
+        inventoryDecremented: true
       });
-      if (!countedBefore) console.log(`[Firestore Transaction] Successfully decremented stock for ${bagId} to ${finalStock}.`);
-    } catch (firestoreErr: any) {
-      console.error(`[Firestore Transaction Error]`, firestoreErr.message);
-    }
+    });
+    if (!countedBefore) console.log(`[Firestore Transaction] Successfully decremented stock for ${bagId} to ${finalStock}.`);
   }
   if (countedBefore) return { success: true, decremented: false };
 
@@ -10177,9 +9004,9 @@ app.post('/api/square/webhook', async (req, res) => {
         const { order } = saved;
         if (order) {
           publicLeatherCache = null;
-          await syncStudioOrderLocalCache(order).catch((err: any) => console.warn('[Leather Hold] Backup copy notice:', err?.message || err));
-          await sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: transactionId, trigger: 'auto', fallbackOrderData: order })
-            .catch((err: any) => console.warn('[Leather Hold] Confirmation email notice:', err?.message || err));
+          await syncStudioOrderLocalCache(order);
+          const mailed = await sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: transactionId, trigger: 'auto', fallbackOrderData: order });
+          if (mailed.reason === 'transaction_error') throw new Error(mailed.error);
           void notifyStudioOfNewOrder({
             id: order.id,
             kind: 'Deposit for a held bag',
@@ -10202,19 +9029,17 @@ app.post('/api/square/webhook', async (req, res) => {
     if (!matchedStudioOrder && orderId) {
       const db = getFirestoreInstance();
       if (db) {
-        try {
-          const allSnap = await db.collection("orders").get();
-          allSnap.forEach((d: any) => {
-            const data = d.data();
-            if (
-              String(data.balanceSquareOrderId || "") === String(orderId) ||
-              String(data.squareOrderId || "") === String(orderId)
-            ) {
-              matchedStudioOrder = { id: d.id, ...data };
-              linkedStudioOrderId = d.id;
-            }
-          });
-        } catch (_) {}
+        const allSnap = await db.collection("orders").get();
+        allSnap.forEach((d: any) => {
+          const data = d.data();
+          if (
+            String(data.balanceSquareOrderId || "") === String(orderId) ||
+            String(data.squareOrderId || "") === String(orderId)
+          ) {
+            matchedStudioOrder = { id: d.id, ...data };
+            linkedStudioOrderId = d.id;
+          }
+        });
       }
       if (!matchedStudioOrder) {
         const storedDb = await getStoredDatabase();
@@ -10324,11 +9149,7 @@ app.post('/api/square/webhook', async (req, res) => {
       updatedStudioOrder = txOrder;
       // A register pay link with a leather bag in it: the bag is sold once the link is paid.
       const leatherDb = orderMaterial(txOrder) === "crochet" ? null : getFirestoreInstance();
-      if (leatherDb) {
-        await markOrderLeatherSold(leatherDb, txOrder)
-          .catch((err: any) => console.warn("[Square Webhook] Leather bag was not marked sold:", err?.message || err));
-        publicLeatherCache = null;
-      }
+      if (leatherDb) await followLeatherSale(await markOrderLeatherSold(leatherDb, txOrder));
       console.log(
         `[Square Webhook] Updated order ${updatedStudioOrder.id}: amountPaid=$${updatedStudioOrder.amountPaid}, balanceDue=$${updatedStudioOrder.balanceDue}, paymentStatus=${updatedStudioOrder.paymentStatus}`
       );
@@ -10398,7 +9219,7 @@ app.post('/api/square/webhook', async (req, res) => {
       // Single idempotent order confirmation email on confirmed payment
       const targetEmail = (buyerEmail || matchedStudioOrder?.customerEmail || '').trim();
       if (targetEmail && targetEmail.includes('@')) {
-        await sendOrderConfirmationEmailOnce({
+        const mailed = await sendOrderConfirmationEmailOnce({
           orderId: webhookOrderId,
           paymentId: transactionId,
           trigger: 'auto',
@@ -10424,7 +9245,9 @@ app.post('/api/square/webhook', async (req, res) => {
             status: soldInPerson ? 'Paid & Complete' : 'Paid In Full',
             createdAt: new Date().toISOString()
           }
-        }).catch(err => console.warn('[Square Webhook Confirmation Email Notice]:', err));
+        });
+        // This is also where a sale from the shop's own page gets its order
+        if (mailed.reason === 'transaction_error') throw new Error(mailed.error);
       }
     }
 
@@ -10461,6 +9284,7 @@ app.post('/api/square/webhook', async (req, res) => {
       sale: newSale
     });
   } catch (err: any) {
+    // Square sends a notice again until it is taken, so what couldn't be saved now is saved then
     console.error('Square Webhook Processing Error:', err);
     res.status(500).json({ error: err.message });
   }
@@ -10537,8 +9361,13 @@ async function startServer() {
 // Studio Commission Checkout (Square Inline Web Payments & Atomic Inventory Lock)
 // ==========================================
 
-async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) {
-  const adminPricing = await getLiveAdminPricing();
+/**
+ * What a custom order costs. A preview goes on with what this server read last while something can't be read.
+ * `toCharge` is for a payment: then it fails, so nobody pays a price that isn't the shop's.
+ */
+async function calculateCommissionTotalsOnServer(commissionOrder: any, toCharge = false) {
+  const settings = toCharge ? readSettings : readSettingsOrLast;
+  const adminPricing = await getLiveAdminPricing(settings);
   let basePrice = 80;
   const modelNameLow = String(commissionOrder?.baseModel || commissionOrder?.model || "").toLowerCase();
   const varNameLow = String(
@@ -10563,21 +9392,19 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
   let yarnSurcharge = 0;
   const selectedYarnId = commissionOrder?.yarnId || commissionOrder?.selectedYarn?.id;
   if (selectedYarnId) {
-    try {
-      const yarnDoc = db ? await db.collection("materials").doc(String(selectedYarnId)).get() : null;
-      if (yarnDoc?.exists) {
-        const yData = yarnDoc.data();
-        // Same rule as the public colour list, so the colour's listed price is what's charged.
-        yarnSurcharge = yarnSurchargeFor(yData);
-      } else if (
-        String(selectedYarnId).toLowerCase().includes("leopard") ||
-        String(commissionOrder?.selectedColor || commissionOrder?.color || "").toLowerCase().includes("leopard") ||
-        Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) > 0
-      ) {
-        yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) || 10;
-      }
-    } catch (_) {
-      yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) || 0;
+    const yarn = await readRecord("materials", selectedYarnId).catch((err: any) => {
+      if (toCharge) throw err;
+      return null;
+    });
+    if (yarn) {
+      // Same rule as the public colour list, so the colour's listed price is what's charged.
+      yarnSurcharge = yarnSurchargeFor(yarn);
+    } else if (
+      String(selectedYarnId).toLowerCase().includes("leopard") ||
+      String(commissionOrder?.selectedColor || commissionOrder?.color || "").toLowerCase().includes("leopard") ||
+      Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) > 0
+    ) {
+      yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) || 10;
     }
   } else if (Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) > 0) {
     yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge);
@@ -10607,7 +9434,7 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
   const discountError = discount && !discount.ok ? String(discount.reason || "That code can't be used.") : "";
   const totalPieceInvestment = Math.round((fullPieceTotal - discountAmount) * 100) / 100;
   const finalOrderTotal = totalPieceInvestment + shippingCost;
-  const liveDepositPercent = await getLiveDepositPercent();
+  const liveDepositPercent = await getLiveDepositPercent(settings);
   const depositRatio = Math.min(100, Math.max(1, Number(liveDepositPercent) || 50)) / 100;
   const depositRequired = commissionOrder?.payFull
     ? finalOrderTotal
@@ -10633,8 +9460,7 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
 
 app.post("/api/commission/calculate", async (req, res) => {
   try {
-    const db = getFirestoreInstance();
-    const totals = await calculateCommissionTotalsOnServer(req.body || {}, db);
+    const totals = await calculateCommissionTotalsOnServer(req.body || {});
     return res.json({ success: true, data: totals });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message || "Failed to calculate commission total" });
@@ -10659,7 +9485,7 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
     }
 
     // Server calculates total, deposit, and remaining balance independently from selected variation
-    const calculated = await calculateCommissionTotalsOnServer(commissionOrder, db);
+    const calculated = await beforeCharging(calculateCommissionTotalsOnServer(commissionOrder, true));
     if (calculated.discountError) {
       return res.status(400).json({ error: `${calculated.discountError} Remove the code to continue.` });
     }
@@ -10897,7 +9723,7 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
     });
   } catch (err: any) {
     console.error("Commission Checkout Error:", err);
-    res.status(500).json({ error: err.message || "Failed to process commission checkout." });
+    res.status(checkoutStatus(err)).json({ error: err.message || "Failed to process commission checkout." });
   }
 });
 
@@ -10927,22 +9753,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
     }
 
     // 1. Look up bag directly from Firestore materials
-    let bagData: any = null;
-    if (db) {
-      try {
-        const snap = await db.collection("materials").doc(String(bagId)).get();
-        if (snap.exists) {
-          bagData = { id: snap.id, ...snap.data() };
-        }
-      } catch (_) {}
-    }
-    if (!bagData) {
-      const localDb = await getStoredDatabase();
-      if (Array.isArray(localDb.materials)) {
-        bagData = localDb.materials.find((m: any) => m && String(m.id) === String(bagId)) || null;
-      }
-    }
-
+    const bagData = await beforeCharging(readRecord("materials", bagId));
     if (!bagData) {
       return res.status(404).json({ error: "Boutique piece could not be found in studio catalog." });
     }
@@ -10955,13 +9766,10 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
       return res.status(400).json({ error: "This artisan piece is not currently available for purchase." });
     }
 
-    holdSessionId = `hold_${crypto.randomBytes(8).toString("hex")}`;
+    const sessionId = `hold_${crypto.randomBytes(8).toString("hex")}`;
+    await beforeCharging(claimCheckoutHold(db, String(bagId), sessionId, { source: "card_checkout" }));
+    holdSessionId = sessionId;
     heldBagId = String(bagId);
-    try {
-      await claimCheckoutHold(db, heldBagId, holdSessionId, { source: "card_checkout" });
-    } catch (holdErr: any) {
-      return res.status(409).json({ error: holdErr?.message || CHECKOUT_HOLD_MESSAGE });
-    }
 
     // 3. Server looks up the bag's price and shipping itself, ignoring any amount or shipping fee sent by browser
     const verifiedBagPrice = Number(
@@ -10985,11 +9793,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
     const giftFee = isGift ? GIFT_FEE : 0;
     // Discount code: checked again here; the bag price comes down, the gift wrap doesn't.
     const discount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", verifiedBagPrice, req.body?.customerEmail);
-    if (discount && !discount.ok) {
-      await releaseCheckoutHold(db, heldBagId, holdSessionId);
-      holdSessionId = "";
-      return res.status(400).json({ error: `${discount.reason} Remove the code to continue.` });
-    }
+    if (discount && !discount.ok) throw new ForCustomer(`${discount.reason} Remove the code to continue.`, 400);
     const discountCode = discount?.ok ? discount.code : "";
     const discountAmount = discount?.ok ? discount.amountOff : 0;
     const verifiedTotalAmount = Math.round((verifiedBagPrice - discountAmount + verifiedShippingFee + giftFee) * 100) / 100;
@@ -11230,7 +10034,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
       if (db) await releaseCheckoutHold(db, heldBagId, holdSessionId).catch(() => false);
     }
     console.error("Boutique Direct Checkout Error:", err);
-    res.status(500).json({ error: err.message || "Failed to process boutique payment." });
+    res.status(checkoutStatus(err)).json({ error: err.message || "Failed to process boutique payment." });
   }
 });
 
@@ -11346,17 +10150,7 @@ app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, r
       return res.status(500).json({ error: "Firestore database instance is unavailable." });
     }
 
-    let bagData: any = null;
-    try {
-      const snap = await db.collection("materials").doc(String(bagId)).get();
-      if (snap.exists) bagData = { id: snap.id, ...snap.data() };
-    } catch (_) {}
-    if (!bagData) {
-      const localDb = await getStoredDatabase();
-      if (Array.isArray(localDb.materials)) {
-        bagData = localDb.materials.find((m: any) => m && String(m.id) === String(bagId)) || null;
-      }
-    }
+    const bagData = await beforeCharging(readRecord("materials", bagId));
     if (!bagData || !isItemPublished(bagData) || isBagDonated(bagData) || !hasRealPhoto(bagData)) {
       return res.status(404).json({ error: "This bag can't be ordered again online. Message us and we'll help." });
     }
@@ -11492,7 +10286,7 @@ app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, r
     return res.json({ success: true, orderId, paymentId, receiptUrl, total, isRemake: true });
   } catch (err: any) {
     console.error("Remake Checkout Error:", err);
-    return res.status(500).json({ error: err.message || "Failed to process your order." });
+    return res.status(checkoutStatus(err)).json({ error: err.message || "Failed to process your order." });
   }
 });
 
@@ -11504,9 +10298,8 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
     if (!bagId) return res.status(400).json({ error: "Choose a piece before checkout." });
     const db = getFirestoreInstance();
     if (!db) return res.status(500).json({ error: "Firestore database instance is unavailable." });
-    const snap = await db.collection("materials").doc(bagId).get();
-    if (!snap.exists) return res.status(404).json({ error: "This piece is no longer in the studio." });
-    const bag = { id: snap.id, ...snap.data() };
+    const bag = await beforeCharging(readRecord("materials", bagId));
+    if (!bag) return res.status(404).json({ error: "This piece is no longer in the studio." });
     if (isCheckoutHoldActive(bag)) return res.status(409).json({ error: CHECKOUT_HOLD_MESSAGE });
     if (!isBagBuyable(bag)) return res.status(409).json({ error: "This piece isn’t available to purchase right now." });
     const price = extractBagPrice(bag);
@@ -11516,7 +10309,7 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
     if (sessionDiscount && !sessionDiscount.ok) {
       return res.status(400).json({ error: `${sessionDiscount.reason} Remove the code to continue.` });
     }
-    const hold = await claimCheckoutHold(db, bagId, sessionId, { source: "hosted_checkout" });
+    const hold = await beforeCharging(claimCheckoutHold(db, bagId, sessionId, { source: "hosted_checkout" }));
     claimed = true;
 
     const config = await getSquareConfig();
@@ -11525,7 +10318,7 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
       return res.status(503).json({ error: "Card checkout isn’t available from the studio just now." });
     }
     const origin = req.headers.origin || "https://hookandchain.co";
-    const bagName = String((bag as any).name || "Handcrafted bag").replace(/^The\s+/i, "");
+    const bagName = String(bag.name || "Handcrafted bag").replace(/^The\s+/i, "");
     // Square order metadata: at most 10 keys, each value up to 255 characters.
     const meta = (value: unknown) => String(value || "").replace(/\s+/g, " ").trim().slice(0, 255);
     const deliveryChoice = req.body?.deliveryMethod === "pickup" ? "pickup" : "shipping";
@@ -11579,7 +10372,7 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
         },
         ...(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail) ? { pre_populated_data: { buyer_email: buyerEmail } } : {}),
         checkout_options: {
-          redirect_url: `${origin}/boutique/${encodeURIComponent(String((bag as any).slug || ""))}?status=order_confirmed`
+          redirect_url: `${origin}/boutique/${encodeURIComponent(String(bag.slug || ""))}?status=order_confirmed`
         },
         payment_note: `Hook & Chain - ${bagName}`
       })
@@ -11612,9 +10405,7 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
       const db = getFirestoreInstance();
       if (db) await releaseCheckoutHold(db, bagId, sessionId).catch(() => false);
     }
-    const message = err?.message || "Couldn’t start checkout.";
-    const held = /on hold|already been acquired|no longer in the studio/i.test(message);
-    return res.status(held ? 409 : 500).json({ error: message });
+    return res.status(checkoutStatus(err)).json({ error: err?.message || "Couldn’t start checkout." });
   }
 });
 
@@ -12155,33 +10946,28 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
     const orderId = `remote_inv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const timestamp = new Date().toISOString();
 
-    // 1. Persist Pending Order to Firebase Firestore
+    // 1. The sale is saved first: a link that is paid without it would belong to nothing
     if (db) {
-      try {
-        const orderRef = db.collection("orders").doc(orderId);
-        await orderRef.set({
-          id: orderId,
-          orderId,
-          orderType: orderType || "Remote Commission / Market Invoice",
-          origin: "Remote_Invoice",
-          // Opened on the register for a customer who is there: once it's paid, it counts as sold there.
-          ...(inPerson === true
-            ? { inPerson: true, marketId: marketId && marketId !== "studio-in-person" ? String(marketId) : null, marketName: marketName || null }
-            : {}),
-          status: "Pending_Payment",
-          totalAmount: amountVal,
-          items: Array.isArray(cartItems) ? cartItems : [],
-          ...(linkMaterial === "crochet" ? {} : { material: linkMaterial }),
-          customer: customerDetails || {},
-          customerName: customerDetails?.name || customerDetails?.customerName || "Patron",
-          customerEmail: customerDetails?.email || customerDetails?.customerEmail || "",
-          notes: notes || "",
-          createdAt: timestamp,
-          updatedAt: timestamp
-        });
-      } catch (dbErr: any) {
-        console.warn("Notice: Remote invoice Firestore write notice:", dbErr.message);
-      }
+      await db.collection("orders").doc(orderId).set({
+        id: orderId,
+        orderId,
+        orderType: orderType || "Remote Commission / Market Invoice",
+        origin: "Remote_Invoice",
+        // Opened on the register for a customer who is there: once it's paid, it counts as sold there.
+        ...(inPerson === true
+          ? { inPerson: true, marketId: marketId && marketId !== "studio-in-person" ? String(marketId) : null, marketName: marketName || null }
+          : {}),
+        status: "Pending_Payment",
+        totalAmount: amountVal,
+        items: Array.isArray(cartItems) ? cartItems : [],
+        ...(linkMaterial === "crochet" ? {} : { material: linkMaterial }),
+        customer: customerDetails || {},
+        customerName: customerDetails?.name || customerDetails?.customerName || "Patron",
+        customerEmail: customerDetails?.email || customerDetails?.customerEmail || "",
+        notes: notes || "",
+        createdAt: timestamp,
+        updatedAt: timestamp
+      });
     }
 
     // 2. What Square charges is the total the seller saw: each bag at its price, less the discount given.
@@ -12259,7 +11045,7 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
     });
   } catch (error: any) {
     console.error("Remote Invoicing Error:", error);
-    res.status(500).json({ error: error.message || "Failed to generate Square payment link." });
+    res.status(500).json({ error: "The pay link could not be made. Nothing was charged. Try again in a moment." });
   }
 };
 
@@ -12504,61 +11290,14 @@ app.post(
       .replace(/^-+|-+$/g, "");
 
   const loadBoutiqueBagsForRouting = async () => {
-    const db = getFirestoreInstance();
-    let rawMaterials: any[] = [];
+    const [rawMaterials, entries] = await Promise.all([readPublicItems(), readPublicCollectionDocs("bookkeeping")]);
+
+    // A bag that an entry in the books names as given away has no page
     const donatedBagKeys = new Set<string>();
-
-    try {
-      const [matDocs, rmiDocs, rmDocs] = await Promise.all([
-        readPublicCollectionDocs("materials"),
-        readPublicCollectionDocs("ready_made_items"),
-        readPublicCollectionDocs("readyMadeItems")
-      ]);
-      const merged = new Map<string, any>();
-      [matDocs, rmiDocs, rmDocs].forEach((list) => {
-        list.forEach((d: any) => {
-          if (d && d.id) merged.set(String(d.id), d);
-        });
-      });
-      rawMaterials = Array.from(merged.values());
-    } catch (_) {}
-
-    if (db) {
-      try {
-        const bkSnap = await db.collection("bookkeeping").get();
-        bkSnap.forEach((d: any) => {
-          const b = d.data();
-          const cat = String(b?.category || b?.type || "").toLowerCase();
-          if (cat === "donation" || cat.includes("donat")) {
-            if (b.selectedBagId) donatedBagKeys.add(String(b.selectedBagId).toLowerCase().trim());
-            if (b.bagId) donatedBagKeys.add(String(b.bagId).toLowerCase().trim());
-            if (b.itemName) donatedBagKeys.add(String(b.itemName).toLowerCase().trim());
-          }
-        });
-      } catch (_) {}
-    }
-
-    const stored = await getStoredDatabase();
-    if (rawMaterials.length === 0) {
-      const localMerged = new Map<string, any>();
-      if (Array.isArray(stored.materials)) {
-        stored.materials.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
-      }
-      if (Array.isArray((stored as any).readyMadeBags)) {
-        (stored as any).readyMadeBags.forEach((m: any) => m?.id && localMerged.set(String(m.id), m));
-      }
-      rawMaterials = Array.from(localMerged.values());
-    }
-    if (Array.isArray(stored.bookkeeping)) {
-      stored.bookkeeping.forEach((b: any) => {
-        const cat = String(b?.category || b?.type || "").toLowerCase();
-        if (cat === "donation" || cat.includes("donat")) {
-          if (b.selectedBagId) donatedBagKeys.add(String(b.selectedBagId).toLowerCase().trim());
-          if (b.bagId) donatedBagKeys.add(String(b.bagId).toLowerCase().trim());
-          if (b.itemName) donatedBagKeys.add(String(b.itemName).toLowerCase().trim());
-        }
-      });
-    }
+    entries.forEach((entry: any) => {
+      if (!String(entry?.category || entry?.type || "").toLowerCase().includes("donat")) return;
+      [entry.selectedBagId, entry.bagId, entry.itemName].forEach((key) => key && donatedBagKeys.add(String(key).toLowerCase().trim()));
+    });
 
     return assignUniquePublicSlugs(
       rawMaterials
@@ -12897,36 +11636,17 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       .replace(/>/g, "&gt;");
 
   const loadApprovedReviewsForBag = async (bag: any): Promise<any[]> => {
-    try {
-      const localDb = await getStoredDatabase();
-      const rawReviews = await readPublicCollectionDocs("reviews");
-      const merged = new Map<string, any>();
-      if (Array.isArray(localDb.reviews)) {
-        localDb.reviews.forEach((r: any) => {
-          if (r && r.id && r.approved === true) merged.set(String(r.id), r);
-        });
-      }
-      rawReviews.forEach((r: any) => {
-        if (r && r.id) {
-          if (r.approved === true) merged.set(String(r.id), r);
-          else merged.delete(String(r.id));
-        }
-      });
-      const bagId = String(bag.id || "").trim();
-      const bagSlug = String(bag.slug || "").toLowerCase().trim();
-      const bagBaseSlug = String(bag.baseSlug || "").toLowerCase().trim();
-      const bagNameLower = String(bag.name || "").replace(/^The\s+/i, "").toLowerCase().trim();
-      return Array.from(merged.values()).filter((r: any) => {
-        if (bagId && String(r.bagId || "").trim() === bagId) return true;
-        const rSlug = String(r.bagSlug || "").toLowerCase().trim();
-        if (rSlug && (rSlug === bagSlug || (bagBaseSlug && rSlug === bagBaseSlug))) return true;
-        const rName = String(r.bagName || "").replace(/^The\s+/i, "").toLowerCase().trim();
-        if (rName && bagNameLower && rName === bagNameLower) return true;
-        return false;
-      });
-    } catch (_) {
-      return [];
-    }
+    const bagId = String(bag.id || "").trim();
+    const bagSlug = String(bag.slug || "").toLowerCase().trim();
+    const bagBaseSlug = String(bag.baseSlug || "").toLowerCase().trim();
+    const bagNameLower = String(bag.name || "").replace(/^The\s+/i, "").toLowerCase().trim();
+    return (await readApprovedReviews()).filter((r: any) => {
+      if (bagId && String(r.bagId || "").trim() === bagId) return true;
+      const rSlug = String(r.bagSlug || "").toLowerCase().trim();
+      if (rSlug && (rSlug === bagSlug || (bagBaseSlug && rSlug === bagBaseSlug))) return true;
+      const rName = String(r.bagName || "").replace(/^The\s+/i, "").toLowerCase().trim();
+      return Boolean(rName && bagNameLower && rName === bagNameLower);
+    });
   };
 
   const injectBoutiqueProductSeoHtml = (rawHtml: string, bag: any, bagReviews: any[] = []): string => {

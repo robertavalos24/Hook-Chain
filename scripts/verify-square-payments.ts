@@ -14,7 +14,7 @@ import { startStudioServer } from "./studioServer";
 const KEY = "made-up-key";
 const STUDIO = "studio@example.com";
 const ANA = "ana@example.com";
-const { base, ask, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.SQUARE_PAYMENTS_PORT || 3988), {
+const { base, ask, askAsCustomer, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.SQUARE_PAYMENTS_PORT || 3988), {
   SQUARE_ACCESS_TOKEN: "made-up",
   SQUARE_LOCATION_ID: "made-up",
   SQUARE_WEBHOOK_SIGNATURE_KEY: KEY,
@@ -29,14 +29,17 @@ const bag = (id: string, name: string, price: number, count: number) => ({
 });
 const SHOP = { ...bag("navy", "Chelsea in Navy", 140, 5), ...bag("rust", "Sam Clutch in Rust", 45, 5), "markets/m1": { id: "m1", name: "Oak Cliff Market", bagsSold: 0, grossRevenue: 0 } };
 
-/** Sends the server a notice about a payment the way Square does: signed. */
-async function notice(payment: any, type: string) {
+/** Sends the server a notice about a payment the way Square does: signed. Answers whether the server took it. */
+async function sendNotice(payment: any, type = "payment.updated") {
   const at = `${base}/api/square/webhook`;
   const body = JSON.stringify({ type, data: { object: { payment } } });
   const signature = createHmac("sha256", KEY).update(at).update(body).digest("base64");
   const reply = await fetch(at, { method: "POST", headers: { "Content-Type": "application/json", "x-square-hmacsha256-signature": signature }, body });
-  assert.strictEqual(reply.status, 200, await reply.text());
+  const said = await reply.text();
+  assert.ok(reply.ok || reply.status === 500, said);
+  return reply.ok;
 }
+const notice = async (payment: any, type: string) => assert.ok(await sendNotice(payment, type), "the notice was refused");
 /** Square writes about a payment when it is made and again when it is done. */
 async function squareTells(payment: any) {
   for (const type of ["payment.created", "payment.updated"]) await notice(payment, type);
@@ -267,6 +270,12 @@ async function run() {
   const rest = await saved("orders/comm_1");
   assert.deepStrictEqual([rest.amountPaid, rest.balanceDue, rest.payments.length, (await shop()).left], [200, 0, 2, [5, 5]]);
 
+  // A customer gets three of these emails a day at the most. A payment after that counts like any other.
+  const IN_FULL = { [`email_rate_limits/${Buffer.from(ANA).toString("base64url")}`]: { timestamps: [Date.now(), Date.now(), Date.now()] } };
+  await tell({ seed: { ...SHOP, ...IN_FULL, "orders/comm_1": { id: "comm_1", bagName: "Chelsea", total: 200, payments: [], status: "Placed", customerEmail: ANA } } });
+  await squareTells({ id: "rest3", order_id: "order_rest3", status: "COMPLETED", amount_money: { amount: 20000 }, note: "Hook & Chain Balance Payment (#comm_1)", reference_id: "comm_1" });
+  assert.deepStrictEqual([(await saved("orders/comm_1")).balanceDue, await mailTo(ANA)], [0, []]);
+
   // ---- Paid on Square's own page, from the shop ----
   for (const [deliveryMethod, says] of [["shipping", "Free shipping to 1 Elm St, Dallas, TX"], ["pickup", "Pickup in Dallas"]]) {
     await tell({ seed: SHOP });
@@ -301,6 +310,109 @@ async function run() {
   await tell({ squareOrder: { id: "order_again1", metadata: { bagId: "navy", bagName: NAVY.name, deliveryMethod: "shipping" }, line_items: [{ name: NAVY.name, quantity: "1" }] } });
   await squareTells({ id: "again1", order_id: "order_again1", status: "COMPLETED", amount_money: { amount: 14000 } });
   assert.deepStrictEqual(await shop(), NOTHING, "a payment that was counted before is not counted again");
+
+  // ---- Square sends a notice again until the shop says that it has it, so the shop only says so once everything is saved ----
+  const LEATHER = { id: "lp-belgrave", name: "Belgrave 25", price: 300, material: "leather" };
+  const BELGRAVE = { name: "Belgrave 25", price: 300, photos: [PHOTO], visible: true };
+  const STOCKED = {
+    ...SHOP,
+    "leatherPieces/lp-belgrave": { ...BELGRAVE, id: "lp-belgrave", status: "available" },
+    "leatherPieces/lp-other": { ...BELGRAVE, id: "lp-other", status: "available" },
+    "leatherPieces/lp-held": { ...BELGRAVE, id: "lp-held", status: "on-hold", holdId: "hold_1" },
+    "orders/hold_1": {
+      id: "hold_1", heldBag: true, material: "leather", bagName: "Belgrave 25", total: 300, status: "Deposit Paid", customerEmail: ANA,
+      items: [{ item: { ...LEATHER, id: "lp-held" }, quantity: 1 }], payments: [{ id: "p2", amount: 150, method: "square", type: "deposit" }]
+    }
+  };
+  const CUSTOM = { id: "comm_1", bagName: "Chelsea", total: 200, payments: [{ id: "p1", amount: 100, method: "square", type: "deposit" }], status: "Ready", customerEmail: ANA };
+  const PAID: Array<[what: string, sell: () => Promise<any>, leatherSold?: string[]]> = [
+    ["a bag paid for on Square's page", async () => {
+      await askAsCustomer("POST", "/api/ready-made/checkout-session", { bagId: "navy", ...BUYER });
+      const call = await asked();
+      return { order_id: call.made, amount_money: { amount: 14000 }, note: call.body.payment_note, buyer_email_address: ANA };
+    }],
+    ["a pay link", async () => {
+      await link({ inPerson: true, marketId: "m1", marketName: "Oak Cliff Market" });
+      return { order_id: (await asked()).made, amount_money: { amount: 18500 } };
+    }],
+    ["a pay link with two leather bags", async () => {
+      await link({ cartItems: [{ item: LEATHER, quantity: 1 }, { item: { ...LEATHER, id: "lp-other" }, quantity: 1 }], totalAmount: 600 });
+      return { order_id: (await asked()).made, amount_money: { amount: 60000 } };
+    }, ["belgrave", "other"]],
+    ["the deposit for a leather bag on hold", async () => {
+      await ask("POST", "/api/leather-pieces/lp-belgrave/hold", { name: "Ana Ruiz", email: ANA });
+      return { order_id: (await asked()).made, amount_money: { amount: 15000 } };
+    }],
+    ["the rest for a leather bag on hold", async () => {
+      await ask("POST", "/api/orders/hold_1/balance-link", {});
+      return { order_id: (await asked()).made, amount_money: { amount: 15000 } };
+    }, ["held"]],
+    ["the rest of a custom order", async () => ({ order_id: "order_rest2", amount_money: { amount: 10000 }, note: "Hook & Chain Balance Payment (#comm_1)", reference_id: "comm_1" })],
+    ["a sale in the Square app alone", async () => {
+      await tell({ squareOrder: { id: "order_alone", line_items: [{ name: NAVY.name, quantity: "1" }] } });
+      return { order_id: "order_alone", amount_money: { amount: 14000 }, buyer_email_address: ANA, application_details: { square_product: "SQUARE_POS" } };
+    }]
+  ];
+  /** What a payment leaves behind: its order, the bags that are left, and who was emailed. */
+  const leftBehind = async () => {
+    const orders: any[] = (await ask("GET", "/api/orders")).body.orders;
+    const kept = orders.map(({ status, payments, confirmationEmailRecipient }) => [status, payments.map((p: any) => p.amount), confirmationEmailRecipient]);
+    const { left, mails } = await shop();
+    return { orders: kept, left, leather: await Promise.all(["belgrave", "other", "held"].map(async (id) => `${id} ${(await saved(`leatherPieces/lp-${id}`)).status}`)), mails: mails.map((mail) => mail.replace(/#.*/, "#")).sort() };
+  };
+  let paidFor = 0;
+  for (const [what, sell, leatherSold = []] of PAID) {
+    /** Sells it, breaks something, and sends the notice of its payment. */
+    const pay = async (trouble: Record<string, unknown> = {}) => {
+      await tell({ seed: { ...STOCKED, "orders/comm_1": CUSTOM } });
+      await ask("GET", "/api/db/state");
+      await ask("DELETE", "/api/leather-pieces/none"); // shoppers get no list from an earlier shop
+      await ask("GET", "/api/leather-pieces");
+      const payment = { ...(await sell()), id: `kept${++paidFor}`, status: "COMPLETED", source_type: "CARD" };
+      await tell({ refuseSaves: false, refuseReads: false, ...trouble });
+      return { payment, taken: await sendNotice(payment) };
+    };
+    const good = await pay();
+    assert.ok(good.taken, what);
+    const [count, looks, whole] = [await tell({ taken: true }), await tell({ looks: true }), await leftBehind()];
+    assert.ok(whole.mails.length && count > 1, `${what}: ${JSON.stringify(whole)}`);
+    assert.deepStrictEqual(whole.leather.filter((bag) => / sold-out$/.test(bag)), leatherSold.map((bag) => `${bag} sold-out`), `${what}: the leather bags it sells`);
+    for (const refuseReads of [true, false]) {
+      await tell({ refuseReads });
+      const seen: any[] = (await askAsCustomer("GET", "/api/public/leather-pieces")).body.data;
+      assert.deepStrictEqual(seen.map((bag) => `${bag.id.slice(3)} ${bag.status}`).sort(), [...whole.leather].sort(), `${what}: what shoppers see${refuseReads ? " while the records can't be read" : ""}`);
+    }
+    const troubles: Array<[string, Record<string, unknown>]> = [["nothing can be read", { refuseReads: true }]];
+    for (let n = 1; n <= count; n++) troubles.push([`save ${n} of ${count} is refused`, { refuseSaves: n }], [`every save from number ${n} is refused`, { refuseSaves: true, afterTaking: n - 1 }]);
+    for (let n = 1; n <= looks; n++) troubles.push([`look ${n} of ${looks} fails`, { refuseReads: n }]);
+    for (const [trouble, broken] of troubles) {
+      const { payment, taken } = await pay(broken);
+      await tell({ refuseSaves: false, refuseReads: false });
+      if (taken) assert.deepStrictEqual(await leftBehind(), whole, `${what}, while ${trouble}: the shop says it has the payment, and it isn't all saved`);
+      assert.ok(await sendNotice(payment), `${what}, after ${trouble}: refused for good`);
+      assert.deepStrictEqual(await leftBehind(), whole, `${what}, after ${trouble}: counted exactly once when Square sends the notice again`);
+    }
+  }
+
+  // ---- When Square's own order can't be looked up, the shop finds its order by the number Square gave it ----
+  const REST_TO_PAY = { ...SHOP, "orders/comm_1": { ...CUSTOM, balanceSquareOrderId: "order_rest3" } };
+  /** The server starts afresh and knows no order yet, and the notice of the payment comes in. */
+  const paidAfterRestart = async (trouble: Record<string, unknown> = {}) => {
+    await tell({ seed: {} });
+    await ask("GET", "/api/db/state");
+    await tell({ seed: REST_TO_PAY, ...trouble });
+    const taken = await sendNotice({ id: `rest${++paidFor}`, order_id: "order_rest3", status: "COMPLETED", source_type: "CARD", amount_money: { amount: 10000 } });
+    const looks: number = await tell({ looks: true });
+    await tell({ refuseReads: false });
+    const orders: any[] = (await ask("GET", "/api/orders")).body.orders;
+    return { taken, looks, orders: orders.map(({ id, payments }) => [id, payments.map((p: any) => p.amount)]) };
+  };
+  const found = await paidAfterRestart();
+  assert.deepStrictEqual([found.taken, found.orders], [true, [["comm_1", [100, 100]]]], "the rest of a custom order, paid after a restart");
+  for (let n = 1; n <= found.looks; n++) {
+    const { taken, orders } = await paidAfterRestart({ refuseReads: n });
+    if (taken) assert.deepStrictEqual(orders, found.orders, `the rest of a custom order, paid after a restart, while look ${n} of ${found.looks} fails: the shop says it has the payment, and it isn't on its order`);
+  }
 
   // ---- Rung up in the Square app alone, without the register ----
   await tell({ seed: SHOP });

@@ -1,7 +1,10 @@
 /**
  * Loaded before the built server by studioServer.ts: the server's database becomes one in memory. The
- * check fills it, breaks it and looks into it with messages: { seed }, { failNextSaves }, { refuseSaves },
- * { refusals }, { saved }, { paths }.
+ * check fills it, breaks it and looks into it with messages: { seed }, { failNextSaves }, { refuseSaves } (all of
+ * them, only the one with this number, or with { afterTaking } all but the first few), { refuseReads } (all of them,
+ * those of one collection, or only the one with this number), { meanwhile } (what somebody else changes right after
+ * the next look at a record), { refusals }, { taken }, { looks }, { saved }, { paths }, { everything }. With
+ * { later } its clock is so many seconds ahead, because the server keeps some answers for a while.
  * Nothing leaves the server either: an email lands in a list ({ mails }), and Square is played by
  * pretendSquare.cjs ({ squareAsked }, { squareOrder }, { squareRefuses }, { linksCancelled }). Any other address is out of reach.
  */
@@ -29,6 +32,10 @@ globalThis.fetch = async (url, options = {}) => {
   return square.answer(options.method || "GET", pathname, options.body ? JSON.parse(options.body) : undefined);
 };
 
+let ahead = 0;
+const clock = Date.now;
+Date.now = () => clock() + ahead * 1000;
+
 const load = Module._load;
 Module._load = function (name, ...rest) {
   const real = load.call(this, name, ...rest);
@@ -37,7 +44,11 @@ Module._load = function (name, ...rest) {
   return real;
 };
 
-process.on("message", ({ id, seed, failNextSaves, refuseSaves, refusals, saved, paths, mails: sent, squareAsked, squareOrder, squareRefuses, linksCancelled }) => {
+// The server goes with its check, however that one ends.
+process.on("disconnect", () => process.exit());
+
+process.on("message", (message) => {
+  const { id, seed, failNextSaves, refuseSaves, afterTaking, refuseReads, meanwhile, later, squareOrder, squareRefuses } = message;
   // A new shop starts with an empty mailbox, and a Square that was never asked anything.
   if (seed) {
     (memory = memoryDb(seed)).db.settings(settings);
@@ -47,9 +58,21 @@ process.on("message", ({ id, seed, failNextSaves, refuseSaves, refusals, saved, 
   if (squareOrder) square.keep(squareOrder);
   if (squareRefuses !== undefined) square.refuse(squareRefuses);
   if (failNextSaves) memory.failNextSaves(failNextSaves);
-  if (refuseSaves !== undefined) memory.refuseSaves(refuseSaves);
-  process.send({
-    id,
-    answer: saved ? memory.saved(saved) : paths ? memory.paths() : refusals ? memory.refusals() : sent ? mails : squareAsked ? square.asked : linksCancelled ? square.cancelled : true
-  });
+  if (refuseSaves !== undefined) memory.refuseSaves(refuseSaves, afterTaking);
+  if (refuseReads !== undefined) memory.refuseReads(refuseReads);
+  if (meanwhile) memory.meanwhile(meanwhile);
+  if (later !== undefined) ahead = later;
+  const answers = {
+    saved: () => memory.saved(message.saved),
+    paths: () => memory.paths(),
+    everything: () => memory.everything(),
+    refusals: () => memory.refusals(),
+    taken: () => memory.taken(),
+    looks: () => memory.looks(),
+    mails: () => mails,
+    squareAsked: () => square.asked,
+    linksCancelled: () => square.cancelled
+  };
+  const asked = Object.keys(answers).find((question) => message[question]);
+  process.send({ id, answer: asked ? answers[asked]() : true });
 });
