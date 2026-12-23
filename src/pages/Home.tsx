@@ -11,6 +11,7 @@ import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogF
 import { PAGE_META } from '../lib/pageMeta';
 import InstagramStrip from '../components/InstagramStrip';
 import CrochetSignup from '../components/shop/CrochetSignup';
+import HoverPhoto from '../components/shop/HoverPhoto';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
 import { realPhoto } from '../lib/realPhotos';
 import { useScrollCover } from '../lib/useScrollCover';
@@ -495,16 +496,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                         className="mx-card__img w-full h-full object-cover"
                         onError={fallbackImg}
                       />
-                      {bag.image2 && (
-                        <img
-                          src={optimizeCloudinaryUrl(bag.image2, 'f_auto,q_auto,c_fill,w_800,h_1000')}
-                          alt=""
-                          aria-hidden="true"
-                          loading="lazy"
-                          decoding="async"
-                          className="mx-card__alt absolute inset-0 w-full h-full object-cover"
-                        />
-                      )}
+                      {bag.image2 && <HoverPhoto photo={bag.image2} />}
                       {bag.onHold && (
                         <span className="absolute top-3 left-3 mx-label bg-[#F5F0E8]/90 px-2.5 py-1">On hold</span>
                       )}

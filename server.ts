@@ -70,6 +70,7 @@ import { listCrochetSignups, readCrochetSignup, saveCrochetSignup } from "./serv
 import { MAX_PREORDER_LIMIT,readPreorderLimit } from "./src/lib/preorders";
 import { orderMaterial } from "./src/lib/saleMaterial";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
+import { bagPageLeadPhoto, bagPagePhotoProps } from "./src/utils/cloudinary";
 import { bagDetails } from "./src/lib/bagDetails";
 import { bagSearchDescription, bagSearchSummary, bagSearchTitle } from "./src/lib/bagSearchText";
 import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
@@ -12787,6 +12788,7 @@ app.post(
           phasedOut: phased,
           status: b.status || (phased ? "Phased Out" : ""),
           imageUrl: String(imageUrl),
+          leadPhoto: bagPageLeadPhoto(realPhotos, isAiPhoto(b.photoUrl) ? "" : b.photoUrl) || String(imageUrl),
           description: stripBagNameArticle(String(b.notes || b.description || `${cleanName} — handmade crochet bag from Hook & Chain in Dallas, TX 75219.`)),
           dimensions: String(b.dimensions || b.specs || ""),
           material: String(b.material || b.fiber || b.yarnName || b.yarn || b.colorway || ""),
@@ -13192,7 +13194,13 @@ ${bagUrlEntries ? `  <!-- Ready-Made Boutique Product Pages, including sold piec
       .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${escapeHtmlAttr(desc)}" />`)
       .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${escapeHtmlAttr(imgUrl)}" />`);
 
-    const seoTags = `\n    <script id="ssr-product-jsonld" type="application/ld+json">${productJsonLd}</script>\n  </head>`;
+    // The bag's photo starts loading with the page instead of after the shop's code and bag list.
+    const leadPhoto = bagPagePhotoProps(String(bag.leadPhoto || ""));
+    const photoPreload = leadPhoto.webpSrcSet
+      ? `\n    <link rel="preload" as="image" type="image/webp" imagesrcset="${escapeHtmlAttr(leadPhoto.webpSrcSet)}" imagesizes="${escapeHtmlAttr(leadPhoto.sizes)}" fetchpriority="high" />`
+      : "";
+
+    const seoTags = `${photoPreload}\n    <script id="ssr-product-jsonld" type="application/ld+json">${productJsonLd}</script>\n  </head>`;
     html = html.replace(/<\/head>/i, () => seoTags);
     return html;
   };

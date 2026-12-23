@@ -280,17 +280,17 @@ export const Contact: React.FC = () => {
             {submitSuccess ? (
               <div className="p-5 rounded-2xl bg-[#7A5D33]/10 border border-[#7A5D33]/30 space-y-2">
                 <p className="text-sm font-semibold text-[#7A5D33]">
-                  Thank you! Your custom request has been sent to our Dallas studio.
+                  Thank you! Your message is on its way to our Dallas studio.
                 </p>
                 <p className="text-xs text-[#1C1814]/80 leading-relaxed">
-                  We review custom inquiries daily and will contact you directly at your email address.
+                  We read messages every day and will reply to your email address.
                 </p>
                 <button
                   type="button"
                   onClick={() => setSubmitSuccess(false)}
                   className="mt-2 text-xs font-mono uppercase tracking-wider text-[#7A5D33] underline font-semibold cursor-pointer"
                 >
-                  Send another inquiry
+                  Send another message
                 </button>
               </div>
             ) : (
@@ -338,7 +338,7 @@ export const Contact: React.FC = () => {
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-mono uppercase tracking-wider text-[#1C1814]/80 font-medium">
-                    Message / Custom Request Details <span className="text-[#7A5D33]">*</span>
+                    Your message <span className="text-[#7A5D33]">*</span>
                   </label>
                   <textarea
                     required
@@ -346,11 +346,11 @@ export const Contact: React.FC = () => {
                     rows={4}
                     value={formMessage}
                     onChange={(e) => setFormMessage(e.target.value)}
-                    placeholder="Describe your bespoke bag ideas, desired colors, dimensions, or questions..."
+                    placeholder="Tell us about the bag you have in mind, or ask a question"
                     className="w-full min-h-[44px] px-4 py-3 bg-[#F5F0E8] border border-[#1C1814]/20 rounded-xl text-xs sm:text-sm text-[#1C1814] placeholder:text-[#1C1814]/40 focus:outline-none focus:border-[#7A5D33] focus:bg-white transition-all resize-y"
                   />
                   <div className="flex justify-between text-[11px] text-[#1C1814]/75 font-mono">
-                    <span>Rate limited to 5 submissions per 10 minutes</span>
+                    <span>Up to 2,000 characters</span>
                     <span>{formMessage.length}/2000</span>
                   </div>
                 </div>
@@ -359,7 +359,7 @@ export const Contact: React.FC = () => {
                   disabled={isSubmitting}
                   className="inline-flex items-center gap-2 border border-[#1C1814] bg-[#1C1814] text-[#F5F0E8] px-6 py-3 text-xs font-semibold uppercase tracking-[0.2em] hover:bg-[#7A5D33] hover:border-[#7A5D33] disabled:opacity-50 transition-all min-h-[44px] cursor-pointer"
                 >
-                  <span>{isSubmitting ? 'Sending Request...' : 'Submit Custom Request'}</span>
+                  <span>{isSubmitting ? 'Sending…' : 'Send message'}</span>
                   <ArrowRight size={14} />
                 </button>
               </form>
