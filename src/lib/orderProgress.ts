@@ -11,6 +11,8 @@ export interface OrderProgressInput {
   status: string;
   deliveryMethod: "shipping" | "pickup" | string;
   isMadeToOrder: boolean;
+  /** A leather bag made after half was paid; its ready date is on the order. */
+  isPreorder?: boolean;
   placedAt?: string;
   dueDate?: string;
   neededBy?: string;
@@ -60,7 +62,7 @@ export function describeOrderProgress(input: OrderProgressInput, bagName = "your
 
   const labels = [
     "Order received",
-    made ? "Being crocheted" : "Getting it ready",
+    made ? "Being crocheted" : input.isPreorder ? "Being made" : "Getting it ready",
     pickup ? "Ready for pickup" : "On its way",
     pickup ? "Picked up" : "Delivered"
   ];
@@ -82,8 +84,10 @@ export function describeOrderProgress(input: OrderProgressInput, bagName = "your
   let headline = "";
   let detail = "";
   if (stage === 0) {
-    headline = made ? "We have your order" : "Thank you, it’s yours";
-    detail = made
+    headline = made ? "We have your order" : input.isPreorder ? "Your preorder is in" : "Thank you, it’s yours";
+    detail = input.isPreorder
+      ? `We’ll make your ${bagName} by hand in our Dallas studio, and email you when it’s ready.`
+      : made
       ? `We’ll start crocheting your ${bagName} soon.`
       : pickup
       ? `We’re setting your ${bagName} aside for pickup.`

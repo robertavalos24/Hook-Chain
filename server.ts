@@ -45,6 +45,16 @@ import {
   readLeatherCheckout,
   sellLeatherOnline
 } from "./server/leatherSales";
+import {
+  inviteFromWaitlist,
+  joinPreorderWaitlist,
+  placeLeatherPreorder,
+  publicPreorderPlaces,
+  removeFromWaitlist,
+  setPreorderLimit,
+  studioPreorders
+} from "./server/leatherPreorders";
+import { MAX_PREORDER_LIMIT, readPreorderLimit, takesPreorders } from "./src/lib/preorders";
 import { orderMaterial } from "./src/lib/saleMaterial";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagDetails } from "./src/lib/bagDetails";
@@ -53,7 +63,7 @@ import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
-import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, newReviewNoticeEmail, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
+import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, newReviewNoticeEmail, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
 import { customerEmailOnFile, statusEmailAfterSave } from "./src/lib/orderStatusEmail";
@@ -6299,6 +6309,7 @@ app.get("/api/public/orders/:id", orderStatusLimiter, async (req, res) => {
       bagPhoto,
       colour: String(order.yarnColorName || order.selectedColor || order.color || "").trim(),
       isMadeToOrder: isCustomCommissionOrder(order),
+      isPreorder: order.preorder === true,
       placedAt,
       dueDate: String(order.dueDate || "").trim(),
       neededBy: parseNeededBy(order.neededBy) ? String(order.neededBy).trim() : ""
@@ -7777,7 +7788,7 @@ function escapeNoticeHtml(v: unknown) {
 
 export async function notifyStudioOfNewOrder(order: {
   id: string;
-  kind: "Ready-made" | "Leather" | "Leather, check the payment in Square" | "Custom order" | "Made again" | "Pickup hold";
+  kind: "Ready-made" | "Leather" | "Leather, check the payment in Square" | "Leather preorder" | "Leather preorder, check the payment in Square" | "Custom order" | "Made again" | "Pickup hold";
   bagName?: string;
   neededBy?: string;
   discountCode?: string;
@@ -9310,7 +9321,8 @@ async function listLeatherPieces(): Promise<any[]> {
 
 const publicLeatherFields = (p: any) => ({
   id: p.id, name: p.name, size: p.size || "", colour: p.colour || "", details: p.details || "",
-  price: p.price, photos: Array.isArray(p.photos) ? p.photos : [], status: p.status
+  price: p.price, photos: Array.isArray(p.photos) ? p.photos : [], status: p.status,
+  ...(takesPreorders(p) ? { preorder: true, preorderReady: p.preorderReady } : {})
 });
 
 const leatherCheckoutLimiter = rateLimit({
@@ -9395,6 +9407,196 @@ app.post("/api/leather/checkout", leatherCheckoutLimiter, async (req, res) => {
   }
 });
 
+// ── Leather preorders and their waitlist (server/leatherPreorders.ts) ──
+
+const preorderLookupLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: "Too many tries. Please wait a few minutes and try again." }
+});
+
+// Shared by visitors for a few seconds. The checkout always counts again before it charges anyone.
+let preorderPlacesCache: { at: number; data: any } | null = null;
+
+app.get("/api/public/leather-preorders", preorderLookupLimiter, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ success: false, error: "Preorders aren’t available right now." });
+    const token = String(req.query.invite || "").trim();
+    if (token) return res.json({ success: true, data: await publicPreorderPlaces(db, token.slice(0, 100)) });
+    if (!preorderPlacesCache || Date.now() - preorderPlacesCache.at > 15000) {
+      preorderPlacesCache = { at: Date.now(), data: await publicPreorderPlaces(db) };
+    }
+    return res.json({ success: true, data: preorderPlacesCache.data });
+  } catch (err: any) {
+    console.error("[Leather Preorder] places error:", err?.message || err);
+    return res.status(500).json({ success: false, error: "Preorders aren’t available right now." });
+  }
+});
+
+app.post("/api/leather/preorder", leatherCheckoutLimiter, async (req, res) => {
+  try {
+    const read = readLeatherCheckout(req.body, cleanGiftNote);
+    if ("error" in read) return res.status(400).json({ error: read.error });
+
+    const config = await getSquareConfig();
+    if (!config.isConfigured || !config.accessToken) {
+      return res.status(503).json({ error: "Card payments aren’t available right now. Please message us and we’ll help." });
+    }
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ error: "Checkout isn’t available right now. Nothing was charged." });
+
+    const inviteToken = String(req.body?.inviteToken || "").trim().slice(0, 100);
+    const result = await placeLeatherPreorder({ ...read.input, inviteToken }, {
+      db,
+      square: config,
+      fetch,
+      onUnsavedPaidOrder: async (_order, saveErr) => {
+        console.error("[Leather Preorder] Keeping the paid preorder in the studio's backup copy:", saveErr?.message || saveErr);
+      },
+      onUnclearPayment: (details) => {
+        void notifyStudioOfNewOrder({
+          id: details.orderId,
+          kind: "Leather preorder, check the payment in Square",
+          bagName: details.bagName,
+          customerName: details.customerName,
+          customerEmail: details.customerEmail,
+          customerPhone: details.customerPhone,
+          deliveryMethod: details.deliveryMethod,
+          shippingAddress: details.shippingAddress,
+          total: details.total
+        });
+      }
+    });
+    preorderPlacesCache = null;
+    if (result.ok === false) {
+      const failed = result as { status: number; error: string; full?: boolean };
+      return res.status(failed.status).json({ error: failed.error, ...(failed.full ? { full: true } : {}) });
+    }
+
+    // The deposit is paid from here on: nothing below may turn this into an error for the customer.
+    const { order } = result;
+    try {
+      const localDb = await getStoredDatabase();
+      if (!Array.isArray(localDb.orders)) localDb.orders = [];
+      if (!localDb.orders.some((o: any) => o?.id === order.id)) localDb.orders.unshift(order);
+      await saveStoredDatabase(localDb);
+    } catch (copyErr: any) {
+      console.warn("[Leather Preorder] Backup copy notice:", copyErr?.message || copyErr);
+    }
+    await sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: order.paymentId, trigger: "auto", fallbackOrderData: order })
+      .catch((err: any) => console.warn("[Leather Preorder] Confirmation email notice:", err?.message || err));
+    void notifyStudioOfNewOrder({
+      id: order.id,
+      kind: "Leather preorder",
+      bagName: order.bagName,
+      customerName: order.customerName,
+      customerEmail: order.customerEmail,
+      customerPhone: order.customerPhone,
+      deliveryMethod: order.deliveryMethod,
+      shippingAddress: order.shippingAddress,
+      amountPaid: order.amountPaid,
+      total: order.total,
+      isGift: order.isGift,
+      giftNote: order.giftNote
+    });
+    return res.json({ success: true, orderId: order.id, bagName: order.bagName, receiptUrl: order.receiptUrl, balanceDue: order.balanceDue, readyDate: order.dueDate });
+  } catch (err: any) {
+    console.error("[Leather Preorder] error:", err);
+    return res.status(500).json({ error: "The preorder didn’t start. Please try again in a moment, or message us." });
+  }
+});
+
+app.post("/api/public/leather-waitlist", leatherSignupLimiter, async (req, res) => {
+  try {
+    // Hidden field real people never fill in; bots usually do.
+    if (String(req.body?.website || "").trim()) return res.json({ success: true });
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ success: false, error: "The waitlist isn’t available right now. Please message us instead." });
+    const result = await joinPreorderWaitlist(db, req.body);
+    preorderPlacesCache = null;
+    if (result.ok === false) {
+      const failed = result as { status: number; error: string; placesOpen?: boolean };
+      return res.status(failed.status).json({ success: false, error: failed.error, placesOpen: Boolean(failed.placesOpen) });
+    }
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Leather Waitlist] join error:", err);
+    return res.status(500).json({ success: false, error: "You weren’t added to the waitlist. Please try again." });
+  }
+});
+
+app.get("/api/leather-preorders", requireAdminAuth, async (_req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ success: false, error: "Preorders couldn’t be loaded." });
+    return res.json({ success: true, data: await studioPreorders(db) });
+  } catch (err: any) {
+    console.error("[Leather Preorder] list error:", err);
+    return res.status(500).json({ success: false, error: "Preorders couldn’t be loaded." });
+  }
+});
+
+app.post("/api/leather-preorders/limit", requireAdminAuth, async (req, res) => {
+  try {
+    const limit = readPreorderLimit(req.body?.limit);
+    if (limit === null) return res.status(400).json({ success: false, error: `Type a whole number from 0 to ${MAX_PREORDER_LIMIT}.` });
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ success: false, error: "The limit wasn’t saved." });
+    await setPreorderLimit(db, limit);
+    preorderPlacesCache = null;
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Leather Preorder] limit error:", err);
+    return res.status(500).json({ success: false, error: "The limit wasn’t saved." });
+  }
+});
+
+app.post("/api/leather-waitlist/:id/invite", requireAdminAuth, async (req, res) => {
+  try {
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ success: false, error: "The invitation wasn’t sent." });
+    const result = await inviteFromWaitlist(db, String(req.params.id || ""), (entry, token, piece) => {
+      const mail = preorderInviteEmail({
+        name: entry.name,
+        bagName: entry.bagName,
+        price: Number(piece.price),
+        readyDate: piece.preorderReady,
+        token,
+        expiresAt: String(entry.inviteExpiresAt),
+        photoUrl: emailPhotoUrl(String(piece.photos?.[0] || ""))
+      });
+      return sendStudioMail({ to: entry.email, ...mail });
+    });
+    preorderPlacesCache = null;
+    if (result.ok === false) {
+      const failed = result as { status: number; error: string };
+      return res.status(failed.status).json({ success: false, error: failed.error });
+    }
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Leather Waitlist] invite error:", err);
+    return res.status(500).json({ success: false, error: "The invitation wasn’t sent." });
+  }
+});
+
+app.delete("/api/leather-waitlist/:id", requireAdminAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id || "");
+    const db = getFirestoreInstance();
+    if (!db || !/^[a-f0-9]{24}$/.test(id)) return res.status(400).json({ success: false, error: "They weren’t removed. Refresh the page and try again." });
+    await removeFromWaitlist(db, id);
+    preorderPlacesCache = null;
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error("[Leather Waitlist] remove error:", err);
+    return res.status(500).json({ success: false, error: "They weren’t removed. Please try again." });
+  }
+});
+
 // Visitors share one copy for 30 seconds so a busy day doesn't read the database on every visit.
 // Saving or removing a bag clears it straight away.
 let publicLeatherCache: { at: number; data: any[] } | null = null;
@@ -9443,6 +9645,10 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
       if (isCheckoutHoldActive(existing)) piece.checkoutHold = existing.checkoutHold;
       if (existing.soldOrderId) piece.soldOrderId = existing.soldOrderId;
       if (existing.soldAt) piece.soldAt = existing.soldAt;
+      if (piece.preorder === undefined && existing.preorder !== undefined) {
+        piece.preorder = existing.preorder;
+        piece.preorderReady = existing.preorderReady || "";
+      }
     }
     const db = getFirestoreInstance();
     if (db) {

@@ -5,6 +5,8 @@
  * Shared by the server (validation) and the admin editor.
  */
 
+import { cleanReadyDate } from './preorders';
+
 export type LeatherStatus = 'available' | 'on-hold' | 'made-to-order' | 'sold-out';
 
 export interface LeatherPiece {
@@ -18,6 +20,10 @@ export interface LeatherPiece {
   status: LeatherStatus;
   visible: boolean;
   sortOrder: number;
+  /** Customers can order one made for them, up to the shop's preorder limit. */
+  preorder?: boolean;
+  /** When a preorder should be ready ("2027-03-15"). */
+  preorderReady?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -83,6 +89,13 @@ export function cleanLeatherPieceInput(raw: any): CleanResult {
     if (url && !photos.includes(url)) photos.push(url);
     if (photos.length >= LEATHER_MAX_PHOTOS) break;
   }
+  // Left out when it wasn't sent, so the save keeps what is on file.
+  const preorders: Pick<LeatherPiece, 'preorder' | 'preorderReady'> = {};
+  if (raw?.preorder !== undefined) {
+    preorders.preorder = raw.preorder === true;
+    preorders.preorderReady = cleanReadyDate(raw?.preorderReady);
+    if (preorders.preorder && !preorders.preorderReady) return { ok: false, error: 'Add the date a preorder should be ready.' };
+  }
   const sortOrder = Number.isFinite(Number(raw?.sortOrder)) ? Math.max(0, Math.min(9999, Math.round(Number(raw.sortOrder)))) : 0;
   return {
     ok: true,
@@ -95,7 +108,8 @@ export function cleanLeatherPieceInput(raw: any): CleanResult {
       photos,
       status,
       visible: raw?.visible !== false,
-      sortOrder
+      sortOrder,
+      ...preorders
     }
   };
 }

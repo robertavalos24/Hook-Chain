@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import LeatherCheckout from '../components/shop/LeatherCheckout';
+import PreorderWaitlistForm from '../components/shop/PreorderWaitlistForm';
 import { PAGE_META } from '../lib/pageMeta';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
+import { PREORDER_DEPOSIT_PERCENT, formatReadyDate } from '../lib/preorders';
 import { useScrollCover } from '../lib/useScrollCover';
 import { LEATHER_STATUS_LABEL, formatLeatherPrice, retouchedPhoto, type LeatherPiece } from '../lib/leatherPieces';
 
@@ -22,7 +24,28 @@ const coverPhoto = (shape: 'tall' | 'wide', w: number) => `/leather-photos/belgr
 const COVER_TALL_SET = [480, 820].map((w) => `${coverPhoto('tall', w)} ${w}w`).join(', ');
 const COVER_WIDE_SET = [1200, 1800, 2400, 2900].map((w) => `${coverPhoto('wide', w)} ${w}w`).join(', ');
 
-type PublicPiece = Pick<LeatherPiece, 'id' | 'name' | 'size' | 'colour' | 'details' | 'price' | 'photos' | 'status'>;
+type PublicPiece = Pick<LeatherPiece, 'id' | 'name' | 'size' | 'colour' | 'details' | 'price' | 'photos' | 'status' | 'preorder' | 'preorderReady'>;
+
+interface PreorderPlaces {
+  limit: number;
+  open: number;
+  /** Only for someone who came through their own waitlist invitation. */
+  invite?: { bagId: string; name: string; email: string; expiresAt: string };
+}
+
+/** How many preorder places are open. Asked for only when a bag takes preorders, or someone was invited. */
+function usePreorderPlaces(wanted: boolean, inviteToken: string) {
+  const [places, setPlaces] = useState<PreorderPlaces | null>(null);
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/public/leather-preorders${inviteToken ? `?invite=${encodeURIComponent(inviteToken)}` : ''}`).catch(() => null);
+    const json = res?.ok ? await res.json().catch(() => null) : null;
+    if (json?.data) setPlaces(json.data);
+  }, [inviteToken]);
+  useEffect(() => {
+    if (wanted) void load();
+  }, [wanted, load]);
+  return [places, load] as const;
+}
 
 function useLeatherPieces() {
   const [pieces, setPieces] = useState<PublicPiece[]>([]);
@@ -39,12 +62,52 @@ function useLeatherPieces() {
   return [pieces, setPieces] as const;
 }
 
-function PieceCard({ piece, onBuy }: { piece: PublicPiece; onBuy: (piece: PublicPiece) => void }) {
+/** Under a bag that can be made to order: when it would be ready, and a button to preorder or wait for a place. */
+function PreorderOffer({ piece, places, about, alsoForSale, onPreorder, onJoinWaitlist }: {
+  piece: PublicPiece;
+  places: PreorderPlaces;
+  about: string;
+  alsoForSale: boolean;
+  onPreorder: (piece: PublicPiece) => void;
+  onJoinWaitlist: (piece: PublicPiece) => void;
+}) {
+  const canPreorder = places.open > 0 || Boolean(places.invite);
+  const spots = places.invite ? 'A place is saved for you' : places.open === 1 ? '1 place open' : `${places.open} places open`;
+  return (
+    <div className="mt-5 pt-5 border-t border-[#8E663A]/30" data-testid="leather-preorder-offer">
+      <p className="text-[16px] leading-relaxed text-[#4A3A2E]">
+        {alsoForSale ? 'Or have one made for you' : 'Have one made for you'}, ready around {formatReadyDate(piece.preorderReady)}.{' '}
+        {canPreorder ? `Pay ${PREORDER_DEPOSIT_PERCENT}% now and the rest when it’s ready.` : 'All the preorder places are taken right now.'}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <button
+          type="button"
+          onClick={() => (canPreorder ? onPreorder(piece) : onJoinWaitlist(piece))}
+          className={`mx-btn cursor-pointer ${alsoForSale ? '' : 'mx-btn--ink'}`}
+          data-testid={canPreorder ? 'leather-preorder' : 'leather-join-waitlist'}
+          aria-label={canPreorder ? `Preorder ${about}` : `Join the waitlist for ${about}`}
+        >
+          {canPreorder ? 'Preorder' : 'Join the waitlist'}
+        </button>
+        {canPreorder && <span className="text-[14px] text-[#6B5646]" data-testid="preorder-places">{spots}</span>}
+      </div>
+    </div>
+  );
+}
+
+function PieceCard({ piece, places, onBuy, onPreorder, onJoinWaitlist }: {
+  piece: PublicPiece;
+  places: PreorderPlaces | null;
+  onBuy: (piece: PublicPiece) => void;
+  onPreorder: (piece: PublicPiece) => void;
+  onJoinWaitlist: (piece: PublicPiece) => void;
+}) {
   const [shown, setShown] = useState(0);
   const photos = (piece.photos || []).map(retouchedPhoto);
   const soldOut = piece.status === 'sold-out';
   const onHold = piece.status === 'on-hold';
   const canBuy = piece.status === 'available' && piece.price > 0;
+  const takesPreorders = Boolean(piece.preorder && places);
   const facts = [piece.size, piece.colour].filter(Boolean).join(', ');
   const about = [piece.name, facts && `(${facts})`].filter(Boolean).join(' ');
   return (
@@ -90,7 +153,10 @@ function PieceCard({ piece, onBuy }: { piece: PublicPiece; onBuy: (piece: Public
       {facts && <p className="mt-3 text-[15px] text-[#6B5646]">{facts}{piece.status === 'made-to-order' ? ', made to order' : ''}</p>}
       {!facts && piece.status === 'made-to-order' && <p className="mt-3 text-[15px] text-[#6B5646]">Made to order</p>}
       {piece.details && <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">{piece.details}</p>}
-      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
+      {takesPreorders && !canBuy && (
+        <PreorderOffer piece={piece} places={places!} about={about} alsoForSale={false} onPreorder={onPreorder} onJoinWaitlist={onJoinWaitlist} />
+      )}
+      <div className={`${takesPreorders && !canBuy ? 'mt-3' : 'mt-5'} flex flex-wrap items-center gap-x-6 gap-y-2`}>
         {canBuy && (
           <button type="button" onClick={() => onBuy(piece)} className="mx-btn mx-btn--ink cursor-pointer" data-testid="leather-buy" aria-label={`Buy ${about}`}>
             Buy this bag
@@ -98,11 +164,14 @@ function PieceCard({ piece, onBuy }: { piece: PublicPiece; onBuy: (piece: Public
         )}
         <Link
           to={`/contact?about=${encodeURIComponent(soldOut ? `a bag like ${about}` : onHold ? `being next in line for ${about}` : about)}`}
-          className={canBuy ? 'inline-flex items-center min-h-[44px] text-[15px] underline underline-offset-4 decoration-[#8E663A]/60 hover:decoration-[#8E663A]' : 'mx-btn mx-btn--ink'}
+          className={canBuy || takesPreorders ? 'inline-flex items-center min-h-[44px] text-[15px] underline underline-offset-4 decoration-[#8E663A]/60 hover:decoration-[#8E663A]' : 'mx-btn mx-btn--ink'}
         >
-          {soldOut ? 'Ask about one like it' : onHold ? 'Ask to be next in line' : canBuy ? 'Ask a question' : 'Ask about this bag'}
+          {takesPreorders && !canBuy ? 'Ask a question' : soldOut ? 'Ask about one like it' : onHold ? 'Ask to be next in line' : canBuy ? 'Ask a question' : 'Ask about this bag'}
         </Link>
       </div>
+      {takesPreorders && canBuy && (
+        <PreorderOffer piece={piece} places={places!} about={about} alsoForSale onPreorder={onPreorder} onJoinWaitlist={onJoinWaitlist} />
+      )}
     </article>
   );
 }
@@ -242,6 +311,28 @@ export default function Leather() {
   const [buying, setBuying] = useState<PublicPiece | null>(null);
   const markSold = (id: string) => setPieces((list) => list.map((p) => (p.id === id ? { ...p, status: 'sold-out' as const } : p)));
   const hasPieces = pieces.length > 0;
+
+  const [params, setParams] = useSearchParams();
+  const inviteToken = params.get('invite') || '';
+  const [places, reloadPlaces] = usePreorderPlaces(Boolean(inviteToken) || pieces.some((p) => p.preorder), inviteToken);
+  const [preordering, setPreordering] = useState<PublicPiece | null>(null);
+  const [joining, setJoining] = useState<{ piece: PublicPiece; justFilled: boolean } | null>(null);
+  const invite = inviteToken ? places?.invite : undefined;
+
+  // An invitation opens straight on the bag that person was waiting for.
+  const invitedBag = invite && pieces.find((p) => p.id === invite.bagId && p.preorder);
+  const [inviteOpened, setInviteOpened] = useState(false);
+  useEffect(() => {
+    if (!invitedBag || inviteOpened) return;
+    setInviteOpened(true);
+    setPreordering(invitedBag);
+  }, [invitedBag, inviteOpened]);
+
+  const preorderPlaced = () => {
+    // The invitation is used up, so the address goes back to the plain page.
+    if (inviteToken) setParams({}, { replace: true });
+    else void reloadPlaces();
+  };
   const { coverRef, scrollPastCover } = useScrollCover();
   return (
     <div className="min-h-screen flex flex-col leather-hide text-[#241812]">
@@ -306,13 +397,20 @@ export default function Leather() {
               <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-[#4A3A2E]">
                 Each one is cut and stitched by hand in Dallas. Shipping is free, or you can pick yours up at the studio.
               </p>
+              {inviteToken && places && (
+                <p className="mt-6 max-w-2xl p-4 border border-[#8E663A]/50 bg-[#F2EBE0] text-[16px] leading-relaxed" role="status" data-testid="invite-note">
+                  {invite
+                    ? `Hi ${invite.name.split(/\s+/)[0]}, your preorder place is saved until ${new Date(invite.expiresAt).toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' })}. Choose Preorder under your bag.`
+                    : <>This invitation has run out or was already used. <Link to="/contact?about=my%20preorder%20invitation" className="underline underline-offset-4">Message us</Link> and we’ll help.</>}
+                </p>
+              )}
               <div
                 className={`mt-12 grid grid-cols-1 gap-x-10 gap-y-16 ${
                   pieces.length === 1 ? 'max-w-xl' : pieces.length === 2 ? 'sm:grid-cols-2 max-w-5xl' : 'sm:grid-cols-2 lg:grid-cols-3'
                 }`}
               >
                 {pieces.map((p) => (
-                  <PieceCard key={p.id} piece={p} onBuy={setBuying} />
+                  <PieceCard key={p.id} piece={p} places={places} onBuy={setBuying} onPreorder={setPreordering} onJoinWaitlist={(piece) => setJoining({ piece, justFilled: false })} />
                 ))}
               </div>
             </section>
@@ -366,6 +464,35 @@ export default function Leather() {
       </main>
       <StudioFooter />
       {buying && <LeatherCheckout bag={buying} onClose={() => setBuying(null)} onSold={markSold} />}
+      {preordering && (
+        <LeatherCheckout
+          key={preordering.id}
+          bag={preordering}
+          preorder={{
+            readyDate: preordering.preorderReady || '',
+            invite: invite && { token: inviteToken, name: invite.name, email: invite.email },
+            onFull: () => {
+              setJoining({ piece: preordering, justFilled: true });
+              setPreordering(null);
+              void reloadPlaces();
+            }
+          }}
+          onClose={() => setPreordering(null)}
+          onSold={preorderPlaced}
+        />
+      )}
+      {joining && (
+        <PreorderWaitlistForm
+          bag={joining.piece}
+          justFilled={joining.justFilled}
+          onClose={() => setJoining(null)}
+          onPlaceOpen={() => {
+            setPreordering(joining.piece);
+            setJoining(null);
+            void reloadPlaces();
+          }}
+        />
+      )}
     </div>
   );
 }
