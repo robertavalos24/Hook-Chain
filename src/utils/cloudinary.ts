@@ -20,6 +20,9 @@ export function optimizeCloudinaryUrl(urlOrPublicId: string, transforms = 'f_aut
 
   // If it's an existing full Cloudinary delivery URL
   if (clean.includes('res.cloudinary.com') && clean.includes('/image/upload/')) {
+    // A saved link that only asks for a smaller file, not a size, would send the full-size photo
+    const unsized = '/image/upload/f_auto,q_auto/';
+    if (clean.includes(unsized)) return clean.replace(unsized, `/image/upload/${transforms}/`);
     // Avoid double-injecting if transforms are already present
     if (clean.includes('/image/upload/f_auto') || clean.includes('/image/upload/' + transforms)) {
       return clean;
@@ -183,3 +186,21 @@ export function getResponsiveImageProps(
   };
 }
 
+/** The photo a bag's page opens on: its main photo, unless that is already somewhere in the list. */
+export function bagPageLeadPhoto(photos: string[], mainPhoto?: string): string {
+  const main = normalizePublicImageUrl(mainPhoto);
+  return main && !photos.includes(main) ? main : photos[0] || main || '';
+}
+
+/**
+ * The large photo on a bag's page. The server announces the same files in the page's head, so
+ * both must come from here. On phones 68vw picks the 800px file: still two dots per point on the
+ * sharpest screens, at half the download.
+ */
+export function bagPagePhotoProps(photo: string): ResponsiveImageProps {
+  return getResponsiveImageProps(photo, {
+    width: 1000,
+    height: 1250,
+    sizes: '(max-width: 640px) 68vw, (max-width: 1024px) 100vw, 50vw'
+  });
+}

@@ -3,7 +3,7 @@ import { Link, useSearchParams, useNavigate, useParams } from 'react-router-dom'
 import { ShoppingBag, Archive, ShieldCheck, Truck, CheckCircle2, ArrowLeft, X, Info } from 'lucide-react';
 import { ReadyMadeBag } from '../lib/firebase';
 import { initializeSquarePayments } from '../utils/squarePayment';
-import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudinary';
+import { optimizeCloudinaryUrl, getResponsiveImageProps, bagPagePhotoProps } from '../utils/cloudinary';
 import { normalizePublicImageUrl, stripBagNameArticle } from '../lib/publicMedia';
 import { CHECKOUT_HOLD_MESSAGE } from '../lib/checkoutHold';
 import StudioHeader from '../components/StudioHeader';
@@ -28,6 +28,7 @@ import {
 } from '../lib/shopBag';
 import ProductReviews from '../components/shop/ProductReviews';
 import CrochetSignup from '../components/shop/CrochetSignup';
+import HoverPhoto from '../components/shop/HoverPhoto';
 import { usePastBag } from '../lib/usePastBag';
 import PhoneBuyBar from '../components/shop/PhoneBuyBar';
 import OrderCompleteScreen from '../components/shop/OrderCompleteScreen';
@@ -1262,11 +1263,7 @@ export default function Boutique() {
                     <div className="lg:col-span-7 space-y-4">
                       <div className="mx-vt-bag relative aspect-[4/5] w-full min-h-[280px] bg-[#EAE3D6] overflow-hidden">
                         {(() => {
-                          const mainImgProps = getResponsiveImageProps(mainPhoto, {
-                            width: 1000,
-                            height: 1250,
-                            sizes: '(max-width: 1024px) 100vw, 50vw'
-                          });
+                          const mainImgProps = bagPagePhotoProps(mainPhoto);
                           return (
                             <picture className="block w-full h-full">
                               {mainImgProps.webpSrcSet && (
@@ -1685,16 +1682,7 @@ export default function Boutique() {
                             }}
                           />
                         </picture>
-                        {altCardImg && (
-                          <img
-                            src={optimizeCloudinaryUrl(altCardImg, 'f_auto,q_auto,c_fill,w_800,h_1000')}
-                            alt=""
-                            aria-hidden="true"
-                            loading="lazy"
-                            decoding="async"
-                            className="mx-card__alt absolute inset-0 w-full h-full object-cover object-center"
-                          />
-                        )}
+                        {altCardImg && <HoverPhoto photo={altCardImg} />}
                         {isBagOnHold(bag) && (
                           <span className="absolute top-3 left-3 text-[12px] bg-[#F5F0E8]/90 text-[#1C1814] px-2.5 py-1">On hold</span>
                         )}

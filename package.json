@@ -18,6 +18,7 @@
     "test:emails": "tsx scripts/verify-email-templates.ts",
     "test:discounts": "tsx scripts/verify-discounts.ts",
     "test:spam": "tsx scripts/verify-spam.ts",
+    "test:bag-photo-links": "tsx scripts/verify-bag-photo-links.ts",
     "test:crochet-signups": "tsx scripts/verify-crochet-signups.ts",
     "test:leather": "tsx scripts/verify-leather-pieces.ts",
     "test:leather-sales": "tsx scripts/verify-leather-sales.ts",
