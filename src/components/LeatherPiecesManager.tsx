@@ -8,6 +8,7 @@ import {
   LEATHER_QUICK_STATUSES,
   LEATHER_STATUS_LABEL,
   formatLeatherPrice,
+  leatherEarnings,
   hasWhiteBackground,
   whiteBackgroundUrl,
   type LeatherPiece,
@@ -27,9 +28,11 @@ type Draft = {
   statusSeen?: LeatherStatus;
   visible: boolean;
   sortOrder: string;
+  cost: string;
+  hours: string;
 };
 
-const EMPTY: Draft = { name: '', size: '', colour: '', details: '', price: '', photos: [], status: 'available', visible: true, sortOrder: '0' };
+const EMPTY: Draft = { name: '', size: '', colour: '', details: '', price: '', photos: [], status: 'available', visible: true, sortOrder: '0', cost: '', hours: '' };
 
 const field =
   'w-full min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-[15px] text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#8E4F2B]/40 focus:border-[#8E4F2B]';
@@ -47,6 +50,17 @@ async function waitForImage(url: string, tries = 20): Promise<boolean> {
     await new Promise((r) => setTimeout(r, 6000));
   }
   return false;
+}
+
+const dollars = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+/** "Cost $120, 14 hours. You keep $980, about $70 an hour." */
+function makingLine(p: LeatherPiece): string {
+  const hours = p.hours == null ? '' : `${p.hours} ${p.hours === 1 ? 'hour' : 'hours'}`;
+  if (p.cost == null) return hours ? `${hours} to stitch, no cost added yet` : 'No cost or hours added yet';
+  const { kept, perHour } = leatherEarnings(p.price, p.cost, p.hours);
+  const result = kept! < 0 ? `That is ${dollars(-kept!)} more than its price` : `You keep ${dollars(kept!)}`;
+  return `Cost ${dollars(p.cost)}${hours ? `, ${hours}` : ''}. ${result}${perHour !== null && perHour >= 0 ? `, about ${dollars(Math.round(perHour))} an hour` : ''}.`;
 }
 
 /** Add, price and edit the leather bags shown on hookandchain.co/leather. */
@@ -112,7 +126,9 @@ export default function LeatherPiecesManager({
       status: p.status,
       statusSeen: p.status,
       visible: p.visible !== false,
-      sortOrder: String(p.sortOrder ?? 0)
+      sortOrder: String(p.sortOrder ?? 0),
+      cost: String(p.cost ?? ''),
+      hours: String(p.hours ?? '')
     });
   };
 
@@ -203,7 +219,7 @@ export default function LeatherPiecesManager({
   };
 
   const remove = async (p: LeatherPiece) => {
-    if (!window.confirm(`Remove “${p.name}” from the leather page? This can’t be undone.`)) return;
+    if (!window.confirm(`Remove “${p.name}” from the leather page? This can’t be undone.${p.soldOrderId && p.cost ? ' It has sold, so its cost would also leave your bookkeeping. To keep the cost, hide the bag instead.' : ''}`)) return;
     const answer = await readReply(
       fetch(`/api/leather-pieces/${encodeURIComponent(p.id)}`, { method: 'DELETE', headers: getAdminAuthHeaders() })
     );
@@ -296,6 +312,20 @@ export default function LeatherPiecesManager({
               <input className={field} inputMode="numeric" value={draft.sortOrder} onChange={(e) => set('sortOrder', e.target.value)} />
             </label>
           </div>
+          <fieldset className="rounded-lg border border-stone-200 bg-white p-4">
+            <legend className="px-1 text-[13px] font-medium text-stone-800">Only you see this</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block">
+                <span className="block text-[13px] text-stone-600 mb-1">What it cost you (US dollars)</span>
+                <input className={field} inputMode="decimal" value={draft.cost} onChange={(e) => set('cost', e.target.value)} placeholder="Leather, lining, hardware, thread" data-testid="leather-cost" />
+              </label>
+              <label className="block">
+                <span className="block text-[13px] text-stone-600 mb-1">Hours to stitch</span>
+                <input className={field} inputMode="decimal" value={draft.hours} onChange={(e) => set('hours', e.target.value)} placeholder="12.5" data-testid="leather-hours" />
+              </label>
+            </div>
+            <p className="mt-2 text-[13px] text-stone-500">When the bag sells, its cost comes off your profit in bookkeeping. Your hours don’t.</p>
+          </fieldset>
           <label className="block">
             <span className="block text-[13px] text-stone-600 mb-1">Details (leather, hardware, what’s included)</span>
             <textarea className={`${field} py-2 min-h-[88px]`} value={draft.details} onChange={(e) => set('details', e.target.value)} placeholder="Grained calf leather, silver turn-lock, key charm and scarf included." />
@@ -407,6 +437,7 @@ export default function LeatherPiecesManager({
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
+              <p className="w-full sm:pl-20 text-[13px] text-stone-600" data-testid="leather-making">{makingLine(p)}</p>
               <div className="w-full sm:pl-20 flex gap-2" role="group" aria-label={`Status of ${p.name}`}>
                 {LEATHER_QUICK_STATUSES.map((s) => (
                   <button
