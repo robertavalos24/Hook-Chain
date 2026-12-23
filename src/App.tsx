@@ -1,5 +1,4 @@
-import React, { Suspense, lazy, useEffect } from 'react';
-import { flushSync } from 'react-dom';
+import React, { Suspense, lazy, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import Home from './pages/Home';
 import NotFound from './pages/NotFound';
@@ -19,10 +18,14 @@ const Leather = lazy(loadLeather);
 import { handleStudioLogoPointerUp } from './components/StudioHeader';
 import { useMaisonReveal } from './lib/useMaisonReveal';
 import { preloadRoute, loadCommission, loadBoutique, loadArchive, loadPolicies, loadAbout, loadContact, loadCustomerOrder, loadLeaveReview, loadMarkets, loadLeather } from './lib/routeChunks';
+import { canAnimatePageChange, isAdminPath, isPageChanging, playPageChange } from './lib/pageChange';
+import { fetchPublicCatalog } from './lib/publicCatalogFetch';
 import { trackSiteEvent } from './lib/siteStats';
 
 function GlobalNavigationHandler() {
   const navigate = useNavigate();
+  // A ref, because the listeners below are set up again after every page change.
+  const lastLogoTap = useRef<{ x: number; y: number; at: number } | null>(null);
 
   useEffect(() => {
     (window as any).__hcNavigate = navigate;
@@ -47,9 +50,18 @@ function GlobalNavigationHandler() {
       return Boolean(target.closest('header [data-studio-logo="true"], [data-studio-logo="true"]'));
     };
 
+    // While a page change plays, the browser reports taps on the page as a whole, not on the logo.
+    // The first tap starts one, so the second and third are recognised by landing in the same spot.
+    const isRepeatLogoTap = (e: PointerEvent) =>
+      isPageChanging() &&
+      lastLogoTap.current !== null &&
+      e.timeStamp - lastLogoTap.current.at < 1500 &&
+      Math.hypot(e.clientX - lastLogoTap.current.x, e.clientY - lastLogoTap.current.y) < 40;
+
     const handleDocumentPointerUp = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
-      if (isHeaderLogoTarget(target)) {
+      if (isHeaderLogoTarget(target) || isRepeatLogoTap(e)) {
+        lastLogoTap.current = { x: e.clientX, y: e.clientY, at: e.timeStamp };
         handleStudioLogoPointerUp(navigate, e);
       }
     };
@@ -75,22 +87,7 @@ function GlobalNavigationHandler() {
   return null;
 }
 
-const isAdminPath = (path: string) => /^\/admin(\/|$)/.test(path);
-
-/**
- * Resolves once the new page has rendered without a loading placeholder (max ~400ms).
- * Polls with timers: the browser pauses animation frames while a view transition is updating.
- */
-function waitForPageReady(): Promise<void> {
-  return new Promise((resolve) => {
-    const start = performance.now();
-    const check = () => {
-      if (!document.querySelector('[data-page-loading]') || performance.now() - start > 400) resolve();
-      else setTimeout(check, 16);
-    };
-    setTimeout(check, 0);
-  });
-}
+const HEADER_PAGES = ['/', '/leather', '/boutique', '/commission', '/about', '/archive', '/contact'];
 
 /**
  * Maison theme flag + seamless page changes for the public site.
@@ -111,13 +108,17 @@ function MaisonSiteChrome() {
     if (!isAdminPath(location.pathname)) trackSiteEvent('page_view');
   }, [location.pathname]);
 
+  // Once a page has settled, fetch what the header's pages need. The leather page and the plain text
+  // pages don't load the bag list themselves, so leaving them used to pause before the page change.
   useEffect(() => {
-    let pending = false;
+    if (isAdminPath(location.pathname)) return;
+    const timer = setTimeout(() => HEADER_PAGES.forEach((path) => void preloadRoute(path)), 1500);
+    return () => clearTimeout(timer);
+  }, [location.pathname]);
+
+  useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const startVT = (document as any).startViewTransition;
-      if (typeof startVT !== 'function') return;
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const target = e.target as HTMLElement | null;
       const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
       if (!anchor || anchor.closest('[data-studio-logo="true"]')) return;
@@ -125,39 +126,20 @@ function MaisonSiteChrome() {
       if (anchor.hasAttribute('download') || anchor.dataset.noTransition !== undefined) return;
       const url = new URL(anchor.href, window.location.href);
       if (url.origin !== window.location.origin) return;
-      if (isAdminPath(url.pathname) || isAdminPath(window.location.pathname)) return;
+      if (!canAnimatePageChange(url.pathname)) return;
       if (url.hash && url.pathname === window.location.pathname) return; // in-page anchor
       if (url.pathname === window.location.pathname && url.search === window.location.search) return;
       e.preventDefault();
-      if (pending) return;
-      pending = true;
-      const to = url.pathname + url.search + url.hash;
-      // Load the next page's code and bag list first (max ~1.2s) so the transition shows the real page.
-      const ready = Promise.race([preloadRoute(url.pathname), new Promise((r) => setTimeout(r, 1200))]);
-      ready.then(() => {
-        // Shared-element photo: a product card's photo grows into the product page's main photo.
-        const card = anchor.closest('.mx-card');
-        const bagPhoto = (anchor.matches('[data-vt-bag]') ? anchor : card?.querySelector('[data-vt-bag]')) as HTMLElement | null;
-        const root = document.documentElement;
-        const shared = Boolean(bagPhoto && document.contains(bagPhoto) && /^\/boutique\/[^/]+/.test(url.pathname));
-        if (shared) {
-          bagPhoto!.style.setProperty('view-transition-name', 'mx-bag');
-          root.setAttribute('data-vt-bag', '');
-        }
-        const vt = startVT.call(document, () => {
-          if (shared) bagPhoto!.style.removeProperty('view-transition-name');
-          flushSync(() => navigate(to));
-          window.scrollTo(0, 0);
-          return waitForPageReady();
-        });
-        const done = () => { root.removeAttribute('data-vt-bag'); pending = false; };
-        if (vt?.finished) vt.finished.then(done, done); else done();
-      });
+      const bagPhoto = anchor.matches('[data-vt-bag]') ? anchor : anchor.closest('.mx-card')?.querySelector<HTMLElement>('[data-vt-bag]');
+      playPageChange(navigate, url, bagPhoto || null);
     };
     // Warm the next page as soon as a pointer rests on a link (or a finger touches it).
     const warmed = new Set<string>();
     const onIntent = (e: Event) => {
-      const anchor = (e.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      const target = e.target as HTMLElement | null;
+      // Reaching for the header (or the phone menu in it): most of its pages need the bag list, so have a recent one ready.
+      if (target?.closest?.('header') && !isAdminPath(window.location.pathname)) fetchPublicCatalog().catch(() => undefined);
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
       if (!anchor) return;
       const url = new URL(anchor.href, window.location.href);
       if (url.origin !== window.location.origin || isAdminPath(url.pathname) || warmed.has(url.pathname)) return;
