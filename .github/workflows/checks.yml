@@ -58,6 +58,8 @@ jobs:
         run: npm run test:bag-shape
       - name: Yarn cost per bag
         run: npm run test:yarn-bag-cost
+      - name: Bag counts, amounts, emails and pop-ups in the studio
+        run: npm run test:studio-basics
 
       - name: Shipping label helpers
         run: npm run test:shipping-label
