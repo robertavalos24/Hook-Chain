@@ -931,42 +931,28 @@ export function subscribeToRecipes(
 }
 
 /**
- * Adds or updates a recipe via admin server endpoint
+ * Adds or changes a recipe. The answer says whether it was saved, and if not, why.
  */
-export async function updateFirestoreRecipe(id: string, data: any): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/recipes/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify({
-        ...data,
-        id,
-        updatedAt: new Date().toISOString()
-      })
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Recipe ${id} update notice:`, err?.message || err);
-    return false;
-  }
+export async function updateFirestoreRecipe(id: string, data: any) {
+  const reply = await readReply(fetch(`/api/recipes/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getClientAdminHeaders(),
+    body: JSON.stringify({ ...data, id, updatedAt: new Date().toISOString() })
+  }));
+  triggerAdminDataRefresh();
+  return reply;
 }
 
 /**
- * Permanently removes a recipe via admin server endpoint
+ * Deletes a recipe. The answer says whether it is gone.
  */
-export async function deleteFirestoreRecipe(id: string): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/recipes/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: getClientAdminHeaders()
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Recipe ${id} delete notice:`, err?.message || err);
-    return false;
-  }
+export async function deleteFirestoreRecipe(id: string) {
+  const reply = await readReply(fetch(`/api/recipes/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getClientAdminHeaders()
+  }));
+  triggerAdminDataRefresh();
+  return reply;
 }
 
 export interface StudioMarket {

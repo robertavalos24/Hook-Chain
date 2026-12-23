@@ -182,10 +182,6 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
 
     loadCatalogSilhouettes();
 
-    const onRecipesUpdated = () => {
-      loadCatalogSilhouettes();
-    };
-
     const handleSettingsUpdated = (e: any) => {
       if (e?.detail?.standardShippingFee !== undefined) {
         const fee = Number(e.detail.standardShippingFee);
@@ -193,10 +189,8 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
       }
     };
 
-    window.addEventListener("hc_recipes_updated", onRecipesUpdated);
     window.addEventListener("hc_settings_updated", handleSettingsUpdated);
     return () => {
-      window.removeEventListener("hc_recipes_updated", onRecipesUpdated);
       window.removeEventListener("hc_settings_updated", handleSettingsUpdated);
     };
   }, []);

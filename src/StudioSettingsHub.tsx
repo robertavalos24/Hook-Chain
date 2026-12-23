@@ -327,7 +327,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
     }
   });
 
-  // Fetch live recipes and listen for updates
+  // Fetch live recipes
   useEffect(() => {
     const fetchRecipes = async () => {
       try {
@@ -342,16 +342,6 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
       }
     };
     fetchRecipes();
-
-    const handleRecipesUpdated = (e: any) => {
-      if (e.detail && Array.isArray(e.detail)) {
-        setStudioRecipes(e.detail);
-      } else {
-        fetchRecipes();
-      }
-    };
-    window.addEventListener("hc_recipes_updated", handleRecipesUpdated);
-    return () => window.removeEventListener("hc_recipes_updated", handleRecipesUpdated);
   }, []);
 
   // Available Base Bag Models - Dynamically enriched from the Recipe Master List

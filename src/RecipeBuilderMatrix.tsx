@@ -1,12 +1,10 @@
 import * as React from 'react';
 import { useState, useMemo, useEffect } from "react";
-import * as ReactDOM from "react-dom/client";
 import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl } from "./utils/cloudinary";
-import { updateFirestoreRecipe, deleteFirestoreRecipe } from "./lib/firebase";
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "./lib/constants";
 import { isItemPublished } from "./lib/publishedFilter";
-import { NOT_SAVED } from "./lib/studioSave";
 import { dollars } from "./lib/money";
+import { renameSize, sizeCalled, startingSize, withoutSize } from "./lib/bagSizes";
 import { Camera, Pencil, Tag, Trash2 } from "lucide-react";
 
 export interface MaterialItem {
@@ -136,15 +134,16 @@ export const DEFAULT_HANDLE_TAGS: HandleTagItem[] = [
 ];
 
 export interface RecipeBuilderMatrixProps {
-  recipes?: RecipeItem[];
+  recipes: RecipeItem[];
   materials?: MaterialItem[];
-  onSelectRecipe?: (recipeId: string) => void;
-  /** The page saves the change and tells the owner how it went, with `done` as the words for a save that worked.
-   *  Each answers false when the change was not saved. */
-  onUpdateRecipe?: (recipeOrId: any, updatedData?: any, done?: string) => unknown;
-  onAddRecipe?: (recipe: RecipeItem) => unknown;
-  onDeleteRecipe?: (recipeId: string) => unknown;
-  onToggleHide?: (recipeId: string) => void;
+  /**
+   * Changes or adds one recipe, or deletes it when `changes` is null. The page shows that at once, saves it, and
+   * says `done` or why it wasn't saved. The answer is false when it wasn't, and null when a later change to the
+   * same recipe is still being saved and will report.
+   */
+  onSave: (id: string, changes: Partial<RecipeItem> | null, done: string) => Promise<boolean | null>;
+  /** The page's own message line. It stays above the editor's windows. */
+  showToast: (message: string, tone?: "success" | "error") => void;
 }
 
 // Client-side image compressor: converts uploaded files (from camera/storage) to optimized base64
@@ -236,106 +235,32 @@ const OBSOLETE_RECIPE_IDS = new Set([
   "r1787632058688", // Nicole - Sequins OLD
 ]);
 
-// Master unified recipes for Hook & Chain
-const MASTER_SPEC_RECIPES: RecipeItem[] = [
-  {
-    id: "rec-sam-clutch-master",
-    name: "Sam Clutch",
-    isMasterRecipe: true,
-    isProductionReady: true,
-    imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
-    coverImageOverride: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789077932/Clutch_handle_beige.jpg",
-    modelType: "Envelope Clutch",
-    collection: "Sam Clutch Line",
-    retailPrice: 95,
-    estimatedHours: 2.5,
-    hookSize: "7.0mm",
-    gauge: "11 sts x 10 rows = 4 in (10cm)",
-    stitchPattern: "Herringbone half-double crochet envelope with structured base",
-    dimensions: "10\" W x 5.5\" H x 1.5\" D",
-    difficulty: "Intermediate",
-    description: "Signature envelope silhouette. Available in Tight Stitch (rigid body) or Loose Stitch (flexible high-capacity carry). All yarn colors and specialty tiers are selected à la carte by customers.",
-    tags: ["Wrist Straps", "Top Handles"],
-    variationPhotos: {},
-    baselineSkeinsByVariation: {},
-    variationDimensions: {
-      "Tight Stitch": "10\" W x 5.5\" H x 1.5\" D",
-      "Loose Stitch": "11\" W x 6.5\" H x 2\" D",
-    },
-    materials: [
-      { materialId: "mat-yarn-tshirt-standard", quantity: 2.0, notes: "Baseline 5mm T-Shirt Yarn (Polyester Blend) (Colors & Tiers selected à la carte by customer)" },
-      { materialId: "mat-hw-snap-mag", quantity: 1, notes: "High-power concealed magnetic clasp" },
-      { materialId: "mat-hw-swivel-brass", quantity: 1, notes: "Wristlet swivel trigger clip" },
-      { materialId: "mat-hw-oring-brass", quantity: 1, notes: "Anchor ring for wrist loop" },
-    ],
-    hardwareKit: {
-      swivelClasps: 1,
-      oRings: 1,
-      chainLengthCm: 0,
-      magneticSnaps: 1,
-      studFeet: 0,
-    }
-  },
-  {
-    id: "rec-chelsea-oval-tote",
-    name: "Chelsea",
-    isMasterRecipe: true,
-    isProductionReady: true,
-    modelType: "Oval Base Tote",
-    collection: "Chelsea Collection",
-    retailPrice: 130,
-    estimatedHours: 4.5,
-    hookSize: "9.0mm",
-    gauge: "8 sts x 7 rows = 4 in (10cm) in waistcoat stitch",
-    stitchPattern: "Waistcoat knit-look stitch on reinforced oval base with crab stitch border",
-    dimensions: "13.5\" W x 10\" H x 5\" D",
-    difficulty: "Intermediate",
-    description: "Flagship Hook & Chain tote. Handcrafted slow-fashion tote with reinforced oval base.",
-    tags: ["Top Handles", "Shoulder Straps", "Rolled Handles"],
-    imageUrl: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg",
-    coverImageOverride: "https://res.cloudinary.com/k8ue88kp/image/upload/v1789295593/Chelsea_Beige.jpg",
-    variationPhotos: {},
-    baselineSkeinsByVariation: {},
-    variationDimensions: {
-      "Standard": "13.5\" W x 10\" H x 5\" D",
-      "Double": "16\" W x 12\" H x 6\" D",
-      "MINI": "8.5\" W x 6.5\" H x 3.5\" D",
-    },
-    materials: [
-      { materialId: "mat-yarn-tshirt-standard", quantity: 3.0, notes: "Baseline Chunky T-Shirt Yarn (Polyester Blend) (Colors & Tiers selected à la carte by customer)" },
-      { materialId: "mat-hw-swivel-brass", quantity: 2, notes: "Heavy-duty brass swivel clasps" },
-      { materialId: "mat-hw-oring-brass", quantity: 2, notes: "32mm cast solid brass O-rings" },
-      { materialId: "mat-hw-snap-mag", quantity: 1, notes: "18mm concealed magnetic snap" },
-      { materialId: "mat-hw-feet-brass", quantity: 4, notes: "Protective brass dome stud feet" },
-    ],
-    hardwareKit: {
-      swivelClasps: 2,
-      oRings: 2,
-      chainLengthCm: 0,
-      magneticSnaps: 1,
-      studFeet: 4,
-    }
+/** A handle or a strap is kept in the list of variations as well, with its price and photo. */
+async function keepAsVariation(recipe: RecipeItem) {
+  const headers = { "Content-Type": "application/json" };
+  const details = { surcharge: Number(recipe.surcharge) || 0, imageUrl: recipe.imageUrl || null };
+  try {
+    const list = await (await fetch("/api/variations")).json();
+    if (!list.success || !Array.isArray(list.data)) return;
+    const there = list.data.find((each: { id: string; name?: string }) => String(each.name).toLowerCase() === recipe.name.toLowerCase());
+    if (there) await fetch(`/api/variations/${there.id}`, { method: "PUT", headers, body: JSON.stringify(details) });
+    else await fetch("/api/variations", { method: "POST", headers, body: JSON.stringify({ name: recipe.name, isActive: true, ...details }) });
+  } catch (err) {
+    console.error("The list of variations was not updated:", err);
   }
-];
+}
 
 export function RecipeBuilderMatrix({
-  recipes = [],
+  recipes,
   materials = [],
-  onSelectRecipe,
-  onUpdateRecipe,
-  onAddRecipe,
-  onDeleteRecipe,
+  onSave,
+  showToast,
 }: RecipeBuilderMatrixProps) {
   const [selectedCollection, setSelectedCollection] = useState<string>("all");
   const [marginFilter, setMarginFilter] = useState<"all" | "healthy" | "moderate" | "low">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
   const [showSimulator, setShowSimulator] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [toastIsProblem, setToastIsProblem] = useState(false);
-  const [showResetBuiltIns, setShowResetBuiltIns] = useState(false);
-  const savingRecipe = React.useRef(false);
-  const [storageVersion, setStorageVersion] = useState<number>(0);
+  const [saving, setSaving] = useState(false);
   const [pendingDeleteRecipe, setPendingDeleteRecipe] = useState<{ id: string; name: string } | null>(null);
 
   // Handle & Strap Tags state with localStorage persistence
@@ -361,29 +286,13 @@ export function RecipeBuilderMatrix({
   const [newTagCategory, setNewTagCategory] = useState<"Handle" | "Strap" | "Specialty">("Handle");
   const [tagSearchQuery, setTagSearchQuery] = useState<string>("");
 
-  // ONE-TIME CLEANUP & DIRECT FIRESTORE HYDRATION
+  // Older versions kept these on the device. The list of deleted recipes hid every later one with the same name.
   useEffect(() => {
     try {
-      localStorage.removeItem("hc_recipe_photos");
-      localStorage.removeItem("hc_auto_snapshot");
-      localStorage.removeItem("hc_snapshot_time");
-      localStorage.removeItem("hc_quick_add_items");
+      for (const old of ["hc_recipe_photos", "hc_auto_snapshot", "hc_snapshot_time", "hc_quick_add_items", "hc_deleted_recipes"]) localStorage.removeItem(old);
     } catch (e) {
       console.warn("Storage cleanup notice:", e);
     }
-
-    // Passive hydration from atelier recipes API (does not trigger mutation writes)
-    fetch("/api/recipes")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-          try {
-            localStorage.setItem("hc_recipes", JSON.stringify(data.data));
-            window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: data.data }));
-          } catch (_) {}
-        }
-      })
-      .catch((err) => console.warn("Live recipes load notice:", err));
   }, []);
 
   const [editTags, setEditTags] = useState<string[]>([]);
@@ -434,54 +343,18 @@ export function RecipeBuilderMatrix({
     setInlineEditingDesc(recipe.description || "");
   };
 
+  /** Saves a change made in the list. When it isn't saved, what was typed stays where it is. */
+  const saveInline = async (recipe: RecipeItem, changes: Partial<RecipeItem>, done: string, close: () => void) => {
+    if (saving) return;
+    setSaving(true);
+    const saved = await onSave(recipe.id, changes, done);
+    setSaving(false);
+    if (saved !== false) close();
+  };
+
   const handleSaveInlineDesc = (recipe: RecipeItem) => {
-    const trimmed = inlineEditingDesc.trim();
-    const updatedRecipe: RecipeItem = {
-      ...recipe,
-      description: trimmed,
-    };
-
-    // 1. Update in local storage
-    try {
-      const raw = localStorage.getItem("hc_recipes");
-      let stored: RecipeItem[] = raw ? JSON.parse(raw) : [];
-      let found = false;
-      stored = stored.map((r) => {
-        if (r.id === recipe.id) {
-          found = true;
-          return { ...r, description: trimmed };
-        }
-        return r;
-      });
-      if (!found) {
-        stored.push(updatedRecipe);
-      }
-      localStorage.setItem("hc_recipes", JSON.stringify(stored));
-      setStorageVersion((v) => v + 1);
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
-    } catch (err) {
-      console.warn("Storage update notice:", err);
-    }
-
-    // 2. Direct Firestore atomic update and server sync (only update description field, never overwrite image fields)
-    try {
-      if (recipe.id) {
-        updateFirestoreRecipe(recipe.id, { description: trimmed }).catch(console.warn);
-        fetch(`/api/recipes/${encodeURIComponent(recipe.id)}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ description: trimmed }),
-        }).catch(() => {});
-      }
-    } catch (err) {
-      console.warn("Recipe inline description sync notice:", err);
-    }
-
-    setInlineEditingDescRecipeId(null);
-    const done = `Description saved for "${recipe.name}".`;
-    if (onUpdateRecipe && recipe.id) onUpdateRecipe(recipe.id, { description: trimmed }, done);
-    else showToast(done);
+    const description = inlineEditingDesc.trim();
+    void saveInline(recipe, { description }, `Description saved for "${recipe.name}".`, () => setInlineEditingDescRecipeId(null));
   };
 
   const handleStartInlineRename = (recipe: RecipeItem) => {
@@ -490,57 +363,13 @@ export function RecipeBuilderMatrix({
   };
 
   const handleSaveInlineName = (recipe: RecipeItem) => {
-    const trimmed = inlineEditingName.trim();
-    if (!trimmed || trimmed === recipe.name) {
+    if (saving) return; // the list already shows the new name, so a second press would close the box
+    const name = inlineEditingName.trim();
+    if (!name || name === recipe.name) {
       setInlineEditingRecipeId(null);
       return;
     }
-    const updatedRecipe: RecipeItem = {
-      ...recipe,
-      name: trimmed,
-    };
-
-    // 1. Update in local storage
-    try {
-      const raw = localStorage.getItem("hc_recipes");
-      let stored: RecipeItem[] = raw ? JSON.parse(raw) : [];
-      let found = false;
-      stored = stored.map((r) => {
-        if (r.id === recipe.id) {
-          found = true;
-          return { ...r, name: trimmed };
-        }
-        return r;
-      });
-      if (!found) {
-        stored.push(updatedRecipe);
-      }
-      localStorage.setItem("hc_recipes", JSON.stringify(stored));
-      setStorageVersion((v) => v + 1);
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
-    } catch (err) {
-      console.warn("Storage update notice:", err);
-    }
-
-    // 2. Direct Firestore atomic update and server sync (only update name field, never overwrite image fields)
-    try {
-      if (recipe.id) {
-        updateFirestoreRecipe(recipe.id, { name: trimmed }).catch(console.warn);
-        fetch(`/api/recipes/${encodeURIComponent(recipe.id)}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: trimmed }),
-        }).catch(() => {});
-      }
-    } catch (err) {
-      console.warn("Recipe inline rename sync notice:", err);
-    }
-
-    setInlineEditingRecipeId(null);
-    const done = `Recipe renamed to "${trimmed}".`;
-    if (onUpdateRecipe && recipe.id) onUpdateRecipe(recipe.id, { name: trimmed }, done);
-    else showToast(done);
+    void saveInline(recipe, { name }, `Recipe renamed to "${name}".`, () => setInlineEditingRecipeId(null));
   };
 
   // Simulator dynamic sandbox values
@@ -553,11 +382,8 @@ export function RecipeBuilderMatrix({
   const [simLaborRate, setSimLaborRate] = useState<number>(20.00);
   const [simRetailPrice, setSimRetailPrice] = useState<number>(95.00);
 
-  // Listen to storage changes to ensure picture changes sync immediately
+  // The handles and straps are kept on this device
   useEffect(() => {
-    const handleStorageChange = () => {
-      setStorageVersion((v) => v + 1);
-    };
     const handleTagsChange = (e: any) => {
       if (e?.detail && Array.isArray(e.detail)) {
         setHandleTags(e.detail);
@@ -569,88 +395,23 @@ export function RecipeBuilderMatrix({
       }
     };
 
-    window.addEventListener("storage", handleStorageChange);
-    window.addEventListener("hc_recipes_updated", handleStorageChange);
     window.addEventListener("hc_tags_updated", handleTagsChange);
-    return () => {
-      window.removeEventListener("storage", handleStorageChange);
-      window.removeEventListener("hc_recipes_updated", handleStorageChange);
-      window.removeEventListener("hc_tags_updated", handleTagsChange);
-    };
+    return () => window.removeEventListener("hc_tags_updated", handleTagsChange);
   }, []);
 
-  const showToast = (msg: string, type?: string) => {
-    setToastIsProblem(type === "error");
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  // Effective recipes from props or localStorage (unified into Master Recipes with preserved photos)
-  const effectiveRecipes = useMemo(() => {
-    let stored: RecipeItem[] = [];
-    let deletedSet = new Set<string>();
-    try {
-      const rawDel = localStorage.getItem("hc_deleted_recipes");
-      if (rawDel) {
-        const parsedDel = JSON.parse(rawDel);
-        if (Array.isArray(parsedDel)) {
-          parsedDel.forEach((d: string) => {
-            if (typeof d === "string") deletedSet.add(d.toLowerCase().trim());
-          });
-        }
-      }
-    } catch {}
-    try {
-      const raw = localStorage.getItem("hc_recipes");
-      if (raw) stored = JSON.parse(raw);
-    } catch {}
-
-
-    const hasLiveRecipes = Array.isArray(recipes) && recipes.length > 0;
-    const hasStoredRecipes = Array.isArray(stored) && stored.length > 0;
-    const isCompletelyEmpty = !hasLiveRecipes && !hasStoredRecipes;
-
-    // Seed/default data may only fill a collection that is completely empty, and never overwrite existing fields.
-    if (isCompletelyEmpty) {
-      return MASTER_SPEC_RECIPES.filter((master) => {
-        const isDeleted = (master.id && deletedSet.has(master.id.toLowerCase())) ||
-                          (master.name && deletedSet.has(master.name.toLowerCase().trim()));
-        return !isDeleted;
-      }).map((master) => ({ ...master }));
-    }
-
-    const source = hasLiveRecipes ? recipes : stored;
-    const masterMap = new Map<string, RecipeItem>();
-
-    // Use existing recipes as-is without merging or repairing image fields from default specs
-    source.forEach((item) => {
-      if (!item) return;
-      const rawName = (item.name || "").trim();
-      if (!rawName) return;
-      if (rawName.toLowerCase() === "untitled recipe" && (!item.materials || item.materials.length === 0)) return;
-      if (item.id && OBSOLETE_RECIPE_IDS.has(item.id)) return;
-      if (item.id && deletedSet.has(item.id.toLowerCase())) return;
-      if (deletedSet.has(rawName.toLowerCase())) return;
-      const baseNameClean = rawName.split(/(w\/|with)/i)[0].trim().toLowerCase();
-      if (baseNameClean && deletedSet.has(baseNameClean)) return;
-      const lower = rawName.toLowerCase();
-      if (lower.includes("test") || lower.includes("old") || lower.includes("$5")) return;
-
-      const newId = item.id || `rec_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      masterMap.set(newId, {
-        ...item,
-        id: newId,
-        name: rawName,
-        isMasterRecipe: true,
-        isProductionReady: item.isProductionReady !== undefined ? !!item.isProductionReady : false,
-        tags: item.tags || [],
-        imageUrl: item.imageUrl,
-        variationPhotos: item.variationPhotos ? cleanPhotosRecord(item.variationPhotos) : {},
-      });
-    });
-
-    return Array.from(masterMap.values());
-  }, [recipes, storageVersion]);
+  // Every recipe the shop has, as it is saved, but for a few duplicates from long ago
+  const effectiveRecipes = useMemo(
+    () =>
+      recipes
+        .filter((recipe) => !OBSOLETE_RECIPE_IDS.has(recipe.id))
+        .map((recipe) => ({
+          ...recipe,
+          name: String(recipe.name || "").trim() || "Untitled recipe",
+          tags: recipe.tags || [],
+          variationPhotos: cleanPhotosRecord(recipe.variationPhotos),
+        })),
+    [recipes]
+  );
 
   // Materials map for real-time inventory and pricing lookups
   const materialsMap = useMemo(() => {
@@ -700,25 +461,6 @@ export function RecipeBuilderMatrix({
     });
   }, [materials]);
 
-  // Puts the built-in recipes back to the values they came with. That replaces what is saved for
-  // them (prices, materials, photos), so it runs only after the owner has confirmed it.
-  const handleResetBuiltInRecipes = () => {
-    setShowResetBuiltIns(false);
-    const done = "Built-in recipes reset.";
-    try {
-      localStorage.setItem("hc_recipes", JSON.stringify(MASTER_SPEC_RECIPES));
-      MASTER_SPEC_RECIPES.forEach((rec) => {
-        if (onUpdateRecipe) onUpdateRecipe(rec.id, rec, done);
-      });
-      if (!onUpdateRecipe) showToast(done);
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new CustomEvent("hc_recipes_updated"));
-    } catch (e) {
-      console.error(e);
-      showToast("The built-in recipes weren't reset. Try again.", "error");
-    }
-  };
-
   // Open Master Recipe & Variation Photos Modal
   const handleOpenEditModal = (recipe: RecipeItem) => {
     try {
@@ -734,6 +476,7 @@ export function RecipeBuilderMatrix({
         setEditCategory(recipe.category || "Bags");
       }
       setEditRetail(typeof recipe.retailPrice === "number" ? recipe.retailPrice : parseFloat(String(recipe.retailPrice || 95)) || 95);
+      setEditSurcharge(Number(recipe.surcharge) || 0);
       setEditHook(recipe.hookSize || "7.0mm");
       setEditDimensions(recipe.dimensions || "");
       setEditDescription(recipe.description || "");
@@ -836,6 +579,7 @@ export function RecipeBuilderMatrix({
     setEditingRecipe(blankRecipe);
     setEditName(blankRecipe.name);
     setEditRetail(Number(blankRecipe.retailPrice || 95));
+    setEditSurcharge(0);
     setEditCategory("Bags");
     setEditHook("7.0mm");
     setEditDimensions(blankRecipe.dimensions || "");
@@ -844,6 +588,8 @@ export function RecipeBuilderMatrix({
     setEditDefaultVariation("");
     setEditIsProductionReady(false);
     setEditPrimaryImage("");
+    setEditGalleryImages([]);
+    setNewGalleryUrl("");
     setEditPhotos({});
     setEditVariationPrices({});
     setEditVariationSkeins({});
@@ -858,134 +604,38 @@ export function RecipeBuilderMatrix({
     setNewHardwareIncluded(true);
   };
 
-  // Helper to match a recipe or any of its silhouette variations
-  const isSameSilhouette = (target: RecipeItem, candidate: RecipeItem | any) => {
-    if (!target || !candidate) return false;
-    if (target.id && candidate.id && target.id === candidate.id) return true;
-    const tName = String(target.name || "").toLowerCase().trim();
-    const cName = String(candidate.name || "").toLowerCase().trim();
-    if (tName === cName) return true;
-    if (tName.includes("chelsea") && cName.includes("chelsea")) return true;
-    if ((tName.includes("sam") || tName.includes("clutch")) && (cName.includes("sam") || cName.includes("clutch"))) return true;
-    const baseT = tName.split(/(w\/|with)/i)[0].trim();
-    const baseC = cName.split(/(w\/|with)/i)[0].trim();
-    if (baseT && baseC && baseT === baseC) return true;
-    return false;
-  };
-
   // Prompt delete with custom in-DOM modal (avoids iframe-blocked native window.confirm)
   const handleDeleteRecipe = (recipeId: string, recipeName: string) => {
     setPendingDeleteRecipe({ id: recipeId, name: recipeName || "Untitled recipe" });
   };
 
-  // Confirmed permanent deletion of a master or custom recipe
-  const confirmPermanentDeleteRecipe = async () => {
+  // Deletes this one recipe, once the owner has said yes
+  const confirmPermanentDeleteRecipe = () => {
     if (!pendingDeleteRecipe) return;
-    const { id: recipeId, name: recipeName } = pendingDeleteRecipe;
     setPendingDeleteRecipe(null);
-
-    // The page deletes it from the shop's records first and says how that went. Nothing is removed
-    // on this device unless that worked, so a recipe that is still in the shop never vanishes here.
-    if (onDeleteRecipe) {
-      let deleted: unknown = false;
-      try {
-        deleted = await onDeleteRecipe(recipeId);
-      } catch (err) {
-        console.error("Error deleting recipe:", err);
-        showToast(NOT_SAVED, "error");
-      }
-      if (deleted === false) return;
-    }
-
-    try {
-      // 1. Add to persistent tombstone list (both ID and lowercased name)
-      let deletedList: string[] = [];
-      try {
-        const rawDel = localStorage.getItem("hc_deleted_recipes");
-        if (rawDel) deletedList = JSON.parse(rawDel);
-      } catch {}
-      if (recipeId && !deletedList.includes(recipeId)) deletedList.push(recipeId);
-      if (recipeId && !deletedList.includes(recipeId.toLowerCase())) deletedList.push(recipeId.toLowerCase());
-      if (recipeName && !deletedList.includes(recipeName)) deletedList.push(recipeName);
-      const lowerName = (recipeName || "").toLowerCase().trim();
-      if (lowerName && !deletedList.includes(lowerName)) deletedList.push(lowerName);
-      localStorage.setItem("hc_deleted_recipes", JSON.stringify(deletedList));
-
-      // 2. Remove matching recipes from local storage
-      let stored: RecipeItem[] = [];
-      try {
-        const raw = localStorage.getItem("hc_recipes");
-        if (raw) stored = JSON.parse(raw);
-      } catch {}
-      stored = stored.filter((r) => {
-        if (!r) return false;
-        if (r.id === recipeId) return false;
-        if (r.id && r.id.toLowerCase() === recipeId.toLowerCase()) return false;
-        if (lowerName && r.name && r.name.toLowerCase().trim() === lowerName) return false;
-        if (isSameSilhouette({ id: recipeId, name: recipeName }, r)) return false;
-        return true;
-      });
-      localStorage.setItem("hc_recipes", JSON.stringify(stored));
-      setStorageVersion((v) => v + 1);
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
-
-      // 3. Delete from server API and Firestore
-      try {
-        if (recipeId) {
-          deleteFirestoreRecipe(recipeId).catch(console.warn);
-          fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, { method: "DELETE" }).catch(() => {});
-        }
-        // Also clean up any matching silhouette recipes
-        (recipes || []).forEach((r) => {
-          if (r.id && r.id !== recipeId && isSameSilhouette({ id: recipeId, name: recipeName }, r)) {
-            deleteFirestoreRecipe(r.id).catch(console.warn);
-            fetch(`/api/recipes/${encodeURIComponent(r.id)}`, { method: "DELETE" }).catch(() => {});
-          }
-        });
-      } catch (fErr) {
-        console.warn("Backend recipe deletion notice:", fErr);
-      }
-
-      // 4. Close edit modal if open
-      if (editingRecipe && (editingRecipe.id === recipeId || editingRecipe.name === recipeName)) {
-        setEditingRecipe(null);
-      }
-
-      // 5. With no page to report it, say so here.
-      if (!onDeleteRecipe) showToast(`Recipe "${recipeName}" deleted.`);
-    } catch (err) {
-      console.error("Error deleting recipe:", err);
-      showToast(`Something went wrong while deleting "${recipeName}". Refresh the page to see where it stands.`, "error");
-    }
+    void onSave(pendingDeleteRecipe.id, null, `Recipe "${pendingDeleteRecipe.name}" deleted.`);
   };
 
   const handleClearPhoto = (varKey: string) => {
     if (varKey === "__primary__") {
       setEditPrimaryImage("");
-    } else {
-      setEditPhotos((prev) => {
-        const next = { ...prev };
-        delete next[varKey];
-        return next;
-      });
-      setEditVariationPrices((prev) => {
-        const next = { ...prev };
-        delete next[varKey];
-        return next;
-      });
-      setEditVariationSkeins((prev) => {
-        const next = { ...prev };
-        delete next[varKey];
-        return next;
-      });
-      setEditVariationDescriptions((prev) => {
-        const next = { ...prev };
-        delete next[varKey];
-        return next;
-      });
-      setEditingVariationName((prev) => (prev === varKey ? null : prev));
+      return;
     }
+    const without = <V,>(all: Record<string, V>) => withoutSize(all, varKey);
+    setEditPhotos(without);
+    setEditVariationPrices(without);
+    setEditVariationSkeins(without);
+    setEditVariationDescriptions(without);
+    setEditVariationDimensions(without);
+    setEditDefaultVariation((prev) => (prev.toLowerCase() === varKey.toLowerCase() ? "" : prev));
+    setEditingVariationName((prev) => (prev === varKey ? null : prev));
+  };
+
+  /** Says so when another size has this name already. */
+  const isNameTaken = (name: string, except = "") => {
+    const taken = sizeCalled(Object.keys(editPhotos).filter((key) => key !== except), name);
+    if (taken) showToast(`There is already a variation called "${taken}".`, "error");
+    return Boolean(taken);
   };
 
   const handleAddCustomVariation = () => {
@@ -994,6 +644,7 @@ export function RecipeBuilderMatrix({
       return;
     }
     const key = newVarKey.trim();
+    if (isNameTaken(key)) return;
     setEditPhotos((prev) => ({
       ...prev,
       [key]: newVarUrl.trim()
@@ -1015,61 +666,31 @@ export function RecipeBuilderMatrix({
     showToast(`Variation "${key}" added. Save the recipe to keep it.`);
   };
 
-  // Rename a variation key across photos, pricing, skein requirements, and custom descriptions
+  // A size keeps everything it has, and its place, under its new name
   const handleRenameVariation = (oldKey: string, newKey: string) => {
     const trimmed = newKey.trim();
     if (!trimmed || trimmed === oldKey) {
       setEditingVariationName(null);
       return;
     }
-    setEditPhotos((prev) => {
-      const next = { ...prev };
-      const val = next[oldKey];
-      delete next[oldKey];
-      next[trimmed] = val;
-      return next;
-    });
-    setEditVariationPrices((prev) => {
-      const next = { ...prev };
-      if (next[oldKey] !== undefined) {
-        next[trimmed] = next[oldKey];
-        delete next[oldKey];
-      }
-      return next;
-    });
-    setEditVariationSkeins((prev) => {
-      const next = { ...prev };
-      if (next[oldKey] !== undefined) {
-        next[trimmed] = next[oldKey];
-        delete next[oldKey];
-      }
-      return next;
-    });
-    setEditVariationDescriptions((prev) => {
-      const next = { ...prev };
-      if (next[oldKey] !== undefined) {
-        next[trimmed] = next[oldKey];
-        delete next[oldKey];
-      }
-      return next;
-    });
+    if (isNameTaken(trimmed, oldKey)) return;
+    const renamed = <V,>(all: Record<string, V>) => renameSize(all, oldKey, trimmed);
+    setEditPhotos(renamed);
+    setEditVariationPrices(renamed);
+    setEditVariationSkeins(renamed);
+    setEditVariationDescriptions(renamed);
+    setEditVariationDimensions(renamed);
+    setEditDefaultVariation((prev) => (prev.toLowerCase() === oldKey.toLowerCase() ? trimmed : prev));
     setEditingVariationName(null);
     showToast(`Variation renamed to "${trimmed}". Save the recipe to keep it.`);
   };
 
-  // Save Master Recipe Changes and persist pictures across the application
+  // Hands the whole recipe to the page to be saved
   const handleSaveRecipe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingRecipe.current) return;
-    console.log("[RecipeBuilderMatrix] handleSaveRecipe triggered!", {
-      editingRecipe,
-      editName,
-      editCategory,
-      editPrimaryImage,
-      editPhotos
-    });
-    if (!editingRecipe) {
-      console.warn("[RecipeBuilderMatrix] No editingRecipe found!");
+    if (saving || !editingRecipe) return;
+    if (!editName.trim()) {
+      showToast("Add a name first.", "error");
       return;
     }
 
@@ -1079,7 +700,8 @@ export function RecipeBuilderMatrix({
     const primaryImg = editPrimaryImage || validPhoto || editingRecipe.imageUrl || "/icon-512.png";
 
     // Generate synchronous yarnVariants for order builder and downstream UI
-    const generatedVariants = Object.entries(cleanedPhotos).map(([k, url], idx) => {
+    const startsWith = startingSize(Object.keys(cleanedPhotos), editDefaultVariation);
+    const generatedVariants = Object.entries(cleanedPhotos).map(([k, url]) => {
       let skeins = editVariationSkeins[k] !== undefined
         ? Number(editVariationSkeins[k])
         : (Number(editBaselineSkeins) || 2.0);
@@ -1095,14 +717,14 @@ export function RecipeBuilderMatrix({
         retailPrice: editVariationPrices[k] !== undefined ? Number(editVariationPrices[k]) : editRetail,
         description: editVariationDescriptions[k] ? editVariationDescriptions[k].trim() : "",
         dimensions: editVariationDimensions[k] ? editVariationDimensions[k].trim() : (editingRecipe.dimensions || ""),
-        isDefault: idx === 0 || k.toLowerCase() === editDefaultVariation.toLowerCase(),
+        isDefault: k === startsWith,
         imageUrl: url || primaryImg,
       };
     });
 
     const updatedRecipe: RecipeItem = {
       ...editingRecipe,
-      name: editName,
+      name: editName.trim(),
       category: editCategory,
       retailPrice: editRetail,
       surcharge: editSurcharge,
@@ -1129,235 +751,25 @@ export function RecipeBuilderMatrix({
       ]
     };
 
-    // 1. Save to localStorage
-    let found = false;
-    try {
-      let stored: RecipeItem[] = [];
-      const raw = localStorage.getItem("hc_recipes");
-      if (raw) stored = JSON.parse(raw);
-
-      stored = stored.map((r) => {
-        const isExactMatch = r.id === updatedRecipe.id;
-        const isNameMatch = !r.id && (r.name && editingRecipe.name && r.name.toLowerCase() === editingRecipe.name.toLowerCase());
-
-        if (isExactMatch || isNameMatch) {
-          found = true;
-          return {
-            ...r,
-            ...updatedRecipe,
-            name: (updatedRecipe.name || "").trim() || r.name,
-            category: updatedRecipe.category || r.category || "Bags",
-            retailPrice: updatedRecipe.retailPrice,
-            hookSize: updatedRecipe.hookSize,
-            dimensions: updatedRecipe.dimensions,
-            variationDimensions: updatedRecipe.variationDimensions,
-            description: updatedRecipe.description !== undefined ? updatedRecipe.description : r.description,
-            coverImageOverride: updatedRecipe.coverImageOverride,
-            defaultVariation: updatedRecipe.defaultVariation,
-            imageUrl: primaryImg,
-            tags: editTags,
-            galleryImages: updatedRecipe.galleryImages,
-            variationPhotos: cleanedPhotos,
-            yarnVariants: generatedVariants,
-            isProductionReady: updatedRecipe.isProductionReady,
-            isDraft: !updatedRecipe.isProductionReady,
-            isHidden: false,
-            status: updatedRecipe.isProductionReady ? "Live" : "Draft",
-            materials: updatedRecipe.materials,
-          };
-        }
-
-        // Also if this is Chelsea Mini or Double in catalog, synchronize its imageUrl
-        if (updatedRecipe.name.toLowerCase().includes("chelsea")) {
-          if (r.name.toLowerCase().includes("mini") && cleanedPhotos["MINI"]) {
-            return { ...r, imageUrl: cleanedPhotos["MINI"] };
-          }
-          if (r.name.toLowerCase().includes("double") && cleanedPhotos["Double"]) {
-            return { ...r, imageUrl: cleanedPhotos["Double"] };
-          }
-        }
-
-        return r;
-      });
-
-      if (!found) {
-        stored.push(updatedRecipe);
-      }
-
-      // Safe local cache write (non-blocking, quota-guarded)
-      try {
-        localStorage.setItem("hc_recipes", JSON.stringify(stored));
-      } catch (err: any) {
-        console.warn("[Hook & Chain Atelier] LocalStorage cache notice (Firestore is source of truth):", err);
-      }
-
-      setStorageVersion((v) => v + 1);
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
-    } catch (err: any) {
-      console.warn("Recipe local state sync notice:", err);
-    }
-
-    // Direct Firestore and Server API persistence
-    try {
-      if (updatedRecipe.id) {
-        updateFirestoreRecipe(updatedRecipe.id, updatedRecipe).catch(console.warn);
-        const adminTok = sessionStorage.getItem("hc_admin_token") || localStorage.getItem("hc_admin_token") || "";
-        const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
-        if (adminTok) {
-          reqHeaders["Authorization"] = `Bearer ${adminTok}`;
-          reqHeaders["x-admin-token"] = adminTok;
-        }
-        fetch(`/api/recipes/${encodeURIComponent(updatedRecipe.id)}`, {
-          method: "PUT",
-          headers: reqHeaders,
-          body: JSON.stringify(updatedRecipe),
-        }).catch((apiErr) => console.warn("Direct /api/recipes sync notice:", apiErr));
-      }
-    } catch (fErr) {
-      console.warn("Direct Firestore update notice:", fErr);
-    }
-
-    
-    // 2. Propagate to AppContext and Firestore backend
-    if (updatedRecipe.category === "Handle" || updatedRecipe.category === "Strap") {
-      fetch("/api/variations")
-        .then(res => res.json())
-        .then(data => {
-          if (data.success && data.data) {
-            const existing = data.data.find((v: any) => v.name.toLowerCase() === updatedRecipe.name.toLowerCase());
-            if (existing) {
-              fetch(`/api/variations/${existing.id}`, {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  surcharge: parseFloat(String(updatedRecipe.surcharge || 0)) || 0,
-                  imageUrl: updatedRecipe.imageUrl || null
-                })
-              }).catch(err => console.error("Auto-sync update failed", err));
-            } else {
-              fetch("/api/variations", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  name: updatedRecipe.name,
-                  surcharge: parseFloat(String(updatedRecipe.surcharge || 0)) || 0,
-                  isActive: true,
-                  imageUrl: updatedRecipe.imageUrl || null
-                })
-              }).catch(err => console.error("Auto-sync create failed", err));
-            }
-          }
-        }).catch(err => console.error("Auto-sync load failed", err));
-    }
-
-    // Propagate to AppContext and Parent Workspace
-    const isExisting = recipes.some((r) => r.id === updatedRecipe.id) ||
-      (editingRecipe && editingRecipe.id && !editingRecipe.id.startsWith("recipe-custom-") && recipes.some((r) => r.name?.toLowerCase() === editingRecipe.name?.toLowerCase()));
-
     // The page saves the recipe and says how it went. The editor closes only once it is saved,
     // so a save that failed leaves everything that was typed on screen.
-    const done = `Recipe "${updatedRecipe.name}" saved.`;
-    let saved: unknown = true;
-    savingRecipe.current = true;
-    try {
-      if (isExisting && onUpdateRecipe) saved = await onUpdateRecipe(updatedRecipe.id, updatedRecipe, done);
-      else if (!isExisting && onAddRecipe) saved = await onAddRecipe(updatedRecipe);
-      else if (onUpdateRecipe) saved = await onUpdateRecipe(updatedRecipe.id || updatedRecipe, updatedRecipe, done);
-      else showToast(done);
-    } catch (err) {
-      console.error("Could not save the recipe:", err);
-      saved = false;
-      showToast(NOT_SAVED, "error");
-    } finally {
-      savingRecipe.current = false;
-    }
+    const isNew = !recipes.some((r) => r.id === updatedRecipe.id);
+    setSaving(true);
+    const saved = await onSave(updatedRecipe.id, updatedRecipe, `Recipe "${updatedRecipe.name}" ${isNew ? "added" : "saved"}.`);
+    setSaving(false);
     if (saved === false) return;
     setEditingRecipe(null);
+    if (updatedRecipe.category === "Handle" || updatedRecipe.category === "Strap") void keepAsVariation(updatedRecipe);
   };
 
-  // Immediate atomic toggle for Ready for Production (propagates to all silhouette variations)
-  const handleToggleProductionReady = async (recipe: RecipeItem, e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    const nextVal = !isItemPublished(recipe);
-    const publishFields = {
-      isProductionReady: nextVal,
-      isDraft: !nextVal,
-      isHidden: false,
-      status: nextVal ? "Live" : "Draft"
-    };
-
-    // 1. Update in local storage for the recipe and all its variations in the silhouette
-    try {
-      const raw = localStorage.getItem("hc_recipes");
-      let stored: RecipeItem[] = raw ? JSON.parse(raw) : [];
-      let matchedCount = 0;
-      stored = stored.map((r) => {
-        if (isSameSilhouette(recipe, r)) {
-          matchedCount++;
-          return { ...r, ...publishFields };
-        }
-        return r;
-      });
-      if (matchedCount === 0) {
-        stored.push({ ...recipe, ...publishFields });
-      }
-      localStorage.setItem("hc_recipes", JSON.stringify(stored));
-      setStorageVersion((v) => v + 1);
-      window.dispatchEvent(new Event("storage"));
-      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: stored }));
-    } catch (err) {
-      console.warn("Storage update notice:", err);
-    }
-
-    // 2. Direct Firestore atomic update and server sync for all matching recipes
-    try {
-      const currentSource = (recipes && recipes.length > 0) ? recipes : [];
-      const affectedRecipes = currentSource.filter((r) => isSameSilhouette(recipe, r));
-      if (!affectedRecipes.some((r) => r.id === recipe.id)) {
-        affectedRecipes.push(recipe);
-      }
-
-      const adminTok = sessionStorage.getItem("hc_admin_token") || localStorage.getItem("hc_admin_token") || "";
-      const reqHeaders: Record<string, string> = { "Content-Type": "application/json" };
-      if (adminTok) {
-        reqHeaders["Authorization"] = `Bearer ${adminTok}`;
-        reqHeaders["x-admin-token"] = adminTok;
-      }
-
-      for (const affected of affectedRecipes) {
-        if (!affected.id) continue;
-        updateFirestoreRecipe(affected.id, publishFields).catch(console.warn);
-        fetch(`/api/recipes/${encodeURIComponent(affected.id)}`, {
-          method: "PUT",
-          headers: reqHeaders,
-          body: JSON.stringify(publishFields),
-        }).catch(() => {});
-      }
-    } catch (err) {
-      console.warn("Direct Firestore update notice:", err);
-    }
-
-    // 3. The page saves it and says how it went.
-    const done = nextVal ? `"${recipe.name}" is now showing in the shop.` : `"${recipe.name}" is now hidden from the shop.`;
-    if (onUpdateRecipe) {
-      try {
-        onUpdateRecipe(recipe.id, publishFields, done);
-      } catch (err) {
-        console.error("onUpdateRecipe error:", err);
-      }
-    } else {
-      showToast(done);
-    }
-
-    // 4. Update modal state if this recipe or its silhouette is currently open in modal
-    if (editingRecipe && isSameSilhouette(recipe, editingRecipe)) {
-      setEditIsProductionReady(nextVal);
-      setEditingRecipe((prev) => (prev ? { ...prev, ...publishFields } : null));
-    }
+  // Shows this one recipe in the shop, or hides it
+  const handleToggleProductionReady = (recipe: RecipeItem) => {
+    const live = !isItemPublished(recipe);
+    void onSave(
+      recipe.id,
+      { isProductionReady: live, isDraft: !live, isHidden: false, status: live ? "Live" : "Draft" },
+      live ? `"${recipe.name}" is now showing in the shop.` : `"${recipe.name}" is now hidden from the shop.`
+    );
   };
 
   // Add a new handle/strap tag to matrix catalog
@@ -1473,41 +885,6 @@ export function RecipeBuilderMatrix({
       showToast("This device is out of storage space, so that wasn't kept. Free some space in the browser and try again.", "error");
     }
     showToast("Handles and straps are back to the standard list.");
-  };
-
-  // Quick toggle tag assignment on a master recipe
-  const handleToggleRecipeTag = (recipeId: string, tagName: string) => {
-    const target = effectiveRecipes.find(r => r.id === recipeId);
-    if (!target) return;
-    const currentTags = Array.isArray(target.tags) ? target.tags : [];
-    const nextTags = currentTags.includes(tagName)
-      ? currentTags.filter(t => t !== tagName)
-      : [...currentTags, tagName];
-
-    try {
-      let stored: RecipeItem[] = [];
-      const raw = localStorage.getItem("hc_recipes");
-      if (raw) stored = JSON.parse(raw);
-      let found = false;
-      const updated = stored.map(r => {
-        if (r.id === recipeId || r.name.toLowerCase() === target.name.toLowerCase()) {
-          found = true;
-          return { ...r, tags: nextTags };
-        }
-        return r;
-      });
-      if (!found) {
-        updated.push({ ...target, tags: nextTags });
-      }
-      localStorage.setItem("hc_recipes", JSON.stringify(updated));
-      window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: updated }));
-      setStorageVersion(v => v + 1);
-      const done = `Handles and straps saved for "${target.name}".`;
-      if (onUpdateRecipe) onUpdateRecipe(recipeId, { tags: nextTags }, done);
-      else showToast(done);
-    } catch (err) {
-      console.error("Failed to update recipe tags:", err);
-    }
   };
 
   // Cost and margin analysis per recipe
@@ -1643,18 +1020,6 @@ export function RecipeBuilderMatrix({
 
   return (
     <div id="recipe-builder-matrix" className="bg-white rounded-2xl border border-stone-200 shadow-xs p-4 sm:p-7 transition-all">
-      {/* Toast notification */}
-      {toastMessage && (
-        <div
-          data-testid="recipes-toast"
-          role={toastIsProblem ? "alert" : "status"}
-          className={`mb-4 p-3.5 text-white text-xs font-bold rounded-xl shadow-lg flex items-center justify-between animate-fadeIn ${toastIsProblem ? "bg-rose-700" : "bg-emerald-800"}`}
-        >
-          <span>{toastMessage}</span>
-          <button onClick={() => setToastMessage(null)} aria-label="Close this message" className="text-white/70 hover:text-white text-sm">✕</button>
-        </div>
-      )}
-
       {/* Header & Master Recipe Strategy */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-stone-200">
         <div>
@@ -1685,14 +1050,6 @@ export function RecipeBuilderMatrix({
             <span>Handles and straps ({handleTags.length})</span>
           </button>
           <button
-            data-testid="reset-built-in-recipes"
-            onClick={() => setShowResetBuiltIns(true)}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 text-stone-800 hover:bg-stone-200 border border-stone-200 transition-colors cursor-pointer flex items-center gap-1.5"
-            title="Put the built-in recipes back to the values they came with"
-          >
-            <span>Reset built-in recipes</span>
-          </button>
-          <button
             onClick={() => setShowSimulator(!showSimulator)}
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 text-stone-800 hover:bg-stone-200 border border-stone-200 transition-all cursor-pointer flex items-center gap-1.5"
           >
@@ -1719,6 +1076,13 @@ export function RecipeBuilderMatrix({
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-200/80 bg-white">
+            {filteredRows.length === 0 && (
+              <tr>
+                <td colSpan={10} data-testid="recipes-empty" className="p-6 text-center text-sm text-stone-600">
+                  No recipes here yet. If you expected some, refresh the page.
+                </td>
+              </tr>
+            )}
             {filteredRows.map((row) => {
               const photos = cleanPhotosRecord(row.recipe.variationPhotos);
               const photoEntries = Object.entries(photos);
@@ -1747,9 +1111,10 @@ export function RecipeBuilderMatrix({
                         <button
                           type="button"
                           onClick={() => handleSaveInlineName(row.recipe)}
-                          className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold cursor-pointer"
+                          disabled={saving}
+                          className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold cursor-pointer disabled:cursor-default disabled:opacity-60"
                         >
-                          Save
+                          {saving ? "Saving…" : "Save"}
                         </button>
                         <button
                           type="button"
@@ -1806,9 +1171,10 @@ export function RecipeBuilderMatrix({
                           <button
                             type="button"
                             onClick={() => handleSaveInlineDesc(row.recipe)}
-                            className="px-2.5 py-0.5 bg-amber-800 hover:bg-amber-900 text-white rounded text-[10px] font-bold cursor-pointer shadow-2xs"
+                            disabled={saving}
+                            className="px-2.5 py-0.5 bg-amber-800 hover:bg-amber-900 text-white rounded text-[10px] font-bold cursor-pointer shadow-2xs disabled:cursor-default disabled:opacity-60"
                           >
-                            Save Description
+                            {saving ? "Saving…" : "Save Description"}
                           </button>
                         </div>
                       </div>
@@ -1930,7 +1296,7 @@ export function RecipeBuilderMatrix({
                     <button
                       type="button"
                       data-testid={`recipe-publish-${row.recipe.id}`}
-                      onClick={(e) => handleToggleProductionReady(row.recipe, e)}
+                      onClick={() => handleToggleProductionReady(row.recipe)}
                       title={isItemPublished(row.recipe) ? "Showing in the shop. Tap to hide it." : "Hidden from the shop. Tap to show it."}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold transition-all duration-300 cursor-pointer ${
                         isItemPublished(row.recipe)
@@ -2007,7 +1373,7 @@ export function RecipeBuilderMatrix({
               </button>
             </div>
 
-            <form onSubmit={handleSaveRecipe} data-testid="recipe-editor" className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
+            <form onSubmit={handleSaveRecipe} noValidate data-testid="recipe-editor" className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
               {/* Ready for Production Gating Switch */}
               <div 
                 className={`p-4 rounded-xl border transition-all duration-300 ease-out flex items-center justify-between gap-4 ${
@@ -2957,10 +2323,10 @@ export function RecipeBuilderMatrix({
                   </button>
                   <button
                     type="submit"
-                    onClick={(e) => handleSaveRecipe(e)}
-                    className="px-5 py-2 rounded-xl text-xs font-bold bg-amber-700 hover:bg-amber-800 text-white shadow-xs cursor-pointer"
+                    disabled={saving}
+                    className="px-5 py-2 rounded-xl text-xs font-bold bg-amber-700 hover:bg-amber-800 text-white shadow-xs cursor-pointer disabled:cursor-default disabled:opacity-60"
                   >
-                    Save recipe
+                    {saving ? "Saving…" : "Save recipe"}
                   </button>
                 </div>
               </div>
@@ -3235,52 +2601,6 @@ export function RecipeBuilderMatrix({
         </div>
       )}
 
-      {/* Asks before the built-in recipes are put back to their original values */}
-      {showResetBuiltIns && (
-        <div
-          className="fixed inset-0 z-[100000] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setShowResetBuiltIns(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="reset-built-ins-title"
-            className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-stone-200 p-6 flex flex-col overflow-hidden animate-scaleIn"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 id="reset-built-ins-title" className="font-serif text-lg font-bold text-stone-900 mb-3">
-              Reset built-in recipes?
-            </h3>
-            <div className="bg-stone-50 rounded-xl p-3.5 border border-stone-200 text-xs text-stone-700 mb-5 leading-relaxed space-y-2">
-              <p>
-                This puts {MASTER_SPEC_RECIPES.map((rec) => rec.name).join(", ")} back to the values they came with.
-              </p>
-              <p>
-                Anything you changed on those recipes is replaced, including prices, materials and photos. Recipes you added yourself stay as they are.
-              </p>
-              <p className="font-semibold text-stone-900">This can&apos;t be undone.</p>
-            </div>
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-stone-100">
-              <button
-                type="button"
-                onClick={() => setShowResetBuiltIns(false)}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100 border border-stone-200 transition-colors cursor-pointer min-h-[44px]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleResetBuiltInRecipes}
-                data-testid="confirm-reset-built-in-recipes"
-                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer shadow-xs min-h-[44px]"
-              >
-                Reset built-in recipes
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Permanent Delete Confirmation Dialog (In-DOM, Iframe-safe) */}
       {pendingDeleteRecipe && (
         <div
@@ -3377,53 +2697,3 @@ export function RecipeBuilderMatrix({
     </div>
   );
 }
-
-// Window mounting helpers
-declare global {
-  interface Window {
-    RecipeBuilderMatrix: typeof RecipeBuilderMatrix;
-    renderRecipeBuilderMatrix: (containerOrId?: string | HTMLElement, props?: RecipeBuilderMatrixProps) => void;
-    unmountRecipeBuilderMatrix: (containerOrId?: string | HTMLElement) => void;
-  }
-}
-
-window.renderRecipeBuilderMatrix = function (containerOrId?: string | HTMLElement, props: RecipeBuilderMatrixProps = {}) {
-  let el: HTMLElement | null = null;
-  if (typeof containerOrId === "string") {
-    el = document.getElementById(containerOrId);
-  } else if (containerOrId instanceof HTMLElement) {
-    el = containerOrId;
-  }
-  if (!el) {
-    el = document.getElementById("hc-recipe-builder-root");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "hc-recipe-builder-root";
-      document.body.appendChild(el);
-    }
-  }
-  const target = el as HTMLElement & { _reactRoot?: ReactDOM.Root };
-  if (!target._reactRoot) {
-    target._reactRoot = ReactDOM.createRoot(target);
-  }
-  target._reactRoot.render(React.createElement(RecipeBuilderMatrix, props));
-};
-
-window.unmountRecipeBuilderMatrix = function (containerOrId?: string | HTMLElement) {
-  let el: HTMLElement | null = null;
-  if (typeof containerOrId === "string") {
-    el = document.getElementById(containerOrId);
-  } else if (containerOrId instanceof HTMLElement) {
-    el = containerOrId;
-  } else {
-    el = document.getElementById("hc-recipe-builder-root");
-  }
-  if (!el) return;
-  const target = el as HTMLElement & { _reactRoot?: ReactDOM.Root };
-  if (target && target._reactRoot) {
-    target._reactRoot.unmount();
-    delete target._reactRoot;
-  }
-};
-
-window.RecipeBuilderMatrix = RecipeBuilderMatrix;

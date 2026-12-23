@@ -726,10 +726,6 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
 
     loadFromPublicCatalog();
 
-    const onRecipesUpdated = () => {
-      loadFromPublicCatalog();
-    };
-
     const handleSettingsUpdated = (e: any) => {
       if (e?.detail?.standardShippingFee !== undefined) {
         const fee = Number(e.detail.standardShippingFee);
@@ -737,10 +733,8 @@ export default function CommissionBuilder({ initialModelName }: CommissionBuilde
       }
     };
 
-    window.addEventListener("hc_recipes_updated", onRecipesUpdated);
     window.addEventListener("hc_settings_updated", handleSettingsUpdated);
     return () => {
-      window.removeEventListener("hc_recipes_updated", onRecipesUpdated);
       window.removeEventListener("hc_settings_updated", handleSettingsUpdated);
     };
   }, []);

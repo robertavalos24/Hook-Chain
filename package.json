@@ -46,7 +46,8 @@
     "test:bag-routes": "tsx scripts/verify-bag-routes.ts",
     "test:books": "tsx scripts/verify-books.ts",
     "test:square-payments": "tsx scripts/verify-square-payments.ts",
-    "test:honest-saves": "tsx scripts/verify-honest-saves.ts"
+    "test:honest-saves": "tsx scripts/verify-honest-saves.ts",
+    "test:style-editor": "tsx scripts/verify-style-editor.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

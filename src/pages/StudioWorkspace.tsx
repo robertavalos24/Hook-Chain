@@ -446,6 +446,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     toastTimer.current = setTimeout(() => setToastMessage(null), Math.max(tone === 'error' ? 7000 : 3500, msg.length * 80));
   }, []);
 
+  // This device keeps the recipes as they are shown, for the moment before the shop's own list has loaded
+  useEffect(() => {
+    try {
+      localStorage.setItem('hc_recipes', JSON.stringify(recipes));
+    } catch (_) {}
+  }, [recipes]);
+
   // Fetch Full Atelier State from Server with Graceful Retry & Cache Hydration
   const fetchStudioState = useCallback(async () => {
     setIsLoading(true);
@@ -480,7 +487,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
             try {
               localStorage.setItem('hc_materials', JSON.stringify(rawMats));
-              localStorage.setItem('hc_recipes', JSON.stringify(rawRecs));
             } catch (_) {}
 
             const incomingOrders = Array.isArray(json.data.orders) ? json.data.orders : [];
@@ -706,7 +712,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     }
   };
 
-  // The same for a recipe. `data` is what to add or change; null deletes the recipe.
+  // Shows a change to a recipe at once and saves it. `data` is what to add or change; null deletes the recipe.
   const [changeRecipe] = useState(() => createChangeQueue<{ recipe: any; at: number }>());
   const saveShownRecipeChange = async (id: string, data: any | null, done: string): Promise<boolean | null> => {
     const at = recipes.findIndex(r => r.id === id);
@@ -719,21 +725,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       return [...rest.slice(0, place), shown.recipe, ...rest.slice(place)];
     };
     setRecipes(prev => show(prev, { recipe: recipeAfter, at }));
+    let reply = { ok: false, status: 0, body: null as any };
     const result = await changeRecipe(
       String(id),
       { before: { recipe: recipeBefore, at }, after: { recipe: recipeAfter, at } },
-      () => data
-        ? savedAnyWay(() => updateFirestoreRecipe(id, data), () => syncServerEntity('recipes', id, data))
-        : savedAnyWay(() => deleteFirestoreRecipe(id), () => syncServerEntity('recipes', id, null, 'delete'))
+      async () => {
+        reply = await (data ? updateFirestoreRecipe(id, data) : deleteFirestoreRecipe(id));
+        return reply.ok;
+      }
     );
     if (!result.done) return null;
     if (!('putBack' in result)) {
       showToast(done);
       return true;
     }
-    const lastSaved = result.putBack;
-    setRecipes(prev => show(prev, lastSaved));
-    showToast(NOT_SAVED, 'error');
+    // 409: it was deleted on another device, so it goes off the list here too
+    const putBack = reply.status === 409 ? { recipe: null, at } : result.putBack;
+    setRecipes(prev => show(prev, putBack));
+    showToast(whyNotSaved(reply, NOT_SAVED), 'error');
     return false;
   };
 
@@ -3789,24 +3798,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <RecipeBuilderMatrix
                 recipes={recipes}
                 materials={materials}
-                onUpdateRecipe={(recipeOrId: any, data?: any, done?: string) => {
-                  // The Recipes screen sends either an id with the changes, or a whole recipe.
-                  const id = typeof recipeOrId === 'string' ? recipeOrId : recipeOrId?.id;
-                  const changes = typeof recipeOrId === 'string' ? data : recipeOrId;
-                  if (!id || !changes) {
-                    showToast(NOT_SAVED, 'error');
-                    return Promise.resolve(false);
-                  }
-                  return saveShownRecipeChange(id, changes, done || 'Recipe saved.');
-                }}
-                onAddRecipe={(newRecipe) => {
-                  const id = newRecipe.id || `recipe-custom-${Date.now()}`;
-                  return saveShownRecipeChange(id, { ...newRecipe, id }, `Recipe "${newRecipe.name}" added.`);
-                }}
-                onDeleteRecipe={(id) => {
-                  const name = recipes.find(r => r.id === id)?.name;
-                  return saveShownRecipeChange(id, null, name ? `Recipe "${name}" deleted.` : 'Recipe deleted.');
-                }}
+                onSave={saveShownRecipeChange}
+                showToast={showToast}
               />
             </div>
           </div>
