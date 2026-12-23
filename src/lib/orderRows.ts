@@ -149,6 +149,7 @@ export function needsTrackingNumber(order: any): boolean {
 export function orderRowDetailLine(order: any): string {
   const pickup = isPickupOrder(order);
   const facts = [pickup ? 'Studio pickup' : 'Shipping'];
+  if (order?.preorder === true) facts.unshift('Preorder');
   if (order?.isGift) facts.push('gift');
   const hardware = clean(order?.hardwareColor);
   if (hardware && hardware.toLowerCase() !== 'none') facts.push((/hardware/i.test(hardware) ? hardware : `${hardware} hardware`).toLowerCase());

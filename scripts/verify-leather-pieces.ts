@@ -74,6 +74,8 @@ assert.deepEqual(made({ cost: 0, hours: 0 }), [0, 0]);
 for (const wrong of [{ cost: "lots" }, { cost: -5 }, { cost: 20001 }, { hours: "2 days" }, { hours: 1001 }]) assert.equal(made(wrong), "refused");
 const shown = publicLeatherFields({ ...FIRST_LEATHER_BAGS[0], cost: 120, hours: 14, soldOrderId: "leather_1" });
 assert.deepEqual(Object.keys(shown), ["id", "name", "size", "colour", "details", "price", "photos", "status"]);
+const preordered = publicLeatherFields({ ...FIRST_LEATHER_BAGS[0], cost: 120, hours: 14, soldOrderId: "leather_1", preorder: true, preorderReady: "2099-03-15" });
+assert.deepEqual(Object.keys(preordered), [...Object.keys(shown), "preorder", "preorderReady"], "preorders add only the switch and the ready date");
 
 assert.deepEqual(leatherEarnings(1100, 120, 14), { kept: 980, perHour: 70 });
 assert.deepEqual(leatherEarnings(1100, 120, null), { kept: 980, perHour: null });

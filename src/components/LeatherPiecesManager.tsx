@@ -3,6 +3,7 @@ import { ImagePlus, Pencil, Trash2, Eye, EyeOff, Sparkles, X } from 'lucide-reac
 import { NOT_SAVED, readReply, whyNotSaved } from '../lib/studioSave';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { shrinkPhoto } from '../lib/shrinkPhoto';
+import { PREORDER_DEPOSIT_PERCENT, formatReadyDate, takesPreorders } from '../lib/preorders';
 import {
   LEATHER_MAX_PHOTOS,
   LEATHER_QUICK_STATUSES,
@@ -28,11 +29,13 @@ type Draft = {
   statusSeen?: LeatherStatus;
   visible: boolean;
   sortOrder: string;
+  preorder: boolean;
+  preorderReady: string;
   cost: string;
   hours: string;
 };
 
-const EMPTY: Draft = { name: '', size: '', colour: '', details: '', price: '', photos: [], status: 'available', visible: true, sortOrder: '0', cost: '', hours: '' };
+const EMPTY: Draft = { name: '', size: '', colour: '', details: '', price: '', photos: [], status: 'available', visible: true, sortOrder: '0', preorder: false, preorderReady: '', cost: '', hours: '' };
 
 const field =
   'w-full min-h-[44px] px-3 rounded-lg border border-stone-300 bg-white text-[15px] text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#8E4F2B]/40 focus:border-[#8E4F2B]';
@@ -127,6 +130,8 @@ export default function LeatherPiecesManager({
       statusSeen: p.status,
       visible: p.visible !== false,
       sortOrder: String(p.sortOrder ?? 0),
+      preorder: p.preorder === true,
+      preorderReady: p.preorderReady || '',
       cost: String(p.cost ?? ''),
       hours: String(p.hours ?? '')
     });
@@ -379,6 +384,21 @@ export default function LeatherPiecesManager({
             Show on the leather page
           </label>
 
+          <div className="rounded-lg border border-stone-200 bg-white p-4">
+            <label className="inline-flex items-center gap-2.5 min-h-[44px] text-[14px] font-medium text-stone-800">
+              <input type="checkbox" checked={draft.preorder} onChange={(e) => set('preorder', e.target.checked)} className="w-4 h-4 accent-[#8E4F2B]" data-testid="leather-preorder-toggle" />
+              Take preorders
+            </label>
+            <p className="text-[13px] text-stone-600">Customers pay {PREORDER_DEPOSIT_PERCENT}% now for one made for them, and the rest when it’s ready. This works even when this bag is sold or on hold.</p>
+            {draft.preorder && (
+              <label className="block mt-3 max-w-xs">
+                <span className="block text-[13px] text-stone-600 mb-1">Ready around</span>
+                <input type="date" className={field} value={draft.preorderReady} onChange={(e) => set('preorderReady', e.target.value)} data-testid="leather-preorder-ready" />
+                <span className="block mt-1 text-[13px] text-stone-500">Shoppers see this date before they order. Preorders stop on that day unless you move it.</span>
+              </label>
+            )}
+          </div>
+
           {error && <p className="text-[14px] text-red-700" role="alert">{error}</p>}
           <div className="flex gap-3">
             <button type="submit" disabled={saving} className="min-h-[44px] px-5 rounded-lg bg-[#241812] text-[#F2EBE0] text-[14px] font-medium hover:bg-[#3a281d] disabled:opacity-60" data-testid="leather-save">
@@ -423,6 +443,11 @@ export default function LeatherPiecesManager({
                   {[p.size, p.colour, LEATHER_STATUS_LABEL[p.status]].filter(Boolean).join(', ')}
                   {p.visible === false && ', hidden'}
                 </p>
+                {p.preorder && (
+                  <p className={`text-[13px] ${takesPreorders(p) ? 'text-emerald-800' : 'text-[#92400E]'}`} data-testid="leather-preorder-line">
+                    {takesPreorders(p) ? `Taking preorders, ready around ${formatReadyDate(p.preorderReady)}` : 'Preorders stopped: the ready date has come. Edit the bag to move it.'}
+                  </p>
+                )}
                 <p className="sm:hidden mt-0.5 text-[15px] font-semibold text-stone-900 tabular-nums">{formatLeatherPrice(p.price)}</p>
               </div>
               <p className="hidden sm:block text-[15px] font-semibold text-stone-900 tabular-nums">{formatLeatherPrice(p.price)}</p>

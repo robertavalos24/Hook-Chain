@@ -21,6 +21,7 @@ interface PublicOrderStatus {
   bagPhoto: string;
   colour: string;
   isMadeToOrder: boolean;
+  isPreorder: boolean;
   placedAt: string;
   dueDate: string;
   neededBy: string;
@@ -63,6 +64,7 @@ export default function CustomerOrderPage() {
           bagPhoto: String(json.bagPhoto || ''),
           colour: String(json.colour || ''),
           isMadeToOrder: Boolean(json.isMadeToOrder),
+          isPreorder: Boolean(json.isPreorder),
           placedAt: String(json.placedAt || ''),
           dueDate: String(json.dueDate || ''),
           neededBy: String(json.neededBy || '')
@@ -87,6 +89,7 @@ export default function CustomerOrderPage() {
           status: orderData.status,
           deliveryMethod: orderData.deliveryMethod,
           isMadeToOrder: orderData.isMadeToOrder,
+          isPreorder: orderData.isPreorder,
           placedAt: orderData.placedAt,
           dueDate: orderData.dueDate,
           neededBy: orderData.neededBy,

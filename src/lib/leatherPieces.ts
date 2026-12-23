@@ -5,6 +5,7 @@
  * Shared by the server (validation) and the admin editor.
  */
 
+import { cleanReadyDate, takesPreorders } from './preorders';
 import { orderLines } from './saleMaterial';
 
 export type LeatherStatus = 'available' | 'on-hold' | 'made-to-order' | 'sold-out';
@@ -20,6 +21,10 @@ export interface LeatherPiece {
   status: LeatherStatus;
   visible: boolean;
   sortOrder: number;
+  /** Customers can order one made for them, up to the shop's preorder limit. */
+  preorder?: boolean;
+  /** When a preorder should be ready ("2027-03-15"). */
+  preorderReady?: string;
   /** What the bag cost to make, in dollars. Private to the studio; null until it is typed in. */
   cost?: number | null;
   /** Hours spent stitching it. Private to the studio; null until it is typed in. */
@@ -110,6 +115,13 @@ export function cleanLeatherPieceInput(raw: any): CleanResult {
     if (url && !photos.includes(url)) photos.push(url);
     if (photos.length >= LEATHER_MAX_PHOTOS) break;
   }
+  // Left out when it wasn't sent, so the save keeps what is on file.
+  const preorders: Pick<LeatherPiece, 'preorder' | 'preorderReady'> = {};
+  if (raw?.preorder !== undefined) {
+    preorders.preorder = raw.preorder === true;
+    preorders.preorderReady = cleanReadyDate(raw?.preorderReady);
+    if (preorders.preorder && !preorders.preorderReady) return { ok: false, error: 'Add the date a preorder should be ready.' };
+  }
   const sortOrder = Number.isFinite(Number(raw?.sortOrder)) ? Math.max(0, Math.min(9999, Math.round(Number(raw.sortOrder)))) : 0;
   return {
     ok: true,
@@ -123,6 +135,7 @@ export function cleanLeatherPieceInput(raw: any): CleanResult {
       status,
       visible: raw?.visible !== false,
       sortOrder,
+      ...preorders,
       ...making
     }
   };
@@ -141,7 +154,8 @@ export function sortLeatherPieces<T extends Pick<LeatherPiece, 'sortOrder' | 'st
 /** What shoppers' browsers are sent about a bag. Its cost, hours and buyer stay in the studio. */
 export const publicLeatherFields = (p: any) => ({
   id: p.id, name: p.name, size: p.size || '', colour: p.colour || '', details: p.details || '',
-  price: p.price, photos: Array.isArray(p.photos) ? p.photos : [], status: p.status
+  price: p.price, photos: Array.isArray(p.photos) ? p.photos : [], status: p.status,
+  ...(takesPreorders(p) ? { preorder: true, preorderReady: p.preorderReady } : {})
 });
 
 const known = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);

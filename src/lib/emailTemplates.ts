@@ -6,6 +6,7 @@
 
 import { formatNeededBy } from './neededBy';
 import { orderMaterial } from './saleMaterial';
+import { formatReadyDate, INVITE_HOURS, PREORDER_DEPOSIT_PERCENT } from './preorders';
 
 const SITE = 'https://hookandchain.co';
 const LOGO = `${SITE}/brand/wordmark.png`;
@@ -118,13 +119,21 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
   const giftFee = Number(order.giftFee || 0);
   const pickup = isPickup(order);
 
-  const heading = opts.isCustom ? 'Your custom order is in' : 'Thank you, it’s yours';
-  const intro = opts.isCustom
+  const preorder = order.preorder === true;
+  const ready = preorder ? formatReadyDate(order.dueDate) : '';
+  // Made after it is paid for, unlike a ready-made bag that is already on the shelf.
+  const stillToMake = opts.isCustom || preorder;
+  const readyBy = ready ? ` We expect it to be ready around ${ready}.` : '';
+
+  const heading = preorder ? 'Your preorder is in' : opts.isCustom ? 'Your custom order is in' : 'Thank you, it’s yours';
+  const intro = preorder
+    ? `Hi ${escapeEmailHtml(firstName(order))}, thank you for your preorder. We’ll make your ${escapeEmailHtml(bag)} by hand in our Dallas studio.${readyBy} When it’s finished, we’ll send you a link to pay the rest.`
+    : opts.isCustom
     ? `Hi ${escapeEmailHtml(firstName(order))}, thank you for your order. We’ll crochet your ${escapeEmailHtml(bag)} by hand in 5–7 business days, depending on when the yarn arrives.`
     : `Hi ${escapeEmailHtml(firstName(order))}, thank you for your order. Your ${escapeEmailHtml(bag)} is set aside for you.`;
   const delivery = pickup
-    ? `${opts.isCustom ? 'When it’s finished, it will be' : 'It will be'} ready at our Dallas studio${opts.isCustom ? '' : ' in 1–2 business days'}. ${pickupHowTo()}`
-    : `${opts.isCustom ? 'When it’s finished, we’ll ship it free.' : 'We’ll ship it free within 3–5 business days.'} You’ll get an email with tracking when it’s on its way.`;
+    ? `${stillToMake ? 'When it’s finished, it will be' : 'It will be'} ready at our Dallas studio${stillToMake ? '' : ' in 1–2 business days'}. ${pickupHowTo()}`
+    : `${stillToMake ? 'When it’s finished, we’ll ship it free.' : 'We’ll ship it free within 3–5 business days.'} You’ll get an email with tracking when it’s on its way.`;
 
   const items: Array<[string, string]> = [
     ['Order', `#${escapeEmailHtml(num)}`],
@@ -138,21 +147,24 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
   items.push(['Delivery', pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? `<br><span style="color:${C.muted};font-size:13px">${escapeEmailHtml(order.shippingAddress)}</span>` : ''}`]);
   const neededBy = formatNeededBy(order.neededBy);
   if (neededBy) items.push(['You need it by', escapeEmailHtml(neededBy)]);
+  if (ready) items.push(['Ready around', escapeEmailHtml(ready)]);
 
   const gift = order.isGift
     ? p(`This is a gift. We’ll wrap it in a gift bag${order.giftNote ? ` with your note handwritten inside: <em>“${escapeEmailHtml(order.giftNote)}”</em>,` : ''} and leave the price out of the box.`)
     : '';
-  const policy = opts.isCustom
-    ? `<p style="margin:18px 0 0;font-family:${SANS};font-size:12px;line-height:1.6;color:${C.muted}">Custom bags are made just for you, so custom orders and deposits can’t be refunded. <a href="${SITE}/policies#refund" style="color:${C.muted}">Studio policies</a></p>`
+  const policy = stillToMake
+    ? `<p style="margin:18px 0 0;font-family:${SANS};font-size:12px;line-height:1.6;color:${C.muted}">${preorder ? 'Your bag is made just for you, so preorder deposits' : 'Custom bags are made just for you, so custom orders and deposits'} can’t be refunded. <a href="${SITE}/policies#refund" style="color:${C.muted}">Studio policies</a></p>`
     : '';
 
   const body = p(intro) + rows(items) + `<div style="height:18px"></div>` + p(delivery) + gift + button('Check your order', orderLink(order)) + policy;
-  const subject = opts.isCustom ? `Your custom ${bag} order #${num}` : `Order confirmed: ${bag} #${num}`;
+  const subject = preorder ? `Your ${bag} preorder #${num}` : opts.isCustom ? `Your custom ${bag} order #${num}` : `Order confirmed: ${bag} #${num}`;
 
   const text = [
     heading,
     '',
-    opts.isCustom
+    preorder
+      ? `Hi ${firstName(order)}, thank you for your preorder. We'll make your ${bag} by hand in our Dallas studio.${readyBy} When it's finished, we'll send you a link to pay the rest.`
+      : opts.isCustom
       ? `Hi ${firstName(order)}, thank you for your order. We'll crochet your ${bag} by hand in 5–7 business days, depending on when the yarn arrives.`
       : `Hi ${firstName(order)}, thank you for your order. Your ${bag} is set aside for you.`,
     '',
@@ -164,17 +176,18 @@ export function orderConfirmationEmail(order: EmailOrder, opts: { isCustom: bool
     ...(owed > 0.009 ? [`Left to pay when it's finished: ${money(owed)}`] : []),
     `Delivery: ${pickup ? 'Pickup in Dallas' : `Free shipping${order.shippingAddress ? ` to ${order.shippingAddress}` : ''}`}`,
     ...(neededBy ? [`You need it by: ${neededBy}`] : []),
+    ...(ready ? [`Ready around: ${ready}`] : []),
     '',
     pickup ? pickupHowToText() : "You'll get an email with tracking when it's on its way.",
     ...(order.isGift ? ['', `Gift: we'll wrap it in a gift bag${order.giftNote ? ` with your note "${order.giftNote}" handwritten inside` : ''}, and leave the price out.`] : []),
     '',
     `Check your order: ${orderLink(order)}`,
-    ...(opts.isCustom ? ['', "Custom orders and deposits can't be refunded."] : []),
+    ...(stillToMake ? ['', preorder ? "Preorder deposits can't be refunded." : "Custom orders and deposits can't be refunded."] : []),
     '',
     'Hook & Chain, Dallas, Texas',
   ].join('\n');
 
-  return { subject, html: layout({ preheader: opts.isCustom ? 'We’ve started on your bag.' : 'Your bag is set aside for you.', heading, body, photoUrl: opts.photoUrl, leather: hasLeather(order) }), text };
+  return { subject, html: layout({ preheader: preorder ? 'Your place is saved.' : opts.isCustom ? 'We’ve started on your bag.' : 'Your bag is set aside for you.', heading, body, photoUrl: opts.photoUrl, leather: hasLeather(order) }), text };
 }
 
 /** Sent once, when a tracking number is saved on a shipping order. */
@@ -322,6 +335,41 @@ export function discountCodeEmail(d: { code: string; label: string; appliesTo?: 
     'Hook & Chain, Dallas, Texas',
   ].join('\n');
   return { subject: `${d.label} a Hook & Chain bag`, html: layout({ preheader: `Use ${d.code} at checkout.`, heading: 'A code just for you', body }), text };
+}
+
+/** A preorder place has opened for someone on the waitlist. The link is theirs alone. */
+export function preorderInviteEmail(invite: { name: string; bagName: string; price: number; readyDate?: string; token: string; expiresAt: string; photoUrl?: string }): BuiltEmail {
+  const first = String(invite.name || '').trim().split(/\s+/)[0] || 'there';
+  const link = `${SITE}/leather?invite=${encodeURIComponent(invite.token)}`;
+  const lastMoment = `${new Date(invite.expiresAt).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' })} Dallas time`;
+  const ready = formatReadyDate(invite.readyDate);
+  const details: Array<[string, string]> = [['Bag', invite.bagName], ['Price', money(invite.price)]];
+  if (ready) details.push(['Ready around', ready]);
+  details.push(['Saved for you until', lastMoment]);
+  const intro = `a preorder place has opened and we’re saving it for you for ${INVITE_HOURS} hours.`;
+  const how = `You pay ${PREORDER_DEPOSIT_PERCENT}% now and the rest when your bag is ready. The link is just for you, so please don’t share it.`;
+  const plain = (text: string) => text.replace(/’/g, "'");
+  const body =
+    p(`Hi ${escapeEmailHtml(first)}, ${intro}`) +
+    rows(details.map(([k, v]) => [k, escapeEmailHtml(v)])) +
+    `<div style="height:18px"></div>` +
+    p(how) +
+    button('Preorder your bag', link) +
+    p('Changed your mind? You don’t need to do anything.');
+  const text = [
+    'Your preorder place is open',
+    '',
+    plain(`Hi ${first}, ${intro}`),
+    '',
+    ...details.map(([k, v]) => `${k}: ${v}`),
+    '',
+    plain(how),
+    '',
+    `Preorder your bag: ${link}`,
+    '',
+    'Hook & Chain, Dallas, Texas',
+  ].join('\n');
+  return { subject: `Your ${invite.bagName} preorder place is open`, html: layout({ preheader: `Saved for you for ${INVITE_HOURS} hours.`, heading: 'Your place is open', body, photoUrl: invite.photoUrl, leather: true }), text };
 }
 
 /** How to look after a T-shirt yarn bag, or a leather one. */

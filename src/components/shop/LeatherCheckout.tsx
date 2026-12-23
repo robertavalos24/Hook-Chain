@@ -4,6 +4,7 @@ import { Info, ShieldCheck, X } from 'lucide-react';
 import { initializeSquarePayments } from '../../utils/squarePayment';
 import { GIFT_FEE, GIFT_FEE_LABEL } from '../../lib/gift';
 import { formatLeatherPrice, leatherBagName, retouchedPhoto, type LeatherPiece } from '../../lib/leatherPieces';
+import { PREORDER_DEPOSIT_PERCENT, formatReadyDate, preorderAmounts } from '../../lib/preorders';
 import { trackSiteEvent } from '../../lib/siteStats';
 import { useBodyScrollLock } from '../../lib/useBodyScrollLock';
 import { PickupContactNote } from '../PickupContactNote';
@@ -17,14 +18,23 @@ const field =
 const fieldLabel = 'block text-[13px] font-medium text-[#1C1814] mb-1';
 const usd = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/** Set when the bag is being preordered: half is paid today, for a bag that is still to be made. */
+export interface PreorderCheckout {
+  readyDate: string;
+  /** The private key and details from a waitlist invitation. */
+  invite?: { token: string; name: string; email: string };
+  /** Every place was taken while this was open. */
+  onFull: () => void;
+}
+
 /**
  * Checkout for one leather bag, in the same drawer style as the crochet shop and with the same Square
  * account. The server looks up the price itself and holds the bag while the card is charged.
  */
-export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; onClose: () => void; onSold: (bagId: string) => void }) {
+export default function LeatherCheckout({ bag, preorder, onClose, onSold }: { bag: Bag; preorder?: PreorderCheckout; onClose: () => void; onSold: (bagId: string) => void }) {
   const [delivery, setDelivery] = useState<Delivery>('shipping');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [name, setName] = useState(preorder?.invite?.name || '');
+  const [email, setEmail] = useState(preorder?.invite?.email || '');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [isGift, setIsGift] = useState(false);
@@ -43,8 +53,11 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
   useBodyScrollLock(true);
 
   const total = bag.price + (isGift ? GIFT_FEE : 0);
-  const totalRef = useRef(total);
-  totalRef.current = total;
+  const { deposit, balance } = preorderAmounts(total);
+  const dueToday = preorder ? deposit : total;
+  const dueTodayRef = useRef(dueToday);
+  dueTodayRef.current = dueToday;
+  const readyDate = formatReadyDate(preorder?.readyDate);
   const bagName = leatherBagName(bag);
   const photo = retouchedPhoto(bag.photos?.[0] || '');
 
@@ -99,7 +112,7 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
         if (isCard) throw new Error(reasons.length ? `Check your card details: ${reasons.join(', ')}.` : 'Enter your card number, expiry date and security code.');
         throw new Error(reasons.length ? `${reasons.join(', ')}.` : 'The payment window closed before it went through. Nothing was charged.');
       }
-      const res = await fetch('/api/leather/checkout', {
+      const res = await fetch(preorder ? '/api/leather/preorder' : '/api/leather/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -111,12 +124,17 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
           customerPhone: phone.trim(),
           shippingAddress: delivery === 'shipping' ? address.trim() : '',
           isGift,
-          giftNote: isGift ? giftNote.trim() : ''
+          giftNote: isGift ? giftNote.trim() : '',
+          ...(preorder?.invite ? { inviteToken: preorder.invite.token } : {})
         })
       }).catch(() => {
         throw new Error('The connection dropped before we heard back. Please message us before trying again, so you aren’t charged twice.');
       });
       const data = await res.json().catch(() => ({}));
+      if (data.full && preorder) {
+        preorder.onFull();
+        return;
+      }
       if (!res.ok || !data.success) throw new Error(data.error || 'The payment didn’t go through. Please try again or message us.');
       setReceipt(data);
       onSold(bag.id);
@@ -158,7 +176,7 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
         setFormState('ready');
 
         if (typeof payments.paymentRequest !== 'function') return;
-        const amount = () => ({ amount: totalRef.current.toFixed(2), label });
+        const amount = () => ({ amount: dueTodayRef.current.toFixed(2), label });
         const request = payments.paymentRequest({ countryCode: 'US', currencyCode: 'USD', total: amount() });
 
         const wire = (id: string, wallet: any, walletRequest: any) => {
@@ -229,7 +247,7 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
   const payApple = () => {
     const apple = applePayRef.current;
     if (!apple) return;
-    try { apple.request.update?.({ total: { amount: total.toFixed(2), label: bagName } }); } catch (_) {}
+    try { apple.request.update?.({ total: { amount: dueToday.toFixed(2), label: bagName } }); } catch (_) {}
     void payWith(apple.wallet, false);
   };
 
@@ -264,14 +282,14 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
     >
       <div ref={panelRef} tabIndex={-1} className="bg-[#F5F0E8] text-[#1C1814] w-full max-w-lg h-[92dvh] sm:h-[85dvh] max-h-[760px] shadow-2xl overflow-hidden mx-drawer__panel flex flex-col outline-none">
         <div className="p-4 sm:p-5 border-b border-[#DDD3C4] bg-white flex items-center justify-between shrink-0">
-          <h2 id="leather-checkout-title" className="mx-display text-[26px] sm:text-[28px]">{receipt ? 'Order confirmed' : 'Checkout'}</h2>
+          <h2 id="leather-checkout-title" className="mx-display text-[26px] sm:text-[28px]">{receipt ? (preorder ? 'Preorder confirmed' : 'Order confirmed') : preorder ? 'Preorder' : 'Checkout'}</h2>
           <button type="button" onClick={close} disabled={paying} className="w-11 h-11 -mr-2 flex items-center justify-center hover:bg-[#F5F0E8] transition-colors cursor-pointer disabled:opacity-40" aria-label="Close">
             <X size={18} />
           </button>
         </div>
 
         {receipt ? (
-          <OrderCompleteScreen receipt={receipt} fallbackBagName={bagName} deliveryMethod={delivery} holdDurationDays={0} onDone={onClose} />
+          <OrderCompleteScreen receipt={receipt} fallbackBagName={bagName} deliveryMethod={delivery} holdDurationDays={0} preorder={preorder && { readyDate, balance }} onDone={onClose} />
         ) : (
           <form noValidate onSubmit={submit} className="flex flex-col flex-1 min-h-0">
             <div className="p-4 sm:p-6 space-y-6 overflow-y-auto overscroll-contain flex-1 min-h-0">
@@ -281,16 +299,17 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
                   <p className="mx-display text-[24px] leading-tight">{bag.name}</p>
                   <p className="mt-1 text-[14px] text-[#4A4037]">{[bag.size, bag.colour].filter(Boolean).join(', ')}</p>
                   <p className="mt-2 text-[16px] tabular-nums">{formatLeatherPrice(bag.price)}</p>
+                  {preorder && <p className="mt-1 text-[14px] text-[#4A4037]" data-testid="preorder-ready">Made for you, ready around {readyDate}</p>}
                 </div>
               </div>
 
               <fieldset>
                 <legend className="text-[13px] font-medium mb-2">How would you like to receive it?</legend>
                 <div className="grid grid-cols-2 gap-3">
-                  {deliveryChoice('shipping', 'Free shipping', 'Ships in 3–5 business days')}
-                  {deliveryChoice('pickup', 'Pick up in Dallas', 'Ready in 1–2 business days')}
+                  {deliveryChoice('shipping', 'Free shipping', preorder ? 'Ships when it’s ready' : 'Ships in 3–5 business days')}
+                  {deliveryChoice('pickup', 'Pick up in Dallas', preorder ? 'We’ll email you when it’s ready' : 'Ready in 1–2 business days')}
                 </div>
-                {delivery === 'pickup' && <PickupContactNote className="mt-3 text-[13px] leading-relaxed text-[#4A4037]" lead="After you order, message us" />}
+                {delivery === 'pickup' && !preorder && <PickupContactNote className="mt-3 text-[13px] leading-relaxed text-[#4A4037]" lead="After you order, message us" />}
               </fieldset>
 
               <div className="space-y-4">
@@ -337,7 +356,7 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
                 {/* Always in the page so Square can attach its buttons; they take no space until it does. */}
                 <div id="leather-google-pay" className="w-full [&:not(:empty)]:mb-3" />
                 <div id="leather-afterpay" className="w-full [&:not(:empty)]:mb-1" />
-                {wallets.afterpay && <p className="text-[12px] text-center text-[#6B5D4F] mb-3">Split the total into 4 payments with Afterpay. Afterpay decides who qualifies.</p>}
+                {wallets.afterpay && <p className="text-[12px] text-center text-[#6B5D4F] mb-3">Split {preorder ? 'today’s payment' : 'the total'} into 4 payments with Afterpay. Afterpay decides who qualifies.</p>}
                 {anyWallet && <p className="text-[13px] text-center text-[#6B5D4F] my-4">Or pay by card</p>}
 
                 <p className={fieldLabel}>Card details</p>
@@ -355,8 +374,15 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
                 <div className="flex justify-between"><dt>{bag.name}</dt><dd className="tabular-nums">{usd(bag.price)}</dd></div>
                 <div className="flex justify-between"><dt>{delivery === 'shipping' ? 'Shipping' : 'Pickup'}</dt><dd>Free</dd></div>
                 {isGift && <div className="flex justify-between"><dt>{GIFT_FEE_LABEL}</dt><dd className="tabular-nums">{usd(GIFT_FEE)}</dd></div>}
+                {preorder && (
+                  <>
+                    <div className="flex justify-between"><dt>Total</dt><dd className="tabular-nums">{usd(total)}</dd></div>
+                    <div className="flex justify-between pt-2 font-medium"><dt>Pay today ({PREORDER_DEPOSIT_PERCENT}%)</dt><dd className="tabular-nums" data-testid="preorder-deposit">{usd(deposit)}</dd></div>
+                    <div className="flex justify-between"><dt>Pay when it’s ready</dt><dd className="tabular-nums" data-testid="preorder-balance">{usd(balance)}</dd></div>
+                  </>
+                )}
                 <p className="pt-2 text-[12px] text-[#6B5D4F]">
-                  Each bag is made by hand, so all sales are final.{' '}
+                  {preorder ? 'Your bag is made just for you, so the deposit can’t be refunded.' : 'Each bag is made by hand, so all sales are final.'}{' '}
                   <Link to="/policies#refund" className="underline underline-offset-2 hover:text-[#7A5D33]">Read the policy</Link>
                 </p>
               </dl>
@@ -370,7 +396,7 @@ export default function LeatherCheckout({ bag, onClose, onSold }: { bag: Bag; on
                 </p>
               )}
               <button type="submit" disabled={paying || formState !== 'ready'} className="w-full mx-btn mx-btn--ink !min-h-[52px] disabled:opacity-50 cursor-pointer" data-testid="leather-pay">
-                {paying ? 'Processing payment…' : `Pay ${usd(total)}`}
+                {paying ? 'Processing payment…' : `Pay ${usd(dueToday)}`}
               </button>
               <p className="flex items-center justify-center gap-1.5 text-[12px] text-[#6B5D4F]">
                 <ShieldCheck size={13} className="text-[#7A5D33]" /> Secure payment by Square
