@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Copy, Check, Mail, Trash2, Ticket } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { discountLabel, discountToday, type DiscountCode } from '../lib/discounts';
+import { readReply, whyNotSaved, whyNotSent } from '../lib/studioSave';
 
 const field = 'w-full min-h-[44px] px-3 py-2 text-sm bg-white border border-stone-300 rounded-md focus:outline-none focus:border-[#7A5D33]';
 const label = 'block text-[13px] font-medium text-[#1C1814] mb-1';
@@ -16,9 +17,11 @@ function statusOf(d: DiscountCode): { text: string; tone: string } {
 }
 
 /** Create and manage discount codes customers can enter at checkout. */
-export default function DiscountCodesManager({ showToast }: { showToast?: (m: string) => void }) {
+export default function DiscountCodesManager({ showToast }: { showToast?: (m: string, tone?: 'success' | 'error') => void }) {
   const [codes, setCodes] = useState<DiscountCode[]>([]);
   const [loading, setLoading] = useState(true);
+  // Set when the list could not be read, so the screen never calls that "no codes yet".
+  const [loadFailed, setLoadFailed] = useState(false);
   const [form, setForm] = useState({ ...EMPTY });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -27,79 +30,88 @@ export default function DiscountCodesManager({ showToast }: { showToast?: (m: st
 
   const load = async () => {
     setLoading(true);
-    try {
-      const res = await fetch('/api/discount-codes', { headers: getAdminAuthHeaders() });
-      const json = await res.json();
-      setCodes(Array.isArray(json?.data) ? json.data : []);
-    } catch (_) {
-      setCodes([]);
-    } finally {
-      setLoading(false);
-    }
+    const answer = await readReply(fetch('/api/discount-codes', { headers: getAdminAuthHeaders() }));
+    const found = answer.ok && Array.isArray(answer.body?.data) ? (answer.body.data as DiscountCode[]) : null;
+    if (found) setCodes(found);
+    setLoadFailed(!found);
+    setLoading(false);
   };
   useEffect(() => {
     void load();
   }, []);
 
-  const save = async (body: any, editing = false) => {
-    const res = await fetch('/api/discount-codes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
-      body: JSON.stringify({ ...body, editing })
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok || !json?.success) throw new Error(json?.error || 'Couldn’t save the code.');
-    return { saved: json.data as DiscountCode, emailError: String(json.emailError || '') };
+  /**
+   * Sends a code to the shop's records. Answers the saved code, or the sentence to show when it was
+   * not saved: the shop's own sentence for a mistake in the form, `notSaved` for anything else.
+   * The shop emails a new code for one customer as it saves it. `emailError` says why that email did
+   * not go out, and is empty when it did.
+   */
+  const save = async (
+    body: any,
+    editing: boolean,
+    notSaved: string
+  ): Promise<{ saved: DiscountCode; emailError: string } | { problem: string }> => {
+    const answer = await readReply(
+      fetch('/api/discount-codes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+        body: JSON.stringify({ ...body, editing })
+      })
+    );
+    if (answer.ok && answer.body?.data) return { saved: answer.body.data as DiscountCode, emailError: String(answer.body.emailError || '') };
+    return { problem: whyNotSaved(answer, notSaved) };
   };
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setError('');
-    try {
-      const { saved, emailError } = await save(form);
+    const result = await save(form, false, 'The code wasn’t saved. Check your connection and try again.');
+    if ('saved' in result) {
+      const { saved, emailError } = result;
       setCodes((prev) => [saved, ...prev.filter((c) => c.code !== saved.code)]);
       setForm({ ...EMPTY });
       if (emailError) setError(`Code ${saved.code} is saved, but it wasn’t emailed to ${saved.customerEmail}. ${emailError}`);
       else showToast?.(saved.customerEmail ? `Code ${saved.code} was emailed to ${saved.customerEmail}.` : `Code ${saved.code} is live.`);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
+    } else {
+      setError(result.problem);
     }
+    setSaving(false);
   };
 
   const toggle = async (d: DiscountCode) => {
-    try {
-      const { saved } = await save({ ...d, active: !d.active }, true);
+    const result = await save({ ...d, active: !d.active }, true, 'The code wasn’t changed. Check your connection and try again.');
+    if ('saved' in result) {
+      const { saved } = result;
       setCodes((prev) => prev.map((c) => (c.code === saved.code ? saved : c)));
-    } catch (err: any) {
-      showToast?.(err.message);
+    } else {
+      showToast?.(result.problem, 'error');
     }
   };
 
   const sendEmail = async (d: DiscountCode) => {
     if (d.emailedAt && !window.confirm(`Email ${d.code} to ${d.customerEmail} again?`)) return;
     setEmailing(d.code);
-    try {
-      const res = await fetch(`/api/discount-codes/${encodeURIComponent(d.code)}/email`, { method: 'POST', headers: getAdminAuthHeaders() });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.success) throw new Error(json?.error || 'The email didn’t send.');
-      setCodes((prev) => prev.map((c) => (c.code === d.code ? { ...c, emailedAt: json.data.emailedAt } : c)));
+    const answer = await readReply(
+      fetch(`/api/discount-codes/${encodeURIComponent(d.code)}/email`, { method: 'POST', headers: getAdminAuthHeaders() })
+    );
+    if (answer.ok) {
+      setCodes((prev) => prev.map((c) => (c.code === d.code ? { ...c, emailedAt: answer.body.data?.emailedAt || new Date().toISOString() } : c)));
       setError('');
       showToast?.(`Code ${d.code} was emailed to ${d.customerEmail}.`);
-    } catch (err: any) {
-      showToast?.(err.message);
-    } finally {
-      setEmailing('');
+    } else {
+      showToast?.(whyNotSent(answer, 'The email wasn’t sent. Check your connection and try again.'), 'error');
     }
+    setEmailing('');
   };
 
   const remove = async (d: DiscountCode) => {
     if (!window.confirm(`Delete the code ${d.code}? Customers won't be able to use it.`)) return;
-    const res = await fetch(`/api/discount-codes/${encodeURIComponent(d.code)}`, { method: 'DELETE', headers: getAdminAuthHeaders() });
-    if (res.ok) setCodes((prev) => prev.filter((c) => c.code !== d.code));
-    else showToast?.('Couldn’t delete the code.');
+    const answer = await readReply(
+      fetch(`/api/discount-codes/${encodeURIComponent(d.code)}`, { method: 'DELETE', headers: getAdminAuthHeaders() })
+    );
+    if (answer.ok) setCodes((prev) => prev.filter((c) => c.code !== d.code));
+    else showToast?.('The code wasn’t deleted. Check your connection and try again.', 'error');
   };
 
   const copy = async (code: string) => {
@@ -176,10 +188,20 @@ export default function DiscountCodesManager({ showToast }: { showToast?: (m: st
 
       <section className="bg-white rounded-2xl border border-stone-200/70 overflow-hidden">
         <h2 className="px-5 sm:px-6 py-4 border-b border-stone-100 font-serif text-base text-[#1C1917]">Your codes</h2>
+        {!loading && loadFailed && (
+          <div className="px-5 sm:px-6 py-5 flex flex-wrap items-center gap-3" role="alert" data-testid="dc-not-loaded">
+            <p className="text-sm text-rose-700">Your codes couldn’t be loaded. Check your connection and try again.</p>
+            <button type="button" onClick={() => void load()} className="min-h-[40px] px-3 rounded-md border border-stone-300 bg-white text-sm hover:bg-stone-50">
+              Try again
+            </button>
+          </div>
+        )}
         {loading ? (
           <p className="px-6 py-6 text-sm text-stone-500">Loading…</p>
         ) : codes.length === 0 ? (
-          <p className="px-6 py-6 text-sm text-stone-500">No codes yet. Create one above, then share it or add it to a thank-you email.</p>
+          loadFailed ? null : (
+            <p className="px-6 py-6 text-sm text-stone-500">No codes yet. Create one above, then share it or add it to a thank-you email.</p>
+          )
         ) : (
           <ul className="divide-y divide-stone-100">
             {codes.map((d) => {
@@ -198,8 +220,7 @@ export default function DiscountCodesManager({ showToast }: { showToast?: (m: st
                       {d.expiresOn ? `, until ${new Date(`${d.expiresOn}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}
                     </p>
                     <p className="text-xs text-stone-500">
-                      Used {d.uses || 0}{d.maxUses ? ` of ${d.maxUses}` : ''} {(d.uses || 0) === 1 ? 'time' : 'times'}
-                      {d.note ? ` · ${d.note}` : ''}
+                      Used {d.uses || 0}{d.maxUses ? ` of ${d.maxUses}` : ''} {(d.uses || 0) === 1 && !d.maxUses ? 'time' : 'times'}
                     </p>
                     {d.customerEmail && (
                       <p className="text-xs text-[#7A5D33] break-words" data-testid="dc-customer">
@@ -207,6 +228,7 @@ export default function DiscountCodesManager({ showToast }: { showToast?: (m: st
                         {d.emailedAt ? `, emailed ${new Date(d.emailedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ', not emailed yet'}
                       </p>
                     )}
+                    {d.note && <p className="text-xs text-stone-500">Note: {d.note}</p>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {d.customerEmail && st.text === 'Live' && (

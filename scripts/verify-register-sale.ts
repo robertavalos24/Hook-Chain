@@ -35,7 +35,8 @@ import {
   applyRegisterEdits,
   followBagList,
   listInWords,
-  registerBagList
+  registerBagList,
+  payLinkReason
 } from "../src/lib/registerSale";
 
 const ella = { id: "b1", name: "Ella B - Pore Green", price: 100, retailPrice: 100, stock: 1 };
@@ -487,5 +488,23 @@ assert.deepStrictEqual(
   ["b1", "b4"],
   "a sold-out bag that comes through twice is listed once"
 );
+
+// Why a pay link was not made: only a reason the shop can act on is passed on, in plain words.
+assert.strictEqual(payLinkReason({ status: 0, body: null }), "No connection. Check the internet and try again.", "the request never arrived");
+assert.strictEqual(
+  payLinkReason({ status: 503, body: { error: "Square payment gateway is not configured in studio settings." } }),
+  "Card payments are not set up on the site."
+);
+assert.strictEqual(payLinkReason({ status: 400, body: { error: "Invalid payment amount." } }), "Invalid payment amount.", "the shop's own reason is passed on");
+assert.strictEqual(payLinkReason({ status: 409, body: { error: " Ella B - Floral is on hold for an online checkout. " } }), "Ella B - Floral is in an online checkout right now. It frees up when that checkout ends.");
+assert.strictEqual(
+  payLinkReason({ status: 500, body: { error: "Could not load the default credentials. Browse to https://cloud.google.com/docs/authentication" } }),
+  "Try again in a moment.",
+  "the server's own trouble is not written for the owner"
+);
+assert.strictEqual(payLinkReason({ status: 500, body: null }), "Try again in a moment.");
+assert.strictEqual(payLinkReason({ status: 400, body: {} }), "Try again in a moment.", "a refusal without a reason");
+assert.strictEqual(payLinkReason({ status: 400, body: { error: { code: "BAD" } } }), "Try again in a moment.", "a reason that is not a sentence");
+assert.strictEqual(payLinkReason({ status: 200, body: { success: true } }), "Try again in a moment.", "answered, but sent no link");
 
 console.log("register sale checks passed");

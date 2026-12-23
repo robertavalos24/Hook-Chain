@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { X, Plus, Image as ImageIcon, Upload, Layers, ChevronDown, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl, validateDirectImageUrl } from './utils/cloudinary';
+import { validateDirectImageUrl } from './utils/cloudinary';
 
 interface Material {
   id: string;
@@ -47,13 +47,17 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
   const [galleryUrls, setGalleryUrls] = useState<string[]>([]);
 
   const [addonIds, setAddonIds] = useState<string[]>([]);
+  // What is stopping the bag from being added. Shown next to the buttons, never in a browser box.
+  const [problem, setProblem] = useState<string | null>(null);
+  // Set when the preview's photo could not be loaded, so the pop-up can say so before the bag is added.
+  const [previewBroken, setPreviewBroken] = useState(false);
 
   const allBaseModels = useMemo(() => [
     { name: "Sam Clutch", label: "Sam Clutch", price: "$80", desc: "Handheld evening clutch" },
     { name: "Chelsea Regular", label: "Chelsea", price: "$80", desc: "Flagship everyday tote" },
     { name: "Chelsea Mini", label: "Chelsea Mini", price: "$60", desc: "Petite compact shoulder carry" },
     { name: "Chelsea Double", label: "Chelsea Double", price: "$180", desc: "Oversized dual-yarn market carry" },
-    { name: "Custom Bag", label: "Custom shape", price: "$85+", desc: "Your own pattern" }
+    { name: "Custom Bag", label: "Custom shape", price: "$85", desc: "Your own pattern" }
   ], []);
 
   const sortedModels = useMemo(() => {
@@ -78,7 +82,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
     const groups = {};
     rawMaterials.forEach(m => {
       if ((m.category || "").toLowerCase() === "yarn") return;
-      const cat = m.category || "Uncategorized Add-ons";
+      const cat = m.category || "Other extras";
       if (!groups[cat]) groups[cat] = [];
       groups[cat].push(m);
     });
@@ -103,7 +107,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
         } else {
           const hy = yarns.find(y => y.id === handleYarnId);
           const hyName = hy ? (hy.color || hy.name) : "";
-          title += ` w/ ${hyName} ${handleType === "top" ? "Top Handle" : "Shoulder Strap"}`;
+          title += ` w/ ${hyName ? `${hyName} ` : ""}${handleType === "top" ? "Top Handle" : "Shoulder Strap"}`;
         }
       }
 
@@ -113,6 +117,15 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
       setListingTitle(title);
     }
   }, [baseModel, yarnId, yarns, addonIds, rawMaterials, handleType, handleYarnId]);
+
+  useEffect(() => {
+    setProblem(null);
+  }, [listingTitle, salePrice, photoUrl, galleryUrls]);
+
+  const previewPhoto = photoUrl || galleryUrls[0] || "";
+  useEffect(() => {
+    setPreviewBroken(false);
+  }, [previewPhoto]);
 
   const { defaultSalePrice, cogs, basePrice, totalSurcharges } = useMemo(() => {
     let cost = 0;
@@ -154,20 +167,29 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
   const currentSalePrice = typeof salePrice === 'number' && salePrice > 0 ? salePrice : 0;
   const profit = currentSalePrice > 0 ? currentSalePrice - cogs : 0;
   const margin = currentSalePrice > 0 ? (profit / currentSalePrice) * 100 : 0;
+  // A loss reads "-$12.00", never "+$-12.00".
+  const profitText = `${profit < 0 ? "-" : "+"}$${Math.abs(profit).toFixed(2)}`;
+
+  // Says what is missing, opens the last step and puts the cursor in the box to fix.
+  const stopFor = (message: string, inputId?: string) => {
+    setProblem(message);
+    setActiveStep(5);
+    if (inputId) {
+      setTimeout(() => {
+        const input = document.getElementById(inputId);
+        if (input) input.focus();
+      }, 100);
+    }
+  };
 
   const handleSave = () => {
     if (!listingTitle.trim()) {
-      setActiveStep(5);
-      setTimeout(() => {
-        const input = document.getElementById("listingTitleInput");
-        if (input) input.focus();
-      }, 100);
+      stopFor("Add the bag's name.", "listingTitleInput");
       return;
     }
 
     if (salePrice === "" || Number(salePrice) <= 0) {
-      alert("Retail Price is required and must be greater than zero.");
-      setActiveStep(5);
+      stopFor("Add a price above $0.", "newBagPriceInput");
       return;
     }
 
@@ -229,7 +251,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
     if (photoUrl && photoUrl.trim()) {
       const check = validateDirectImageUrl(photoUrl);
       if (!check.isValid) {
-        alert(check.errorMessage || "Base64 images are strictly prohibited to prevent memory crashes. Use an http://, https://, or Cloudinary URL.");
+        stopFor(`Main photo: ${check.errorMessage || "that link can't be used. Paste a link that starts with https://."}`);
         return;
       }
     }
@@ -238,7 +260,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
       if (gUrl && gUrl.trim()) {
         const check = validateDirectImageUrl(gUrl);
         if (!check.isValid) {
-          alert(check.errorMessage || "Base64 images are strictly prohibited. Use an http://, https://, or Cloudinary URL.");
+          stopFor(`One of the extra photos: ${check.errorMessage || "that link can't be used. Paste a link that starts with https://."}`);
           return;
         }
       }
@@ -292,7 +314,13 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
   return (
     <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col">
+      <div
+        data-testid="newbag-builder"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Add a bag to the shop"
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 shrink-0">
           <div>
@@ -301,7 +329,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
             </h2>
             <p className="text-sm text-stone-500">Pick the shape, yarn, handle and extras.</p>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-stone-100 rounded-full text-stone-400 transition-colors">
+          <button type="button" onClick={onClose} aria-label="Close" className="p-2 hover:bg-stone-100 rounded-full text-stone-500 transition-colors">
             <X size={20} />
           </button>
         </div>
@@ -309,20 +337,19 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
         {/* Scrollable Body */}
         
         {/* Main Content Area */}
-        <div className="flex flex-col md:flex-row flex-1 overflow-y-auto md:overflow-hidden bg-stone-50">
+        <div className="flex flex-col lg:flex-row flex-1 overflow-y-auto lg:overflow-hidden bg-stone-50">
           
-          {/* Left: Scrollable Form */}
-          <div className="flex-1 overflow-visible md:overflow-y-auto p-4 sm:p-6 space-y-4 border-b md:border-b-0 md:border-r border-stone-200 order-2 md:order-1">
+          {/* The steps. On a wide screen they scroll on their own, with the preview beside them. */}
+          <div className="flex-1 min-w-0 overflow-visible lg:overflow-y-auto p-4 sm:p-6 space-y-4 border-b lg:border-b-0 lg:border-r border-stone-200">
 
           
           <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-stone-200">
             <SectionHeader step={1} title="Bag shape" />
             {activeStep === 1 && (
               <div className="p-5 space-y-3">
-                <div className="flex items-center justify-between text-xs text-stone-500 pb-1">
-                  <span>Pick a shape{defaultBase ? ` (${defaultBase} is shown first)` : ""}:</span>
-                  <span className="text-[11px] font-semibold text-amber-700">★ Shown first</span>
-                </div>
+                <p className="text-xs text-stone-500 pb-1">
+                  Pick a shape.{defaultBase ? ` ${defaultBase} is shown first.` : ""}
+                </p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   {sortedModels.map(model => {
                     const isDefault = model.name === defaultBase;
@@ -338,13 +365,13 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                       >
                         {isDefault && (
                           <span className="absolute -top-2.5 right-2 bg-amber-500 text-stone-950 text-[9px] font-black px-2 py-0.5 rounded-full shadow-xs flex items-center gap-0.5">
-                            ★ Default
+                            Shown first
                           </span>
                         )}
                         <span className="text-sm font-black pt-1">{model.label}</span>
                         <span className="text-[10px] text-stone-500 leading-tight line-clamp-1">{model.desc}</span>
                         <div className="w-full flex items-center justify-between gap-1 mt-1 pt-1 border-t border-stone-100/80">
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">Base {model.price}</span>
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">From {model.price}</span>
                           {!isDefault && (
                             <button
                               type="button"
@@ -373,7 +400,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                   onChange={(e) => { setYarnId(e.target.value); if(e.target.value) setActiveStep(3); }}
                   className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 focus:outline-none border border-stone-200"
                 >
-                  <option value="">-- Select Yarn --</option>
+                  <option value="">Choose a yarn</option>
                   {yarns.map(y => (
                     <option key={y.id} value={y.id}>{y.name} {y.color ? `(${y.color})` : ''}</option>
                   ))}
@@ -387,31 +414,30 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
             {activeStep === 3 && (
               <div className="p-5 space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-stone-500 mb-2">Handle</label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <button 
                       onClick={() => { setHandleType("inlaid"); setHandleYarnId(""); }}
                       className={`p-3 rounded-xl border text-left flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors ${handleType === "inlaid" ? "border-amber-500 bg-amber-50/50" : "border-stone-200 hover:border-stone-300"}`}
                     >
-                      <span className="font-bold text-xs text-stone-900">Inlaid / Body</span>
+                      <span className="font-bold text-xs text-stone-900">Built into the bag</span>
                     </button>
                     <button 
                       onClick={() => setHandleType("top")}
                       className={`p-3 rounded-xl border text-left flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors ${handleType === "top" ? "border-amber-500 bg-amber-50/50" : "border-stone-200 hover:border-stone-300"}`}
                     >
-                      <span className="font-bold text-xs text-stone-900">Top Handle</span>
+                      <span className="font-bold text-xs text-stone-900">Top handle</span>
                     </button>
                     <button 
                       onClick={() => setHandleType("shoulder")}
                       className={`p-3 rounded-xl border text-left flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors ${handleType === "shoulder" ? "border-amber-500 bg-amber-50/50" : "border-stone-200 hover:border-stone-300"}`}
                     >
-                      <span className="font-bold text-xs text-stone-900">Shoulder Strap</span>
+                      <span className="font-bold text-xs text-stone-900">Shoulder strap</span>
                     </button>
                     <button 
                       onClick={() => { setHandleType("none"); setHandleYarnId(""); }}
                       className={`p-3 rounded-xl border text-left flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors ${handleType === "none" ? "border-amber-500 bg-amber-50/50" : "border-stone-200 hover:border-stone-300"}`}
                     >
-                      <span className="font-bold text-xs text-stone-900">No Handle (Clutch)</span>
+                      <span className="font-bold text-xs text-stone-900">No handle (clutch)</span>
                     </button>
                   </div>
                 </div>
@@ -424,7 +450,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                       onChange={(e) => setHandleYarnId(e.target.value)}
                       className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 focus:outline-none border border-stone-200"
                     >
-                      <option value="">-- Match Body Color --</option>
+                      <option value="">Same colour as the bag</option>
                       {yarns.map(y => (
                         <option key={y.id} value={y.id}>{y.name} {y.color ? `(${y.color})` : ''}</option>
                       ))}
@@ -433,7 +459,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                 )}
                 
                 <button onClick={() => setActiveStep(4)} className="w-full p-3 mt-4 bg-stone-900 text-white font-bold rounded-xl hover:bg-stone-800 transition-colors">
-                  Continue to Hardware
+                  Next: hardware and extras
                 </button>
               </div>
             )}
@@ -443,6 +469,11 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
             <SectionHeader step={4} title="Hardware and extras" />
             {activeStep === 4 && (
               <div className="p-5 space-y-4">
+                {addonCategories.length === 0 && (
+                  <p className="text-xs text-stone-500">
+                    No hardware or extras yet. You can add them under Yarn colours &amp; supplies.
+                  </p>
+                )}
                 {addonCategories.map(([catName, items]) => (
                   <div key={catName}>
                     <label className="block text-xs font-bold text-stone-500 mb-2">{catName.charAt(0).toUpperCase() + catName.slice(1)}</label>
@@ -468,14 +499,14 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                   </div>
                 ))}
                 <button onClick={() => setActiveStep(5)} className="w-full p-3 mt-2 bg-stone-900 text-white font-bold rounded-xl hover:bg-stone-800 transition-colors">
-                  Continue to Details
+                  Next: name, price and photos
                 </button>
               </div>
             )}
           </div>
 
           <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-stone-200">
-            <SectionHeader step={5} title="Listing Details & Pricing" />
+            <SectionHeader step={5} title="Name, price and photos" />
             {activeStep === 5 && (
               <div className="p-5 space-y-4">
                 <div>
@@ -485,15 +516,17 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-stone-600 mb-1">Price ($) *</label>
+                    <label htmlFor="newBagPriceInput" className="block text-xs font-bold text-stone-600 mb-1">Price ($)</label>
                     <input
+                      id="newBagPriceInput"
+                      data-testid="newbag-price"
                       type="number"
                       step="any"
                       min={1}
                       required
                       value={salePrice}
                       onChange={(e) => setSalePrice(e.target.value === "" ? "" : Number(e.target.value))}
-                      placeholder="Enter Price (Required)"
+                      placeholder="For example 80"
                       className="w-full bg-stone-50 text-stone-900 text-sm font-bold rounded-xl p-3 border border-stone-200"
                     />
                   </div>
@@ -503,29 +536,31 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                   </div>
                 </div>
 
+                {currentSalePrice > 0 && (
                 <div className="bg-amber-50/50 border border-amber-100 rounded-xl p-4 flex justify-between text-center items-center">
                   <div>
-                    <p className="text-[10px] font-bold text-stone-400">Retail</p>
+                    <p className="text-[10px] font-bold text-stone-500">Price</p>
                     <p className="font-black text-stone-900">${currentSalePrice.toFixed(2)}</p>
                   </div>
                   <div className="text-stone-300">-</div>
                   <div>
-                    <p className="text-[10px] font-bold text-stone-400">COGS</p>
+                    <p className="text-[10px] font-bold text-stone-500">Cost to make</p>
                     <p className="font-black text-stone-900">${cogs.toFixed(2)}</p>
                   </div>
                   <div className="text-stone-300">=</div>
                   <div>
-                    <p className="text-[10px] font-bold text-stone-400">Net</p>
-                    <p className="font-black text-emerald-600">+${profit.toFixed(2)}</p>
+                    <p className="text-[10px] font-bold text-stone-500">Profit</p>
+                    <p className={"font-black " + (profit < 0 ? "text-rose-700" : "text-emerald-600")}>{profitText}</p>
                   </div>
                 </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-stone-600 mb-1 flex items-center gap-2">
                     <ImageIcon size={14} className="text-stone-400" />
                     Main photo link
                   </label>
-                  <input type="text" value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} placeholder={`https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/... or image path`} className="w-full bg-stone-50 text-sm rounded-xl p-3 border border-stone-200" />
+                  <input type="text" value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} placeholder="Paste the photo's link (it starts with https://)" className="w-full bg-stone-50 text-sm rounded-xl p-3 border border-stone-200" />
                 </div>
                 
                 <div>
@@ -540,51 +575,54 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                             const newUrls = [...galleryUrls];
                             newUrls[i] = e.target.value;
                             setGalleryUrls(newUrls);
-                         }} placeholder={`https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/...`} className="flex-1 bg-stone-50 text-xs rounded-xl p-2.5 border border-stone-200 pr-10" />
-                         <button type="button" onClick={() => setGalleryUrls(galleryUrls.filter((_, idx) => idx !== i))} className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-stone-400 hover:text-red-500 bg-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity">
+                         }} placeholder="Paste a photo link" className="flex-1 bg-stone-50 text-xs rounded-xl p-2.5 border border-stone-200 pr-10" />
+                         <button type="button" aria-label="Remove this photo" title="Remove this photo" onClick={() => setGalleryUrls(galleryUrls.filter((_, idx) => idx !== i))} className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-stone-500 hover:text-red-600 bg-white rounded-lg">
                            <X size={14}/>
                          </button>
                        </div>
                     ))}
                     <button type="button" onClick={() => setGalleryUrls([...galleryUrls, ""])} className="text-[11px] font-bold text-stone-500 hover:text-amber-700 bg-stone-100 hover:bg-amber-50 px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
-                      <Plus size={12} /> Add Gallery Photo
+                      <Plus size={12} /> Add another photo
                     </button>
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-stone-600 mb-1">Description (optional)</label>
-                  <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Any special details..." className="w-full bg-stone-50 text-sm rounded-xl p-3 border border-stone-200 h-20 resize-none" />
+                  <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything special about this bag" className="w-full bg-stone-50 text-sm rounded-xl p-3 border border-stone-200 h-20 resize-none" />
                 </div>
               </div>
             )}
 
           </div>
-          
-          {/* Right: Recipe preview Card */}
-          <div className="w-full md:w-80 bg-white p-4 sm:p-6 overflow-visible md:overflow-y-auto shrink-0 order-1 md:order-2">
-            <h3 className="text-xs font-black text-stone-400 mb-4">Recipe preview</h3>
+          </div>
+
+          {/* The preview: beside the steps on a wide screen, after them on a narrow one. */}
+          <div className="w-full lg:w-80 bg-white p-4 sm:p-6 overflow-visible lg:overflow-y-auto shrink-0">
+            <h3 className="text-xs font-black text-stone-500 mb-4">Preview</h3>
             
             <div className="border border-stone-200 rounded-xl overflow-hidden bg-stone-50 shadow-sm">
               <div className="aspect-square bg-stone-200 relative">
-                {(photoUrl || galleryUrls[0]) ? (
-                  <img src={photoUrl || galleryUrls[0]} alt="Preview" className="w-full h-full object-cover" />
+                {previewPhoto && !previewBroken ? (
+                  <img src={previewPhoto} alt="The bag's main photo" onError={() => setPreviewBroken(true)} className="w-full h-full object-cover" />
                 ) : (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-stone-400 p-6 text-center">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-stone-500 p-6 text-center">
                     <ImageIcon size={32} className="mb-2 opacity-50" />
-                    <span className="text-[10px] font-bold">No Image Provided</span>
+                    <span className="text-[11px] font-bold">{previewPhoto ? "That photo link doesn't open" : "No photo yet"}</span>
                   </div>
                 )}
                 {/* Price Badge */}
                 <div className="absolute top-3 right-3 bg-white/90 backdrop-blur-md px-2.5 py-1 rounded-lg shadow-sm border border-stone-200/50">
-                  <span className="font-black text-emerald-700 text-sm">${currentSalePrice.toFixed(2)}</span>
+                  <span className={"font-black text-sm " + (currentSalePrice > 0 ? "text-emerald-700" : "text-stone-500")}>
+                    {currentSalePrice > 0 ? `$${currentSalePrice.toFixed(2)}` : "No price yet"}
+                  </span>
                 </div>
               </div>
               
               <div className="p-4 space-y-4">
                 <div>
-                  <h4 className="font-black text-stone-900 leading-tight">{listingTitle || "Untitled Ready-Made"}</h4>
-                  <p className="text-[10px] font-bold text-stone-500 mt-0.5">{baseModel}</p>
+                  <h4 data-testid="newbag-preview-name" className="font-black text-stone-900 leading-tight">{listingTitle || "No name yet"}</h4>
+                  {baseModel !== listingTitle && <p className="text-[10px] font-bold text-stone-500 mt-0.5">{baseModel}</p>}
                 </div>
 
                 <div className="space-y-2 pt-3 border-t border-stone-200/60">
@@ -597,13 +635,11 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
                   {handleType && (
                     <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full border border-stone-300 shrink-0 flex items-center justify-center bg-stone-100">
-                        <span className="text-[8px]">👜</span>
-                      </div>
+                      <div className="w-3 h-3 rounded-full border border-stone-300 shrink-0 bg-stone-100" />
                       <span className="text-xs font-medium text-stone-600 truncate">
-                        {handleType === "inlaid" ? "Inlaid / Body Handle" : handleType === "none" ? "No Handle" : handleType === "top" ? "Top Handle" : "Shoulder Strap"}
+                        {handleType === "inlaid" ? "Handle built into the bag" : handleType === "none" ? "No handle" : handleType === "top" ? "Top handle" : "Shoulder strap"}
                         {(handleType === "top" || handleType === "shoulder") && handleYarnId && (
-                          <span className="text-stone-400"> • {yarns.find(y => y.id === handleYarnId)?.name || "Matching"}</span>
+                          <span className="text-stone-500">, {yarns.find(y => y.id === handleYarnId)?.name || "same colour"}</span>
                         )}
                       </span>
                     </div>
@@ -625,24 +661,28 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
 
                 <div className="pt-3 border-t border-stone-200/60 space-y-1">
                   <div className="flex justify-between items-center text-[10px]">
-                    <span className="font-bold text-stone-500">Base:</span>
+                    <span className="font-bold text-stone-500">Base price</span>
                     <span className="font-bold text-stone-700">${Number(basePrice || 0).toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between items-center text-[10px]">
-                    <span className="font-bold text-stone-500">Materials:</span>
+                    <span className="font-bold text-stone-500">Cost to make</span>
                     <span className="font-bold text-stone-700">${Number(cogs || 0).toFixed(2)}</span>
                   </div>
                   {Number(totalSurcharges || 0) > 0 && (
                   <div className="flex justify-between items-center text-[10px]">
-                    <span className="font-bold text-stone-500">Surcharge:</span>
+                    <span className="font-bold text-stone-500">Added for yarn and extras</span>
                     <span className="font-bold text-stone-700">${Number(totalSurcharges || 0).toFixed(2)}</span>
                   </div>
                   )}
                   <div className="flex justify-between items-center pt-2 border-t border-stone-100">
-                    <span className="text-[10px] font-bold text-stone-400">Estimated profit margin</span>
-                    <span className={"text-xs font-black " + (margin > 50 ? "text-emerald-600" : margin > 30 ? "text-amber-600" : "text-rose-600")}>
-                      {margin.toFixed(1)}%
-                    </span>
+                    <span className="text-[10px] font-bold text-stone-500">Estimated profit margin</span>
+                    {currentSalePrice > 0 ? (
+                      <span className={"text-xs font-black " + (margin > 50 ? "text-emerald-600" : margin > 30 ? "text-amber-600" : "text-rose-600")}>
+                        {margin.toFixed(1)}%
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-stone-500">Add a price to see it</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -650,114 +690,27 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
             
             <div className="mt-4 bg-sky-50 border border-sky-100 rounded-xl p-3">
               <p className="text-[10px] font-medium text-sky-800 leading-tight">
-                <strong>Auto-Pricing Engine:</strong> Base price and COGS are automatically calculated from your raw material inventory costs.
+                The base price comes from the bag shape. The cost to make is an estimate: the costs saved under Yarn colours &amp; supplies, or 30% of the base price when none are saved.
               </p>
             </div>
           </div>
         </div>
 
-        </div>
-
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-stone-200 bg-white flex items-center justify-end shrink-0 gap-3">
-          <button onClick={onClose} className="px-4 py-2 text-sm font-bold text-stone-600 hover:text-stone-900">Cancel</button>
+        <div className="px-4 sm:px-6 py-4 border-t border-stone-200 bg-white flex flex-col sm:flex-row sm:items-center shrink-0 gap-3">
+          {problem && (
+            <p role="alert" data-testid="newbag-problem" className="sm:flex-1 min-w-0 text-sm font-semibold text-[#8F1D38]">
+              {problem}
+            </p>
+          )}
+          <div className="flex items-center justify-end gap-3 shrink-0 sm:ml-auto">
+          <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-bold text-stone-600 hover:text-stone-900">Cancel</button>
           <button onClick={handleSave} className="flex items-center gap-2 px-6 py-2.5 bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold rounded-lg shadow-sm">
             <Plus size={16} /> Add to shop
           </button>
+          </div>
         </div>
       </div>
     </div>
   );
 };
-
-// Global Mount Function
-if (typeof window !== "undefined") {
-  (window as any).renderReadyMadeBuilderModal = function () {
-    const existing = document.getElementById("hc-ready-made-builder-root");
-    if (existing) return; // already open
-
-    const container = document.createElement("div");
-    container.id = "hc-ready-made-builder-root";
-    document.body.appendChild(container);
-
-    // Dynamic import of ReactDOM for standalone scripts
-    import("react-dom/client").then((ReactDOM) => {
-      const root = ReactDOM.createRoot(container);
-      (container as any)._reactRoot = root;
-
-      const handleClose = () => {
-        root.unmount();
-        container.remove();
-      };
-
-      const handleAddBag = async (bag: any) => {
-        // Save to hc_materials global inventory with atomic material deductions
-        try {
-          const raw = localStorage.getItem("hc_materials");
-          const mats = raw ? JSON.parse(raw) : [];
-
-          // 1. Atomically deduct required raw materials from inventory and Firestore
-          if (Array.isArray(bag.usedMaterials) && bag.usedMaterials.length > 0) {
-            for (const item of bag.usedMaterials) {
-              const mIdx = mats.findIndex((m: any) => m.id === item.materialId);
-              if (mIdx !== -1) {
-                const currentStock = Number(mats[mIdx].stock) || 0;
-                const newStock = Math.max(0, currentStock - Number(item.quantity || 0));
-                mats[mIdx].stock = newStock;
-
-                // Sync atomic deduction to Firestore via backend database sync
-                fetch("/api/db/sync", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    collection: "materials",
-                    id: item.materialId,
-                    data: { stock: newStock }
-                  })
-                }).catch(err => console.error("Firestore deduction sync error for " + item.materialId, err));
-              }
-            }
-          }
-
-          // 2. Add the finished ready-made bag to inventory
-          mats.unshift(bag);
-          localStorage.setItem("hc_materials", JSON.stringify(mats));
-          
-          // 3. Sync finished bag with live server database & Firestore so customers see it
-          fetch("/api/db/sync", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ collection: "materials", id: bag.id, data: bag })
-          }).catch(err => console.error("Failed to sync ready made item", err));
-
-          // 4. Trigger global refresh so React app updates the shop UI and materials view
-          window.dispatchEvent(new CustomEvent("hc_materials_updated", { detail: mats }));
-          window.dispatchEvent(new Event("storage"));
-          
-        } catch (e) {
-          console.error("Failed to save ready made bag", e);
-        }
-        handleClose();
-      };
-
-      const loadInventory = () => {
-        try {
-          return JSON.parse(localStorage.getItem("hc_materials") || "[]");
-        } catch(e) {
-          return [];
-        }
-      };
-
-      root.render(
-        <React.StrictMode>
-          <ReadyMadeBuilderModal 
-            isOpen={true} 
-            onClose={handleClose} 
-            inventory={loadInventory()} 
-            onAddBag={handleAddBag} 
-          />
-        </React.StrictMode>
-      );
-    });
-  };
-}

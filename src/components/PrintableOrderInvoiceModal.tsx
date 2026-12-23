@@ -492,7 +492,7 @@ export const PrintableOrderInvoiceModal: React.FC<
           <div className="flex items-center gap-2">
             <Printer size={17} className="text-[#7A5D33]" />
             <span className="font-serif font-bold text-base text-[#1C1917]">
-              Printable Invoice &amp; Receipt
+              Invoice and receipt
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -532,7 +532,8 @@ export const PrintableOrderInvoiceModal: React.FC<
               type="button"
               onClick={onClose}
               className="p-2 text-stone-400 hover:text-stone-700 rounded-lg hover:bg-stone-200/60 transition-colors cursor-pointer"
-              title="Close Invoice"
+              title="Close"
+              aria-label="Close"
             >
               <X size={18} />
             </button>

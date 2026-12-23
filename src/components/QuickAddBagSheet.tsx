@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, X, ImagePlus } from 'lucide-react';
 import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { formatMeasurements } from '../lib/bagDetails';
+import { NOT_SAVED, readReply } from '../lib/studioSave';
 
 export interface QuickBagFields {
   name: string;
@@ -94,17 +95,19 @@ export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
     try {
       const dataUrl = await shrinkPhoto(file);
       setPreview(dataUrl);
-      const res = await fetch('/api/admin/upload-photo', {
-        method: 'POST',
-        headers: getAdminAuthHeaders(),
-        body: JSON.stringify({ dataUrl })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.url) throw new Error(data.error || 'The photo didn’t upload. Please try again.');
-      setPhotoUrl(data.url);
+      const answer = await readReply(
+        fetch('/api/admin/upload-photo', {
+          method: 'POST',
+          headers: getAdminAuthHeaders(),
+          body: JSON.stringify({ dataUrl })
+        })
+      );
+      // The shop says in its own plain words why it can't take a photo.
+      if (!answer.ok || !answer.body.url) throw new Error(answer.body?.error || 'The photo didn’t upload. Check your connection and try again.');
+      setPhotoUrl(answer.body.url);
     } catch (err: any) {
       setPreview('');
-      setError(err.message || 'The photo didn’t upload. Please try again.');
+      setError(err.message);
     } finally {
       setUploading(false);
     }
@@ -141,8 +144,8 @@ export default function QuickAddBagSheet({ isOpen, onClose, onCreate }: Props) {
         stockQty: Math.max(1, Math.min(99, Math.floor(qty) || 1))
       });
       onClose();
-    } catch (err: any) {
-      setError(err?.message || 'Couldn’t save the bag. Please try again.');
+    } catch {
+      setError(NOT_SAVED);
     } finally {
       setSaving(false);
     }

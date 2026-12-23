@@ -358,6 +358,17 @@ export function saleErrorInWords(message: string): string {
 }
 
 /**
+ * Why a pay link was not made, in plain words. Only a reason the shop can act on is passed on (a
+ * wrong amount, card payments not set up). The server's own trouble was not written for the owner.
+ */
+export function payLinkReason(reply: { status: number; body: any }): string {
+  if (reply.status === 0) return "No connection. Check the internet and try again.";
+  const said = typeof reply.body?.error === "string" ? reply.body.error.trim() : "";
+  if ([400, 409, 503].includes(reply.status) && said) return saleErrorInWords(said);
+  return "Try again in a moment.";
+}
+
+/**
  * With a typed card, the site charges the card first and checks the bag is still in stock second.
  * True for the reasons that can only come after the charge, so the seller is told to check Square.
  */

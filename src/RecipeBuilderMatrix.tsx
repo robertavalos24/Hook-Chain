@@ -5,6 +5,8 @@ import { CLOUDINARY_CLOUD_NAME, getCloudinaryImageUrl } from "./utils/cloudinary
 import { updateFirestoreRecipe, deleteFirestoreRecipe } from "./lib/firebase";
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "./lib/constants";
 import { isItemPublished } from "./lib/publishedFilter";
+import { NOT_SAVED } from "./lib/studioSave";
+import { Camera, Pencil, Tag, Trash2 } from "lucide-react";
 
 export interface MaterialItem {
   id: string;
@@ -136,9 +138,11 @@ export interface RecipeBuilderMatrixProps {
   recipes?: RecipeItem[];
   materials?: MaterialItem[];
   onSelectRecipe?: (recipeId: string) => void;
-  onUpdateRecipe?: (recipeOrId: any, updatedData?: any) => void;
-  onAddRecipe?: (recipe: RecipeItem) => void;
-  onDeleteRecipe?: (recipeId: string) => void;
+  /** The page saves the change and tells the owner how it went, with `done` as the words for a save that worked.
+   *  Each answers false when the change was not saved. */
+  onUpdateRecipe?: (recipeOrId: any, updatedData?: any, done?: string) => unknown;
+  onAddRecipe?: (recipe: RecipeItem) => unknown;
+  onDeleteRecipe?: (recipeId: string) => unknown;
   onToggleHide?: (recipeId: string) => void;
 }
 
@@ -327,6 +331,9 @@ export function RecipeBuilderMatrix({
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
   const [showSimulator, setShowSimulator] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastIsProblem, setToastIsProblem] = useState(false);
+  const [showResetBuiltIns, setShowResetBuiltIns] = useState(false);
+  const savingRecipe = React.useRef(false);
   const [storageVersion, setStorageVersion] = useState<number>(0);
   const [pendingDeleteRecipe, setPendingDeleteRecipe] = useState<{ id: string; name: string } | null>(null);
 
@@ -470,12 +477,10 @@ export function RecipeBuilderMatrix({
       console.warn("Recipe inline description sync notice:", err);
     }
 
-    if (onUpdateRecipe && recipe.id) {
-      onUpdateRecipe(recipe.id, { description: trimmed });
-    }
-
     setInlineEditingDescRecipeId(null);
-    showToast(`Updated description for "${recipe.name}"`);
+    const done = `Description saved for "${recipe.name}".`;
+    if (onUpdateRecipe && recipe.id) onUpdateRecipe(recipe.id, { description: trimmed }, done);
+    else showToast(done);
   };
 
   const handleStartInlineRename = (recipe: RecipeItem) => {
@@ -531,12 +536,10 @@ export function RecipeBuilderMatrix({
       console.warn("Recipe inline rename sync notice:", err);
     }
 
-    if (onUpdateRecipe && recipe.id) {
-      onUpdateRecipe(recipe.id, { name: trimmed });
-    }
-
     setInlineEditingRecipeId(null);
-    showToast(`Renamed recipe to "${trimmed}"`);
+    const done = `Recipe renamed to "${trimmed}".`;
+    if (onUpdateRecipe && recipe.id) onUpdateRecipe(recipe.id, { name: trimmed }, done);
+    else showToast(done);
   };
 
   // Simulator dynamic sandbox values
@@ -576,6 +579,7 @@ export function RecipeBuilderMatrix({
   }, []);
 
   const showToast = (msg: string, type?: string) => {
+    setToastIsProblem(type === "error");
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 4000);
   };
@@ -695,19 +699,22 @@ export function RecipeBuilderMatrix({
     });
   }, [materials]);
 
-  // Consolidate redundant duplicate recipes into clean Master Recipes
-  const handleConsolidateRecipes = () => {
+  // Puts the built-in recipes back to the values they came with. That replaces what is saved for
+  // them (prices, materials, photos), so it runs only after the owner has confirmed it.
+  const handleResetBuiltInRecipes = () => {
+    setShowResetBuiltIns(false);
+    const done = "Built-in recipes reset.";
     try {
       localStorage.setItem("hc_recipes", JSON.stringify(MASTER_SPEC_RECIPES));
       MASTER_SPEC_RECIPES.forEach((rec) => {
-        if (onUpdateRecipe) onUpdateRecipe(rec.id, rec);
+        if (onUpdateRecipe) onUpdateRecipe(rec.id, rec, done);
       });
-      showToast("✨ Successfully consolidated catalog! Redundant duplicate recipes removed. Master Recipes are now active.");
+      if (!onUpdateRecipe) showToast(done);
       window.dispatchEvent(new Event("storage"));
       window.dispatchEvent(new CustomEvent("hc_recipes_updated"));
     } catch (e) {
       console.error(e);
-      showToast("Catalog consolidated to Master Recipes.");
+      showToast("The built-in recipes weren't reset. Try again.", "error");
     }
   };
 
@@ -799,7 +806,7 @@ export function RecipeBuilderMatrix({
       setNewHardwareIncluded(true);
     } catch (err) {
       console.error("Error opening edit modal:", err);
-      showToast("Error opening recipe editor. Please try again.");
+      showToast("That recipe couldn't be opened. Refresh the page and try again.", "error");
     }
   };
 
@@ -808,7 +815,7 @@ export function RecipeBuilderMatrix({
     const newId = "recipe-custom-" + Date.now();
     const blankRecipe: RecipeItem = {
       id: newId,
-      name: "New Master Recipe",
+      name: "New recipe",
       category: "Bags",
       collection: "Artisan Studio",
       difficulty: "Intermediate",
@@ -867,7 +874,7 @@ export function RecipeBuilderMatrix({
 
   // Prompt delete with custom in-DOM modal (avoids iframe-blocked native window.confirm)
   const handleDeleteRecipe = (recipeId: string, recipeName: string) => {
-    setPendingDeleteRecipe({ id: recipeId, name: recipeName || "Untitled Recipe" });
+    setPendingDeleteRecipe({ id: recipeId, name: recipeName || "Untitled recipe" });
   };
 
   // Confirmed permanent deletion of a master or custom recipe
@@ -875,6 +882,19 @@ export function RecipeBuilderMatrix({
     if (!pendingDeleteRecipe) return;
     const { id: recipeId, name: recipeName } = pendingDeleteRecipe;
     setPendingDeleteRecipe(null);
+
+    // The page deletes it from the shop's records first and says how that went. Nothing is removed
+    // on this device unless that worked, so a recipe that is still in the shop never vanishes here.
+    if (onDeleteRecipe) {
+      let deleted: unknown = false;
+      try {
+        deleted = await onDeleteRecipe(recipeId);
+      } catch (err) {
+        console.error("Error deleting recipe:", err);
+        showToast(NOT_SAVED, "error");
+      }
+      if (deleted === false) return;
+    }
 
     try {
       // 1. Add to persistent tombstone list (both ID and lowercased name)
@@ -931,12 +951,11 @@ export function RecipeBuilderMatrix({
         setEditingRecipe(null);
       }
 
-      // 5. Notify parent AppContext
-      if (onDeleteRecipe) onDeleteRecipe(recipeId);
-      showToast(`✨ Successfully removed "${recipeName}" from catalog.`);
+      // 5. With no page to report it, say so here.
+      if (!onDeleteRecipe) showToast(`Recipe "${recipeName}" deleted.`);
     } catch (err) {
       console.error("Error deleting recipe:", err);
-      showToast("Error deleting recipe. Please try again.");
+      showToast(`Something went wrong while deleting "${recipeName}". Refresh the page to see where it stands.`, "error");
     }
   };
 
@@ -970,7 +989,7 @@ export function RecipeBuilderMatrix({
 
   const handleAddCustomVariation = () => {
     if (!newVarKey.trim()) {
-      showToast("Please enter a name for the new variation");
+      showToast("Add a name for the new variation first.", "error");
       return;
     }
     const key = newVarKey.trim();
@@ -992,7 +1011,7 @@ export function RecipeBuilderMatrix({
     }));
     setNewVarKey("");
     setNewVarUrl("");
-    showToast(`Added variation slot: "${key}"`);
+    showToast(`Variation "${key}" added. Save the recipe to keep it.`);
   };
 
   // Rename a variation key across photos, pricing, skein requirements, and custom descriptions
@@ -1034,12 +1053,13 @@ export function RecipeBuilderMatrix({
       return next;
     });
     setEditingVariationName(null);
-    showToast(`Renamed variation to "${trimmed}"`);
+    showToast(`Variation renamed to "${trimmed}". Save the recipe to keep it.`);
   };
 
   // Save Master Recipe Changes and persist pictures across the application
-  const handleSaveRecipe = (e: React.FormEvent) => {
+  const handleSaveRecipe = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRecipe.current) return;
     console.log("[RecipeBuilderMatrix] handleSaveRecipe triggered!", {
       editingRecipe,
       editName,
@@ -1234,31 +1254,24 @@ export function RecipeBuilderMatrix({
     const isExisting = recipes.some((r) => r.id === updatedRecipe.id) ||
       (editingRecipe && editingRecipe.id && !editingRecipe.id.startsWith("recipe-custom-") && recipes.some((r) => r.name?.toLowerCase() === editingRecipe.name?.toLowerCase()));
 
-    if (isExisting && onUpdateRecipe) {
-      try {
-        onUpdateRecipe(updatedRecipe.id, updatedRecipe);
-      } catch (err) {
-        console.error("onUpdateRecipe error:", err);
-      }
-    } else if (!isExisting && onAddRecipe) {
-      try {
-        onAddRecipe(updatedRecipe);
-      } catch (err) {
-        console.error("onAddRecipe error:", err);
-      }
-    } else if (onUpdateRecipe) {
-      try {
-        if (updatedRecipe.id) {
-          onUpdateRecipe(updatedRecipe.id, updatedRecipe);
-        } else {
-          onUpdateRecipe(updatedRecipe);
-        }
-      } catch (err) {
-        console.error("onUpdateRecipe error:", err);
-      }
+    // The page saves the recipe and says how it went. The editor closes only once it is saved,
+    // so a save that failed leaves everything that was typed on screen.
+    const done = `Recipe "${updatedRecipe.name}" saved.`;
+    let saved: unknown = true;
+    savingRecipe.current = true;
+    try {
+      if (isExisting && onUpdateRecipe) saved = await onUpdateRecipe(updatedRecipe.id, updatedRecipe, done);
+      else if (!isExisting && onAddRecipe) saved = await onAddRecipe(updatedRecipe);
+      else if (onUpdateRecipe) saved = await onUpdateRecipe(updatedRecipe.id || updatedRecipe, updatedRecipe, done);
+      else showToast(done);
+    } catch (err) {
+      console.error("Could not save the recipe:", err);
+      saved = false;
+      showToast(NOT_SAVED, "error");
+    } finally {
+      savingRecipe.current = false;
     }
-
-    showToast(`✅ Saved pictures and Master Recipe for "${updatedRecipe.name}"!`);
+    if (saved === false) return;
     setEditingRecipe(null);
   };
 
@@ -1327,13 +1340,16 @@ export function RecipeBuilderMatrix({
       console.warn("Direct Firestore update notice:", err);
     }
 
-    // 3. Propagate to AppContext
+    // 3. The page saves it and says how it went.
+    const done = nextVal ? `"${recipe.name}" is now showing in the shop.` : `"${recipe.name}" is now hidden from the shop.`;
     if (onUpdateRecipe) {
       try {
-        onUpdateRecipe(recipe.id, publishFields);
+        onUpdateRecipe(recipe.id, publishFields, done);
       } catch (err) {
         console.error("onUpdateRecipe error:", err);
       }
+    } else {
+      showToast(done);
     }
 
     // 4. Update modal state if this recipe or its silhouette is currently open in modal
@@ -1341,24 +1357,18 @@ export function RecipeBuilderMatrix({
       setEditIsProductionReady(nextVal);
       setEditingRecipe((prev) => (prev ? { ...prev, ...publishFields } : null));
     }
-
-    showToast(
-      nextVal
-        ? `🚀 Live on Storefront: "${recipe.name}" and variations are now live.`
-        : `📝 Draft Mode: "${recipe.name}" and variations are now hidden from the live storefront.`
-    );
   };
 
   // Add a new handle/strap tag to matrix catalog
   const handleAddTag = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!newTagName.trim()) {
-      showToast("Please enter a tag name");
+      showToast("Add a name first.", "error");
       return;
     }
     const exists = handleTags.some(t => t.name.toLowerCase() === newTagName.trim().toLowerCase());
     if (exists) {
-      showToast(`A tag named "${newTagName.trim()}" already exists`);
+      showToast(`"${newTagName.trim()}" is already in the list.`, "error");
       return;
     }
     const newTag: HandleTagItem = {
@@ -1374,12 +1384,12 @@ export function RecipeBuilderMatrix({
       window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
     } catch (e) {
       console.error(e);
-      showToast("Storage quota exceeded! Please clear cache.");
+      showToast("This device is out of storage space, so that wasn't kept. Free some space in the browser and try again.", "error");
     }
     setNewTagName("");
     setNewTagDesc("");
     setNewTagCategory("Handle");
-    showToast(`✓ Added tag "${newTag.name}" to catalog`);
+    showToast(`"${newTag.name}" added to handles and straps.`);
   };
 
   // Start editing an existing tag
@@ -1394,7 +1404,7 @@ export function RecipeBuilderMatrix({
   const handleSaveEditTag = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTagId || !editTagName.trim()) {
-      showToast("Tag name is required");
+      showToast("Add a name first.", "error");
       return;
     }
     const oldTag = handleTags.find(t => t.id === editTagId);
@@ -1415,7 +1425,7 @@ export function RecipeBuilderMatrix({
       window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
     } catch (e) {
       console.error(e);
-      showToast("Storage quota exceeded! Please clear cache.");
+      showToast("This device is out of storage space, so that wasn't kept. Free some space in the browser and try again.", "error");
     }
 
     // Sync in-flight editTags if name changed
@@ -1424,7 +1434,7 @@ export function RecipeBuilderMatrix({
     }
 
     setEditTagId(null);
-    showToast("✓ Tag updated successfully");
+    showToast("Handle or strap saved.");
   };
 
   // Delete tag from catalog
@@ -1439,13 +1449,13 @@ export function RecipeBuilderMatrix({
       window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: updated }));
     } catch (e) {
       console.error(e);
-      showToast("Storage quota exceeded! Please clear cache.");
+      showToast("This device is out of storage space, so that wasn't kept. Free some space in the browser and try again.", "error");
     }
     setEditTags(prev => prev.filter(t => t !== name));
     if (editTagId === id) {
       setEditTagId(null);
     }
-    showToast(`Deleted tag "${name}"`);
+    showToast(`"${name}" deleted from handles and straps.`);
   };
 
   // Reset tag catalog to standard defaults from artisan guidelines
@@ -1459,9 +1469,9 @@ export function RecipeBuilderMatrix({
       window.dispatchEvent(new CustomEvent("hc_tags_updated", { detail: DEFAULT_HANDLE_TAGS }));
     } catch (e) {
       console.error(e);
-      showToast("Storage quota exceeded! Please clear cache.");
+      showToast("This device is out of storage space, so that wasn't kept. Free some space in the browser and try again.", "error");
     }
-    showToast("Reset tags to standard catalog defaults");
+    showToast("Handles and straps are back to the standard list.");
   };
 
   // Quick toggle tag assignment on a master recipe
@@ -1491,10 +1501,9 @@ export function RecipeBuilderMatrix({
       localStorage.setItem("hc_recipes", JSON.stringify(updated));
       window.dispatchEvent(new CustomEvent("hc_recipes_updated", { detail: updated }));
       setStorageVersion(v => v + 1);
-      if (onUpdateRecipe) {
-        onUpdateRecipe(recipeId, { tags: nextTags });
-      }
-      showToast(`Updated tags for ${target.name}`);
+      const done = `Handles and straps saved for "${target.name}".`;
+      if (onUpdateRecipe) onUpdateRecipe(recipeId, { tags: nextTags }, done);
+      else showToast(done);
     } catch (err) {
       console.error("Failed to update recipe tags:", err);
     }
@@ -1635,12 +1644,13 @@ export function RecipeBuilderMatrix({
     <div id="recipe-builder-matrix" className="bg-white rounded-2xl border border-stone-200 shadow-xs p-4 sm:p-7 transition-all">
       {/* Toast notification */}
       {toastMessage && (
-        <div className="mb-4 p-3.5 bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-lg flex items-center justify-between animate-fadeIn">
-          <div className="flex items-center gap-2">
-            <span>✓</span>
-            <span>{toastMessage}</span>
-          </div>
-          <button onClick={() => setToastMessage(null)} className="text-emerald-200 hover:text-white text-sm">✕</button>
+        <div
+          data-testid="recipes-toast"
+          role={toastIsProblem ? "alert" : "status"}
+          className={`mb-4 p-3.5 text-white text-xs font-bold rounded-xl shadow-lg flex items-center justify-between animate-fadeIn ${toastIsProblem ? "bg-rose-700" : "bg-emerald-800"}`}
+        >
+          <span>{toastMessage}</span>
+          <button onClick={() => setToastMessage(null)} aria-label="Close this message" className="text-white/70 hover:text-white text-sm">✕</button>
         </div>
       )}
 
@@ -1674,11 +1684,12 @@ export function RecipeBuilderMatrix({
             <span>Handles and straps ({handleTags.length})</span>
           </button>
           <button
-            onClick={handleConsolidateRecipes}
+            data-testid="reset-built-in-recipes"
+            onClick={() => setShowResetBuiltIns(true)}
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-100 text-stone-800 hover:bg-stone-200 border border-stone-200 transition-colors cursor-pointer flex items-center gap-1.5"
-            title="Merge recipes that are for the same bag shape"
+            title="Put the built-in recipes back to the values they came with"
           >
-            <span>Merge duplicates</span>
+            <span>Reset built-in recipes</span>
           </button>
           <button
             onClick={() => setShowSimulator(!showSimulator)}
@@ -1694,11 +1705,11 @@ export function RecipeBuilderMatrix({
         <table className="w-full text-left text-xs text-stone-700">
           <thead className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold text-[10.5px]">
             <tr>
-              <th className="p-3">Master Silhouette</th>
-              <th className="p-3">Hook Gauge & Dimensions</th>
+              <th className="p-3">Bag</th>
+              <th className="p-3">Hook size and measurements</th>
               <th className="p-3 text-center">Variations</th>
-              <th className="p-3">À La Carte Yarn Benchmark</th>
-              <th className="p-3 text-right">Unit COGS</th>
+              <th className="p-3">Yarn it uses</th>
+              <th className="p-3 text-right">Cost to make</th>
               <th className="p-3 text-right">Retail</th>
               <th className="p-3 text-right">Margin %</th>
               <th className="p-3 text-center">Workshop Yield</th>
@@ -1712,7 +1723,7 @@ export function RecipeBuilderMatrix({
               const photoEntries = Object.entries(photos);
 
               return (
-                <tr key={row.recipe.id} className="hover:bg-amber-50/20 transition-colors">
+                <tr key={row.recipe.id} data-testid={`recipe-row-${row.recipe.id}`} className="hover:bg-amber-50/20 transition-colors">
                   {/* Master Model */}
                   <td className="p-3">
                     {inlineEditingRecipeId === row.recipe.id ? (
@@ -1761,8 +1772,9 @@ export function RecipeBuilderMatrix({
                           onClick={() => handleStartInlineRename(row.recipe)}
                           title="Rename recipe"
                           className="text-stone-300 hover:text-amber-700 text-xs opacity-0 group-hover/rename:opacity-100 transition-opacity cursor-pointer"
+                          aria-label={`Rename ${row.recipe.name}`}
                         >
-                          ✏️
+                          <Pencil size={12} aria-hidden="true" />
                         </button>
                         <span className="text-[10px] font-sans px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 font-bold">
                           Master
@@ -1806,8 +1818,8 @@ export function RecipeBuilderMatrix({
                         title="Click to edit bag description"
                       >
                         <p className="text-[11px] text-stone-600 line-clamp-2 italic group-hover/desc:text-amber-900 group-hover/desc:underline decoration-dotted transition-colors">
-                          {row.recipe.description ? `“${row.recipe.description}”` : <span className="text-stone-400 not-italic font-sans text-[10px]">+ Add patron description...</span>}
-                          <span className="inline-block ml-1 opacity-0 group-hover/desc:opacity-100 transition-opacity text-[10px]">✏️</span>
+                          {row.recipe.description ? `“${row.recipe.description}”` : <span className="text-stone-400 not-italic font-sans text-[10px]">Add a description for customers</span>}
+                          <Pencil size={10} aria-hidden="true" className="inline-block ml-1 opacity-0 group-hover/desc:opacity-100 transition-opacity" />
                         </p>
                       </div>
                     )}
@@ -1821,7 +1833,6 @@ export function RecipeBuilderMatrix({
                             title={tagObj ? `${tagObj.name} (${tagObj.category}): ${tagObj.description}` : tagName}
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-950 border border-amber-200 cursor-help shadow-2xs"
                           >
-                            <span>🏷️</span>
                             <span>{tagName}</span>
                           </span>
                         );
@@ -1839,7 +1850,7 @@ export function RecipeBuilderMatrix({
 
                   {/* Hook Gauge & Dimensions */}
                   <td className="p-3">
-                    <div className="font-bold text-amber-950">🧶 {row.recipe.hookSize}</div>
+                    <div className="font-bold text-amber-950">{row.recipe.hookSize}</div>
                     <div className="text-[10.5px] text-stone-500 font-sans mt-0.5">{row.recipe.dimensions}</div>
                     {row.recipe.variationDimensions && Object.keys(row.recipe.variationDimensions).length > 0 && (
                       <div className="mt-1 flex flex-col gap-0.5 text-[9.5px] text-stone-600 font-sans border-t border-stone-200/60 pt-1">
@@ -1871,7 +1882,7 @@ export function RecipeBuilderMatrix({
                       {row.primarySkeinCount.toFixed(1)} skeins baseline
                     </div>
                     <div className="text-[10.5px] text-amber-800 font-medium mt-0.5">
-                      ✨ Colors chosen à la carte by customer
+                      The customer picks the color
                     </div>
                   </td>
 
@@ -1917,8 +1928,9 @@ export function RecipeBuilderMatrix({
                   <td className="p-3 text-center">
                     <button
                       type="button"
+                      data-testid={`recipe-publish-${row.recipe.id}`}
                       onClick={(e) => handleToggleProductionReady(row.recipe, e)}
-                      title={isItemPublished(row.recipe) ? "Live on storefront. Click to set as Draft." : "Hidden draft. Click to make Live for storefront."}
+                      title={isItemPublished(row.recipe) ? "Showing in the shop. Tap to hide it." : "Hidden from the shop. Tap to show it."}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold transition-all duration-300 cursor-pointer ${
                         isItemPublished(row.recipe)
                           ? "bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100"
@@ -1926,7 +1938,7 @@ export function RecipeBuilderMatrix({
                       }`}
                     >
                       <span className={`w-2 h-2 rounded-full ${isItemPublished(row.recipe) ? "bg-emerald-500 animate-pulse" : "bg-stone-400"}`} />
-                      <span>{isItemPublished(row.recipe) ? "Live" : "Draft"}</span>
+                      <span>{isItemPublished(row.recipe) ? "In shop" : "Hidden"}</span>
                     </button>
                   </td>
 
@@ -1934,22 +1946,25 @@ export function RecipeBuilderMatrix({
                   <td className="p-3 text-right space-x-1.5">
                     <button
                       onClick={() => handleOpenEditModal(row.recipe)}
+                      data-testid={`recipe-edit-${row.recipe.id}`}
                       className="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold border border-amber-200 transition-colors cursor-pointer"
                     >
-                      ✏️ Edit & Photos
+                      Edit and photos
                     </button>
                     <button
                       onClick={() => handleLoadRecipeToSimulator(row.recipe)}
                       className="px-2 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold border border-stone-200 transition-colors cursor-pointer"
                     >
-                      Simulate
+                      Profit check
                     </button>
                     <button
                       onClick={() => handleDeleteRecipe(row.recipe.id, row.recipe.name)}
+                      data-testid={`recipe-delete-${row.recipe.id}`}
                       className="px-2 py-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 text-xs font-semibold border border-transparent transition-colors cursor-pointer"
                       title={`Delete "${row.recipe.name}"`}
+                      aria-label={`Delete ${row.recipe.name}`}
                     >
-                      🗑️
+                      <Trash2 size={14} aria-hidden="true" className="inline-block" />
                     </button>
                   </td>
                 </tr>
@@ -1972,15 +1987,14 @@ export function RecipeBuilderMatrix({
             <div className="p-4 sm:p-5 border-b border-stone-200 flex items-center justify-between bg-stone-50">
               <div>
                 <h3 className="text-base sm:text-lg font-serif font-bold text-stone-900 flex items-center gap-2">
-                  <span>🎨</span>
                   <span>
                     {editingRecipe.id?.startsWith("recipe-custom-")
-                      ? `Create New Master Recipe: ${editName || "Untitled"}`
-                      : `Master Recipe & Variation Photos: ${editingRecipe.name}`}
+                      ? `New recipe: ${editName || "Untitled"}`
+                      : `Recipe and photos: ${editingRecipe.name}`}
                   </span>
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  Configure the master design, baseline skein consumption, and photos.
+                  The bag's details, the yarn it uses, and its photos.
                 </p>
               </div>
               <button
@@ -1992,7 +2006,7 @@ export function RecipeBuilderMatrix({
               </button>
             </div>
 
-            <form onSubmit={handleSaveRecipe} className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
+            <form onSubmit={handleSaveRecipe} data-testid="recipe-editor" className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
               {/* Ready for Production Gating Switch */}
               <div 
                 className={`p-4 rounded-xl border transition-all duration-300 ease-out flex items-center justify-between gap-4 ${
@@ -2040,7 +2054,7 @@ export function RecipeBuilderMatrix({
               {/* Basic Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-stone-700 mb-1">Master Recipe Name</label>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Recipe name</label>
                   <input
                     type="text"
                     value={editName}
@@ -2057,9 +2071,9 @@ export function RecipeBuilderMatrix({
                     onChange={(e) => setEditCategory(e.target.value)}
                     className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-semibold bg-white focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
                   >
-                    <option value="Bags">👜 Bag / Clutch (Base Model)</option>
-                    <option value="Handle">🔗 Interchangeable Handle / Strap</option>
-                    <option value="Accessories">✨ Accessory / Other</option>
+                    <option value="Bags">Bag or clutch</option>
+                    <option value="Handle">Handle or strap</option>
+                    <option value="Accessories">Accessory or other</option>
                   </select>
                 </div>
                                 <div>
@@ -2113,7 +2127,7 @@ export function RecipeBuilderMatrix({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-bold text-stone-700">
-                    Master Silhouette Description &amp; Patron Story
+                    Description customers see
                   </label>
                   <span className="text-[10px] text-stone-400">
                     Displayed under bag title &amp; pricing in Commission Builder
@@ -2127,7 +2141,7 @@ export function RecipeBuilderMatrix({
                   placeholder="e.g. Flagship Hook & Chain tote. Configurable as Chelsea Regular (3.0 skeins), Chelsea MINI (2.0 skeins), or Chelsea Double (5.0 skeins). Yarn colors selected à la carte."
                 />
                 <p className="text-[10px] text-stone-500 mt-1">
-                  This description is shown to customers directly beneath the bag name and price in the Commission Builder, lookbook cards, and ready-made vault.
+                  Customers see this under the bag's name and price, on the custom order page and in the shop.
                 </p>
               </div>
 
@@ -2164,8 +2178,7 @@ export function RecipeBuilderMatrix({
               <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
-                    <span>🏷️</span>
-                    <span>Handle & Strap Tags</span>
+                    <span>Handles and straps</span>
                     <span className="text-[10px] font-normal text-stone-500">({editTags.length} attached)</span>
                   </div>
                   <button
@@ -2177,7 +2190,7 @@ export function RecipeBuilderMatrix({
                   </button>
                 </div>
                 <p className="text-[11px] text-stone-600 leading-relaxed">
-                  Select the compatible handle & strap types for this silhouette. Tap any tag to toggle attachment.
+                  Pick the handles and straps that fit this bag. Tap one to add or remove it.
                 </p>
 
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -2240,15 +2253,14 @@ export function RecipeBuilderMatrix({
               <div className="p-4 bg-amber-50/60 rounded-xl border border-amber-200 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="font-extrabold text-xs text-amber-950 flex items-center gap-1.5">
-                    <span>🧶</span>
-                    <span>À La Carte Baseline Yarn Setup</span>
+                    <span>Yarn this bag uses</span>
                   </div>
                   <span className="text-[10.5px] px-2 py-0.5 rounded bg-white font-bold text-amber-800 border border-amber-300">
                     Colors Selected À La Carte
                   </span>
                 </div>
                 <p className="text-[11px] text-stone-600 leading-relaxed">
-                  Select your studio's baseline yarn material and consumption benchmark for COGS. Customers pick their colors and specialty tiers in the Commission Builder—you do not need separate recipes for each color!
+                  Pick the yarn this bag is usually made in and how much it takes, so the cost to make it can be worked out. Customers choose their own color on the custom order page, so one recipe covers every color.
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -2285,11 +2297,10 @@ export function RecipeBuilderMatrix({
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="font-extrabold text-xs text-stone-900 flex items-center gap-1.5">
-                      <span>🔩</span>
-                      <span>Hardware, Frames & Notion Inclusions</span>
+                      <span>Hardware and frames</span>
                     </div>
                     <p className="text-[11px] text-stone-600 mt-0.5">
-                      Toggle whether a material (such as purse frames, clasps, rings, or feet) is <strong>included in the base model price</strong>. Included items do not add extra variable COGS to your base build.
+                      Choose whether each piece (frames, clasps, rings, feet) is <strong>included in the bag's price</strong> or charged as an extra.
                     </p>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 bg-white rounded border border-stone-300 text-stone-700">
@@ -2322,9 +2333,6 @@ export function RecipeBuilderMatrix({
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-[200px] flex-1">
-                            <span className="text-sm">
-                              {displayName.toLowerCase().includes("frame") ? "👛" : displayName.toLowerCase().includes("ring") ? "⭕" : displayName.toLowerCase().includes("clasp") || displayName.toLowerCase().includes("swivel") ? "🔗" : "🔩"}
-                            </span>
                             <div>
                               <div className="font-bold text-stone-900 flex items-center gap-1.5">
                                 <span>{displayName}</span>
@@ -2335,7 +2343,7 @@ export function RecipeBuilderMatrix({
                                 )}
                               </div>
                               <div className="text-[10.5px] text-stone-500">
-                                Unit Cost: ${unitCost.toFixed(2)} {spec.notes && !spec.notes.includes(displayName) ? `• ${spec.notes}` : ""}
+                                Cost each: ${unitCost.toFixed(2)}{spec.notes && !spec.notes.includes(displayName) ? `, ${spec.notes}` : ""}
                               </div>
                             </div>
                           </div>
@@ -2375,7 +2383,7 @@ export function RecipeBuilderMatrix({
                               }`}
                               title={isIncluded ? "Material is part of the recipe build" : "Click to include this material in the build"}
                             >
-                              <span>{isIncluded ? "✓ Included" : "+ Excluded"}</span>
+                              <span>{isIncluded ? "Included" : "Charged extra"}</span>
                             </button>
 
                             {/* Delete Spec */}
@@ -2399,7 +2407,7 @@ export function RecipeBuilderMatrix({
                 {/* Add new hardware / frame item */}
                 <div className="pt-2 border-t border-stone-200">
                   <div className="text-[11px] font-bold text-stone-700 mb-1.5 flex items-center justify-between">
-                    <span>Add Hardware, Frame, or Material to Master Recipe:</span>
+                    <span>Add hardware, a frame or another material:</span>
                     <span className="text-[10px] text-stone-500 font-normal">Choose from workshop inventory or custom Notion</span>
                   </div>
                   <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
@@ -2439,7 +2447,7 @@ export function RecipeBuilderMatrix({
                       }`}
                       title="Set whether this new item is included in base model price"
                     >
-                      {newHardwareIncluded ? "✓ Included" : "Charge Extra"}
+                      {newHardwareIncluded ? "Included" : "Charged extra"}
                     </button>
 
                     <button
@@ -2529,8 +2537,7 @@ export function RecipeBuilderMatrix({
                 <div className="flex items-center justify-between">
                   <div>
                     <label className="block text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                      <span>🎨</span>
-                      <span>Studio Craftsmanship &amp; Angle Archive (3–5 Photos)</span>
+                      <span>Photos of this bag (3 to 5)</span>
                     </label>
                     <span className="text-[11px] text-stone-500">
                       Curated multi-angle photography shown in the VIP consultation modal and commission showcase (e.g. Profile, Detail, Drape, Interior)
@@ -2629,8 +2636,7 @@ export function RecipeBuilderMatrix({
                 <div className="flex items-center justify-between">
                   <div>
                     <label className="block text-xs font-bold text-stone-900 flex items-center gap-1.5">
-                      <span>📸</span>
-                      <span>Variation Photos (Numbered List)</span>
+                      <span>Photos for each variation</span>
                     </label>
                     <span className="text-[11px] text-stone-500">
                       Clean numbered slots linked to customer customization choices (No sliders, simple & fast)
@@ -2675,7 +2681,7 @@ export function RecipeBuilderMatrix({
                                   }}
                                 />
                               ) : (
-                                <span className="text-stone-300 text-lg">📷</span>
+                                <Camera size={18} aria-hidden="true" className="text-stone-300" />
                               )}
                               
                             </div>
@@ -2738,7 +2744,7 @@ export function RecipeBuilderMatrix({
                                 <div className="flex items-center gap-2 shrink-0">
                                   {hasPhoto ? (
                                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 shrink-0">
-                                      ✓ Photo Linked
+                                      Photo added
                                     </span>
                                   ) : (
                                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-stone-200 text-stone-600 font-medium shrink-0">
@@ -2808,7 +2814,7 @@ export function RecipeBuilderMatrix({
                                   <span className="flex items-center gap-1.5">
                                     <span>Internal Dimensions:</span>
                                     <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-bold">
-                                      Admin Only • Workshop Specs
+                                      Only you see this
                                     </span>
                                   </span>
                                   {editVariationDimensions[varKey] && (
@@ -2837,10 +2843,11 @@ export function RecipeBuilderMatrix({
                             <button
                               type="button"
                               onClick={() => handleClearPhoto(varKey)}
-                              title="Remove variation slot"
+                              title="Remove this variation"
+                              aria-label="Remove this variation"
                               className="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer shrink-0"
                             >
-                              <span className="text-sm">🗑️</span>
+                              <Trash2 size={14} aria-hidden="true" />
                             </button>
                           </div>
                         );
@@ -2933,8 +2940,8 @@ export function RecipeBuilderMatrix({
                       }}
                       className="px-3.5 py-2 rounded-xl text-xs font-bold text-rose-700 hover:text-white hover:bg-rose-600 border border-rose-300 transition-colors cursor-pointer flex items-center gap-1.5"
                     >
-                      <span>🗑️</span>
-                      <span>Delete Master Recipe</span>
+                      <Trash2 size={13} aria-hidden="true" />
+                      <span>Delete recipe</span>
                     </button>
                   )}
                 </div>
@@ -2952,7 +2959,7 @@ export function RecipeBuilderMatrix({
                     onClick={(e) => handleSaveRecipe(e)}
                     className="px-5 py-2 rounded-xl text-xs font-bold bg-amber-700 hover:bg-amber-800 text-white shadow-xs cursor-pointer"
                   >
-                    Save Master Recipe
+                    Save recipe
                   </button>
                 </div>
               </div>
@@ -2974,10 +2981,10 @@ export function RecipeBuilderMatrix({
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-stone-200 flex items-center justify-between bg-stone-50">
               <div className="flex items-center gap-2.5">
-                <span className="text-xl p-2 rounded-xl bg-amber-100 text-amber-900 border border-amber-300">🏷️</span>
+                <span className="p-2 rounded-xl bg-amber-100 text-amber-900 border border-amber-300"><Tag size={18} aria-hidden="true" /></span>
                 <div>
                   <h3 className="text-base sm:text-lg font-serif font-bold text-stone-900">
-                    Handle & Strap Tag Catalog
+                    Handles and straps
                   </h3>
                   <p className="text-xs text-stone-500 mt-0.5">
                     Manage standard handle & strap types, descriptions, and categories for recipe formulations.
@@ -3002,7 +3009,7 @@ export function RecipeBuilderMatrix({
                     <span>✨</span>
                     <span>Create New Handle / Strap Tag</span>
                   </div>
-                  <span className="text-[10px] text-stone-500">Adds to master tag matrix</span>
+                  <span className="text-[10px] text-stone-500">Adds to the list below</span>
                 </div>
 
                 <form onSubmit={handleAddTag} className="space-y-3">
@@ -3191,16 +3198,16 @@ export function RecipeBuilderMatrix({
                               className="px-2.5 py-1 text-xs font-semibold text-stone-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg border border-stone-200 cursor-pointer flex items-center gap-1"
                               title="Edit tag name, category, or description"
                             >
-                              <span>✏️</span>
                               <span>Edit</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteTag(tag.id, tag.name)}
                               className="p-1 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                              title="Delete tag"
+                              title="Delete"
+                              aria-label={`Delete ${tag.name}`}
                             >
-                              🗑️
+                              <Trash2 size={14} aria-hidden="true" />
                             </button>
                           </div>
                         </div>
@@ -3227,6 +3234,52 @@ export function RecipeBuilderMatrix({
         </div>
       )}
 
+      {/* Asks before the built-in recipes are put back to their original values */}
+      {showResetBuiltIns && (
+        <div
+          className="fixed inset-0 z-[100000] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setShowResetBuiltIns(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reset-built-ins-title"
+            className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-stone-200 p-6 flex flex-col overflow-hidden animate-scaleIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="reset-built-ins-title" className="font-serif text-lg font-bold text-stone-900 mb-3">
+              Reset built-in recipes?
+            </h3>
+            <div className="bg-stone-50 rounded-xl p-3.5 border border-stone-200 text-xs text-stone-700 mb-5 leading-relaxed space-y-2">
+              <p>
+                This puts {MASTER_SPEC_RECIPES.map((rec) => rec.name).join(", ")} back to the values they came with.
+              </p>
+              <p>
+                Anything you changed on those recipes is replaced, including prices, materials and photos. Recipes you added yourself stay as they are.
+              </p>
+              <p className="font-semibold text-stone-900">This can&apos;t be undone.</p>
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-stone-100">
+              <button
+                type="button"
+                onClick={() => setShowResetBuiltIns(false)}
+                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-stone-600 hover:text-stone-900 hover:bg-stone-100 border border-stone-200 transition-colors cursor-pointer min-h-[44px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleResetBuiltInRecipes}
+                data-testid="confirm-reset-built-in-recipes"
+                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer shadow-xs min-h-[44px]"
+              >
+                Reset built-in recipes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Permanent Delete Confirmation Dialog (In-DOM, Iframe-safe) */}
       {pendingDeleteRecipe && (
         <div
@@ -3239,26 +3292,23 @@ export function RecipeBuilderMatrix({
           >
             <div className="flex items-start gap-3.5 mb-4">
               <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center text-lg shrink-0">
-                🗑️
+                <Trash2 size={18} aria-hidden="true" />
               </div>
               <div className="flex-1">
                 <h3 className="font-serif text-lg font-bold text-stone-900">
-                  Delete Master Recipe
+                  Delete recipe
                 </h3>
-                <p className="text-xs text-stone-500 mt-0.5 font-sans">
-                  Slow-Fashion Studio Catalog Action
-                </p>
               </div>
             </div>
 
             <div className="bg-stone-50 rounded-xl p-3.5 border border-stone-200 text-xs text-stone-700 mb-5 leading-relaxed">
-              Are you sure you want to permanently delete{" "}
+              Delete{" "}
               <strong className="text-stone-950 font-bold">
                 "{pendingDeleteRecipe.name}"
               </strong>
               ?
               <span className="block text-[11px] text-stone-500 mt-2">
-                This formulation will be removed from the studio matrix, storefront catalog, and all persistent records.
+                It is removed from your recipes and from the shop. This can&apos;t be undone.
               </span>
             </div>
 
@@ -3273,9 +3323,10 @@ export function RecipeBuilderMatrix({
               <button
                 type="button"
                 onClick={confirmPermanentDeleteRecipe}
+                data-testid="confirm-delete-recipe"
                 className="px-5 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer shadow-xs flex items-center gap-1.5 min-h-[44px]"
               >
-                <span>Permanently Delete</span>
+                <span>Delete recipe</span>
               </button>
             </div>
           </div>
@@ -3288,9 +3339,9 @@ export function RecipeBuilderMatrix({
           <div className="flex items-center justify-between pb-3 border-b border-amber-200">
             <div>
               <h4 className="text-sm font-bold text-stone-900">
-                Formula Simulator: {simName}
+                Profit check: {simName}
               </h4>
-              <p className="text-xs text-stone-600">Simulate yarn cost, skeins, and margin targets.</p>
+              <p className="text-xs text-stone-600">Try different yarn costs and amounts to see what you&apos;d make on this bag.</p>
             </div>
             <button
               onClick={() => setSimRetailPrice(Math.ceil(simTotalCOGS / 0.30))}
@@ -3306,7 +3357,7 @@ export function RecipeBuilderMatrix({
               <span className="text-base font-bold text-stone-900">{simSkeins.toFixed(1)} skeins</span>
             </div>
             <div className="p-3 bg-white rounded-xl border border-amber-200">
-              <span className="text-stone-500 block text-[10px]">Total COGS</span>
+              <span className="text-stone-500 block text-[10px]">Cost to make</span>
               <span className="text-base font-bold text-stone-900">${simTotalCOGS.toFixed(2)}</span>
             </div>
             <div className="p-3 bg-white rounded-xl border border-amber-200">

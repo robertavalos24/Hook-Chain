@@ -16,6 +16,7 @@ import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { getBagSlug, slugifyBagName } from '../lib/shopBag';
 import { auth, collection, db, onAuthStateChanged, onSnapshot } from '../lib/firebase';
 import { normalizeStudioReview, normalizeStudioReviewList } from '../lib/studioReviews';
+import { readReply } from '../lib/studioSave';
 import { optimizeCloudinaryUrl, validateDirectImageUrl } from '../utils/cloudinary';
 
 export interface StudioReviewItem {
@@ -37,8 +38,13 @@ interface StudioReviewsManagerProps {
   recipes: any[];
   initialReviews?: StudioReviewItem[];
   onReviewsChange?: (reviews: StudioReviewItem[]) => void;
-  showToast: (msg: string) => void;
+  showToast: (msg: string, tone?: 'success' | 'error') => void;
 }
+
+// What the owner reads when a change did not go through. The shop's own technical wording is never shown.
+const REVIEW_NOT_SAVED = "The review wasn't saved. Check your connection and try again.";
+const REVIEW_NOT_APPROVED = "The review wasn't approved. Check your connection and try again.";
+const REVIEW_NOT_DELETED = "The review wasn't deleted. Check your connection and try again.";
 
 export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
   readyMadeBags,
@@ -51,7 +57,8 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     normalizeStudioReviewList(initialReviews)
   );
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // True when the list could not be loaded. The reason is the server's own, so it is not shown.
+  const [loadFailed, setLoadFailed] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [bagFilter, setBagFilter] = useState<string>('all');
 
@@ -85,34 +92,30 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     const incoming = normalizeStudioReviewList(raw);
     setReviews(incoming);
     setIsLoading(false);
-    setLoadError(null);
+    setLoadFailed(false);
     if (onReviewsChange) onReviewsChange(incoming);
   }, [onReviewsChange]);
 
   const fetchReviews = useCallback(async () => {
     setIsLoading(true);
-    setLoadError(null);
+    setLoadFailed(false);
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 12000);
     try {
-      const res = await fetch('/api/reviews', {
-        headers: getAdminAuthHeaders(),
-        signal: controller.signal,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setLoadError(data?.error || `The reviews list was refused (${res.status}).`);
+      // Refused, unreadable, too slow or never arrived: all of them mean the list was not loaded.
+      const reply = await readReply(
+        fetch('/api/reviews', {
+          headers: getAdminAuthHeaders(),
+          signal: controller.signal,
+        })
+      );
+      const list = reply.body?.reviews ?? reply.body?.data;
+      if (!reply.ok || !Array.isArray(list)) {
+        setLoadFailed(true);
         setIsLoading(false);
         return;
       }
-      applyReviewList(data?.reviews ?? data?.data ?? []);
-    } catch (err: any) {
-      const aborted = err?.name === 'AbortError';
-      setLoadError(aborted
-        ? 'The reviews list took too long to answer.'
-        : 'The reviews list could not be loaded.');
-      setIsLoading(false);
-      console.warn('Failed to fetch studio reviews:', err);
+      applyReviewList(list);
     } finally {
       window.clearTimeout(timer);
     }
@@ -143,7 +146,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
           console.warn('Reviews listener notice:', err);
           if (received) return;
           setIsLoading(false);
-          setLoadError('The reviews list could not be read from the studio desk.');
+          setLoadFailed(true);
         }
       );
     });
@@ -273,21 +276,21 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     const cleanPhoto = photoUrl.trim();
 
     if (!cleanBagName || !cleanSlug) {
-      setFormError('Please select or enter a bag for this review.');
+      setFormError('Choose the bag this review is for.');
       return;
     }
     if (!cleanFirstName) {
-      setFormError('Customer first name is required.');
+      setFormError("Add the customer's first name.");
       return;
     }
     if (!cleanText) {
-      setFormError('Review text is required.');
+      setFormError('Add the review.');
       return;
     }
     if (cleanPhoto) {
       const urlCheck = validateDirectImageUrl(cleanPhoto);
       if (!urlCheck.isValid) {
-        setFormError(urlCheck.errorMessage || 'Please provide a valid direct https:// photo URL.');
+        setFormError(urlCheck.errorMessage || "That doesn't look like a photo link. It should start with https://.");
         return;
       }
     }
@@ -310,17 +313,18 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
         : '/api/reviews';
       const method = editingReview ? 'PUT' : 'POST';
 
-      const res = await fetch(url, {
+      const reply = await readReply(fetch(url, {
         method,
         headers: getAdminAuthHeaders(),
         body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || `Failed to save review (${res.status})`);
+      }));
+      // Saved only when the shop says so and hands the review back.
+      if (!reply.ok || reply.body?.success !== true || !reply.body.review) {
+        setFormError(REVIEW_NOT_SAVED);
+        return;
       }
 
-      const savedReview: StudioReviewItem = data.review;
+      const savedReview: StudioReviewItem = reply.body.review;
       const nextReviews = editingReview
         ? reviews.map((r) => (r.id === savedReview.id ? savedReview : r))
         : [savedReview, ...reviews];
@@ -329,9 +333,15 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
 
       setIsFormModalOpen(false);
       setEditingReview(null);
-      showToast(editingReview ? 'Review updated' : 'Review added to bag page');
-    } catch (err: any) {
-      setFormError(err?.message || 'Unable to save review.');
+      showToast(
+        editingReview
+          ? 'Review saved.'
+          : savedReview.approved !== false
+            ? "Review added. It shows on the bag's page."
+            : 'Review added. It stays hidden until you approve it.'
+      );
+    } catch {
+      setFormError(REVIEW_NOT_SAVED);
     } finally {
       setIsSubmitting(false);
     }
@@ -339,20 +349,22 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
 
   const handleQuickApprove = async (rev: StudioReviewItem) => {
     try {
-      const res = await fetch(`/api/reviews/${encodeURIComponent(rev.id)}`, {
+      const reply = await readReply(fetch(`/api/reviews/${encodeURIComponent(rev.id)}`, {
         method: 'PUT',
         headers: getAdminAuthHeaders(),
         body: JSON.stringify({ approved: true }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) throw new Error(data.error || `Failed to approve (${res.status})`);
-      const saved: StudioReviewItem = { ...rev, ...(data.review || {}), approved: true };
+      }));
+      if (!reply.ok || reply.body?.success !== true) {
+        showToast(REVIEW_NOT_APPROVED, 'error');
+        return;
+      }
+      const saved: StudioReviewItem = { ...rev, ...(reply.body.review || {}), approved: true };
       const next = reviews.map((r) => (r.id === rev.id ? saved : r));
       setReviews(next);
       if (onReviewsChange) onReviewsChange(next);
-      showToast('Review approved and shown on the bag page');
-    } catch (err: any) {
-      showToast(err?.message || 'Unable to approve review.');
+      showToast("Review approved. It now shows on the bag's page.");
+    } catch {
+      showToast(REVIEW_NOT_APPROVED, 'error');
     }
   };
 
@@ -360,21 +372,22 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
     if (!reviewToDelete) return;
     setIsDeleting(true);
     try {
-      const res = await fetch(`/api/reviews/${encodeURIComponent(reviewToDelete.id)}`, {
+      const reply = await readReply(fetch(`/api/reviews/${encodeURIComponent(reviewToDelete.id)}`, {
         method: 'DELETE',
         headers: getAdminAuthHeaders(),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || `Failed to delete review (${res.status})`);
+      }));
+      // The box stays open, so the owner can try again.
+      if (!reply.ok || reply.body?.success !== true) {
+        showToast(REVIEW_NOT_DELETED, 'error');
+        return;
       }
       const nextReviews = reviews.filter((r) => r.id !== reviewToDelete.id);
       setReviews(nextReviews);
       if (onReviewsChange) onReviewsChange(nextReviews);
       setReviewToDelete(null);
-      showToast('Review deleted');
-    } catch (err: any) {
-      showToast(`Error: ${err?.message || 'Could not delete review'}`);
+      showToast('Review deleted.');
+    } catch {
+      showToast(REVIEW_NOT_DELETED, 'error');
     } finally {
       setIsDeleting(false);
     }
@@ -445,7 +458,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
             onChange={(e) => setBagFilter(e.target.value)}
             className="px-3.5 py-2 bg-[#FAF8F5] border border-stone-200/80 rounded-xl text-xs font-medium text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
           >
-            <option value="all">All Bags ({reviews.length})</option>
+            <option value="all">All bags ({reviews.length})</option>
             {uniqueBagFilters.map(([slug, name]) => (
               <option key={slug} value={slug}>
                 {name}
@@ -455,7 +468,8 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
           <button
             type="button"
             onClick={fetchReviews}
-            title="Refresh reviews"
+            title="Refresh"
+            aria-label="Refresh"
             className="px-3 py-2 rounded-xl border border-stone-200/80 bg-white hover:bg-stone-50 text-stone-600 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
@@ -466,17 +480,33 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
 
       {/* Reviews List */}
       <div className="bg-white rounded-2xl border border-stone-200/70 overflow-hidden">
+        {loadFailed && reviews.length > 0 && (
+          <div
+            role="alert"
+            data-testid="reviews-not-loaded"
+            className="px-5 py-3 border-b border-stone-200/70 bg-[#FAF8F5] flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[#8F1D38]"
+          >
+            <span>The latest reviews couldn't be loaded. This list may be out of date.</span>
+            <button
+              type="button"
+              onClick={fetchReviews}
+              className="min-h-[40px] px-3 rounded-lg border border-stone-300 bg-white text-stone-800 hover:bg-stone-50 cursor-pointer"
+            >
+              Try again
+            </button>
+          </div>
+        )}
         {isLoading && reviews.length === 0 ? (
           <div className="py-16 text-center text-xs text-stone-500">
-            Loading reviews...
+            Loading reviews…
           </div>
-        ) : loadError && reviews.length === 0 ? (
-          <div className="py-16 px-6 text-center space-y-3">
+        ) : loadFailed && reviews.length === 0 ? (
+          <div className="py-16 px-6 text-center space-y-3" role="alert" data-testid="reviews-load-problem">
             <div className="w-10 h-10 rounded-full bg-[#FAF8F5] border border-stone-200/70 flex items-center justify-center mx-auto text-rose-700">
               <AlertCircle size={18} />
             </div>
-            <div className="font-serif text-base text-[#1C1917]">Reviews didn’t load</div>
-            <p className="text-xs text-stone-500 max-w-md mx-auto">{loadError}</p>
+            <div className="font-serif text-base text-[#1C1917]">Your reviews couldn't be loaded</div>
+            <p className="text-xs text-stone-500 max-w-md mx-auto">Nothing has been lost. Check your connection and try again.</p>
             <button
               type="button"
               onClick={fetchReviews}
@@ -492,12 +522,12 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               <Star size={18} />
             </div>
             <div className="font-serif text-base text-[#1C1917]">
-              {reviews.length === 0
-                ? 'No product reviews added yet'
-                : 'No reviews match your current filter'}
+              {reviews.length === 0 ? 'No reviews yet' : 'No reviews match'}
             </div>
             <p className="text-xs text-stone-500 max-w-md mx-auto">
-              Add a buyer's review and pick the bag it's for. Bags without reviews automatically hide the reviews section on their public page.
+              {reviews.length === 0
+                ? "Add a buyer's review and pick the bag it's for. A bag with no reviews shows no reviews section in the shop."
+                : 'Try another search, or choose another bag.'}
             </p>
           </div>
         ) : (
@@ -626,12 +656,14 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               <div className="flex items-center gap-2 text-[#1C1917]">
                 <Star size={18} className="text-amber-500 fill-amber-400" />
                 <h3 className="font-serif font-bold text-lg">
-                  {editingReview ? 'Edit Review' : 'Add Product Review'}
+                  {editingReview ? 'Edit review' : 'Add a review'}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsFormModalOpen(false)}
+                title="Close"
+                aria-label="Close"
                 className="text-stone-400 hover:text-stone-600 p-1 rounded-lg hover:bg-stone-100 transition-colors cursor-pointer"
               >
                 <X size={18} />
@@ -642,7 +674,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               {/* Assign to Bag */}
               <div>
                 <label className="block text-stone-800 font-semibold mb-1">
-                  Assign to Bag *
+                  Bag *
                 </label>
                 <select
                   value={selectedBagKey}
@@ -652,10 +684,10 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                 >
                   {selectableBags.map((b) => (
                     <option key={b.key} value={b.key}>
-                      {b.bagName} (/boutique/{b.bagSlug})
+                      {b.bagName}
                     </option>
                   ))}
-                  <option value="custom">Custom / Other Bag Name...</option>
+                  <option value="custom">Another bag</option>
                 </select>
               </div>
 
@@ -663,7 +695,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-[#FAF8F5] border border-stone-200">
                   <div>
                     <label className="block text-stone-700 font-semibold mb-1">
-                      Bag Name *
+                      Bag name *
                     </label>
                     <input
                       type="text"
@@ -678,7 +710,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   </div>
                   <div>
                     <label className="block text-stone-700 font-semibold mb-1">
-                      URL Slug
+                      Last part of the bag's page address
                     </label>
                     <input
                       type="text"
@@ -695,7 +727,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-stone-800 font-semibold mb-1">
-                    Customer First Name *
+                    Customer's first name *
                   </label>
                   <input
                     type="text"
@@ -710,7 +742,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
 
                 <div>
                   <label className="block text-stone-800 font-semibold mb-1">
-                    Star Rating *
+                    Stars *
                   </label>
                   <div className="flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF8F5] border border-stone-200 rounded-xl">
                     {[1, 2, 3, 4, 5].map((starVal) => (
@@ -742,14 +774,14 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               {/* Short Review Text */}
               <div>
                 <label className="block text-stone-800 font-semibold mb-1">
-                  Review Text *
+                  Review *
                 </label>
                 <textarea
                   rows={3}
                   required
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  placeholder="Short customer review describing the craftsmanship, structure, or color..."
+                  placeholder="What the customer said"
                   data-testid="review-text-input"
                   className="w-full px-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
                 />
@@ -758,7 +790,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               {/* Optional Photo URL */}
               <div>
                 <label className="block text-stone-800 font-semibold mb-1">
-                  Optional Photo URL (Direct HTTPS / Cloudinary Link)
+                  Photo link (optional)
                 </label>
                 <div className="relative">
                   <ImageIcon size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
@@ -766,7 +798,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                     type="url"
                     value={photoUrl}
                     onChange={(e) => setPhotoUrl(e.target.value)}
-                    placeholder="https://res.cloudinary.com/..."
+                    placeholder="https://"
                     data-testid="review-photo-input"
                     className="w-full pl-9 pr-3 py-2 bg-[#FAF8F5] border border-stone-200 rounded-xl text-[#1C1917] focus:outline-none focus:border-[#7A5D33]"
                   />
@@ -782,12 +814,12 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   className="w-4 h-4 accent-[#7A5D33] rounded"
                 />
                 <span className="text-stone-700 font-medium">
-                  Approved &amp; visible on <span className="">/boutique/{bagSlugInput || 'slug'}</span>
+                  Show this review on the bag's page
                 </span>
               </label>
 
               {formError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
                   {formError}
                 </div>
               )}
@@ -808,9 +840,9 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                   className="px-5 py-2 bg-[#1C1917] hover:bg-[#7A5D33] text-white rounded-xl font-semibold transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {isSubmitting
-                    ? 'Saving...'
+                    ? 'Saving…'
                     : editingReview
-                    ? 'Save Changes'
+                    ? 'Save review'
                     : 'Add review'}
                 </button>
               </div>
@@ -833,12 +865,14 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
               <div className="flex items-center gap-2 text-rose-700">
                 <AlertCircle size={20} />
                 <h3 className="font-serif font-bold text-lg text-[#1C1917]">
-                  Delete Review
+                  Delete review
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setReviewToDelete(null)}
+                title="Close"
+                aria-label="Close"
                 className="text-stone-400 hover:text-stone-600 p-1 cursor-pointer"
               >
                 <X size={18} />
@@ -871,7 +905,7 @@ export const StudioReviewsManager: React.FC<StudioReviewsManagerProps> = ({
                 disabled={isDeleting}
                 className="px-5 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-xl font-medium transition-colors cursor-pointer text-xs"
               >
-                {isDeleting ? 'Deleting...' : 'Delete'}
+                {isDeleting ? 'Deleting…' : 'Delete review'}
               </button>
             </div>
           </div>

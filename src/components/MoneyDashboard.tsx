@@ -94,6 +94,12 @@ function parsePaymentTimestamp(dateVal: any, fallbackOrderDate?: any): number {
   );
 }
 
+/** An amount as the owner reads it: $1,234.50. */
+export function dollars(amount: unknown): string {
+  const n = Number(amount);
+  return `$${(Number.isFinite(n) ? n : 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 export function getStartOfWeekTimestamp(refDate = new Date()): number {
   const d = new Date(refDate);
   // Start of current week (Sunday 00:00:00 local time, or last 7 days window)
@@ -148,13 +154,13 @@ export function computeMoneyDashboardMetrics(
     }
 
     const orderId = String(order.id || order.orderId || '');
-    const customerName = String(order.customerName || 'Patron');
+    const customerName = String(order.customerName || 'No name');
     const bagName = String(
       order.recipeName ||
         order.bagName ||
         order.model ||
         order.baseModel ||
-        'Bespoke Commission'
+        'Custom order'
     );
 
     norm.payments.forEach((payment) => {
@@ -327,11 +333,67 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
   const [timeRange, setTimeRange] = useState<MoneyTimeRange>('all');
   const waitingForLedger = Boolean(isLoading) && (!Array.isArray(orders) || orders.length === 0);
   const moneyText = (amount: number) =>
-    waitingForLedger ? '—' : `$${Number(amount || 0).toFixed(2)}`;
+    waitingForLedger ? '—' : dollars(amount);
 
   const metrics = useMemo(
     () => computeMoneyDashboardMetrics(orders, timeRange),
     [orders, timeRange]
+  );
+
+  /** The eight orders that have owed money the longest. */
+  const owedRows = useMemo(
+    () =>
+      (orders || [])
+        .filter((o) => o && !isDonationOrder(o) && normalizeOrderPayments(o).balanceDue > 0.009)
+        .sort((a, b) => {
+          const tA = new Date(a.createdAt || a.date || 0).getTime() || 0;
+          const tB = new Date(b.createdAt || b.date || 0).getTime() || 0;
+          return tA - tB;
+        })
+        .slice(0, 8)
+        .map((order) => ({
+          order,
+          norm: normalizeOrderPayments(order),
+          name: String(order.customerName || 'No name'),
+          bag: String(order.recipeName || order.bagName || order.model || 'Custom order'),
+        })),
+    [orders]
+  );
+
+  /** What can be done about an order that owes money. The same three buttons in the table and in the stacked rows.
+      The stacked rows leave the small pictures off so all three fit side by side on a phone. */
+  const owedButtons = (order: any, size: string, pictures = true) => (
+    <>
+      {onOpenSendBalanceLink && (
+        <button
+          type="button"
+          onClick={() => onOpenSendBalanceLink(order)}
+          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#7A5D33] hover:bg-[#006666] text-white font-semibold transition-colors cursor-pointer ${size}`}
+        >
+          {pictures && <Link2 size={11} />}
+          <span>Send balance link</span>
+        </button>
+      )}
+      {onOpenPrintInvoice && (
+        <button
+          type="button"
+          onClick={() => onOpenPrintInvoice(order)}
+          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 font-semibold transition-colors cursor-pointer ${size}`}
+        >
+          {pictures && <Printer size={11} />}
+          <span>Print invoice</span>
+        </button>
+      )}
+      {onSelectOrder && (
+        <button
+          type="button"
+          onClick={() => onSelectOrder(order)}
+          className={`whitespace-nowrap rounded-lg text-stone-600 hover:text-stone-900 hover:bg-stone-100 cursor-pointer ${size}`}
+        >
+          Details
+        </button>
+      )}
+    </>
   );
 
   const displayedDepositsCollected =
@@ -351,7 +413,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-serif font-bold text-xl text-[#1C1917]">
-                  Money Dashboard
+                  Money
                 </h3>
               </div>
               <p className="text-xs text-stone-500 mt-0.5">
@@ -368,9 +430,9 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
         >
           {(
             [
-              { id: 'week', label: 'This Week' },
-              { id: 'month', label: 'This Month' },
-              { id: 'all', label: 'All Time' },
+              { id: 'week', label: 'This week' },
+              { id: 'month', label: 'This month' },
+              { id: 'all', label: 'All time' },
             ] as const
           ).map((tab) => {
             const active = timeRange === tab.id;
@@ -395,14 +457,14 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
 
       {/* 4 Core Financial Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Deposits Collected */}
+        {/* Card 1: every payment received in the chosen period (deposits, balances and full payments) */}
         <div
           data-testid="money-card-deposits-collected"
           className="bg-white p-5 rounded-2xl border border-emerald-200/90 shadow-2xs flex flex-col justify-between"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs text-stone-500 font-semibold">
-              Deposits Collected
+              Money collected
             </span>
             <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
               <CheckCircle2 size={14} />
@@ -418,14 +480,14 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
             <div className="mt-1 flex items-center justify-between text-[11px] text-stone-500">
               <span>
                 {timeRange === 'week'
-                  ? 'Collected this week'
+                  ? 'Every payment this week'
                   : timeRange === 'month'
-                  ? 'Collected this month'
-                  : `All-time (${metrics.totalOrdersCount} orders)`}
+                  ? 'Every payment this month'
+                  : `Every payment so far (${metrics.totalOrdersCount} ${metrics.totalOrdersCount === 1 ? 'order' : 'orders'})`}
               </span>
               {timeRange !== 'all' && (
                 <span className="text-emerald-800 font-semibold">
-                  All-time: {moneyText(metrics.depositsCollectedAllTime)}
+                  All time: {moneyText(metrics.depositsCollectedAllTime)}
                 </span>
               )}
             </div>
@@ -439,7 +501,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs text-stone-500 font-semibold">
-              Balances Still Owed
+              Still owed to you
             </span>
             <span className="p-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
               <AlertCircle size={14} />
@@ -454,7 +516,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
             </div>
             <div className="mt-1 flex items-center justify-between text-[11px] text-stone-500">
               <span>
-                Across {metrics.ordersWithBalanceCount} open{' '}
+                Across {metrics.ordersWithBalanceCount}{' '}
                 {metrics.ordersWithBalanceCount === 1 ? 'order' : 'orders'}
               </span>
               {onNavigateToOwed && metrics.ordersWithBalanceCount > 0 && (
@@ -463,7 +525,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                   onClick={onNavigateToOwed}
                   className="text-[#7A5D33] hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
                 >
-                  <span>View Owed</span>
+                  <span>See who owes</span>
                   <ArrowUpRight size={11} />
                 </button>
               )}
@@ -478,7 +540,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs text-stone-500 font-semibold">
-              Paid This Week
+              Paid this week
             </span>
             <span className="p-1.5 rounded-lg bg-teal-50 text-[#7A5D33] border border-teal-200">
               <Clock size={14} />
@@ -492,7 +554,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               {moneyText(metrics.paidThisWeek)}
             </div>
             <div className="mt-1 text-[11px] text-stone-500">
-              Current week payments received
+              Payments received since Sunday
             </div>
           </div>
         </div>
@@ -504,7 +566,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs text-stone-500 font-semibold">
-              Paid This Month
+              Paid this month
             </span>
             <span className="p-1.5 rounded-lg bg-stone-100 text-stone-700 border border-stone-200">
               <Calendar size={14} />
@@ -518,7 +580,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               {moneyText(metrics.paidThisMonth)}
             </div>
             <div className="mt-1 text-[11px] text-stone-500">
-              Current calendar month total
+              Payments received this month
             </div>
           </div>
         </div>
@@ -536,25 +598,25 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               <div className="flex items-center gap-2">
                 <TrendingUp size={16} className="text-[#7A5D33]" />
                 <h4 className="font-serif font-bold text-base text-[#1C1917]">
-                  Payments Over Time (
+                  Payments over time (
                   {timeRange === 'week'
-                    ? 'This Week'
+                    ? 'this week'
                     : timeRange === 'month'
-                    ? 'This Month'
-                    : 'All Time'}
+                    ? 'this month'
+                    : 'all time'}
                   )
                 </h4>
               </div>
               <p className="text-xs text-stone-500 mt-0.5">
-                Chronological payments recorded across Square, Cash, Zelle, and studio card tenders.
+                Every payment you recorded: Square, cash, Zelle and card in person.
               </p>
             </div>
             <div className="text-right">
               <span className="text-[10px] text-stone-400 block">
-                Range Total
+                Total
               </span>
               <span className="text-sm font-bold text-[#7A5D33]">
-                ${metrics.depositsCollectedInRange.toFixed(2)}
+                {dollars(metrics.depositsCollectedInRange)}
               </span>
             </div>
           </div>
@@ -585,8 +647,8 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                 />
                 <Tooltip
                   formatter={(value: any) => [
-                    `$${Number(value || 0).toFixed(2)}`,
-                    'Payments Collected',
+                    dollars(value),
+                    'Payments collected',
                   ]}
                   contentStyle={{
                     backgroundColor: '#FAF8F5',
@@ -618,7 +680,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                 >
                   <span className="text-stone-500">{bucket.label}:</span>
                   <strong className="text-stone-900">
-                    ${bucket.amount.toFixed(2)}
+                    {dollars(bucket.amount)}
                   </strong>
                 </span>
               ))}
@@ -629,7 +691,7 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
         <div className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 shadow-2xs flex flex-col">
           <div className="flex items-center justify-between pb-3 border-b border-stone-100">
             <h4 className="font-serif font-bold text-base text-[#1C1917]">
-              Payments in Range ({metrics.paymentsInRange.length})
+              Payments in this period ({metrics.paymentsInRange.length})
             </h4>
             <span className="text-[11px] text-stone-500">
               Newest first
@@ -649,40 +711,45 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-stone-900 truncate">
-                      {item.customerName} &middot;{' '}
+                      {item.customerName},{' '}
                       <span className="font-normal text-stone-600">
                         {item.bagName}
                       </span>
                     </div>
                     <div className="text-[10.5px] text-stone-500 flex flex-wrap items-center gap-1.5 mt-0.5">
-                      <span className="capitalize">{item.payment.method}</span>
-                      <span>&bull;</span>
-                      <span className="capitalize">{item.payment.type}</span>
-                      <span>&bull;</span>
-                      <span>{item.dateStr}</span>
+                      <span>
+                        <span className="capitalize">{item.payment.method}</span>,{' '}
+                        {String(item.payment.type || '').toLowerCase()}, {item.dateStr}
+                      </span>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     <span className="font-bold text-emerald-800">
-                      +${Number(item.payment.amount).toFixed(2)}
+                      +{dollars(item.payment.amount)}
                     </span>
                   </div>
                 </div>
               ))
             )}
           </div>
+          {metrics.paymentsInRange.length > 12 && (
+            <p data-testid="money-payments-cut-note" className="pt-2 text-[11px] text-stone-500">
+              Showing the newest 12 of {metrics.paymentsInRange.length}.
+            </p>
+          )}
         </div>
       </div>
 
-      {/* Quick Open Balances Summary Table */}
+      {/* Orders that still owe money (the 8 oldest) */}
       <div className="bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-100">
           <div>
             <h4 className="font-serif font-bold text-base text-[#1C1917]">
-              Orders With Balances Still Owed ({metrics.ordersWithBalanceCount})
+              Orders with a balance still owed ({metrics.ordersWithBalanceCount})
             </h4>
             <p className="text-xs text-stone-500 mt-0.5">
-              Sorted oldest first so overdue balances can be collected before shipping or studio pickup.
+              Oldest first, so you can collect before shipping or pickup.
+              {metrics.ordersWithBalanceCount > 8 ? ` Showing the 8 oldest of ${metrics.ordersWithBalanceCount}.` : ''}
             </p>
           </div>
           {onNavigateToOwed && (
@@ -691,92 +758,65 @@ export const MoneyDashboard: React.FC<MoneyDashboardProps> = ({
               onClick={onNavigateToOwed}
               className="px-3.5 py-1.5 rounded-xl bg-[#1C1917] hover:bg-[#7A5D33] text-white text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
             >
-              See orders with money owed
+              See all orders that owe
             </button>
           )}
         </div>
 
-        <div className="overflow-x-auto mt-3">
-          <table className="w-full text-left border-collapse text-xs">
+        {/* Where there is room for columns this is a table. On a phone, or an iPad with the menu beside it, each
+            order is a short stacked row instead, so the balance and the buttons are never cut off. */}
+        <div className="@container mt-3" data-testid="money-owed-list">
+          <table className="hidden @4xl:table w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-stone-200 text-[10.5px] text-stone-500">
                 <th className="py-2.5 px-3">Customer</th>
                 <th className="py-2.5 px-3">Bag</th>
                 <th className="py-2.5 px-3">Total</th>
                 <th className="py-2.5 px-3">Paid</th>
-                <th className="py-2.5 px-3">Balance Due</th>
+                <th className="py-2.5 px-3">Balance due</th>
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {orders
-                .filter((o) => !isDonationOrder(o) && normalizeOrderPayments(o).balanceDue > 0.009)
-                .sort((a, b) => {
-                  const tA = new Date(a.createdAt || a.date || 0).getTime() || 0;
-                  const tB = new Date(b.createdAt || b.date || 0).getTime() || 0;
-                  return tA - tB;
-                })
-                .slice(0, 8)
-                .map((order) => {
-                  const norm = normalizeOrderPayments(order);
-                  const bag =
-                    order.recipeName ||
-                    order.bagName ||
-                    order.model ||
-                    'Bespoke Commission';
-                  return (
-                    <tr key={order.id} className="hover:bg-stone-50/80">
-                      <td className="py-2.5 px-3 font-medium text-stone-900">
-                        {order.customerName || 'Patron'}
-                      </td>
-                      <td className="py-2.5 px-3 text-stone-700">{bag}</td>
-                      <td className="py-2.5 px-3">
-                        ${norm.total.toFixed(2)}
-                      </td>
-                      <td className="py-2.5 px-3 text-emerald-800 font-semibold">
-                        ${norm.amountPaid.toFixed(2)}
-                      </td>
-                      <td className="py-2.5 px-3 text-amber-900 font-bold">
-                        ${norm.balanceDue.toFixed(2)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <div className="inline-flex items-center gap-1.5 justify-end">
-                          {onOpenSendBalanceLink && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenSendBalanceLink(order)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#7A5D33] hover:bg-[#006666] text-white text-[11px] font-semibold transition-colors cursor-pointer"
-                            >
-                              <Link2 size={11} />
-                              <span>Send balance link</span>
-                            </button>
-                          )}
-                          {onOpenPrintInvoice && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenPrintInvoice(order)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 text-[11px] font-semibold transition-colors cursor-pointer"
-                            >
-                              <Printer size={11} />
-                              <span>Print invoice</span>
-                            </button>
-                          )}
-                          {onSelectOrder && (
-                            <button
-                              type="button"
-                              onClick={() => onSelectOrder(order)}
-                              className="px-2 py-1 rounded-lg text-stone-500 hover:text-stone-900 text-[11px] cursor-pointer"
-                            >
-                              Details
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+              {owedRows.map(({ order, name, bag, norm }) => (
+                <tr key={order.id} className="hover:bg-stone-50/80">
+                  <td className="py-2.5 px-3 font-medium text-stone-900">{name}</td>
+                  <td className="py-2.5 px-3 text-stone-700">{bag}</td>
+                  <td className="py-2.5 px-3 whitespace-nowrap">{dollars(norm.total)}</td>
+                  <td className="py-2.5 px-3 whitespace-nowrap text-emerald-800 font-semibold">{dollars(norm.amountPaid)}</td>
+                  <td data-testid="money-owed-balance" className="py-2.5 px-3 whitespace-nowrap text-amber-900 font-bold">
+                    {dollars(norm.balanceDue)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right">
+                    <div className="inline-flex items-center gap-1.5 justify-end">{owedButtons(order, 'px-2.5 py-1 text-[11px]')}</div>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
+
+          <ul className="@4xl:hidden divide-y divide-stone-100 text-xs">
+            {owedRows.map(({ order, name, bag, norm }) => (
+              <li key={order.id} className="py-3 space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-stone-900 truncate">{name}</div>
+                    <div className="text-stone-600 truncate">{bag}</div>
+                    <div className="text-[11px] text-stone-500 mt-0.5">
+                      Paid {dollars(norm.amountPaid)} of {dollars(norm.total)}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div data-testid="money-owed-balance" className="text-sm font-bold text-amber-900">
+                      {dollars(norm.balanceDue)}
+                    </div>
+                    <div className="text-[11px] text-stone-500">still owed</div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">{owedButtons(order, 'min-h-[40px] px-3 py-1.5 text-xs', false)}</div>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </div>
