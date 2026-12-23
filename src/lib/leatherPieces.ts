@@ -5,6 +5,8 @@
  * Shared by the server (validation) and the admin editor.
  */
 
+import { orderLines } from './saleMaterial';
+
 export type LeatherStatus = 'available' | 'on-hold' | 'made-to-order' | 'sold-out';
 
 export interface LeatherPiece {
@@ -18,6 +20,12 @@ export interface LeatherPiece {
   status: LeatherStatus;
   visible: boolean;
   sortOrder: number;
+  /** What the bag cost to make, in dollars. Private to the studio; null until it is typed in. */
+  cost?: number | null;
+  /** Hours spent stitching it. Private to the studio; null until it is typed in. */
+  hours?: number | null;
+  /** The order that bought it, once it has sold through the site or the register. */
+  soldOrderId?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -34,6 +42,7 @@ export const LEATHER_QUICK_STATUSES: LeatherStatus[] = ['available', 'on-hold', 
 
 export const LEATHER_MAX_PHOTOS = 8;
 export const LEATHER_MAX_PRICE = 20000;
+export const LEATHER_MAX_HOURS = 1000;
 
 const STATUSES = new Set<LeatherStatus>(['available', 'on-hold', 'made-to-order', 'sold-out']);
 
@@ -65,6 +74,14 @@ export function parseLeatherPrice(v: unknown): number {
   return Math.round(Number(s));
 }
 
+/** "$85.50" -> 85.5, "" -> null. Returns NaN when it isn't a usable number. */
+function parseAmount(v: unknown, max: number): number | null {
+  const s = String(v ?? '').replace(/[$,\s]/g, '');
+  if (!s) return null;
+  const n = /^(\d+(\.\d*)?|\.\d+)$/.test(s) ? Math.round(Number(s) * 100) / 100 : NaN;
+  return n <= max ? n : NaN;
+}
+
 export type CleanResult = { ok: true; piece: Omit<LeatherPiece, 'id' | 'createdAt' | 'updatedAt'> } | { ok: false; error: string };
 
 export function cleanLeatherPieceInput(raw: any): CleanResult {
@@ -73,6 +90,16 @@ export function cleanLeatherPieceInput(raw: any): CleanResult {
   const price = parseLeatherPrice(raw?.price);
   if (!Number.isFinite(price) || price < 1) return { ok: false, error: 'Add a price in dollars, for example 450.' };
   if (price > LEATHER_MAX_PRICE) return { ok: false, error: `The price looks too high (over $${LEATHER_MAX_PRICE.toLocaleString('en-US')}).` };
+  // Left out when they weren't sent, so the save keeps the ones on file.
+  const making: Pick<LeatherPiece, 'cost' | 'hours'> = {};
+  if (raw?.cost !== undefined) {
+    making.cost = parseAmount(raw.cost, LEATHER_MAX_PRICE);
+    if (Number.isNaN(making.cost)) return { ok: false, error: 'Type what the bag cost you as a number, for example 85.50, or leave it empty.' };
+  }
+  if (raw?.hours !== undefined) {
+    making.hours = parseAmount(raw.hours, LEATHER_MAX_HOURS);
+    if (Number.isNaN(making.hours)) return { ok: false, error: 'Type the hours as a number, for example 12.5, or leave them empty.' };
+  }
   const status: LeatherStatus = STATUSES.has(raw?.status) ? raw.status : 'available';
   const photosIn: unknown[] = Array.isArray(raw?.photos)
     ? raw.photos
@@ -95,7 +122,8 @@ export function cleanLeatherPieceInput(raw: any): CleanResult {
       photos,
       status,
       visible: raw?.visible !== false,
-      sortOrder
+      sortOrder,
+      ...making
     }
   };
 }
@@ -108,6 +136,38 @@ export function sortLeatherPieces<T extends Pick<LeatherPiece, 'sortOrder' | 'st
       (a.sortOrder || 0) - (b.sortOrder || 0) ||
       String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
   );
+}
+
+/** What shoppers' browsers are sent about a bag. Its cost, hours and buyer stay in the studio. */
+export const publicLeatherFields = (p: any) => ({
+  id: p.id, name: p.name, size: p.size || '', colour: p.colour || '', details: p.details || '',
+  price: p.price, photos: Array.isArray(p.photos) ? p.photos : [], status: p.status
+});
+
+const known = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/** What is left of the money after the bag's cost, and what that comes to for each hour of stitching. */
+export function leatherEarnings(money: number, cost?: number | null, hours?: number | null): { kept: number | null; perHour: number | null } {
+  if (!known(cost)) return { kept: null, perHour: null };
+  const kept = Math.round((money - cost) * 100) / 100;
+  return { kept, perHour: known(hours) && hours > 0 ? Math.round((kept / hours) * 100) / 100 : null };
+}
+
+/** Cost and hours of the leather bags in an order, read from the bags. `missing` counts the ones with no cost typed in. */
+export function leatherMaking(order: any, bags: Array<Pick<LeatherPiece, 'id' | 'cost' | 'hours'>>): { cost: number; hours: number | null; missing: number } {
+  const lines = orderLines(order).filter((line) => line.leather).map((line) => ({ id: line.id, quantity: line.quantity }));
+  if (!lines.length && order?.material === 'leather') lines.push({ id: String(order.bagId || ''), quantity: 1 });
+  let cost = 0;
+  let hours: number | null = lines.length ? 0 : null;
+  let missing = 0;
+  for (const line of lines) {
+    const bag = bags.find((b) => b.id === line.id);
+    if (known(bag?.cost)) cost += (bag!.cost as number) * line.quantity;
+    else missing += 1;
+    // Half the hours would make the pay for each hour look better than it was.
+    hours = hours !== null && known(bag?.hours) ? hours + (bag!.hours as number) * line.quantity : null;
+  }
+  return { cost: Math.round(cost * 100) / 100, hours, missing };
 }
 
 export function formatLeatherPrice(price: number): string {
