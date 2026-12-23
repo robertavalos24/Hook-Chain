@@ -508,6 +508,8 @@ html[data-site="studio"] .font-serif.text-lg { font-size: 1.4rem; line-height: 1
 .reg-mode { flex: none; display: inline-flex; padding: 3px; border: 1px solid var(--reg-line); border-radius: 13px; background: var(--reg-white); }
 .reg-mode button { height: 36px; padding: 0 13px; border-radius: 10px; font-size: 15px; font-weight: 500; color: var(--reg-muted); white-space: nowrap; }
 .reg-mode button[aria-pressed="true"] { background: var(--reg-ink); color: #fff; }
+.reg-type { margin-bottom: 14px; }
+.reg-type button { height: 44px; padding: 0 18px; }
 .reg-wide-only { display: none; }
 .reg-market {
   order: 10; flex: 1 0 100%; min-width: 0; height: 44px; padding: 0 36px 0 14px; border-radius: 12px; border: 1px solid var(--reg-line);

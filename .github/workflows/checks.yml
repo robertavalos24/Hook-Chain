@@ -73,6 +73,8 @@ jobs:
         run: npm run test:spam
       - name: Leather pieces
         run: npm run test:leather
+      - name: Leather sales
+        run: npm run test:leather-sales
       - name: Ready-made cream photos
         run: npm run test:cream-photos
       - name: Custom order preview photos

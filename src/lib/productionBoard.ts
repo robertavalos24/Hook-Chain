@@ -7,6 +7,7 @@ import { isOrderFinished } from './orderStatus';
 import { isPickupOrder, normalizeOrderPayments } from './orderPayments';
 import { buildDueOrders, describeDue } from './studioTodo';
 import { orderFinishedDate } from './reviewReminders';
+import { orderMaterial } from './saleMaterial';
 
 export type BoardColumnId = 'pending' | 'in_production' | 'ready_fulfillment' | 'completed';
 
@@ -142,10 +143,15 @@ export function boardFlags(order: any, today: Date = new Date()): BoardFlag[] {
   return flags;
 }
 
-/** The card's one button. It always moves the card to the next column. */
+/** A leather bag is sold ready-made, so its order goes straight to shipping or pickup. */
+export function isReadyMadeLeather(order: any): boolean {
+  return boardColumnFor(order) === 'pending' && !isOnHold(order) && orderMaterial(order) === 'leather';
+}
+
+/** The card's one button. It moves the card to the next column; a ready-made leather bag skips the making. */
 export function boardNextStep(order: any): BoardStep | null {
   const pickup = isPickupOrder(order);
-  switch (boardColumnFor(order)) {
+  switch (isReadyMadeLeather(order) ? 'in_production' : boardColumnFor(order)) {
     case 'pending':
       return { label: isOnHold(order) ? 'Back to crocheting' : 'Start crocheting', status: 'Crocheting' };
     case 'in_production':

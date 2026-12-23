@@ -42,6 +42,8 @@ import {
   readyMadePieceStock
 } from "./lib/readyMadeStock";
 import { useBodyScrollLock } from "./lib/useBodyScrollLock";
+import { leatherRegisterBag } from "./lib/leatherPieces";
+import { MATERIAL_FILTERS, type MaterialFilter } from "./lib/saleMaterial";
 import { readReply } from "./lib/studioSave";
 import { dallasToday, pickRegisterMarket, sortStudioMarkets } from "./lib/publicMarkets";
 import {
@@ -116,6 +118,10 @@ export interface BagItem {
   imageUrl?: string;
   category?: string;
   description?: string;
+  /** Set on leather bags, which are kept apart from the crochet ones. */
+  material?: "leather";
+  /** Why a bag that isn't sold can't be sold, for example "On hold". */
+  unavailableLabel?: string;
 }
 
 export interface CartItem {
@@ -374,7 +380,9 @@ export const MarketsRegisterManager: React.FC<{
   // Bags and the sale. The tiles show the shop's list with this register's own changes laid over it.
   const [shopBags, setShopBags] = useState<BagItem[]>([]);
   const [bagEdits, setBagEdits] = useState<Record<string, BagEdit>>({});
-  const inventory = useMemo(() => applyRegisterEdits(shopBags, bagEdits), [shopBags, bagEdits]);
+  const [leatherBags, setLeatherBags] = useState<BagItem[]>([]);
+  const [bagType, setBagType] = useState<MaterialFilter>("all");
+  const inventory = useMemo(() => applyRegisterEdits([...shopBags, ...leatherBags], bagEdits), [shopBags, leatherBags, bagEdits]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [showOutOfStock, setShowOutOfStock] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -499,9 +507,25 @@ export const MarketsRegisterManager: React.FC<{
     }
   }, [catalogMaterials, activeReadyMadeBags, soldOutReadyMadeBags]);
 
+  // Leather bags have their own list in the studio, so they are fetched on their own.
+  const syncLeather = useCallback(async () => {
+    const res = await fetch("/api/leather-pieces");
+    if (!res.ok) throw new Error("The leather bags could not be loaded.");
+    const data = await res.json();
+    const list: BagItem[] = (Array.isArray(data?.data) ? data.data : []).map(leatherRegisterBag);
+    setLeatherBags(holdSoldStock(list, soldRecently.current, Date.now()));
+  }, []);
+
   useEffect(() => {
     syncBags();
   }, [syncBags]);
+
+  useEffect(() => {
+    syncLeather().catch((err) => {
+      console.warn("Register: leather bags were not loaded", err);
+      say("The leather bags could not be loaded. Tap … then Refresh bags.", true);
+    });
+  }, [syncLeather, say]);
 
   const refreshBags = useCallback(async (announce: boolean) => {
     if (announce && !navigator.onLine) {
@@ -511,11 +535,12 @@ export const MarketsRegisterManager: React.FC<{
     try {
       if (onRefreshBags) await onRefreshBags();
       else await syncBags();
+      await syncLeather();
       if (announce) say("Bags refreshed.");
     } catch (_) {
       if (announce) say("The bags could not be refreshed. Check the connection.", true);
     }
-  }, [onRefreshBags, syncBags, say]);
+  }, [onRefreshBags, syncBags, syncLeather, say]);
 
   // Markets, Square settings and the connection: once, when the register opens
   useEffect(() => {
@@ -602,11 +627,16 @@ export const MarketsRegisterManager: React.FC<{
   const totals = useMemo(() => saleTotals(cart, customDiscount), [cart, customDiscount]);
   const cartTotal = totals.total;
   const countLabel = saleCountLabel(cart);
-  const tiles = useMemo(
-    () => visibleBags(inventory, { search: searchQuery, showSoldOut: showOutOfStock }),
-    [inventory, searchQuery, showOutOfStock]
+  // The switch only changes which bags are shown. A sale can hold both kinds.
+  const shelf = useMemo(
+    () => (bagType === "all" ? inventory : inventory.filter((bag) => (bag.material === "leather") === (bagType === "leather"))),
+    [inventory, bagType]
   );
-  const soldOut = useMemo(() => soldOutCount(inventory), [inventory]);
+  const tiles = useMemo(
+    () => visibleBags(shelf, { search: searchQuery, showSoldOut: showOutOfStock }),
+    [shelf, searchQuery, showOutOfStock]
+  );
+  const soldOut = useMemo(() => soldOutCount(shelf), [shelf]);
   const soldOutLabel = showOutOfStock ? "Hide sold-out bags" : `Show ${soldOut} sold-out bag${soldOut === 1 ? "" : "s"}`;
   const chargeLabel = totals.canCharge ? `Charge ${money(cartTotal)}` : "Charge";
 
@@ -880,6 +910,7 @@ export const MarketsRegisterManager: React.FC<{
       ...list.map((d) => ({ id: String(d.id), newStock: Math.max(0, Number(d.newStock) || 0), at }))
     ];
     setShopBags((prev) => stockAfterSale(prev, list));
+    setLeatherBags((prev) => stockAfterSale(prev, list));
     clearSaleFields();
     refreshBags(false);
   };
@@ -1108,6 +1139,7 @@ export const MarketsRegisterManager: React.FC<{
             item: {
               id: c.item.id,
               name: c.item.name,
+              ...(c.item.material ? { material: c.item.material } : {}),
               retailPrice: c.item.retailPrice ?? c.item.price ?? 0,
               price: c.item.retailPrice ?? c.item.price ?? 0
             },
@@ -1272,11 +1304,18 @@ export const MarketsRegisterManager: React.FC<{
     return isProcessing ? "Charging the card…" : `Charge ${money(cartTotal)} to card`;
   })();
 
+  const crochetInSale = cart.some((line) => line.item.material !== "leather");
+  const leatherInSale = cart.some((line) => line.item.material === "leather");
+  const payLinkAfterwards = !leatherInSale
+    ? "Afterwards, mark the bags sold out under Ready-made bags."
+    : crochetInSale
+      ? "Leather bags are marked sold once it's paid. Mark the crochet ones sold out under Ready-made bags."
+      : "Leather bags are marked sold once it's paid.";
   const tenderHint =
     tenderMethod === "app_switch"
       ? "Opens the Square app. The customer taps their card or phone, then you come back here."
       : tenderMethod === "square_link"
-        ? "Opens Square's payment page for Apple Pay, Google Pay or a card. Afterwards, mark the bags sold out under Ready-made bags."
+        ? `Opens Square's payment page for Apple Pay, Google Pay or a card. ${payLinkAfterwards}`
         : "Type the card number here. The bags are marked sold as soon as the card goes through.";
 
   const waitingSale = awaitingSince !== null ? handedSale.current?.record ?? null : null;
@@ -1657,6 +1696,21 @@ export const MarketsRegisterManager: React.FC<{
 
       <div className="reg-stage">
         <div className="reg-bags">
+          {leatherBags.length > 0 && (
+            <div className="reg-mode reg-type" role="group" aria-label="Which bags to show">
+              {MATERIAL_FILTERS.map((choice) => (
+                <button
+                  type="button"
+                  key={choice.value}
+                  data-testid={`register-type-${choice.value}`}
+                  aria-pressed={bagType === choice.value}
+                  onClick={() => setBagType(choice.value)}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+          )}
           {inventory.length === 0 && (
             <div className="reg-empty">
               <strong>No bags to sell yet</strong>
@@ -1665,8 +1719,8 @@ export const MarketsRegisterManager: React.FC<{
           )}
           {inventory.length > 0 && tiles.length === 0 && (
             <div className="reg-empty">
-              <strong>{searchQuery.trim() ? "No bag matches that search" : "Every bag is sold out"}</strong>
-              {searchQuery.trim() ? "Try the style or the colour." : "Sold-out bags can be shown from the link below."}
+              <strong>{searchQuery.trim() ? "No bag matches that search" : bagType === "all" ? "Every bag is sold out" : `No ${bagType} bags to sell right now`}</strong>
+              {searchQuery.trim() ? "Try the style or the colour." : soldOut > 0 ? "The rest can be shown from the link below." : "Pick another type above."}
             </div>
           )}
 
@@ -1700,7 +1754,7 @@ export const MarketsRegisterManager: React.FC<{
                       <Check size={18} strokeWidth={3} />
                     </span>
                     {out ? (
-                      <span className="reg-pill reg-pill--out">Sold out</span>
+                      <span className="reg-pill reg-pill--out">{bag.unavailableLabel || "Sold out"}</span>
                     ) : stock > 1 ? (
                       <span className="reg-pill">{stock} left</span>
                     ) : null}
@@ -2100,6 +2154,7 @@ export const MarketsRegisterManager: React.FC<{
                       item: {
                         id: c.item.id,
                         name: c.item.name,
+                        ...(c.item.material ? { material: c.item.material } : {}),
                         retailPrice: c.item.retailPrice ?? c.item.price ?? 0,
                         price: c.item.retailPrice ?? c.item.price ?? 0
                       },

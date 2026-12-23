@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
+import LeatherCheckout from '../components/shop/LeatherCheckout';
 import { PAGE_META } from '../lib/pageMeta';
 import { STUDIO_INSTAGRAM_HANDLE, STUDIO_INSTAGRAM_URL } from '../lib/socialLinks';
 import { useScrollCover } from '../lib/useScrollCover';
@@ -35,14 +36,15 @@ function useLeatherPieces() {
       live = false;
     };
   }, []);
-  return pieces;
+  return [pieces, setPieces] as const;
 }
 
-function PieceCard({ piece }: { piece: PublicPiece }) {
+function PieceCard({ piece, onBuy }: { piece: PublicPiece; onBuy: (piece: PublicPiece) => void }) {
   const [shown, setShown] = useState(0);
   const photos = (piece.photos || []).map(retouchedPhoto);
   const soldOut = piece.status === 'sold-out';
   const onHold = piece.status === 'on-hold';
+  const canBuy = piece.status === 'available' && piece.price > 0;
   const facts = [piece.size, piece.colour].filter(Boolean).join(', ');
   const about = [piece.name, facts && `(${facts})`].filter(Boolean).join(' ');
   return (
@@ -88,12 +90,19 @@ function PieceCard({ piece }: { piece: PublicPiece }) {
       {facts && <p className="mt-3 text-[15px] text-[#6B5646]">{facts}{piece.status === 'made-to-order' ? ', made to order' : ''}</p>}
       {!facts && piece.status === 'made-to-order' && <p className="mt-3 text-[15px] text-[#6B5646]">Made to order</p>}
       {piece.details && <p className="mt-3 text-[16px] leading-relaxed text-[#4A3A2E]">{piece.details}</p>}
-      <Link
-        to={`/contact?about=${encodeURIComponent(soldOut ? `a bag like ${about}` : onHold ? `being next in line for ${about}` : about)}`}
-        className="mt-5 self-start mx-btn mx-btn--ink"
-      >
-        {soldOut ? 'Ask about one like it' : onHold ? 'Ask to be next in line' : 'Ask about this bag'}
-      </Link>
+      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
+        {canBuy && (
+          <button type="button" onClick={() => onBuy(piece)} className="mx-btn mx-btn--ink cursor-pointer" data-testid="leather-buy" aria-label={`Buy ${about}`}>
+            Buy this bag
+          </button>
+        )}
+        <Link
+          to={`/contact?about=${encodeURIComponent(soldOut ? `a bag like ${about}` : onHold ? `being next in line for ${about}` : about)}`}
+          className={canBuy ? 'inline-flex items-center min-h-[44px] text-[15px] underline underline-offset-4 decoration-[#8E663A]/60 hover:decoration-[#8E663A]' : 'mx-btn mx-btn--ink'}
+        >
+          {soldOut ? 'Ask about one like it' : onHold ? 'Ask to be next in line' : canBuy ? 'Ask a question' : 'Ask about this bag'}
+        </Link>
+      </div>
     </article>
   );
 }
@@ -229,7 +238,9 @@ function SignupForm({ hasPieces = false }: { hasPieces?: boolean }) {
 
 export default function Leather() {
   usePageMeta();
-  const pieces = useLeatherPieces();
+  const [pieces, setPieces] = useLeatherPieces();
+  const [buying, setBuying] = useState<PublicPiece | null>(null);
+  const markSold = (id: string) => setPieces((list) => list.map((p) => (p.id === id ? { ...p, status: 'sold-out' as const } : p)));
   const hasPieces = pieces.length > 0;
   const { coverRef, scrollPastCover } = useScrollCover();
   return (
@@ -293,7 +304,7 @@ export default function Leather() {
             <section className="max-w-[1440px] mx-auto px-6 sm:px-10 py-14 sm:py-24" aria-labelledby="leather-bags">
               <h2 id="leather-bags" className="scroll-mt-40 lg:scroll-mt-28 mx-display text-[40px] sm:text-[56px] leading-tight max-w-3xl">The bags</h2>
               <p className="mt-4 max-w-2xl text-[16px] leading-relaxed text-[#4A3A2E]">
-                Each one is cut and stitched by hand in Dallas. Ask about a bag and we’ll reply with how to buy it, shipping or pickup.
+                Each one is cut and stitched by hand in Dallas. Shipping is free, or you can pick yours up at the studio.
               </p>
               <div
                 className={`mt-12 grid grid-cols-1 gap-x-10 gap-y-16 ${
@@ -301,7 +312,7 @@ export default function Leather() {
                 }`}
               >
                 {pieces.map((p) => (
-                  <PieceCard key={p.id} piece={p} />
+                  <PieceCard key={p.id} piece={p} onBuy={setBuying} />
                 ))}
               </div>
             </section>
@@ -318,7 +329,7 @@ export default function Leather() {
                 <h3 className="mx-display !text-[#F2EBE0] text-[28px] mt-6">Ready-made bags</h3>
                 <p className="mt-3 text-[16px] leading-relaxed text-[#D9C8B2]">
                   {hasPieces
-                    ? 'Pick a bag above and tap Ask about this bag. We’ll reply with how to pay, and you can have it shipped free or pick it up in Dallas.'
+                    ? 'Pick a bag above and pay by card. We’ll ship it free in 3–5 business days, or you can pick it up in Dallas.'
                     : 'Finished pieces you can buy and have shipped free, or pick up in Dallas, the same way our crochet bags work.'}
                 </p>
               </div>
@@ -354,6 +365,7 @@ export default function Leather() {
         </section>
       </main>
       <StudioFooter />
+      {buying && <LeatherCheckout bag={buying} onClose={() => setBuying(null)} onSold={markSold} />}
     </div>
   );
 }
