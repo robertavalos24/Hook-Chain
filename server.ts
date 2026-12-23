@@ -51,6 +51,7 @@ import { HOLD_ORDER_PREFIX, isHeldOwing, readHoldRequest } from "./src/lib/heldB
 import {
   bagAfterUndo,
   deleteOrder,
+  donateBag,
   isDonationOfBag,
   isOrder,
   lockBagsForRegister,
@@ -400,6 +401,9 @@ async function changeRecord(name: string, id: string, updates: Record<string, an
 
 /** What the studio reads when it changes something that is no longer there. */
 const GONE = "This isn't in the studio any more. It may have been deleted on another device.";
+
+/** Stops a change halfway, with the sentence the studio reads. */
+const refusal = (statusCode: number, sentence: string) => Object.assign(new Error(sentence), { statusCode });
 
 /** The books. It fails when a part can't be read. The server's own copy follows what was read. */
 async function readStudioBooks() {
@@ -1060,28 +1064,6 @@ app.all("/.well-known/apple-developer-merchantid-domain-association", (req, res)
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DB_DIR, "database.json");
 const BACKUP_DIR = path.join(DB_DIR, "backups");
-
-function mergeCollections(existingList: any[], incomingList: any[]): any[] {
-  if (!Array.isArray(incomingList) || incomingList.length === 0) {
-    return Array.isArray(existingList) ? existingList : [];
-  }
-  if (!Array.isArray(existingList) || existingList.length === 0) {
-    return incomingList;
-  }
-  const map = new Map<string, any>();
-  for (const item of existingList) {
-    if (item && item.id) {
-      map.set(String(item.id), { ...item });
-    }
-  }
-  for (const item of incomingList) {
-    if (item && item.id) {
-      const existing = map.get(String(item.id));
-      map.set(String(item.id), existing ? { ...existing, ...item } : { ...item });
-    }
-  }
-  return Array.from(map.values());
-}
 
 const BACKUP_RETENTION_DAYS = 14;
 const BACKUP_RETENTION_MS = BACKUP_RETENTION_DAYS * 24 * 60 * 60 * 1000;
@@ -4616,11 +4598,7 @@ async function runStudioOrderPaymentTransaction(
 ): Promise<{ order: any; extra: Record<string, any> }> {
   const db = getFirestoreInstance();
   const fallbackOrder = await findStudioOrderById(targetId);
-  if (!fallbackOrder) {
-    const notFoundErr: any = new Error(`Order ${targetId} not found.`);
-    notFoundErr.statusCode = 404;
-    throw notFoundErr;
-  }
+  if (!fallbackOrder) throw refusal(409, GONE);
   const resolvedDocId = String(fallbackOrder.id || targetId);
 
   if (db) {
@@ -4693,11 +4671,110 @@ async function runStudioOrderPaymentTransaction(
   return { order: finalOrder, extra: extra || {} };
 }
 
+/** Changes a payment that was typed in by hand. When nothing is different, the order stays as it is. */
+function changePayment(paymentId: string, { amount, method, date, note, changedBy }: any) {
+  const parsedAmount = roundCurrency(Number(amount));
+  return (existingOrder: any, norm: ReturnType<typeof normalizeOrderPayments>) => {
+    const paymentIndex = norm.payments.findIndex((p) => String(p.id) === String(paymentId));
+    if (paymentIndex === -1) throw refusal(409, GONE);
+
+    const currentPayment = norm.payments[paymentIndex];
+    if (currentPayment.squarePaymentId) throw refusal(400, "Square payments are read-only. Change this in Square.");
+
+    const oldAmount = roundCurrency(Number(currentPayment.amount));
+    const nowIso = new Date().toISOString();
+    const actorName = String(changedBy || "Studio Admin").trim();
+    const paymentDateIso = date
+      ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
+      : currentPayment.date || nowIso;
+
+    const historyEntry = {
+      changedBy: actorName,
+      changedAt: nowIso,
+      oldAmount,
+      newAmount: parsedAmount
+    };
+
+    const existingHistory = Array.isArray(currentPayment.editHistory)
+      ? currentPayment.editHistory
+      : [];
+
+    const updatedPayment: OrderPaymentEntry = {
+      ...currentPayment,
+      amount: parsedAmount,
+      method: method ? String(method).trim() : currentPayment.method,
+      date: paymentDateIso,
+      note: note !== undefined ? String(note).trim() : currentPayment.note,
+      editHistory: [...existingHistory, historyEntry]
+    };
+    if (!updatedPayment.note) {
+      delete updatedPayment.note;
+    }
+    const isSame = (["amount", "method", "date", "note"] as const).every((field) => (updatedPayment[field] || "") === (currentPayment[field] || ""));
+    if (isSame) return { updatedOrder: existingOrder, extra: { payment: currentPayment } };
+
+    const nextPayments = [...norm.payments];
+    nextPayments[paymentIndex] = updatedPayment;
+
+    const newAmountPaid = roundCurrency(
+      nextPayments.reduce((sum, p) => sum + roundCurrency(Number(p.amount)), 0)
+    );
+    const newBalanceDue = Math.max(0, roundCurrency(norm.total - newAmountPaid));
+
+    const editChanges: OrderActivityChange[] = [
+      {
+        field: "Payment Amount",
+        oldValue: `$${oldAmount.toFixed(2)}`,
+        newValue: `$${parsedAmount.toFixed(2)}`
+      }
+    ];
+    if (String(currentPayment.method || "") !== String(updatedPayment.method || "")) {
+      editChanges.push({
+        field: "Payment Method",
+        oldValue: String(currentPayment.method || "cash"),
+        newValue: String(updatedPayment.method || "cash")
+      });
+    }
+    editChanges.push(
+      {
+        field: "Total Paid",
+        oldValue: `$${norm.amountPaid.toFixed(2)}`,
+        newValue: `$${newAmountPaid.toFixed(2)}`
+      },
+      {
+        field: "Balance Due",
+        oldValue: `$${norm.balanceDue.toFixed(2)}`,
+        newValue: `$${newBalanceDue.toFixed(2)}`
+      }
+    );
+
+    const logEntry = createActivityLogEntry({
+      action: "payment_edited",
+      actor: actorName,
+      timestamp: nowIso,
+      summary: `Edited ${updatedPayment.method} payment from $${oldAmount.toFixed(2)} to $${parsedAmount.toFixed(2)}`,
+      oldValue: `$${oldAmount.toFixed(2)} (${currentPayment.method})`,
+      newValue: `$${parsedAmount.toFixed(2)} (${updatedPayment.method})`,
+      changes: editChanges
+    });
+
+    const nextOrder = applyOrderPaymentFields({
+      ...existingOrder,
+      total: norm.total,
+      payments: nextPayments,
+      activityLog: [...norm.activityLog, logEntry],
+      updatedAt: nowIso
+    });
+
+    return { updatedOrder: nextOrder, extra: { payment: updatedPayment } };
+  };
+}
+
 // Record a manual payment (cash, Zelle, card in person, other) on an order (Admin-only)
 app.post("/api/orders/:id/payments", requireAdminAuth, async (req, res) => {
   try {
     const targetId = req.params.id;
-    const { amount, method, date, note, type } = req.body || {};
+    const { id, amount, method, date, note, type } = req.body || {};
     const parsedAmount = roundCurrency(Number(amount));
 
     if (!targetId) {
@@ -4710,6 +4787,9 @@ app.post("/api/orders/:id/payments", requireAdminAuth, async (req, res) => {
     const { order: updatedOrder, extra } = await runStudioOrderPaymentTransaction(
       targetId,
       (existingOrder, norm) => {
+        // A payment has its id from the window it was typed in, so one that is sent twice counts once
+        if (id && norm.payments.some((p) => p.id === id)) return changePayment(id, req.body)(existingOrder, norm);
+
         const nowIso = new Date().toISOString();
         const paymentDateIso = date
           ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
@@ -4726,7 +4806,7 @@ app.post("/api/orders/:id/payments", requireAdminAuth, async (req, res) => {
 
         const cleanMethod = String(method || "cash").trim();
         const newPayment: OrderPaymentEntry = {
-          id: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          id: String(id || `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`),
           amount: parsedAmount,
           date: paymentDateIso,
           method: cleanMethod,
@@ -4796,8 +4876,7 @@ app.put("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, res
   try {
     const targetId = req.params.id;
     const paymentId = req.params.paymentId;
-    const { amount, method, date, note, changedBy } = req.body || {};
-    const parsedAmount = roundCurrency(Number(amount));
+    const parsedAmount = roundCurrency(Number(req.body?.amount));
 
     if (!targetId || !paymentId) {
       return res.status(400).json({ error: "Missing order ID or payment ID." });
@@ -4808,108 +4887,7 @@ app.put("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, res
 
     const { order: updatedOrder, extra } = await runStudioOrderPaymentTransaction(
       targetId,
-      (existingOrder, norm) => {
-        const paymentIndex = norm.payments.findIndex(
-          (p) => String(p.id) === String(paymentId)
-        );
-        if (paymentIndex === -1) {
-          const notFoundErr: any = new Error(`Payment ${paymentId} not found on order ${targetId}.`);
-          notFoundErr.statusCode = 404;
-          throw notFoundErr;
-        }
-
-        const currentPayment = norm.payments[paymentIndex];
-        if (currentPayment.squarePaymentId) {
-          const roErr: any = new Error("Square payments are read-only. Change this in Square.");
-          roErr.statusCode = 400;
-          throw roErr;
-        }
-
-        const oldAmount = roundCurrency(Number(currentPayment.amount));
-        const nowIso = new Date().toISOString();
-        const actorName = String(changedBy || "Studio Admin").trim();
-        const paymentDateIso = date
-          ? (String(date).includes("T") ? String(date) : new Date(`${date}T12:00:00Z`).toISOString())
-          : currentPayment.date || nowIso;
-
-        const historyEntry = {
-          changedBy: actorName,
-          changedAt: nowIso,
-          oldAmount,
-          newAmount: parsedAmount
-        };
-
-        const existingHistory = Array.isArray(currentPayment.editHistory)
-          ? currentPayment.editHistory
-          : [];
-
-        const updatedPayment: OrderPaymentEntry = {
-          ...currentPayment,
-          amount: parsedAmount,
-          method: method ? String(method).trim() : currentPayment.method,
-          date: paymentDateIso,
-          note: note !== undefined ? String(note).trim() : currentPayment.note,
-          editHistory: [...existingHistory, historyEntry]
-        };
-        if (!updatedPayment.note) {
-          delete updatedPayment.note;
-        }
-
-        const nextPayments = [...norm.payments];
-        nextPayments[paymentIndex] = updatedPayment;
-
-        const newAmountPaid = roundCurrency(
-          nextPayments.reduce((sum, p) => sum + roundCurrency(Number(p.amount)), 0)
-        );
-        const newBalanceDue = Math.max(0, roundCurrency(norm.total - newAmountPaid));
-
-        const editChanges: OrderActivityChange[] = [
-          {
-            field: "Payment Amount",
-            oldValue: `$${oldAmount.toFixed(2)}`,
-            newValue: `$${parsedAmount.toFixed(2)}`
-          }
-        ];
-        if (String(currentPayment.method || "") !== String(updatedPayment.method || "")) {
-          editChanges.push({
-            field: "Payment Method",
-            oldValue: String(currentPayment.method || "cash"),
-            newValue: String(updatedPayment.method || "cash")
-          });
-        }
-        editChanges.push(
-          {
-            field: "Total Paid",
-            oldValue: `$${norm.amountPaid.toFixed(2)}`,
-            newValue: `$${newAmountPaid.toFixed(2)}`
-          },
-          {
-            field: "Balance Due",
-            oldValue: `$${norm.balanceDue.toFixed(2)}`,
-            newValue: `$${newBalanceDue.toFixed(2)}`
-          }
-        );
-
-        const logEntry = createActivityLogEntry({
-          action: "payment_edited",
-          actor: actorName,
-          timestamp: nowIso,
-          summary: `Edited ${updatedPayment.method} payment from $${oldAmount.toFixed(2)} to $${parsedAmount.toFixed(2)}`,
-          oldValue: `$${oldAmount.toFixed(2)} (${currentPayment.method})`,
-          newValue: `$${parsedAmount.toFixed(2)} (${updatedPayment.method})`,
-          changes: editChanges
-        });
-
-        const nextOrder = applyOrderPaymentFields({
-          ...existingOrder,
-          total: norm.total,
-          payments: nextPayments,
-          activityLog: [...norm.activityLog, logEntry],
-          updatedAt: nowIso
-        });
-
-        return { updatedOrder: nextOrder, extra: { payment: updatedPayment } };
-      }
+      changePayment(paymentId, req.body)
     );
 
     return res.json({
@@ -4937,21 +4915,9 @@ app.delete("/api/orders/:id/payments/:paymentId", requireAdminAuth, async (req, 
     const { order: updatedOrder } = await runStudioOrderPaymentTransaction(
       targetId,
       (existingOrder, norm) => {
-        const paymentIndex = norm.payments.findIndex(
-          (p) => String(p.id) === String(paymentId)
-        );
-        if (paymentIndex === -1) {
-          const notFoundErr: any = new Error(`Payment ${paymentId} not found on order ${targetId}.`);
-          notFoundErr.statusCode = 404;
-          throw notFoundErr;
-        }
-
-        const currentPayment = norm.payments[paymentIndex];
-        if (currentPayment.squarePaymentId) {
-          const roErr: any = new Error("Square payments are read-only. Change this in Square.");
-          roErr.statusCode = 400;
-          throw roErr;
-        }
+        const currentPayment = norm.payments.find((p) => String(p.id) === String(paymentId));
+        if (!currentPayment) return { updatedOrder: existingOrder }; // It was deleted before
+        if (currentPayment.squarePaymentId) throw refusal(400, "Square payments are read-only. Change this in Square.");
 
         const nowIso = new Date().toISOString();
         const deletedAmount = roundCurrency(Number(currentPayment.amount));
@@ -5099,11 +5065,7 @@ app.put("/api/orders/:id", requireAdminAuth, async (req, res) => {
           priceChanged &&
           !String(incomingUpdates.finalPriceReason || incomingUpdates.overrideReason || "").trim()
         ) {
-          const reasonErr: any = new Error(
-            "A reason is required when changing the order's final price (for example, 'extra yarn' or 'design change')."
-          );
-          reasonErr.statusCode = 400;
-          throw reasonErr;
+          throw refusal(400, 'Say why the price changed, for example "extra yarn" or "design change".');
         }
 
         // Preserve initial estimate when price is adjusted
@@ -5252,9 +5214,7 @@ app.post("/api/orders/:id/balance-link", requireAdminAuth, async (req, res) => {
     }
 
     const existingOrder = await findStudioOrderById(targetId);
-    if (!existingOrder) {
-      return res.status(404).json({ error: `Order ${targetId} not found.` });
-    }
+    if (!existingOrder) return res.status(409).json({ error: GONE });
 
     const normalizedOrder = applyOrderPaymentFields(existingOrder);
     const balanceDue = roundCurrency(normalizedOrder.balanceDue);
@@ -6033,43 +5993,6 @@ app.delete("/api/orders/:id", requireAdminAuth, async (req, res) => {
   } catch (err: any) {
     console.error("Error in DELETE /api/orders/:id:", err);
     res.status(500).json({ error: err.message || "Failed to delete order" });
-  }
-});
-
-app.post("/api/db/save-all", requireAdminAuth, async (req, res) => {
-  try {
-    const snapshot = req.body;
-    if (!snapshot || typeof snapshot !== "object") {
-      return res.status(400).json({ error: "Invalid snapshot payload" });
-    }
-    const current = await getStoredDatabase();
-    
-    // CRITICAL: Non-destructive merge prevents accidental overrides or data wipes
-    // Existing orders, materials, and records are preserved, updated by ID, and never blindly deleted.
-    const merged = {
-      ...current,
-      materials: mergeCollections(current.materials, snapshot.materials),
-      recipes: mergeCollections(current.recipes, snapshot.recipes),
-      orders: mergeCollections(current.orders, snapshot.orders),
-      expenses: mergeCollections(current.expenses, snapshot.expenses),
-      donations: mergeCollections(current.donations, snapshot.donations),
-      customers: mergeCollections(current.customers, snapshot.customers),
-      markets: mergeCollections(current.markets, snapshot.markets),
-      bagPatterns: mergeCollections(current.bagPatterns, snapshot.bagPatterns),
-      vipSubscribers: mergeCollections(current.vipSubscribers, snapshot.vipSubscribers),
-      socialPosts: mergeCollections(current.socialPosts, snapshot.socialPosts),
-      appSettings: { ...current.appSettings, ...(snapshot.settings || snapshot.appSettings || {}) }
-    };
-    await saveStoredDatabase(merged);
-    res.json({
-      success: true,
-      message: "Server database updated safely with non-destructive merge.",
-      ordersCount: merged.orders.length,
-      materialsCount: merged.materials.length
-    });
-  } catch (err: any) {
-    console.error("Error in /api/db/save-all:", err);
-    res.status(500).json({ error: err.message || "Failed to save all" });
   }
 });
 
@@ -11054,168 +10977,43 @@ app.all("/api/pos/create-payment-link", requireAdminAuth, handleSquarePaymentLin
 
 app.all("/api/donate-ready-made", requireAdminAuth, async (req, res) => {
   try {
-    const { itemId, itemName, eventName, quantity, retailValue } = req.body;
-    if (!itemId || !quantity) {
-      return res.status(400).json({ error: "Missing donation data" });
+    const { id, itemId, itemName, eventName, retailValue, date, description, customerName, notes, receiptStatus } = req.body;
+    const quantity = Math.floor(Number(req.body.quantity));
+    if (!itemId || !(quantity > 0)) {
+      return res.status(400).json({ error: "Choose the bag and how many were given away." });
     }
+    // A page that was opened before an update sends what one bag is worth, not what they are worth together
+    const amount = Number(req.body.amount ?? Number(retailValue) * quantity) || 0;
 
     const db = getFirestoreInstance();
-    if (!db) {
-      // Local storage fallback sync signal
-      return res.json({ success: true, message: "Donation processed locally." });
-    }
-
-    const itemRef = db.collection("materials").doc(itemId); // Ready-made items are currently stored alongside materials
-    const bkRef = db.collection("bookkeeping").doc();
-    const orderRef = db.collection("orders").doc();
-
+    if (!db) throw new Error("There is no database to save it in.");
     const timestamp = new Date().toISOString();
-    let bag: Record<string, unknown> = {};
-    let takenFromStock = 0;
+    const donation = await donateBag(
+      db,
+      { id, bagId: String(itemId), name: itemName, quantity, amount, to: eventName || "General Donation", more: { date, description, customerName, notes, receiptStatus } },
+      timestamp
+    );
+    if (!donation) return res.status(409).json({ error: GONE });
+    const { bag, entry, order, isNew } = donation;
 
-    // 1. The bag, its entry in the books and its order are saved in one step
-    await db.runTransaction(async (transaction: any) => {
-      const snap = await transaction.get(itemRef);
-      if (!snap.exists) {
-        bag = {
-          id: itemId,
-          name: itemName,
-          stock: 0,
-          retailPrice: Number(retailValue) || 0,
-          category: "Ready-Made Items",
-          retailType: "ready-made",
-          isDonated: true,
-          status: "Donated",
-          donationCleared: false,
-          updatedAt: timestamp
-        };
-        transaction.set(itemRef, bag);
-      } else {
-        // While some are left the bag stays on sale; the last one marks it as donated
-        takenFromStock = Math.min(readyCount(snap.data()), Number(quantity));
-        const fields = fieldsAfterTaking(snap.data(), Number(quantity), "Donated");
-        bag = {
-          ...fields,
-          ...(fields.isDonated
-            ? {
-                donatedAt: timestamp,
-                donatedTo: eventName || "General Donation",
-                donationEvent: eventName || "General Donation",
-                taxWriteOff: true,
-                writeOffAmount: Number(retailValue) * Number(quantity)
-              }
-            : {}),
-          updatedAt: timestamp
-        };
-        transaction.update(itemRef, bag);
-      }
+    if (isNew) {
+      publicCatalogCache = null;
+      await followSave("materials", bag.id, bag, false);
+      await followSave("bookkeeping", entry.id, entry);
+      await followSave("orders", order.id, order);
 
-      // Create Bookkeeping Document (linked by exact bag ID)
-      transaction.set(bkRef, {
-        id: bkRef.id,
-        orderId: orderRef.id,
-        selectedBagId: itemId,
-        itemId: itemId,
-        bagId: itemId,
-        createdAt: timestamp,
-        date: timestamp.split('T')[0], // YYYY-MM-DD
-        description: `Donation: ${quantity}x ${itemName} to ${eventName || "General Donation"}`,
-        amount: Number(retailValue) * Number(quantity),
-        totalBill: Number(retailValue) * Number(quantity),
-        eventName: eventName || "General Donation",
-        itemName: itemName,
-        quantity: Number(quantity),
-        takenFromStock,
-        retailValue: Number(retailValue) * Number(quantity),
-        receiptStatus: "Completed",
-        category: "donation", // MUST BE LOWERCASE for UI filter
-        type: "donation"
-      });
-
-      // Create Orders Document (Zero-revenue donation log)
-      transaction.set(orderRef, {
-        id: orderRef.id,
-        bookkeepingId: bkRef.id,
-        status: "Donated", // Replaces Unpaid and Complete
-        orderType: "DONATION",
-        items: [{ id: itemId, name: itemName, quantity: Number(quantity) }],
-        recipeId: itemName, // Item model
-        yarnColorName: "Donation",
-        totalPrice: 0,
-        customPrice: 0, // Price should be 0
-        retailValue: Number(retailValue) * Number(quantity),
-        createdAt: timestamp,
-        date: timestamp,
-        customerName: eventName || "General Donation", // Customer name is market/event
-        customerContact: "Donation",
-        deliveryMethod: "pickup",
-        eventName: eventName || "General Donation",
-        notes: `Donation Receipt:\nItem: ${itemName} (x${quantity})\nRetail Value: $${(Number(retailValue) * Number(quantity)).toFixed(2)}`
-      });
-    }).catch((txErr: any) => {
-      if (!String(txErr?.message || "").includes("PERMISSION_DENIED")) {
-        throw txErr;
-      }
-      console.warn("[Donate Ready-Made] Firestore transaction notice:", txErr.message);
-    });
-
-    // 2. Isolated Secondary Webhook Fallback
-    try {
       const sheetsWebhook = process.env.GOOGLE_SHEETS_WEBHOOK_URL;
       if (sheetsWebhook) {
         await fetch(sheetsWebhook, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            event: "DONATION",
-            itemName: itemName,
-            quantity: Number(quantity),
-            retailValue: Number(retailValue) * Number(quantity),
-            timestamp: timestamp,
-            eventName: eventName || "General Donation"
-          })
-        }).catch((e: any) => {
-          console.warn("Google Sheets webhook fetch caught rejection:", e);
-        });
+          body: JSON.stringify({ event: "DONATION", itemName, quantity, retailValue: amount, timestamp, eventName: entry.eventName }),
+          signal: AbortSignal.timeout(5000)
+        }).catch((e: any) => console.warn("The donation is saved, but wasn't added to the Google sheet:", e));
       }
-    } catch (webhookErr) {
-      console.warn("Google Sheets webhook failed, but Firebase write succeeded:", webhookErr);
     }
 
-    // 3. Keep local stored database in sync
-    publicCatalogCache = null;
-    try {
-      const current = await getStoredDatabase();
-      if (Array.isArray(current.materials)) {
-        const copy = current.materials.find((m: any) => String(m?.id) === String(itemId));
-        if (copy) Object.assign(copy, bag);
-      }
-      if (!Array.isArray(current.bookkeeping)) current.bookkeeping = [];
-      current.bookkeeping.unshift({
-        id: bkRef.id,
-        selectedBagId: itemId,
-        itemId: itemId,
-        bagId: itemId,
-        createdAt: timestamp,
-        date: timestamp.split('T')[0],
-        description: `Donation: ${quantity}x ${itemName} to ${eventName || "General Donation"}`,
-        amount: Number(retailValue) * Number(quantity),
-        totalBill: Number(retailValue) * Number(quantity),
-        eventName: eventName || "General Donation",
-        itemName: itemName,
-        quantity: Number(quantity),
-        takenFromStock,
-        retailValue: Number(retailValue) * Number(quantity),
-        receiptStatus: "Completed",
-        category: "donation",
-        type: "donation"
-      });
-      await saveStoredDatabase(current);
-    } catch (localSyncErr) {
-      console.warn("Local db sync warning in donation:", localSyncErr);
-    }
-
-    res.json({ success: true, bag, message: "Donation logged and inventory decremented atomically." });
+    res.json({ success: true, bag, entry, order });
   } catch (err: any) {
     console.error("Donation Transaction Error:", err);
     res.status(500).json({ error: "Failed to process donation: " + err.message });
@@ -11246,9 +11044,7 @@ app.post(
       const undone = db
         ? await undoDonation(db, targetBagId, timestamp)
         : copyOfBag && { ...bagAfterUndo(copyOfBag, entriesInCopy, timestamp), removedIds: entriesInCopy.map((e: any) => String(e.id)) };
-      if (!undone) {
-        return res.status(404).json({ error: `Ready-made bag ${targetBagId} not found.` });
-      }
+      if (!undone) return res.status(409).json({ error: GONE });
 
       // The server's own copy follows
       publicCatalogCache = null;

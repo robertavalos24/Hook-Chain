@@ -377,6 +377,8 @@ html[data-site="studio"] .rounded-3xl { border-radius: 6px; }
 html[data-site="studio"] .hc-app-root .bg-white { background-color: #FCFAF6; }
 html[data-site="studio"] .hc-app-root .bg-\[\#FAF8F5\],
 html[data-site="studio"] .hc-app-root .bg-\[\#FAF9F6\] { background-color: #F5F0E8; }
+/* The button bar of a pop-up lies over the end of its form: what the browser brings into view there (a box left empty, or the next one with Tab) stops above it */
+html[data-site="studio"] .overflow-y-auto:has(form .sticky) { scroll-padding-bottom: 9rem; }
 /* Keyboard focus is always visible */
 html[data-site="studio"] .hc-app-root :focus-visible:not(input):not(textarea):not(select) { outline: 2px solid #7A5D33; outline-offset: 2px; }
 /* Cormorant's old-style figures read "0" as "o": use lining figures for numbers */

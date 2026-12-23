@@ -26,8 +26,8 @@ import {
 import {
   BookkeepingRecord,
   deleteFirestoreBookkeepingRecord,
+  New,
   clearAllFirestoreExpenses,
-  updateFirestoreOrder,
   isReadyMadeBag
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
@@ -36,7 +36,8 @@ import { MATERIAL_LABEL, bagCount, leatherShare, matchesMaterial, materialPart, 
 import { bagsInCost, canWorkOnAgain, countsMaterials, type EntryKind, entryKind, itemInBooks, materialsCost, saleInBooks } from '../lib/orderBooks';
 import MaterialSwitch from './MaterialSwitch';
 import MoreMenu from './MoreMenu';
-import { NOT_SAVED, readReply } from '../lib/studioSave';
+import { readReply, whyNotSaved } from '../lib/studioSave';
+import { useNewId } from '../lib/useNewId';
 import { leatherEarnings, leatherMaking, type LeatherPiece } from '../lib/leatherPieces';
 import { bagSummary } from '../lib/bagShape';
 import { readyCount } from '../lib/readyMadeStock';
@@ -79,8 +80,10 @@ interface BookkeepingLedgerProps {
   orders?: any[];
   materials?: any[];
   recipes?: any[];
-  onDeleteRecord: (id: string, description?: string) => Promise<void> | void;
-  onAddRecord: (entry: Partial<BookkeepingRecord>) => Promise<void>;
+  /** Takes an entry that was deleted off the page. */
+  onDeleteRecord: (id: string) => void;
+  /** Saves a new entry. Answers why it wasn't saved, or nothing when it was. */
+  onAddRecord: (entry: New<BookkeepingRecord>) => Promise<string>;
   /** Saves an edited entry. Answers why it wasn't saved, or nothing when it was. */
   onUpdateRecord: (id: string, updates: Partial<BookkeepingRecord>) => Promise<string>;
   onReopenOrder?: (orderId: string) => Promise<void> | void;
@@ -145,6 +148,7 @@ export function BookkeepingLedger({
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'donation' | 'cogs' | 'expense' | 'sale' | 'market'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const newEntryId = useNewId('bk', isAddModalOpen);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<BookkeepingRecord | null>(null);
   const [recordToDelete, setRecordToDelete] = useState<UnifiedLedgerItem | BookkeepingRecord | null>(null);
@@ -672,45 +676,36 @@ export function BookkeepingLedger({
     };
   }, [filteredRecords, unifiedRecords.length, deletedRecordIds]);
 
-  // Bookkeeping CRUD (Delete) - Executes DELETE /api/bookkeeping/:id using Firebase Admin SDK
+  // Delete an entry. The question stays open, to try again or cancel, until it is deleted.
   const performDeleteRecord = async (entry: UnifiedLedgerItem | BookkeepingRecord) => {
     const itemDesc = entry.itemName || entry.eventName || entry.description || 'this entry';
     setIsDeletingId(entry.id);
-
-    try {
-      await deleteFirestoreBookkeepingRecord(entry.id);
-
-      // Mark deleted in local set (including any paired timestamp signature so shadow rows stay excluded)
-      setDeletedRecordIds((prev) => {
-        const next = new Set(prev);
-        next.add(entry.id);
-        const raw: any = (entry as UnifiedLedgerItem).rawRecord || entry;
-        if (raw?.createdAt) {
-          const timeKey = String(raw.createdAt).substring(0, 19);
-          const amt = Number(raw.retailValue || raw.amount || 0);
-          next.add(`sig:${timeKey}_${amt}`);
-        }
-        try {
-          localStorage.setItem('hc_deleted_bookkeeping_ids', JSON.stringify(Array.from(next)));
-        } catch (_) {}
-        return next;
-      });
-
-      if (onDeleteRecord) {
-        await onDeleteRecord(entry.id, itemDesc);
-      }
-      if (onRefresh) {
-        onRefresh();
-      }
-
-      setRecordToDelete(null);
-      showToast(`"${itemDesc}" deleted from your books.`);
-    } catch (err: any) {
-      console.error('Failed to delete bookkeeping record:', err);
-      showToast(`"${itemDesc}" wasn't deleted. Check your connection and try again.`, 'error');
-    } finally {
-      setIsDeletingId(null);
+    const reply = await deleteFirestoreBookkeepingRecord(entry.id);
+    setIsDeletingId(null);
+    if (!reply.ok) {
+      showToast(whyNotSaved(reply, `"${itemDesc}" wasn't deleted. Check your connection and try again.`), 'error');
+      return;
     }
+
+    // Mark deleted in local set (including any paired timestamp signature so shadow rows stay excluded)
+    setDeletedRecordIds((prev) => {
+      const next = new Set(prev);
+      next.add(entry.id);
+      const raw: any = (entry as UnifiedLedgerItem).rawRecord || entry;
+      if (raw?.createdAt) {
+        const timeKey = String(raw.createdAt).substring(0, 19);
+        const amt = Number(raw.retailValue || raw.amount || 0);
+        next.add(`sig:${timeKey}_${amt}`);
+      }
+      try {
+        localStorage.setItem('hc_deleted_bookkeeping_ids', JSON.stringify(Array.from(next)));
+      } catch (_) {}
+      return next;
+    });
+    onDeleteRecord(entry.id);
+    onRefresh?.();
+    setRecordToDelete(null);
+    showToast(`"${itemDesc}" deleted from your books.`);
   };
 
   // Opens confirmation dialog: "Delete this record? This can't be undone."
@@ -721,17 +716,15 @@ export function BookkeepingLedger({
   // Directive: Purge All Operating Expenses to start fresh
   const handlePurgeAllExpenses = async () => {
     setIsPurgingExpenses(true);
-    try {
-      await clearAllFirestoreExpenses();
-      showToast('All expenses cleared.');
-      setIsClearExpensesModalOpen(false);
-      if (onRefresh) onRefresh();
-    } catch (err: any) {
-      console.error('Failed to purge expenses:', err);
-      showToast("Your expenses weren't cleared. Check your connection and try again.", 'error');
-    } finally {
-      setIsPurgingExpenses(false);
+    const reply = await clearAllFirestoreExpenses();
+    setIsPurgingExpenses(false);
+    if (!reply.ok) {
+      showToast(whyNotSaved(reply, "Your expenses weren't cleared. Check your connection and try again."), 'error');
+      return;
     }
+    showToast('All expenses cleared.');
+    setIsClearExpensesModalOpen(false);
+    onRefresh?.();
   };
 
   // Directive 2: Bookkeeping CRUD (Edit) modal trigger
@@ -828,56 +821,55 @@ export function BookkeepingLedger({
 
   const handleAddFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const sanitizedAmt = Number(formState.amount) || Number(formState.retailValue) || 0;
+    const sanitizedQty = Number(formState.quantity) || 1;
+    const sanitizedCustomer = formState.customerName.trim();
+
+    // The pop-up stays open, with what was typed, until the entry is saved.
     setIsSaving(true);
-    try {
-      const sanitizedAmt = Number(formState.amount) || Number(formState.retailValue) || 0;
-      const sanitizedQty = Number(formState.quantity) || 1;
-      const sanitizedCustomer = formState.customerName.trim();
-
-      await onAddRecord({
-        date: formState.date || new Date().toISOString().split('T')[0],
-        eventName: formState.eventName.trim() || 'General Entry',
-        customerName: sanitizedCustomer,
-        itemName: formState.itemName.trim() || 'Artisan Goods',
-        quantity: sanitizedQty,
-        amount: sanitizedAmt,
-        retailValue: sanitizedAmt,
-        totalBill: sanitizedAmt,
-        category: formState.category,
-        type: formState.category,
-        selectedBagId: formState.selectedBagId || undefined,
-        description:
-          formState.description.trim() ||
-          `${formState.category.toUpperCase()}: ${sanitizedQty}x ${formState.itemName} (${formState.eventName || 'Dallas 75219'}${sanitizedCustomer ? `, ${sanitizedCustomer}` : ''})`,
-        receiptStatus: formState.receiptStatus || 'Completed',
-        notes: formState.notes.trim()
-      });
-
-      setIsAddModalOpen(false);
-      setFormState({
-        date: new Date().toISOString().split('T')[0],
-        eventName: '',
-        customerName: '',
-        itemName: '',
-        quantity: 1,
-        amount: 0,
-        retailValue: 0,
-        category: 'donation',
-        description: '',
-        receiptStatus: 'Completed',
-        notes: '',
-        selectedBagId: '',
-        bagStock: undefined,
-        isCustomBag: false
-      });
-      setReadyMadeSearch('');
-    } catch (err: any) {
-      // The page already showed its own message if the entry itself was saved; this is for when it was not.
-      console.error('Could not add the bookkeeping entry:', err);
-      showToast(NOT_SAVED, 'error');
-    } finally {
-      setIsSaving(false);
+    const problem = await onAddRecord({
+      id: newEntryId,
+      date: formState.date || new Date().toISOString().split('T')[0],
+      eventName: formState.eventName.trim() || 'General Entry',
+      customerName: sanitizedCustomer,
+      itemName: formState.itemName.trim() || 'Artisan Goods',
+      quantity: sanitizedQty,
+      amount: sanitizedAmt,
+      retailValue: sanitizedAmt,
+      totalBill: sanitizedAmt,
+      category: formState.category,
+      type: formState.category,
+      selectedBagId: formState.selectedBagId || undefined,
+      description:
+        formState.description.trim() ||
+        `${formState.category.toUpperCase()}: ${sanitizedQty}x ${formState.itemName} (${formState.eventName || 'Dallas 75219'}${sanitizedCustomer ? `, ${sanitizedCustomer}` : ''})`,
+      receiptStatus: formState.receiptStatus || 'Completed',
+      notes: formState.notes.trim()
+    });
+    setIsSaving(false);
+    if (problem) {
+      showToast(problem, 'error');
+      return;
     }
+
+    setIsAddModalOpen(false);
+    setFormState({
+      date: new Date().toISOString().split('T')[0],
+      eventName: '',
+      customerName: '',
+      itemName: '',
+      quantity: 1,
+      amount: 0,
+      retailValue: 0,
+      category: 'donation',
+      description: '',
+      receiptStatus: 'Completed',
+      notes: '',
+      selectedBagId: '',
+      bagStock: undefined,
+      isCustomBag: false
+    });
+    setReadyMadeSearch('');
   };
 
   return (
@@ -1490,7 +1482,7 @@ export function BookkeepingLedger({
 
       {/* Directive 2: MODAL FOR EDITING BOOKKEEPING RECORD (Event Name, Retail Value, Quantity) */}
       {isEditModalOpen && editingRecord && (
-        <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white border border-stone-200 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center gap-2">
@@ -2101,7 +2093,7 @@ export function BookkeepingLedger({
 
       {/* MODAL: PURGE / CLEAR ALL EXPENSES SAFEGUARD */}
       {isClearExpensesModalOpen && (
-        <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
+        <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn overflow-y-auto">
           <div className="bg-[#FAF8F5] border border-stone-200 rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4 overflow-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-stone-200/80">
               <div className="flex items-center gap-2.5">
@@ -2175,7 +2167,7 @@ export function BookkeepingLedger({
 
       {/* CONFIRMATION DIALOG FOR SINGLE BOOKKEEPING RECORD DELETION */}
       {recordToDelete && (
-        <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
+        <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn overflow-y-auto">
           <div className="bg-[#FAF8F5] border border-stone-200 rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4 overflow-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-stone-200/80">
               <div className="flex items-center gap-2.5">

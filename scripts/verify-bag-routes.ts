@@ -100,10 +100,11 @@ async function run() {
   await tell({ seed: RUST(3) });
   const gave = await give(1);
   assert.deepStrictEqual([gave.status, gave.body.success, gave.body.bag.stock], [200, true, 2]);
-  assert.deepStrictEqual(await counts("rust"), [2, 2, "Available"], "one of three given away: two left");
+  assert.deepStrictEqual([await counts("rust"), (await saved("materials/rust")).donatedTo], [[2, 2, "Available"], undefined], "one of three given away: two left, and those aren't");
   assert.deepStrictEqual(await onSale(), ["rust"], "and the shop still sells them");
   assert.strictEqual((await saved((await paths("bookkeeping"))[0])).takenFromStock, 1);
-  await give(2);
+  assert.deepStrictEqual([(await give(0)).status, (await paths("bookkeeping")).length], [400, 1], "none at all is no donation");
+  assert.strictEqual((await give(2)).body.entry.amount, 90, "a page that only sends what one bag is worth");
   assert.deepStrictEqual([await counts("rust"), await onSale(), (await saved("materials/rust")).donatedTo], [[0, 0, "Donated"], [], "Dallas Hope Center"], "the last ones: the bag is marked as donated");
   const undone = await ask("POST", "/api/ready-made/rust/undo-donation");
   assert.deepStrictEqual([undone.status, undone.body.returned, undone.body.bag.stock, undone.body.removedDonationEntryIds.length], [200, 3, 3, 2]);
@@ -114,16 +115,35 @@ async function run() {
   const never = await ask("DELETE", `/api/orders/${mistake.id}?restoreInventory=true`);
   assert.deepStrictEqual([never.status, never.body.returned.map((r: any) => [r.id, r.quantity, r.count])], [200, [["rust", 3, 3]]]);
   assert.deepStrictEqual([await counts("rust"), await paths("bookkeeping"), (await saved("materials/rust")).isDonated, await onSale()], [[3, 3, "Available"], [], false, ["rust"]]);
-  // A bag that has no record yet gets one, given away.
-  assert.strictEqual((await give(1, "new", "Ella B in Sage")).body.bag.status, "Donated");
-  assert.strictEqual((await saved("materials/new")).stock, 0);
+  // A donation put down in the books: with its own day, value and notes, and the bag and the order that go with it.
+  const FROM_THE_BOOKS = { id: "bk_7", itemId: "rust", itemName: "Sam Clutch in Rust", eventName: "Dallas Hope Center", customerName: "Ana", quantity: 2, amount: 70, date: "2026-11-30", description: "Two for the auction", notes: "Lot 12", receiptStatus: "Pending" };
+  const byTheBooks = () => ask("POST", "/api/donate-ready-made", FROM_THE_BOOKS);
+  await tell({ seed: RUST(3) });
+  const down = await byTheBooks();
+  const [entry, order] = [await saved("bookkeeping/bk_7"), await saved((await paths("orders"))[0])];
+  assert.deepStrictEqual(
+    [entry.category, entry.date, entry.amount, entry.retailValue, entry.quantity, entry.takenFromStock, entry.eventName, entry.customerName, entry.itemName, entry.description, entry.notes, entry.receiptStatus, entry.selectedBagId],
+    ["donation", "2026-11-30", 70, 70, 2, 2, "Dallas Hope Center", "Ana", "Sam Clutch in Rust", "Two for the auction", "Lot 12", "Pending", "rust"]
+  );
+  assert.deepStrictEqual([entry.orderId, order.bookkeepingId, order.status, order.customerContact, order.retailValue, order.totalPrice, order.items], [order.id, "bk_7", "Donated", "Donation", 70, 0, [{ id: "rust", name: "Sam Clutch in Rust", quantity: 2 }]]);
+  assert.deepStrictEqual([down.body.entry, down.body.order, down.body.bag], [entry, order, await saved("materials/rust")], "the page is told what was saved");
+  assert.deepStrictEqual([await counts("rust"), await onSale()], [[1, 1, "Available"], ["rust"]], "two of three given away: the last one is still for sale");
+  // The same one sent twice, as when its answer got lost on the way: the bag is given away once.
+  const everything = await tell({ everything: true });
+  const twice = await byTheBooks();
+  assert.deepStrictEqual([twice.status, twice.body.entry, twice.body.order, twice.body.bag], [200, entry, order, down.body.bag]);
+  assert.deepStrictEqual(await tell({ everything: true }), everything, "the second time changes nothing");
+  // A bag that was deleted on another device isn't made again out of half a record.
+  await tell({ seed: {} });
+  const goneBag = await byTheBooks();
+  assert.deepStrictEqual([goneBag.status, /isn't in the studio any more/.test(goneBag.body.error), await tell({ paths: true })], [409, true, []]);
   // Given away with none on the list: undone, there are still none.
   await tell({ seed: NAVY(0, { status: "Phased Out" }) });
   await give(1, "navy", "Chelsea in Navy");
   assert.strictEqual((await saved((await paths("bookkeeping"))[0])).takenFromStock, 0);
   const still = await ask("POST", "/api/ready-made/navy/undo-donation");
   assert.deepStrictEqual([still.body.returned, still.body.bag.stock, await onSale()], [0, 0, []]);
-  assert.strictEqual((await ask("POST", "/api/ready-made/nope/undo-donation")).status, 404);
+  assert.strictEqual((await ask("POST", "/api/ready-made/nope/undo-donation")).status, 409);
 }
 
 run()

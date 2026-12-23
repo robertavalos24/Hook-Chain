@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, MoreHorizontal, X } from 'lucide-react';
 import EmailCustomerModal from './components/EmailCustomerModal';
-import { FirestoreOrderRecord, updateOrderFirestoreStatus } from './lib/firebase';
+import type { FirestoreOrderRecord } from './lib/firebase';
 import { applyOrderPaymentFields } from './lib/orderPayments';
 import { orderStatusLabel } from './lib/orderRows';
 import { useBodyScrollLock } from './lib/useBodyScrollLock';
@@ -54,7 +54,7 @@ const PRIMARY_BUTTON =
 
 export interface ProductionKanbanBoardProps {
   orders: FirestoreOrderRecord[];
-  onOrderUpdated?: (orderId: string, newStatus: string) => void;
+  onOrderUpdated: (orderId: string, newStatus: string) => Promise<void>;
   /** `emailing` is the email this save sends the customer, if it sends one. */
   onOrderPaymentUpdated?: (updatedOrder: any, emailing?: unknown) => void;
   /** The Orders page's own names for a bag and its colour, so both screens say the same thing. */
@@ -134,11 +134,7 @@ export function ProductionKanbanBoard({
     if (savingIds.includes(id)) return;
     setSavingIds((prev) => [...prev, id]);
     try {
-      if (onOrderUpdated) {
-        await onOrderUpdated(order.id, targetStatus);
-      } else {
-        await updateOrderFirestoreStatus(order.id, targetStatus);
-      }
+      await onOrderUpdated(order.id, targetStatus);
     } catch (err) {
       console.error('Failed to move the order:', err);
     } finally {
@@ -375,11 +371,11 @@ export function ProductionKanbanBoard({
       )}
 
       {/* These open over the order's details, so they come after it. */}
-      <RecordPaymentModal order={recordPaymentOrder} onClose={() => setRecordPaymentOrder(null)} onPaymentRecorded={applyUpdatedOrder} />
-      <SendBalanceLinkModal order={balanceLinkOrder} onClose={() => setBalanceLinkOrder(null)} onLinkCreated={applyUpdatedOrder} />
-      <ShippingLabelModal order={shippingLabelOrder} onClose={() => setShippingLabelOrder(null)} />
-      <PrintableOrderInvoiceModal order={printInvoiceOrder} onClose={() => setPrintInvoiceOrder(null)} />
-      <EditOrderModal order={editOrderTarget} onClose={() => setEditOrderTarget(null)} onOrderUpdated={applyUpdatedOrder} />
+      {recordPaymentOrder && <RecordPaymentModal key={recordPaymentOrder.id} order={recordPaymentOrder} onClose={() => setRecordPaymentOrder(null)} onPaymentRecorded={applyUpdatedOrder} />}
+      {balanceLinkOrder && <SendBalanceLinkModal key={balanceLinkOrder.id} order={balanceLinkOrder} onClose={() => setBalanceLinkOrder(null)} onLinkCreated={applyUpdatedOrder} />}
+      {shippingLabelOrder && <ShippingLabelModal key={shippingLabelOrder.id} order={shippingLabelOrder} onClose={() => setShippingLabelOrder(null)} />}
+      {printInvoiceOrder && <PrintableOrderInvoiceModal key={printInvoiceOrder.id} order={printInvoiceOrder} onClose={() => setPrintInvoiceOrder(null)} />}
+      {editOrderTarget && <EditOrderModal key={editOrderTarget.id} order={editOrderTarget} onClose={() => setEditOrderTarget(null)} onOrderUpdated={applyUpdatedOrder} />}
       {emailOrder && <EmailCustomerModal orders={[emailOrder]} onClose={() => setEmailOrder(null)} />}
     </div>
   );

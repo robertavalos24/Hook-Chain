@@ -357,62 +357,6 @@
 </style>
     
     
-    <!-- SYNC POLYFILL -->
-    <script>
-      (function() {
-        function isAdmin() { 
-          return localStorage.getItem("hc_admin_authenticated") === "true" && Boolean(sessionStorage.getItem("hc_admin_token")); 
-        }
-        function pullFromServer() {
-          var token = sessionStorage.getItem("hc_admin_token");
-          if (!token || !isAdmin()) return;
-          fetch('/api/db/state', {
-            headers: { 'Authorization': 'Bearer ' + token }
-          }).then(function(r) { return r.json(); }).then(function(res) {
-            if (res && res.success && res.data) {
-              if (res.data.materials && res.data.materials.length > 0) {
-                localStorage.setItem("hc_materials", JSON.stringify(res.data.materials));
-                window.dispatchEvent(new CustomEvent("hc_materials_updated", { detail: res.data.materials }));
-                window.dispatchEvent(new Event("storage"));
-              }
-            }
-          }).catch(function(e) { console.warn("Pull sync failed", e); });
-        }
-        function pushToServer() {
-          if (!isAdmin()) return;
-          var token = sessionStorage.getItem("hc_admin_token");
-          var mats = localStorage.getItem("hc_materials");
-          var toSave = {};
-          if (mats) toSave.materials = JSON.parse(mats);
-          fetch('/api/db/save-all', {
-            method: 'POST',
-            headers: { 
-              'Content-Type': 'application/json',
-              ...(token ? { 'Authorization': 'Bearer ' + token } : {})
-            },
-            body: JSON.stringify(toSave)
-          }).catch(function(e) { console.warn("Push sync failed", e); });
-        }
-        
-        if (isAdmin()) {
-          pushToServer();
-        }
-        
-        window.addEventListener("hc_materials_updated", function() { if (isAdmin()) pushToServer(); });
-        var originalSetItem = localStorage.setItem;
-        localStorage.setItem = function(key, value) {
-          originalSetItem.apply(this, arguments);
-          if (key === 'hc_materials' && isAdmin()) {
-            clearTimeout(window._pushTimeout);
-            window._pushTimeout = setTimeout(pushToServer, 1000);
-          }
-        };
-        window.addEventListener("storage", function(e) {
-           if (e.key === "hc_materials" && isAdmin()) pushToServer();
-        });
-      })();
-    </script>
-
     <!-- Auxiliary scripts are managed via standard React modules; legacy external scripts removed from public pages -->
     <script>
       // Pause hover effects while the page scrolls so touch scrolling stays smooth.

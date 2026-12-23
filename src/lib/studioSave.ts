@@ -1,29 +1,12 @@
 /**
  * Saving a change in the admin.
  *
- * A change is sent in more than one way, because each keeps a different copy of the shop's records
- * up to date. The page may say "saved" only when at least one of them worked; when none did, it
- * says so plainly and leaves what was typed where it is.
+ * Each change is sent to the studio's server once. The page may say "saved" only when the server took it;
+ * when it did not, the page says so plainly and leaves what was typed where it is.
  */
 
 /** The line the admin shows when a change did not reach the shop's records. */
 export const NOT_SAVED = "That change wasn't saved. Check your connection and try again.";
-
-/**
- * Tries every way of saving a change, in order, and tells whether any of them worked.
- * Each way answers `true` when it saved. Any other answer, or a way that breaks, counts as not saved.
- */
-export async function savedAnyWay(...ways: Array<() => Promise<unknown>>): Promise<boolean> {
-  let saved = false;
-  for (const way of ways) {
-    try {
-      if ((await way()) === true) saved = true;
-    } catch {
-      // A way that breaks did not save; the next one may still.
-    }
-  }
-  return saved;
-}
 
 /** What the page should do once a change's save has finished. */
 export type ChangeResult<T> =
@@ -75,13 +58,16 @@ export function createChangeQueue<T>() {
 /** The part of a server reply that these readers need. A `fetch` Response fits. */
 type ServerReply = { ok: boolean; status?: number; json: () => Promise<any> };
 
+/** What came of a save. `status` is 0 when no answer came back. */
+export type SaveReply = { ok: boolean; status: number; body: any };
+
 /**
  * Reads the server's reply to a save without ever throwing. Only a clear yes counts: the request
  * arrived, the server answered with a success status, and its reply is readable and does not say
  * `success: false`. The reply and its status number are handed back either way (the number is 0
  * when the request never arrived).
  */
-export async function readReply(request: Promise<ServerReply>): Promise<{ ok: boolean; status: number; body: any }> {
+export async function readReply(request: Promise<ServerReply>): Promise<SaveReply> {
   try {
     const reply = await request;
     const status = Number(reply.status) || 0;
@@ -96,6 +82,32 @@ export async function readReply(request: Promise<ServerReply>): Promise<{ ok: bo
   } catch {
     return { ok: false, status: 0, body: null };
   }
+}
+
+/**
+ * Sends a save to the studio's server. When no answer came back, as on a phone that just changed networks, it is
+ * sent once more: each save names its record, so twice is the same as once. A refusal is final.
+ */
+export async function sendSave(method: 'POST' | 'PUT' | 'DELETE', at: string, data?: unknown) {
+  const send = () =>
+    readReply(
+      fetch(at, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+        signal: AbortSignal.timeout?.(20_000), // no save may hang for ever
+      }),
+    );
+  const reply = await send();
+  return reply.status === 0 ? send() : reply;
+}
+
+/**
+ * Which boxes of a window were changed since it opened. Only those are saved: the others may have been changed on
+ * another device meanwhile, and an older copy must not go back over them.
+ */
+export function changedBoxes<T extends object>(opened: T, now: T) {
+  return (...boxes: Array<keyof T>): boolean => boxes.some((box) => JSON.stringify(now[box]) !== JSON.stringify(opened[box]));
 }
 
 /** As `readReply`, without the status number. */

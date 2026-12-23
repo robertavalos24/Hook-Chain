@@ -269,6 +269,11 @@ async function run() {
   await squareTells({ id: "rest1", order_id: "order_rest1", status: "COMPLETED", amount_money: { amount: 10000 }, note: "Hook & Chain Balance Payment (#comm_1)", reference_id: "comm_1" });
   const rest = await saved("orders/comm_1");
   assert.deepStrictEqual([rest.amountPaid, rest.balanceDue, rest.payments.length, (await shop()).left], [200, 0, 2, [5, 5]]);
+  // What Square took is changed or given back in Square, not here.
+  for (const [method, body] of [["PUT", { amount: 60, method: "cash" }], ["DELETE", undefined]] as const) {
+    const { status, body: reply } = await ask(method, `/api/orders/comm_1/payments/${rest.payments[1].id}`, body);
+    assert.deepStrictEqual([status, reply.error, await saved("orders/comm_1")], [400, "Square payments are read-only. Change this in Square.", rest]);
+  }
 
   // A customer gets three of these emails a day at the most. A payment after that counts like any other.
   const IN_FULL = { [`email_rate_limits/${Buffer.from(ANA).toString("base64url")}`]: { timestamps: [Date.now(), Date.now(), Date.now()] } };

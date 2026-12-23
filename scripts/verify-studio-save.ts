@@ -1,23 +1,13 @@
 /**
- * A change in the admin is saved in more than one way (each keeps a different copy up to date).
- * The page may only say "saved" when at least one of them worked.
+ * How a change in the admin is saved: it is sent to the studio's server, and the page says "saved" only when the
+ * server took it.
  *
  * Run: npm run test:studio-save
  */
 import assert from "node:assert/strict";
-import { NOT_SAVED, createChangeQueue, readAnswer, readReply, savedAnyWay, whyNotSaved, whyNotSent } from "../src/lib/studioSave";
+import { readFileSync, readdirSync } from "node:fs";
+import { NOT_SAVED, createChangeQueue, readAnswer, readReply, sendSave, whyNotSaved, whyNotSent } from "../src/lib/studioSave";
 import { joinWaitlist } from "../src/lib/waitlist";
-
-const calls: string[] = [];
-const way = (name: string, result: unknown) => async () => {
-  calls.push(name);
-  if (result instanceof Error) throw result;
-  return result;
-};
-const run = async (...ways: Array<() => Promise<unknown>>) => {
-  calls.length = 0;
-  return savedAnyWay(...ways);
-};
 
 /** A save the test finishes by hand, to play out taps that land while an earlier save is still on its way. */
 function handSave() {
@@ -125,31 +115,112 @@ async function changeQueueChecks() {
   }
 }
 
-async function main() {
-  // Saved when every way worked, and every way was tried.
-  assert.equal(await run(way("a", true), way("b", true)), true);
-  assert.deepEqual(calls, ["a", "b"], "each way keeps its own copy up to date, so all of them run");
+/** What the server answers, or how the connection fails, one after another; the last one goes on. */
+async function sendSaveChecks() {
+  const asked: Array<{ at: string; method?: string; type?: string; body?: string; limited: boolean }> = [];
+  const send = async (answers: Array<Response | Error>, ...save: Parameters<typeof sendSave>) => {
+    asked.length = 0;
+    globalThis.fetch = async (at, request) => {
+      asked.push({ at: String(at), method: request?.method, type: new Headers(request?.headers).get("content-type") ?? undefined, body: request?.body as string | undefined, limited: request?.signal instanceof AbortSignal });
+      const answer = answers[Math.min(asked.length, answers.length) - 1];
+      if (answer instanceof Error) throw answer;
+      return answer.clone();
+    };
+    return sendSave(...save);
+  };
+  const says = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  const offline = new TypeError("Failed to fetch");
 
-  // Saved when only one worked, whichever one.
-  assert.equal(await run(way("a", false), way("b", true)), true, "the second way saved it");
-  assert.deepEqual(calls, ["a", "b"]);
-  assert.equal(await run(way("a", true), way("b", false)), true, "the first way saved it");
-  assert.deepEqual(calls, ["a", "b"], "the second way still runs after the first worked");
+  // Taken: sent once, as it is, and the reply is handed on.
+  assert.deepEqual(await send([says(200, { success: true, order: { id: "o1" } })], "PUT", "/api/orders/o1", { status: "Shipped" }), { ok: true, status: 200, body: { success: true, order: { id: "o1" } } });
+  assert.deepEqual(asked, [{ at: "/api/orders/o1", method: "PUT", type: "application/json", body: '{"status":"Shipped"}', limited: true }], "a save is sent once, and doesn't wait for ever");
 
-  // Not saved when none worked.
-  assert.equal(await run(way("a", false), way("b", false)), false, "nothing reached the shop's records");
-  assert.equal(await run(), false, "no way to save means not saved");
-
-  // A way that breaks counts as one that did not work, and does not stop the next one.
-  assert.equal(await run(way("a", new Error("offline")), way("b", true)), true);
-  assert.deepEqual(calls, ["a", "b"]);
-  assert.equal(await run(way("a", new Error("offline")), way("b", new Error("offline"))), false);
-
-  // Only a clear yes counts. A reply that says nothing about the result is not a save.
-  for (const unclear of [undefined, null, "ok", 1, {}, { ok: true }]) {
-    assert.equal(await run(way("a", unclear)), false, `an unclear answer (${JSON.stringify(unclear)}) was taken as saved`);
+  // Refused: the server has spoken. It isn't asked again, and nothing goes round it.
+  for (const status of [400, 401, 409, 500]) {
+    const refused = await send([says(status, { error: "No." }), says(200, { success: true })], "PUT", "/api/orders/o1", {});
+    assert.deepEqual([refused.ok, refused.status, asked.length], [false, status, 1], `a save refused with ${status} isn't sent again`);
   }
 
+  // No answer: a phone that just changed networks gets a second chance. Each save names its record, so twice is the same as once.
+  assert.deepEqual(await send([offline, says(200, { success: true })], "POST", "/api/orders", { id: "o9" }), { ok: true, status: 200, body: { success: true } });
+  assert.deepEqual(asked.map((each) => each.body), ['{"id":"o9"}', '{"id":"o9"}'], "the very same save is sent again");
+  assert.deepEqual(await send([offline], "DELETE", "/api/materials/m1"), { ok: false, status: 0, body: null }, "without a connection it is not saved, and nothing is thrown");
+  assert.deepEqual([asked.length, asked[0].body], [2, undefined], "two tries are enough, and a delete sends nothing along");
+
+  // An older browser without a time limit still saves.
+  const limit = AbortSignal.timeout;
+  (AbortSignal as any).timeout = undefined;
+  assert.equal((await send([says(200, { success: true })], "PUT", "/api/orders/o1", {})).ok, true);
+  AbortSignal.timeout = limit;
+}
+
+/** Each thing in the admin is saved in one way: through the studio's server, whose answer the page gets back. */
+async function oneWayChecks() {
+  const kept = { getItem: () => null, setItem() {}, removeItem() {} };
+  let rereads = 0;
+  Object.assign(globalThis, {
+    localStorage: kept,
+    sessionStorage: kept,
+    window: { addEventListener() {}, removeEventListener() {}, dispatchEvent: () => { rereads += 1; return true; } }
+  });
+  const studio = await import("../src/lib/firebase");
+
+  const saves: Array<[() => Promise<any>, string, unknown?]> = [
+    [() => studio.addFirestoreOrder({ id: "o1", customerName: "Ana" }), "POST /api/orders", { id: "o1", customerName: "Ana" }],
+    [() => studio.updateFirestoreOrder("o/1", { status: "Shipped" }), "PUT /api/orders/o%2F1", { status: "Shipped" }],
+    [() => studio.deleteFirestoreOrder("o/1", true), "DELETE /api/orders/o%2F1?restoreInventory=true"],
+    [() => studio.deleteFirestoreOrder("o1", false), "DELETE /api/orders/o1?restoreInventory=false"],
+    [() => studio.addFirestoreMaterial({ id: "m1", name: "Navy" }), "POST /api/db/sync", { collection: "materials", id: "m1", data: { id: "m1", name: "Navy" } }],
+    [() => studio.updateFirestoreMaterial("m/1", { stock: 2 }), "PUT /api/materials/m%2F1", { stock: 2 }],
+    [() => studio.deleteFirestoreMaterial("m/1"), "DELETE /api/materials/m%2F1"],
+    [() => studio.donateFirestoreBag({ id: "d1", itemId: "m1", quantity: 1 }), "POST /api/donate-ready-made", { id: "d1", itemId: "m1", quantity: 1 }],
+    [() => studio.undoFirestoreDonation("m/1"), "POST /api/ready-made/m%2F1/undo-donation"],
+    [() => studio.addFirestoreBookkeepingRecord({ id: "b1", amount: 12 }), "POST /api/bookkeeping", { id: "b1", amount: 12 }],
+    [() => studio.updateFirestoreBookkeepingRecord("b/1", { amount: 14 }), "PUT /api/bookkeeping/b%2F1", { amount: 14 }],
+    [() => studio.deleteFirestoreBookkeepingRecord("b/1"), "DELETE /api/bookkeeping/b%2F1"],
+    [() => studio.clearAllFirestoreExpenses(), "POST /api/expenses/clear-all"],
+    [() => studio.updateFirestoreRecipe("r/1", { name: "Chelsea" }), "PUT /api/recipes/r%2F1", { name: "Chelsea" }],
+    [() => studio.deleteFirestoreRecipe("r/1"), "DELETE /api/recipes/r%2F1"],
+    [() => studio.addFirestoreMarket({ id: "k1", name: "Bishop Arts" }), "POST /api/markets", { id: "k1", name: "Bishop Arts" }],
+    [() => studio.updateFirestoreMarket("k/1", { notes: "" }), "PUT /api/markets/k%2F1", { notes: "" }],
+    [() => studio.deleteFirestoreMarket("k/1"), "DELETE /api/markets/k%2F1"]
+  ];
+  const offline = new TypeError("Failed to fetch");
+  const GONE = { error: "This isn't in the studio any more." };
+  for (const [save, address, body] of saves) {
+    let asked: Array<[string, unknown]> = [];
+    let answer: () => Response = () => new Response(JSON.stringify({ success: true, extra: 1 }), { status: 200 });
+    globalThis.fetch = async (at, request) => {
+      asked.push([`${request?.method} ${at}`, request?.body ? JSON.parse(String(request.body)) : undefined]);
+      return answer();
+    };
+    rereads = 0;
+    assert.deepEqual(await save(), { ok: true, status: 200, body: { success: true, extra: 1 } }, `${address}: the page gets the server's answer`);
+    assert.deepEqual([asked, rereads], [[[address, body]], 1], `${address}: sent once, as it is, and the lists on the page read themselves again`);
+
+    asked = [];
+    answer = () => new Response(JSON.stringify(GONE), { status: 409 });
+    assert.deepEqual([await save(), asked.length], [{ ok: false, status: 409, body: GONE }, 1], `${address}: a refusal is final, and comes with the server's reason`);
+
+    asked = [];
+    answer = () => { throw offline; };
+    assert.deepEqual([(await save()).ok, asked], [false, [[address, body], [address, body]]], `${address}: without a connection it is not saved, and the second try is the same save`);
+  }
+}
+
+/** No page writes to the shop's records by itself: that hangs without a connection, and nobody checks it. */
+function nobodyElseChecks() {
+  const files = (readdirSync("src", { recursive: true }) as string[]).filter((file) => /\.tsx?$/.test(file));
+  assert.ok(files.length > 100, "the pages' files are found");
+  const writers = files.filter((file) => /\b(updateDoc|setDoc|addDoc|deleteDoc|writeBatch|runTransaction)\b/.test(readFileSync(`src/${file}`, "utf8")));
+  assert.deepEqual(writers, [], "every save goes through the studio's server");
+  assert.deepEqual(readFileSync("index.html", "utf8").match(/\/api\/[\w./-]+/g), ["/api/config/version.js"], "the bare page saves nothing: a list that a device kept from an earlier day never goes back to the shop");
+}
+
+async function main() {
+  await sendSaveChecks();
+  await oneWayChecks();
+  nobodyElseChecks();
   await changeQueueChecks();
 
   // Reading the server's reply to a save. Only a clear yes counts: the request arrived, the server

@@ -129,7 +129,7 @@ export const AddToHomeScreenButton: React.FC<{ className?: string }> = ({ classN
             role="dialog"
             aria-modal="true"
             aria-labelledby="a2hs-title"
-            className="w-full max-w-[440px] rounded-2xl bg-[#F5F0E8] text-[#1C1814] shadow-2xl p-6 pb-7"
+            className="w-full max-w-[440px] max-h-full overflow-y-auto rounded-2xl bg-[#F5F0E8] text-[#1C1814] shadow-2xl p-6 pb-7"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-4">

@@ -34,6 +34,8 @@ import {
 } from '../lib/publicMarkets';
 import { summarizeSalesByPlace } from '../lib/marketSales';
 import { dollars } from '../lib/money';
+import { whyNotSaved } from '../lib/studioSave';
+import { useNewId } from '../lib/useNewId';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import MarketQrCard from './MarketQrCard';
 
@@ -110,6 +112,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
   // The add / change pop-up
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingMarket, setEditingMarket] = useState<StudioMarket | null>(null);
+  const newMarketId = useNewId('mkt', isModalOpen);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [form, setForm] = useState(BLANK_FORM);
 
@@ -254,59 +257,32 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
     };
 
     setIsSaving(true);
-    try {
-      if (editingMarket) {
-        const marketId = editingMarket.id;
-        const saved = await updateFirestoreMarket(marketId, payload);
-        if (!saved) {
-          showToast("The market wasn't saved. Check your connection and try again.", 'error');
-          return;
-        }
-        setMarkets((current) =>
-          current.map((m) => (String(m.id) === String(marketId) ? ({ ...m, ...payload } as StudioMarket) : m))
-        );
-        showToast(`Market “${name}” saved.`);
-      } else {
-        const added = await addFirestoreMarket(payload);
-        const market = added.market;
-        if (!added.saved || !market) {
-          showToast("The market wasn't added. Check your connection and try again.", 'error');
-          return;
-        }
-        setMarkets((current) =>
-          current.some((m) => String(m.id) === String(market.id))
-            ? current.map((m) => (String(m.id) === String(market.id) ? market : m))
-            : [...current, market]
-        );
-        showToast(`Market “${name}” added.`);
-      }
-      setIsModalOpen(false);
-      setEditingMarket(null);
-    } catch (err) {
-      console.error('Market save problem:', err);
-      showToast(
-        editingMarket
-          ? "The market wasn't saved. Check your connection and try again."
-          : "The market wasn't added. Check your connection and try again.",
-        'error'
-      );
-    } finally {
-      setIsSaving(false);
+    const id = editingMarket?.id ?? newMarketId;
+    const reply = editingMarket ? await updateFirestoreMarket(id, payload) : await addFirestoreMarket({ id, ...payload });
+    setIsSaving(false);
+
+    const done = editingMarket ? 'saved' : 'added';
+    const others = (current: StudioMarket[]) => current.filter((m) => String(m.id) !== String(id));
+    if (reply.ok) {
+      setMarkets((current) => [...others(current), { ...editingMarket, ...payload, ...reply.body.data, id }]);
+      showToast(`Market “${name}” ${done}.`);
+    } else {
+      showToast(whyNotSaved(reply, `The market wasn't ${done}. Check your connection and try again.`), 'error');
+      // The pop-up stays open, with what was typed, unless the market itself is gone.
+      if (reply.status !== 409) return;
+      setMarkets(others);
     }
+    setIsModalOpen(false);
+    setEditingMarket(null);
   };
 
   const deleteMarket = async (market: StudioMarket) => {
     if (deletingId) return;
     setDeletingId(market.id);
-    let deleted = false;
-    try {
-      deleted = await deleteFirestoreMarket(market.id);
-    } catch (err) {
-      console.error('Market delete problem:', err);
-    }
+    const reply = await deleteFirestoreMarket(market.id);
     setDeletingId(null);
-    if (!deleted) {
-      showToast("The market wasn't deleted. Check your connection and try again.", 'error');
+    if (!reply.ok) {
+      showToast(whyNotSaved(reply, "The market wasn't deleted. Check your connection and try again."), 'error');
       return;
     }
     setMarkets((current) => current.filter((m) => String(m.id) !== String(market.id)));

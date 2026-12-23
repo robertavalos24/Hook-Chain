@@ -1394,7 +1394,6 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
 
         if (data.materials && Array.isArray(data.materials)) {
           localStorage.setItem("hc_materials", JSON.stringify(data.materials));
-          window.dispatchEvent(new CustomEvent("hc_materials_updated", { detail: data.materials }));
         }
         say('Settings file loaded. Press "Save settings" to keep these values.');
       } catch (err) {

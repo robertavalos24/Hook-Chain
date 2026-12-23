@@ -6,6 +6,7 @@
  * Run: npx tsx scripts/verify-studio-basics.ts
  */
 import assert from "assert";
+import { readdirSync, readFileSync } from "fs";
 import { dollars, shortDollars } from "../src/lib/money";
 import { bagState, bagStateLabel, countMessage, isSoldOut, readyCount, saleFields } from "../src/lib/readyMadeStock";
 import { isItemPublished, normalizePublishFields } from "../src/lib/publishedFilter";
@@ -208,6 +209,46 @@ assert.strictEqual(unsentStatusEmail(null), null);
 const posted = { ...ana, deliveryMethod: "shipping", status: "Shipped", trackingNumber: "9400" };
 assert.strictEqual(unsentStatusEmail({ ...posted, emailsSent: [{ kind: "shipped", at, failed: true }] }), "shipped");
 assert.strictEqual(unsentStatusEmail({ ...posted, emailsSent: [failed] }), null, "it was changed from pickup to shipping since");
+
+// ---- A pop-up that is taller than a small phone can be scrolled, so its last button is in reach ----
+{
+  let popUps = 0;
+  const stuck: string[] = [];
+  for (const file of (readdirSync("src", { recursive: true }) as string[]).filter((name) => name.endsWith(".tsx"))) {
+    const page = readFileSync(`src/${file}`, "utf8");
+    for (const around of page.matchAll(/className="(fixed inset-0 [^"]*items-(?:center|end)[^"]*)"/g)) {
+      const box = page.slice(around.index! + around[0].length).match(/className="([^"]*max-w-[^"]*)"/)![1];
+      const line = page.slice(0, around.index).split("\n").length;
+      if (!/overflow-y-auto|max-h-\[/.test(`${around[1]} ${box}`)) stuck.push(`src/${file}:${line}`);
+      popUps++;
+    }
+  }
+  assert.ok(popUps > 20, "the pop-ups are found");
+  assert.deepStrictEqual(stuck, [], "pop-ups that can't be scrolled");
+}
+// A long form keeps its buttons in view at the bottom. What the browser brings into view (a box left empty, or the next
+// one with Tab) has to stop above them, or the note "fill out this field" points at the buttons.
+assert.ok(
+  readFileSync("src/index.css", "utf8").split("\n").some((rule) => rule.includes(".overflow-y-auto:has(form .sticky)") && rule.includes("scroll-padding-bottom")),
+  "a box the browser jumps to stops above the pop-up's buttons"
+);
+
+// ---- A window is made anew each time it opens ----
+// One that stays on the page between two openings shows the last bag or order for a moment, and what is typed in that
+// moment is saved with the last one's values.
+{
+  let windows = 0;
+  for (const file of ["src/pages/StudioWorkspace.tsx", "src/ProductionKanbanBoard.tsx"]) {
+    const page = readFileSync(file, "utf8");
+    for (const { index, 0: tag, 1: name } of page.matchAll(/<(\w+(?:Modal|Sheet))\b[\s\S]*?\/>/g)) {
+      if (name === "ReadyMadeBuilderModal") continue; // it keeps a bag that isn't finished
+      assert.ok(/&& \(?\s*$/.test(page.slice(0, index)), `${name} in ${file} is only there while it is open`);
+      assert.ok(/\b(order|bag|material)=/.test(tag) === /\bkey=/.test(tag), `${name} in ${file} is another window for another bag or order`);
+      windows++;
+    }
+  }
+  assert.ok(windows > 15, "the windows are found");
+}
 
 // ---- The studio's short addresses lead to the studio page they name ----
 const SHORT: Array<[string, string]> = [

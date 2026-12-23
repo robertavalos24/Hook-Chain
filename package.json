@@ -40,6 +40,7 @@
     "test:sign-in-watch": "tsx scripts/verify-sign-in-watch.ts",
     "test:studio-markets": "tsx scripts/verify-studio-markets.ts",
     "test:bag-shape": "tsx scripts/verify-bag-shape.ts",
+    "test:edit-windows": "tsx scripts/verify-edit-windows.ts",
     "test:yarn-bag-cost": "tsx scripts/verify-yarn-bag-cost.ts",
     "test:studio-basics": "tsx scripts/verify-studio-basics.ts",
     "test:bag-counts": "tsx scripts/verify-bag-counts.ts",

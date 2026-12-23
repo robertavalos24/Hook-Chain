@@ -10,9 +10,14 @@ import { customerFirstName } from './customerName';
 
 export type StatusEmailKind = 'shipped' | 'pickup';
 
+/** The email address an order holds, as typed. Its `customerContact` is one too, unless the customer only gave a phone number. */
+export function emailOnOrder(order: any): string {
+  return [order?.customerEmail, order?.customerContact].map((at) => String(at || '').trim()).find((at) => at.includes('@')) || '';
+}
+
 /** The email address an order has on file, or "" when there is none to write to. */
 export function customerEmailOnFile(order: any): string {
-  const email = String(order?.customerEmail || (String(order?.customerContact || '').includes('@') ? order.customerContact : '') || '').trim();
+  const email = emailOnOrder(order);
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ? email : '';
 }
 
