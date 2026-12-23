@@ -12788,7 +12788,7 @@ app.post(
           phasedOut: phased,
           status: b.status || (phased ? "Phased Out" : ""),
           imageUrl: String(imageUrl),
-          leadPhoto: bagPageLeadPhoto(realPhotos, isAiPhoto(b.photoUrl) ? "" : b.photoUrl) || String(imageUrl),
+          leadPhoto: bagPageLeadPhoto(realPhotos, String(imageUrl)),
           description: stripBagNameArticle(String(b.notes || b.description || `${cleanName} — handmade crochet bag from Hook & Chain in Dallas, TX 75219.`)),
           dimensions: String(b.dimensions || b.specs || ""),
           material: String(b.material || b.fiber || b.yarnName || b.yarn || b.colorway || ""),
