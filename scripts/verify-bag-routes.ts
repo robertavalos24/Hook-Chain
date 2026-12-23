@@ -4,53 +4,9 @@
  * It can't reach the live database, Square or any mailbox. Run after `npm run build`:  npm run test:bag-routes
  */
 import assert from "assert";
-import { fork } from "child_process";
-import fs from "fs";
-import { createRequire } from "module";
-import os from "os";
-import path from "path";
+import { startStudioServer } from "./studioServer";
 
-const PORT = Number(process.env.BAG_ROUTES_PORT || 3989);
-const BASE = `http://127.0.0.1:${PORT}`;
-const PIN = "24681357";
-const root = process.cwd();
-// An empty folder of its own: no settings for the live database in it, and the server's own copy goes here.
-const room = fs.mkdtempSync(path.join(os.tmpdir(), "bag-routes-"));
-
-const server = fork(path.join(root, "dist/server.cjs"), [], {
-  cwd: room,
-  execArgv: ["--require", createRequire(import.meta.url).resolve("tsx/cjs"), "--require", path.join(root, "scripts/memoryServer.cjs")],
-  env: { PATH: process.env.PATH, NODE_ENV: "production", PORT: String(PORT), ADMIN_PIN: PIN, GOOGLE_CLOUD_PROJECT: "checks", METADATA_SERVER_DETECTION: "none" },
-  silent: true
-});
-let log = "";
-server.stdout?.on("data", (chunk) => { log += chunk; });
-server.stderr?.on("data", (chunk) => { log += chunk; });
-
-let asked = 0;
-const tell = (message: any) =>
-  new Promise<any>((resolve) => {
-    const id = ++asked;
-    const hear = (reply: any) => {
-      if (reply?.id !== id) return;
-      server.off("message", hear);
-      resolve(reply.answer);
-    };
-    server.on("message", hear);
-    server.send({ id, ...message });
-  });
-const saved = (at: string) => tell({ saved: at });
-const paths = async (collection: string) => (await tell({ paths: true })).filter((at: string) => at.startsWith(`${collection}/`));
-
-let token = "";
-async function ask(method: string, at: string, body?: any) {
-  const reply = await fetch(`${BASE}${at}`, {
-    method,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined
-  });
-  return { status: reply.status, body: await reply.json().catch(() => ({})) as any };
-}
+const { ask, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.BAG_ROUTES_PORT || 3989));
 
 const PHOTO = "https://res.cloudinary.com/k8ue88kp/image/upload/v1/bag.jpg";
 const bag = (id: string, name: string, count: number, over: any = {}) => ({
@@ -70,14 +26,6 @@ async function onSale(): Promise<string[]> {
 }
 
 async function run() {
-  for (let tries = 0; ; tries++) {
-    if (await fetch(`${BASE}/api/health`).then((r) => r.ok, () => false)) break;
-    if (tries > 120) throw new Error("the server did not start");
-    await new Promise((done) => setTimeout(done, 250));
-  }
-  token = (await ask("POST", "/api/admin/login", { pin: PIN })).body.token;
-  assert.ok(token, "signed in to the test server");
-
   // ---- The register ----
   const sale = (lines: any[], over: any = {}) => ask("POST", "/api/pos/checkout", { cart: lines, amount: 230, tenderType: "CASH", origin: "Studio_In_Person", marketId: "studio-in-person", ...over });
   const line = (id: string, name: string, quantity = 1) => ({ item: { id, name, price: 45, retailPrice: 45 }, quantity });
@@ -183,11 +131,8 @@ run()
     () => console.log("Bag routes: all checks passed."),
     (error) => {
       console.error(error);
-      console.error("--- the end of the server's own log ---\n" + log.slice(-1500));
+      console.error(`--- the end of the server's own log ---\n${log()}`);
       process.exitCode = 1;
     }
   )
-  .finally(() => {
-    server.kill();
-    fs.rmSync(room, { recursive: true, force: true });
-  });
+  .finally(stop);

@@ -25,9 +25,6 @@ import {
 } from 'lucide-react';
 import {
   BookkeepingRecord,
-  db,
-  doc,
-  deleteDoc,
   deleteFirestoreBookkeepingRecord,
   clearAllFirestoreExpenses,
   updateFirestoreOrder,
@@ -81,7 +78,8 @@ interface BookkeepingLedgerProps {
   recipes?: any[];
   onDeleteRecord: (id: string, description?: string) => Promise<void> | void;
   onAddRecord: (entry: Partial<BookkeepingRecord>) => Promise<void>;
-  onUpdateRecord?: (id: string, updates: Partial<BookkeepingRecord>) => Promise<void> | void;
+  /** Saves an edited entry. Answers why it wasn't saved, or nothing when it was. */
+  onUpdateRecord: (id: string, updates: Partial<BookkeepingRecord>) => Promise<string>;
   onReopenOrder?: (orderId: string) => Promise<void> | void;
   onRefresh?: () => void;
   showToast: (msg: string, tone?: 'success' | 'error') => void;
@@ -762,15 +760,6 @@ export function BookkeepingLedger({
     setIsDeletingId(entry.id);
 
     try {
-      // Delete record from its Firestore collection through DELETE /api/bookkeeping/:id (and client SDK if signed in as admin)
-      await Promise.allSettled([
-        deleteDoc(doc(db, 'bookkeeping', entry.id)),
-        deleteDoc(doc(db, 'Bookkeeping', entry.id)),
-        deleteDoc(doc(db, 'donations', entry.id)),
-        deleteDoc(doc(db, 'Donations', entry.id)),
-        deleteDoc(doc(db, 'expenses', entry.id)),
-        deleteDoc(doc(db, 'Expenses', entry.id))
-      ]);
       await deleteFirestoreBookkeepingRecord(entry.id);
 
       // Mark deleted in local set (including any paired timestamp signature so shadow rows stay excluded)
@@ -847,44 +836,39 @@ export function BookkeepingLedger({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRecord) return;
+
+    const sanitizedRetail = Number(editForm.retailValue) || 0;
+    const sanitizedQty = Number(editForm.quantity) || 1;
+    const sanitizedEvent = editForm.eventName.trim() || 'General Entry';
+    const sanitizedItem = editForm.itemName.trim() || editingRecord.itemName || 'Artisan Goods';
+    const sanitizedCustomer = editForm.customerName.trim();
+
+    const updates: Partial<BookkeepingRecord> = {
+      eventName: sanitizedEvent,
+      customerName: sanitizedCustomer,
+      itemName: sanitizedItem,
+      retailValue: sanitizedRetail,
+      amount: sanitizedRetail,
+      totalBill: sanitizedRetail,
+      quantity: sanitizedQty,
+      date: editForm.date || editingRecord.date,
+      notes: editForm.notes.trim(),
+      receiptStatus: editForm.receiptStatus || 'Completed',
+      description: `Updated: ${sanitizedQty}x ${sanitizedItem} (${sanitizedEvent}${sanitizedCustomer ? `, ${sanitizedCustomer}` : ''})`,
+      updatedAt: new Date().toISOString()
+    };
+
     setIsSaving(true);
-
-    try {
-      const sanitizedRetail = Number(editForm.retailValue) || 0;
-      const sanitizedQty = Number(editForm.quantity) || 1;
-      const sanitizedEvent = editForm.eventName.trim() || 'General Entry';
-      const sanitizedItem = editForm.itemName.trim() || editingRecord.itemName || 'Artisan Goods';
-      const sanitizedCustomer = editForm.customerName.trim();
-
-      const updates: Partial<BookkeepingRecord> = {
-        eventName: sanitizedEvent,
-        customerName: sanitizedCustomer,
-        itemName: sanitizedItem,
-        retailValue: sanitizedRetail,
-        amount: sanitizedRetail,
-        totalBill: sanitizedRetail,
-        quantity: sanitizedQty,
-        date: editForm.date || editingRecord.date,
-        notes: editForm.notes.trim(),
-        receiptStatus: editForm.receiptStatus || 'Completed',
-        description: `Updated: ${sanitizedQty}x ${sanitizedItem} (${sanitizedEvent}${sanitizedCustomer ? `, ${sanitizedCustomer}` : ''})`,
-        updatedAt: new Date().toISOString()
-      };
-
-      // The page saves it every way it has, and fails on purpose when none of them worked.
-      // Then this pop-up stays open, with what was typed.
-      if (!onUpdateRecord) throw new Error(NOT_SAVED);
-      await onUpdateRecord(editingRecord.id, updates);
-
-      showToast(`Entry "${sanitizedEvent}" saved.`);
-      setIsEditModalOpen(false);
-      setEditingRecord(null);
-    } catch (err: any) {
-      console.error('Could not save the bookkeeping entry:', err);
-      showToast(NOT_SAVED, 'error');
-    } finally {
-      setIsSaving(false);
+    const problem = await onUpdateRecord(editingRecord.id, updates);
+    setIsSaving(false);
+    if (problem) {
+      // The pop-up stays open, with what was typed.
+      showToast(problem, 'error');
+      return;
     }
+    showToast(`Entry "${sanitizedEvent}" saved.`);
+    setIsEditModalOpen(false);
+    setEditingRecord(null);
   };
 
   // CSV Export for CPA / Schedule C tax filings

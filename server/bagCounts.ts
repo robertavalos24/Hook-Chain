@@ -5,6 +5,7 @@ import { bagsTaken, donatedQuantity, fieldsToPutBack, type ReturnedBag, type Tak
 import { isEntryOfOrder } from "../src/lib/orderEntries";
 import { fieldsAfterReturn, fieldsAfterTaking, readyCount } from "../src/lib/readyMadeStock";
 import { isCustomPiece } from "../src/lib/registerSale";
+import { BOOKS, DONATION_BOOKS } from "./books";
 import { LEATHER_COLLECTION } from "./leatherSales";
 
 /**
@@ -16,8 +17,6 @@ import { LEATHER_COLLECTION } from "./leatherSales";
 type Db = FirebaseFirestore.Firestore;
 
 const BAGS = "materials";
-const DONATION_BOOKS = ["donations", "Donations"];
-const BOOKS = [...DONATION_BOOKS, "bookkeeping", "Bookkeeping", "expenses", "Expenses"];
 
 /** The entries in the books that fit, wherever they are kept. */
 async function entriesWhere(db: Db, fits: (entry: any, book: string) => boolean): Promise<FirebaseFirestore.DocumentReference[]> {

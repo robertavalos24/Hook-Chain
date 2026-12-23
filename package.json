@@ -41,7 +41,8 @@
     "test:yarn-bag-cost": "tsx scripts/verify-yarn-bag-cost.ts",
     "test:studio-basics": "tsx scripts/verify-studio-basics.ts",
     "test:bag-counts": "tsx scripts/verify-bag-counts.ts",
-    "test:bag-routes": "tsx scripts/verify-bag-routes.ts"
+    "test:bag-routes": "tsx scripts/verify-bag-routes.ts",
+    "test:books": "tsx scripts/verify-books.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.0.0",

@@ -122,7 +122,7 @@ import {
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { dollars, shortDollars } from '../lib/money';
-import { NOT_SAVED, createChangeQueue, readReply, savedAnyWay } from '../lib/studioSave';
+import { NOT_SAVED, createChangeQueue, readReply, savedAnyWay, whyNotSaved } from '../lib/studioSave';
 import { withEmailNotice } from '../lib/orderStatusEmail';
 import { savedSurcharge, surchargeFields, yarnSurchargeFor } from '../lib/yarnPricing';
 import { yarnBagCosts } from '../lib/yarnBagCost';
@@ -1690,29 +1690,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     );
   };
 
-  // Save an edited bookkeeping entry. It fails on purpose when nothing saved it, so the edit pop-up
-  // on the bookkeeping page stays open with what was typed and shows the reason.
-  const handleUpdateBookkeepingRecord = async (id: string, updates: Partial<BookkeepingRecord>) => {
-    const saved = await savedAnyWay(
-      // Straight to the shop's records (older entries are kept under a second name)
-      async () => {
-        try {
-          await updateDoc(doc(db, 'bookkeeping', id), updates as any);
-        } catch (_) {
-          await updateDoc(doc(db, 'Bookkeeping', id), updates as any);
-        }
-        return true;
-      },
-      () => updateFirestoreBookkeepingRecord(id, updates),
-      () => syncServerEntity('bookkeeping', id, updates),
-      () => fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates)
-      }).then((res) => res.ok)
-    );
-    if (!saved) throw new Error(NOT_SAVED);
+  // Save an edited bookkeeping entry. Answers why it wasn't saved, or nothing when it was.
+  const handleUpdateBookkeepingRecord = async (id: string, updates: Partial<BookkeepingRecord>): Promise<string> => {
+    const reply = await updateFirestoreBookkeepingRecord(id, updates);
+    // 409: it was deleted on another device, so it goes off the list here too
+    if (reply.status === 409) setBookkeepingRecords(prev => prev.filter(b => b.id !== id));
+    if (!reply.ok) return whyNotSaved(reply, NOT_SAVED);
     setBookkeepingRecords(prev => prev.map(b => (b.id === id ? { ...b, ...updates } : b)));
+    return '';
   };
 
   // Donation lookup map cross-referencing orders and bookkeeping records

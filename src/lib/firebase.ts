@@ -3,7 +3,7 @@ import { getAuth, signInWithCustomToken, signOut, onAuthStateChanged } from 'fir
 import appletConfig from '../../firebase-applet-config.json';
 import { DEFAULT_SAM_CLUTCH_IMAGE } from './constants';
 import { applyOrderPaymentFields } from './orderPayments';
-import { readAnswer } from './studioSave';
+import { readAnswer, readReply } from './studioSave';
 import { 
   initializeFirestore, 
   getFirestore, 
@@ -875,27 +875,16 @@ export async function clearAllFirestoreExpenses(): Promise<number> {
 }
 
 /**
- * Updates a bookkeeping record via admin server endpoint
+ * Saves a change to an entry in the books. The answer says whether it was saved, and if not, why.
  */
-export async function updateFirestoreBookkeepingRecord(id: string, updates: Partial<BookkeepingRecord>): Promise<boolean> {
-  const cleanUpdates: any = { ...updates };
-  if (cleanUpdates.amount !== undefined) cleanUpdates.amount = Number(cleanUpdates.amount) || 0;
-  if (cleanUpdates.retailValue !== undefined) cleanUpdates.retailValue = Number(cleanUpdates.retailValue) || 0;
-  if (cleanUpdates.quantity !== undefined) cleanUpdates.quantity = Number(cleanUpdates.quantity) || 1;
-  cleanUpdates.updatedAt = new Date().toISOString();
-
-  try {
-    const res = await fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getClientAdminHeaders(),
-      body: JSON.stringify(cleanUpdates)
-    });
-    triggerAdminDataRefresh();
-    return res.ok;
-  } catch (err: any) {
-    console.warn(`[Server Sync] Failed to update bookkeeping/expense record ${id}:`, err);
-    return false;
-  }
+export async function updateFirestoreBookkeepingRecord(id: string, updates: Partial<BookkeepingRecord>) {
+  const reply = await readReply(fetch(`/api/bookkeeping/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getClientAdminHeaders(),
+    body: JSON.stringify(updates)
+  }));
+  triggerAdminDataRefresh();
+  return reply;
 }
 
 /**

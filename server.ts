@@ -56,6 +56,7 @@ import {
   takenByCopies,
   undoDonation
 } from "./server/bagCounts";
+import { bookEntries, changeEntry, clearExpenses, deleteEntry, isExpense, readBooks } from "./server/books";
 import { isEntryOfOrder } from "./src/lib/orderEntries";
 import {
   inviteFromWaitlist,
@@ -1717,37 +1718,21 @@ app.get("/api/public/catalog", async (req, res) => {
     // Build set of donated bags from Firestore / local database donation ledger
     const donatedBagKeys = new Set<string>();
 
-    // 1. Check direct donations collection
+    // 1. Check the donations in the books
     try {
       if (db) {
-        const donSnap = await db.collection("donations").get();
-        donSnap.forEach((d: any) => {
-          const data = d.data();
-          if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
-          if (data.itemId) donatedBagKeys.add(String(data.itemId).trim());
-          if (data.itemName) donatedBagKeys.add(String(data.itemName).toLowerCase().trim());
-          if (d.id) donatedBagKeys.add(String(d.id).trim());
+        const books = await readBooks(db);
+        const donations = books.bookkeeping.filter((entry) => String(entry.category || entry.type || "").toLowerCase().includes("donation"));
+        books.donations.forEach((entry) => donatedBagKeys.add(String(entry.id).trim()));
+        [...books.donations, ...donations].forEach((entry) => {
+          if (entry.selectedBagId) donatedBagKeys.add(String(entry.selectedBagId).trim());
+          if (entry.itemId) donatedBagKeys.add(String(entry.itemId).trim());
+          if (entry.itemName) donatedBagKeys.add(String(entry.itemName).toLowerCase().trim());
         });
       }
     } catch (_) {}
 
-    // 2. Check bookkeeping collection for category: 'donation'
-    try {
-      if (db) {
-        const bkSnap = await db.collection("bookkeeping").get();
-        bkSnap.forEach((d: any) => {
-          const data = d.data();
-          const cat = String(data.category || data.type || "").toLowerCase();
-          if (cat.includes("donation")) {
-            if (data.selectedBagId) donatedBagKeys.add(String(data.selectedBagId).trim());
-            if (data.itemId) donatedBagKeys.add(String(data.itemId).trim());
-            if (data.itemName) donatedBagKeys.add(String(data.itemName).toLowerCase().trim());
-          }
-        });
-      }
-    } catch (_) {}
-
-    // 3. Check orders collection for donation records
+    // 2. Check orders collection for donation records
     try {
       if (db) {
         const ordSnap = await db.collection("orders").get();
@@ -3847,120 +3832,10 @@ app.get("/api/db/state", requireAdminAuth, async (req, res) => {
         data.reviews = cloudReviews;
       } catch (_) {}
 
-      // 4. Live Expenses & Bookkeeping from Firestore
-      let bkFirestoreReadSucceeded = false;
-      const bkRecords: any[] = [];
-      try {
-        const expSnap = await db.collection("expenses").get();
-        bkFirestoreReadSucceeded = true;
-        if (!expSnap.empty) {
-          const cloudExpenses: any[] = [];
-          expSnap.forEach(d => cloudExpenses.push({ id: d.id, ...d.data() }));
-          if (cloudExpenses.length > 0) {
-            data.expenses = cloudExpenses;
-          }
-        }
-        expSnap.forEach((d: any) => {
-          const dData = d.data();
-          const expenseCat = String(dData.category || "").toLowerCase();
-          const eventStr = String(dData.eventName || dData.vendor || "").toLowerCase();
-          const descStr = String(dData.description || dData.itemName || dData.notes || "").toLowerCase();
-          const isDonation =
-            expenseCat.includes("donation") ||
-            String(dData.type || "").toLowerCase().includes("donation") ||
-            eventStr.includes("donation") ||
-            eventStr.includes("resource center") ||
-            eventStr.includes("bingo") ||
-            descStr.includes("donation");
-          const amt = Number(dData.amount ?? dData.cost ?? dData.totalBill ?? dData.retailValue ?? 0);
-          bkRecords.push({
-            id: d.id,
-            date: dData.date || (dData.createdAt ? dData.createdAt.split("T")[0] : "2026-08-25"),
-            amount: amt,
-            retailValue: amt,
-            totalBill: amt,
-            eventName: dData.vendor || dData.eventName || (isDonation ? "Resource Center Dallas" : "Atelier Expense"),
-            itemName: dData.description || dData.itemName || (isDonation ? "Sam Clutch" : dData.category ? `Studio ${dData.category}` : "Operational Supply"),
-            description: dData.description || dData.notes || "",
-            quantity: Number(dData.quantity) || 1,
-            receiptStatus: dData.receiptPhoto || dData.receiptImage || dData.receiptStatus ? "Verified Receipt" : "Logged",
-            notes: dData.notes || (dData.vendor ? `Vendor: ${dData.vendor}` : ""),
-            vendor: dData.vendor || "",
-            sourceType: isDonation ? "donation" : "expense",
-            ...dData,
-            category: isDonation ? "donation" : (dData.category || "expense"),
-            type: isDonation ? "donation" : (dData.type || "expense")
-          });
-        });
-      } catch (_) {}
-
-      try {
-        const bkSnap = await db.collection("bookkeeping").get();
-        bkFirestoreReadSucceeded = true;
-        bkSnap.forEach((d: any) => {
-          const dData = d.data();
-          const bkCat = String(dData.category || "").toLowerCase();
-          const eventStr = String(dData.eventName || dData.vendor || "").toLowerCase();
-          const descStr = String(dData.description || dData.itemName || dData.notes || "").toLowerCase();
-          const isDonation =
-            bkCat.includes("donation") ||
-            String(dData.type || "").toLowerCase().includes("donation") ||
-            eventStr.includes("donation") ||
-            eventStr.includes("resource center") ||
-            eventStr.includes("bingo") ||
-            descStr.includes("donation") ||
-            descStr.includes("two sam clutches");
-          const normalizedCategory = isDonation ? "donation" : (dData.category || "expense");
-          bkRecords.push({
-            id: d.id,
-            date: dData.date || (dData.createdAt ? dData.createdAt.split("T")[0] : new Date().toISOString().split("T")[0]),
-            amount: Number(dData.amount ?? dData.retailValue ?? dData.totalBill ?? 0),
-            ...dData,
-            category: normalizedCategory,
-            type: isDonation ? "donation" : (dData.type || normalizedCategory)
-          });
-        });
-      } catch (_) {}
-
-      try {
-        const donSnap = await db.collection("donations").get();
-        bkFirestoreReadSucceeded = true;
-        donSnap.forEach((d: any) => {
-          const dData = d.data();
-          const amt = Number(dData.amount ?? dData.retailValue ?? dData.totalBill ?? 0);
-          bkRecords.push({
-            id: d.id,
-            date: dData.date || (dData.createdAt ? dData.createdAt.split("T")[0] : new Date().toISOString().split("T")[0]),
-            amount: amt,
-            retailValue: amt,
-            totalBill: amt,
-            category: "donation",
-            type: dData.type || "donation",
-            eventName: dData.eventName || dData.customerName || "Community Donation",
-            itemName: dData.itemName || dData.description || "Artisan Goods",
-            description: dData.description || `Donation: ${Number(dData.quantity) || 1}x ${dData.itemName || "Bag"}`,
-            quantity: Number(dData.quantity) || 1,
-            receiptStatus: dData.receiptStatus || "Completed",
-            notes: dData.notes || "",
-            sourceType: "donation",
-            ...dData
-          });
-        });
-      } catch (_) {}
-
-      if (bkFirestoreReadSucceeded) {
-        const seenFPs = new Set<string>();
-        const dedupedBk: any[] = [];
-        for (const r of bkRecords) {
-          const fp = `${(r.date || "").trim()}|${Number(r.amount || 0).toFixed(2)}|${(r.vendor || r.customerName || r.eventName || "").trim().toLowerCase()}|${(r.description || r.itemName || "").trim().toLowerCase()}`;
-          if (!seenFPs.has(fp)) {
-            seenFPs.add(fp);
-            dedupedBk.push(r);
-          }
-        }
-        dedupedBk.sort((a, b) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime());
-        data.bookkeeping = dedupedBk;
-      }
+      // 4. The books
+      const books = await readBooks(db);
+      data.expenses = books.expenses;
+      data.bookkeeping = bookEntries(books);
     }
   } catch (err) {
     console.warn("Notice: /api/db/state Firestore sync:", err);
@@ -4614,113 +4489,9 @@ app.post("/api/db/sync", requireAdminAuth, async (req, res) => {
 // Dedicated Bookkeeping Endpoints
 app.get("/api/bookkeeping", requireAdminAuth, async (req, res) => {
   try {
+    // When the records can't be read this fails, and the page keeps the entries it already shows.
     const db = getFirestoreInstance();
-    if (db) {
-      try {
-        const snap = await db.collection("bookkeeping").get();
-        const records: any[] = [];
-        snap.forEach((d: any) => {
-          const data = d.data();
-          const bkCat = String(data.category || '').toLowerCase();
-          const eventStr = String(data.eventName || data.vendor || '').toLowerCase();
-          const descStr = String(data.description || data.itemName || data.notes || '').toLowerCase();
-          const isDonation =
-            bkCat.includes('donation') ||
-            String(data.type || '').toLowerCase().includes('donation') ||
-            eventStr.includes('donation') ||
-            eventStr.includes('resource center') ||
-            eventStr.includes('bingo') ||
-            descStr.includes('donation') ||
-            descStr.includes('two sam clutches');
-          const normalizedCategory = isDonation ? 'donation' : (data.category || 'expense');
-
-          records.push({
-            id: d.id,
-            date: data.date || (data.createdAt ? data.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]),
-            amount: Number(data.amount ?? data.retailValue ?? data.totalBill ?? 0),
-            ...data,
-            category: normalizedCategory,
-            type: isDonation ? 'donation' : (data.type || normalizedCategory)
-          });
-        });
-        try {
-          const expSnap = await db.collection("expenses").get();
-          expSnap.forEach((d: any) => {
-            const data = d.data();
-            const expenseCat = String(data.category || '').toLowerCase();
-            const eventStr = String(data.eventName || data.vendor || '').toLowerCase();
-            const descStr = String(data.description || data.itemName || data.notes || '').toLowerCase();
-            const isDonation =
-              expenseCat.includes('donation') ||
-              String(data.type || '').toLowerCase().includes('donation') ||
-              eventStr.includes('donation') ||
-              eventStr.includes('resource center') ||
-              eventStr.includes('bingo') ||
-              descStr.includes('donation');
-            const amt = Number(data.amount ?? data.cost ?? data.totalBill ?? data.retailValue ?? 0);
-            records.push({
-              id: d.id,
-              date: data.date || (data.createdAt ? data.createdAt.split('T')[0] : '2026-08-25'),
-              amount: amt,
-              retailValue: amt,
-              totalBill: amt,
-              eventName: data.vendor || data.eventName || (isDonation ? 'Resource Center Dallas' : 'Atelier Expense'),
-              itemName: data.description || data.itemName || (isDonation ? 'Sam Clutch' : data.category ? `Studio ${data.category}` : 'Operational Supply'),
-              description: data.description || data.notes || '',
-              quantity: Number(data.quantity) || 1,
-              receiptStatus: data.receiptPhoto || data.receiptImage || data.receiptStatus ? 'Verified Receipt' : 'Logged',
-              notes: data.notes || (data.vendor ? `Vendor: ${data.vendor}` : ''),
-              vendor: data.vendor || '',
-              sourceType: isDonation ? 'donation' : 'expense',
-              ...data,
-              category: isDonation ? 'donation' : (data.category || 'expense'),
-              type: isDonation ? 'donation' : (data.type || 'expense')
-            });
-          });
-        } catch (_) {}
-
-        try {
-          const donSnap = await db.collection("donations").get();
-          donSnap.forEach((d: any) => {
-            const data = d.data();
-            const amt = Number(data.amount ?? data.retailValue ?? data.totalBill ?? 0);
-            records.push({
-              id: d.id,
-              date: data.date || (data.createdAt ? data.createdAt.split('T')[0] : new Date().toISOString().split('T')[0]),
-              amount: amt,
-              retailValue: amt,
-              totalBill: amt,
-              category: 'donation',
-              type: data.type || 'donation',
-              eventName: data.eventName || data.customerName || 'Community Donation',
-              itemName: data.itemName || data.description || 'Artisan Goods',
-              description: data.description || `Donation: ${Number(data.quantity) || 1}x ${data.itemName || 'Bag'}`,
-              quantity: Number(data.quantity) || 1,
-              receiptStatus: data.receiptStatus || 'Completed',
-              notes: data.notes || '',
-              sourceType: 'donation',
-              ...data
-            });
-          });
-        } catch (_) {}
-
-        // Defensive fingerprint deduplication safeguard
-        const seenFPs = new Set<string>();
-        const deduplicatedRecords: any[] = [];
-        for (const r of records) {
-          const fp = `${(r.date || '').trim()}|${Number(r.amount || 0).toFixed(2)}|${(r.vendor || r.customerName || r.eventName || '').trim().toLowerCase()}|${(r.description || r.itemName || '').trim().toLowerCase()}`;
-          if (!seenFPs.has(fp)) {
-            seenFPs.add(fp);
-            deduplicatedRecords.push(r);
-          }
-        }
-
-        deduplicatedRecords.sort((a, b) => new Date(b.date || b.createdAt || 0).getTime() - new Date(a.date || a.createdAt || 0).getTime());
-        return res.json({ success: true, data: deduplicatedRecords });
-      } catch (fsErr) {
-        console.warn("Firestore bookkeeping read fallback:", fsErr);
-      }
-    }
+    if (db) return res.json({ success: true, data: bookEntries(await readBooks(db)) });
 
     const current = await getStoredDatabase();
     res.json({ success: true, data: Array.isArray(current.bookkeeping) ? current.bookkeeping : [] });
@@ -4887,47 +4658,12 @@ app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
 app.post(["/api/expenses/clear-all", "/api/expenses/purge-all"], requireAdminAuth, async (req, res) => {
   try {
     const db = getFirestoreInstance();
-    let deletedCount = 0;
-    if (db) {
-      // 1. Delete all documents in expenses collection
-      try {
-        const expSnap = await db.collection("expenses").get();
-        for (const d of expSnap.docs) {
-          try {
-            await d.ref.delete();
-            deletedCount++;
-          } catch (_) {}
-        }
-      } catch (err) {
-        console.warn("Firestore expenses clear error:", err);
-      }
+    const deletedCount = db ? await clearExpenses(db) : 0;
 
-      // 2. Also delete from bookkeeping collection where category is 'expense' (preserving donations, sales, cogs)
-      try {
-        const bkSnap = await db.collection("bookkeeping").get();
-        for (const d of bkSnap.docs) {
-          const data = d.data();
-          const cat = String(data.category || data.type || '').toLowerCase();
-          if (cat === 'expense' || cat === 'operating expense' || cat === 'overhead' || data.sourceType === 'expense') {
-            try {
-              await d.ref.delete();
-              deletedCount++;
-            } catch (_) {}
-          }
-        }
-      } catch (err) {
-        console.warn("Firestore bookkeeping expense filter clear error:", err);
-      }
-    }
-
-    // 3. Clear expenses array in data/database.json
+    // The same in the server's own copy
     const current = await getStoredDatabase();
-    current.expenses = [];
-    if (Array.isArray(current.bookkeeping)) {
-      current.bookkeeping = current.bookkeeping.filter((b: any) => {
-        const cat = String(b.category || b.type || '').toLowerCase();
-        return cat !== 'expense' && cat !== 'operating expense' && cat !== 'overhead' && b.sourceType !== 'expense';
-      });
+    for (const book of ["expenses", "bookkeeping"]) {
+      if (Array.isArray(current[book])) current[book] = current[book].filter((entry: any) => !isExpense(entry, book));
     }
     await saveStoredDatabase(current);
 
@@ -4950,14 +4686,7 @@ const handleDeleteBookkeepingRecordRoute = async (req: any, res: any) => {
     }
 
     const db = getFirestoreInstance();
-    if (db) {
-      // Delete single record from its Firestore collection using Firebase Admin SDK
-      for (const col of ["bookkeeping", "Bookkeeping", "donations", "Donations", "expenses", "Expenses"]) {
-        try {
-          await db.collection(col).doc(targetId).delete();
-        } catch (_) {}
-      }
-    }
+    if (db) await deleteEntry(db, targetId);
 
     const current = await getStoredDatabase();
     if (Array.isArray(current.bookkeeping)) {
@@ -4987,43 +4716,24 @@ app.put(["/api/bookkeeping/:id", "/api/donations/:id"], requireAdminAuth, async 
     const updates = req.body;
     if (!targetId || !updates) return res.status(400).json({ error: "Missing ID or updates" });
 
-    const cleanUpdates = {
-      ...updates,
-      id: targetId,
-      amount: updates.amount !== undefined ? (Number(updates.amount) || 0) : undefined,
-      retailValue: updates.retailValue !== undefined ? (Number(updates.retailValue) || 0) : undefined,
-      quantity: updates.quantity !== undefined ? (Number(updates.quantity) || 1) : undefined,
-      updatedAt: new Date().toISOString()
-    };
+    // Only what was sent changes
+    const cleanUpdates = { ...updates, id: targetId, updatedAt: new Date().toISOString() };
+    if (updates.amount !== undefined) cleanUpdates.amount = Number(updates.amount) || 0;
+    if (updates.retailValue !== undefined) cleanUpdates.retailValue = Number(updates.retailValue) || 0;
+    if (updates.quantity !== undefined) cleanUpdates.quantity = Number(updates.quantity) || 1;
 
-    // 1. Direct Firestore upsert via setDoc with merge: true to avoid "No document to update" error
-    const db = getFirestoreInstance();
-    if (db) {
-      try { await db.collection("bookkeeping").doc(targetId).set(cleanUpdates, { merge: true }); } catch (_) {}
-      try { await db.collection("expenses").doc(targetId).set(cleanUpdates, { merge: true }); } catch (_) {}
-      try { await db.collection("donations").doc(targetId).set(cleanUpdates, { merge: true }); } catch (_) {}
-    }
-
-    // 2. Persist to in-memory database and disk
     const current = await getStoredDatabase();
-    if (Array.isArray(current.bookkeeping)) {
-      const idx = current.bookkeeping.findIndex((b: any) => String(b.id) === String(targetId));
-      if (idx >= 0) {
-        current.bookkeeping[idx] = { ...current.bookkeeping[idx], ...cleanUpdates };
-      }
+    const inCopy = [current.bookkeeping, current.expenses, current.donations]
+      .flatMap((book) => (Array.isArray(book) ? book : []))
+      .filter((entry: any) => String(entry?.id) === targetId);
+
+    const db = getFirestoreInstance();
+    const saved = db ? await changeEntry(db, targetId, cleanUpdates) : inCopy.length > 0;
+    if (!saved) {
+      return res.status(409).json({ error: "This entry isn't in your books any more. It may have been deleted on another device." });
     }
-    if (Array.isArray(current.expenses)) {
-      const eIdx = current.expenses.findIndex((b: any) => String(b.id) === String(targetId));
-      if (eIdx >= 0) {
-        current.expenses[eIdx] = { ...current.expenses[eIdx], ...cleanUpdates };
-      }
-    }
-    if (Array.isArray(current.donations)) {
-      const dIdx = current.donations.findIndex((b: any) => String(b.id) === String(targetId));
-      if (dIdx >= 0) {
-        current.donations[dIdx] = { ...current.donations[dIdx], ...cleanUpdates };
-      }
-    }
+
+    inCopy.forEach((entry: any) => Object.assign(entry, cleanUpdates));
     await saveStoredDatabase(current);
 
     res.json({ success: true, data: cleanUpdates });
