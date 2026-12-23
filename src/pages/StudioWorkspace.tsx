@@ -142,6 +142,8 @@ import { boardBagName } from '../lib/productionBoard';
 import StudioSearch from '../components/StudioSearch';
 import QuickAddBagSheet from '../components/QuickAddBagSheet';
 import SalesReport from '../components/SalesReport';
+import MaterialSwitch from '../components/MaterialSwitch';
+import { matchesMaterial, orderMaterial, orderLines, type MaterialFilter } from '../lib/saleMaterial';
 import CustomerList from '../components/CustomerList';
 import YarnColoursCard from '../components/YarnColoursCard';
 import { buildMonthReport, monthKey } from '../lib/studioReports';
@@ -2102,6 +2104,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, [orders, isOrderDonation, getOrderTimestamp]);
 
   const [ordersStatusFilter, setOrdersStatusFilter] = useState<string>('all');
+  const [ordersMaterial, setOrdersMaterial] = useState<MaterialFilter>('all');
   const [ordersDateFrom, setOrdersDateFrom] = useState<string>('');
   const [ordersDateTo, setOrdersDateTo] = useState<string>('');
 
@@ -2122,6 +2125,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const hasActiveOrderFilters =
     ordersFilter !== 'all' ||
     ordersStatusFilter !== 'all' ||
+    ordersMaterial !== 'all' ||
     ordersSearch.trim() !== '' ||
     ordersDateFrom !== '' ||
     ordersDateTo !== '';
@@ -2129,6 +2133,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const clearOrderFilters = useCallback(() => {
     setOrdersFilter('all');
     setOrdersStatusFilter('all');
+    setOrdersMaterial('all');
     setOrdersSearch('');
     setOrdersDateFrom('');
     setOrdersDateTo('');
@@ -2139,6 +2144,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   const filteredOrders = useMemo(() => {
     const baseList = ordersFilter === 'owed' ? owedOrders : orders;
     return baseList.filter(o => {
+      if (!matchesMaterial(orderMaterial(o), ordersMaterial)) return false;
       const s = (o.status || '').toLowerCase();
       if (ordersFilter === 'active') {
         if (isOrderDonation(o)) return false;
@@ -2193,6 +2199,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     owedOrders,
     ordersFilter,
     ordersStatusFilter,
+    ordersMaterial,
     ordersDateFrom,
     ordersDateTo,
     ordersSearch,
@@ -2281,7 +2288,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
   useEffect(() => {
     setOrdersPage(1);
-  }, [ordersFilter, ordersStatusFilter, ordersDateFrom, ordersDateTo, ordersSearch]);
+  }, [ordersFilter, ordersStatusFilter, ordersMaterial, ordersDateFrom, ordersDateTo, ordersSearch]);
 
   useEffect(() => {
     if (!openOrderMenuId) return;
@@ -2394,7 +2401,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, [resolveOrderModel]);
 
   // "Chelsea - Beige": the bag's name the way the Production board writes it.
-  const orderBagName = (o: any) => boardBagName(o, resolveOrderModel(o), resolveOrderColor(o));
+  const orderBagName = (o: any) =>
+    orderMaterial(o) !== 'crochet' && !o.bagName
+      ? orderLines(o).map((line) => line.name).join(', ')
+      : boardBagName(o, resolveOrderModel(o), resolveOrderColor(o));
 
   // Helper to distinguish raw supplies from finished bags
   const isRawMaterial = useCallback((m: any) => {
@@ -2916,6 +2926,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               {/* Order Filtering & Search Controls */}
               <div className="space-y-3 mb-4">
+                <MaterialSwitch value={ordersMaterial} onChange={setOrdersMaterial} testId="orders-type" label="Show orders for" />
                 <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
@@ -3334,6 +3345,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-1.5 text-sm">
                                   <span className="font-semibold text-stone-900 break-words">{orderBagName(o)}</span>
+                                  {orderMaterial(o) !== 'crochet' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8] text-[10px] font-bold">Leather</span>
+                                  )}
                                   {isCustomOrderRow(o) && (
                                     <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">Custom</span>
                                   )}
@@ -3472,6 +3486,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   <td className="py-3 px-3">
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span className="font-semibold text-stone-900 break-words">{orderBagName(o)}</span>
+                                      {orderMaterial(o) !== 'crochet' && (
+                                        <span className="px-1.5 py-0.5 rounded bg-[#F5EFE6] text-[#7A5D33] border border-[#E8DCC8] text-[10px] font-bold">Leather</span>
+                                      )}
                                       {isCustomOrderRow(o) && (
                                         <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 border border-stone-200 text-[10px] font-bold">Custom</span>
                                       )}

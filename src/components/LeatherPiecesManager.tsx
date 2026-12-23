@@ -22,6 +22,8 @@ type Draft = {
   price: string;
   photos: string[];
   status: LeatherStatus;
+  /** The status when the form was opened, so saving other changes can't undo a sale made meanwhile. */
+  statusSeen?: LeatherStatus;
   visible: boolean;
   sortOrder: string;
 };
@@ -102,6 +104,7 @@ export default function LeatherPiecesManager({
       price: String(p.price ?? ''),
       photos: [...(p.photos || [])],
       status: p.status,
+      statusSeen: p.status,
       visible: p.visible !== false,
       sortOrder: String(p.sortOrder ?? 0)
     });
@@ -178,7 +181,7 @@ export default function LeatherPiecesManager({
       const res = await fetch('/api/leather-pieces', {
         method: 'POST',
         headers: getAdminAuthHeaders(),
-        body: JSON.stringify({ ...draft, sortOrder: Number(draft.sortOrder) || 0 })
+        body: JSON.stringify({ ...draft, sortOrder: Number(draft.sortOrder) || 0, statusSeen: draft.statusSeen })
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j?.success) throw new Error(j?.error || 'Couldn’t save the bag. Please try again.');
@@ -214,7 +217,7 @@ export default function LeatherPiecesManager({
       if (!res.ok || !j?.success) throw new Error(j?.error || 'Couldn’t change that. Please try again.');
       await load();
       // An open edit form must not put the old status back when it is saved.
-      setDraft((d) => (d && d.id === p.id ? { ...d, status } : d));
+      setDraft((d) => (d && d.id === p.id ? { ...d, status, statusSeen: status } : d));
       showToast?.(`${p.name} is now marked ${LEATHER_STATUS_LABEL[status].toLowerCase()}`);
     } catch (err: any) {
       showToast?.(err.message || 'Couldn’t change that. Please try again.', 'error');
@@ -227,7 +230,7 @@ export default function LeatherPiecesManager({
     const res = await fetch('/api/leather-pieces', {
       method: 'POST',
       headers: getAdminAuthHeaders(),
-      body: JSON.stringify({ ...p, visible: p.visible === false })
+      body: JSON.stringify({ ...p, visible: p.visible === false, statusSeen: p.status })
     });
     if (res.ok) load();
     else showToast?.('Couldn’t change that. Please try again.', 'error');

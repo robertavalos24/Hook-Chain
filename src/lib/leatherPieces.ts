@@ -182,3 +182,29 @@ export const FIRST_LEATHER_BAGS: Array<Omit<LeatherPiece, 'createdAt' | 'updated
     sortOrder: 2,
   },
 ];
+
+/** "Belgrave 25 - Orange", the same way crochet bags are named, so the register splits style and colour. */
+export function leatherBagName(piece: Pick<LeatherPiece, 'name' | 'colour'>): string {
+  const name = String(piece?.name || '').replace(/^The\s+/i, '').trim() || 'Leather bag';
+  const colour = String(piece?.colour || '').trim();
+  return colour && !name.toLowerCase().includes(colour.toLowerCase()) ? `${name} - ${colour}` : name;
+}
+
+/** A leather bag as the register shows it. Each one is a single bag; only an available one can be sold. */
+export function leatherRegisterBag(piece: LeatherPiece) {
+  const stock = piece.status === 'available' ? 1 : 0;
+  const photo = retouchedPhoto(String(piece.photos?.[0] || ''));
+  return {
+    id: String(piece.id),
+    name: leatherBagName(piece),
+    price: Number(piece.price) || 0,
+    retailPrice: Number(piece.price) || 0,
+    stock,
+    Current_Stock: stock,
+    imageUrl: photo || undefined,
+    category: 'Leather',
+    material: 'leather' as const,
+    // "On hold" or "Made to order" on the tile, where a sold bag just says "Sold out"
+    unavailableLabel: stock > 0 || piece.status === 'sold-out' ? undefined : LEATHER_STATUS_LABEL[piece.status]
+  };
+}

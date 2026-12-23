@@ -37,6 +37,15 @@ import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
 import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeCustomerEmail, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
 import { cleanLeatherPieceInput, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
+import {
+  LEATHER_ORDER_PREFIX,
+  leatherRegisterProblem,
+  lockLeatherForRegister,
+  markOrderLeatherSold,
+  readLeatherCheckout,
+  sellLeatherOnline
+} from "./server/leatherSales";
+import { orderMaterial } from "./src/lib/saleMaterial";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagDetails } from "./src/lib/bagDetails";
 import { bagSearchDescription, bagSearchSummary, bagSearchTitle } from "./src/lib/bagSearchText";
@@ -1043,6 +1052,7 @@ async function performFullFirestoreBackup(
     "waitlists",
     "reviews",
     "inspiration",
+    "leatherPieces",
   ];
 
   const db = getFirestoreInstance();
@@ -7764,7 +7774,7 @@ function escapeNoticeHtml(v: unknown) {
 
 export async function notifyStudioOfNewOrder(order: {
   id: string;
-  kind: "Ready-made" | "Custom order" | "Made again" | "Pickup hold";
+  kind: "Ready-made" | "Leather" | "Leather, check the payment in Square" | "Custom order" | "Made again" | "Pickup hold";
   bagName?: string;
   neededBy?: string;
   discountCode?: string;
@@ -9300,6 +9310,88 @@ const publicLeatherFields = (p: any) => ({
   price: p.price, photos: Array.isArray(p.photos) ? p.photos : [], status: p.status
 });
 
+const leatherCheckoutLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many tries. Please wait a few minutes and try again." }
+});
+
+app.post("/api/leather/checkout", leatherCheckoutLimiter, async (req, res) => {
+  try {
+    const read = readLeatherCheckout(req.body, cleanGiftNote);
+    if ("error" in read) return res.status(400).json({ error: read.error });
+
+    const config = await getSquareConfig();
+    if (!config.isConfigured || !config.accessToken) {
+      return res.status(503).json({ error: "Card payments aren’t available right now. Please message us and we’ll help." });
+    }
+    const db = getFirestoreInstance();
+    if (!db) return res.status(503).json({ error: "Checkout isn’t available right now. Nothing was charged." });
+
+    const saveOrderCopy = async (order: any) => {
+      const localDb = await getStoredDatabase();
+      if (!Array.isArray(localDb.orders)) localDb.orders = [];
+      if (!localDb.orders.some((o: any) => o?.id === order.id)) localDb.orders.unshift(order);
+      const piece = (Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : []).find((p: any) => p?.id === order.bagId);
+      if (piece) Object.assign(piece, { status: "sold-out", soldOrderId: order.id, updatedAt: order.createdAt });
+      await saveStoredDatabase(localDb);
+    };
+
+    const result = await sellLeatherOnline(read.input, {
+      db,
+      square: config,
+      fetch,
+      onUnsavedPaidOrder: async (_order, saveErr) => {
+        console.error("[Leather Checkout] Keeping the paid order in the studio's backup copy:", saveErr?.message || saveErr);
+      },
+      onUnclearPayment: (details) => {
+        void notifyStudioOfNewOrder({
+          id: details.orderId,
+          kind: "Leather, check the payment in Square",
+          bagName: details.bagName,
+          customerName: details.customerName,
+          customerEmail: details.customerEmail,
+          customerPhone: details.customerPhone,
+          deliveryMethod: details.deliveryMethod,
+          shippingAddress: details.shippingAddress,
+          total: details.total
+        });
+      }
+    });
+    publicLeatherCache = null;
+    if (result.ok === false) {
+      const failed = result as { status: number; error: string };
+      return res.status(failed.status).json({ error: failed.error });
+    }
+
+    // Paid and sold from here on: nothing below may turn this into an error for the customer.
+    const { order } = result;
+    await saveOrderCopy(order).catch((err: any) => console.warn("[Leather Checkout] Backup copy notice:", err?.message || err));
+    await sendOrderConfirmationEmailOnce({ orderId: order.id, paymentId: order.paymentId, trigger: "auto", fallbackOrderData: order })
+      .catch((err: any) => console.warn("[Leather Checkout] Confirmation email notice:", err?.message || err));
+    void notifyStudioOfNewOrder({
+      id: order.id,
+      kind: "Leather",
+      bagName: order.bagName,
+      customerName: order.customerName,
+      customerEmail: order.customerEmail,
+      customerPhone: order.customerPhone,
+      deliveryMethod: order.deliveryMethod,
+      shippingAddress: order.shippingAddress,
+      amountPaid: order.total,
+      total: order.total,
+      isGift: order.isGift,
+      giftNote: order.giftNote
+    });
+    return res.json({ success: true, orderId: order.id, bagName: order.bagName, receiptUrl: order.receiptUrl });
+  } catch (err: any) {
+    console.error("[Leather Checkout] error:", err);
+    return res.status(500).json({ error: "Checkout didn’t start. Please try again in a moment, or message us." });
+  }
+});
+
 // Visitors share one copy for 30 seconds so a busy day doesn't read the database on every visit.
 // Saving or removing a bag clears it straight away.
 let publicLeatherCache: { at: number; data: any[] } | null = null;
@@ -9340,6 +9432,15 @@ app.post("/api/leather-pieces", requireAdminAuth, async (req, res) => {
     if (!Array.isArray(localDb.leatherPieces)) localDb.leatherPieces = [];
     const existing = (await listLeatherPieces()).find((p) => p.id === id);
     const piece = { ...(cleaned as { piece: any }).piece, id, createdAt: existing?.createdAt || now, updatedAt: now };
+    if (existing) {
+      // A save that wasn't about the status keeps the one on file, so a page opened before a sale
+      // can't put a sold bag back up for sale.
+      const seen = String(req.body?.statusSeen || "");
+      if (seen && seen === piece.status) piece.status = existing.status;
+      if (isCheckoutHoldActive(existing)) piece.checkoutHold = existing.checkoutHold;
+      if (existing.soldOrderId) piece.soldOrderId = existing.soldOrderId;
+      if (existing.soldAt) piece.soldAt = existing.soldAt;
+    }
     const db = getFirestoreInstance();
     if (db) {
       try {
@@ -9985,6 +10086,10 @@ app.post('/api/square/webhook', async (req, res) => {
     if (event.type === 'payment.updated' || event.type === 'payment.created') {
       const payment = event.data?.object?.payment || event.data?.object;
       if (payment) {
+        // The leather checkout saves its own order and email, so its payments are done already.
+        if (String(payment.reference_id || '').startsWith(LEATHER_ORDER_PREFIX)) {
+          return res.json({ success: true, processed: false, message: 'Handled by the leather checkout' });
+        }
         transactionId = payment.id || transactionId;
         orderId = payment.order_id || '';
         if (payment.reference_id) {
@@ -10212,6 +10317,13 @@ app.post('/api/square/webhook', async (req, res) => {
         }
       );
       updatedStudioOrder = txOrder;
+      // A register pay link with a leather bag in it: the bag is sold once the link is paid.
+      const leatherDb = orderMaterial(txOrder) === "crochet" ? null : getFirestoreInstance();
+      if (leatherDb) {
+        await markOrderLeatherSold(leatherDb, txOrder)
+          .catch((err: any) => console.warn("[Square Webhook] Leather bag was not marked sold:", err?.message || err));
+        publicLeatherCache = null;
+      }
       console.log(
         `[Square Webhook] Updated order ${updatedStudioOrder.id}: amountPaid=$${updatedStudioOrder.amountPaid}, balanceDue=$${updatedStudioOrder.balanceDue}, paymentStatus=${updatedStudioOrder.paymentStatus}`
       );
@@ -11834,9 +11946,12 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
 
     let paymentId: string | null = null;
     let receiptUrl: string = "";
+    const saleMaterial = orderMaterial({ items: cart });
 
     // 1. Process Live Square Payment if sourceId token is provided
     if (sourceId) {
+      const leatherProblem = await leatherRegisterProblem(db, cart);
+      if (leatherProblem) return res.status(409).json({ error: leatherProblem });
       const config = await getSquareConfig();
       if (!config.isConfigured || !config.accessToken) {
         return res.status(503).json({ error: "Square payment gateway is not configured." });
@@ -11882,8 +11997,9 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
     // 2. Identify catalog inventory items vs custom non-inventoried services
     const inventoriedCartItems = cart.filter(c => 
       c.item && 
-      !c.item.isCustom && 
-      c.item.id && 
+      !c.item.isCustom &&
+      c.item.material !== "leather" &&
+      c.item.id &&
       !String(c.item.id).startsWith("custom_")
     );
 
@@ -11902,6 +12018,8 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
         const snap = await transaction.get(entry.ref);
         snapResults.push({ snap, item: entry.item, quantity: entry.quantity });
       }
+      // Leather bags are kept apart from the crochet ones; read here, marked sold below.
+      const markLeatherSold = await lockLeatherForRegister(db, transaction, cart);
 
       const resolvedOrigin = origin || (marketId && marketId !== 'studio-in-person' ? "Market_POS" : "Studio_In_Person");
       const resolvedMarketName = marketName || (resolvedOrigin === "Studio_In_Person" ? "Dallas Atelier Studio (In-Person)" : null);
@@ -11944,6 +12062,7 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
           decrementedItems.push({ id: entry.item.id, name: entry.item.name, quantity: entry.quantity, newStock });
         }
       }
+      decrementedItems.push(...markLeatherSold(orderId, timestamp));
 
       // 3d. Atomic Order Receipt Write
       const orderRef = db.collection("orders").doc(orderId);
@@ -11954,8 +12073,10 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
           id: c.item.id,
           name: c.item.name,
           quantity: c.quantity,
-          price: c.item.retailPrice || c.item.price || 0
+          price: c.item.retailPrice || c.item.price || 0,
+          ...(c.item.material === "leather" ? { material: "leather" } : {})
         })),
+        ...(saleMaterial === "crochet" ? {} : { material: saleMaterial }),
         totalAmount: Number(amount),
         status: "Paid & Complete",
         origin: resolvedOrigin,
@@ -11999,11 +12120,19 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
           }
         }
       }
+      if (saleMaterial !== "crochet") {
+        publicLeatherCache = null;
+        const soldIds = new Set(decrementedItems.filter((d) => d.material === "leather").map((d) => d.id));
+        for (const piece of Array.isArray(localDb.leatherPieces) ? localDb.leatherPieces : []) {
+          if (soldIds.has(piece?.id)) Object.assign(piece, { status: "sold-out", soldOrderId: orderId, updatedAt: timestamp });
+        }
+      }
       if (!Array.isArray(localDb.orders)) localDb.orders = [];
       localDb.orders.unshift({
         id: orderId,
         orderId,
-        items: cart.map(c => ({ id: c.item.id, name: c.item.name, quantity: c.quantity, price: c.item.retailPrice || c.item.price || 0 })),
+        items: cart.map(c => ({ id: c.item.id, name: c.item.name, quantity: c.quantity, price: c.item.retailPrice || c.item.price || 0, ...(c.item.material === "leather" ? { material: "leather" } : {}) })),
+        ...(saleMaterial === "crochet" ? {} : { material: saleMaterial }),
         totalAmount: Number(amount),
         status: "Paid & Complete",
         origin: "Market_POS",
@@ -12062,7 +12191,8 @@ app.post("/api/pos/checkout", requireAdminAuth, async (req, res) => {
           items: cart.map(c => ({
             name: c.item?.name || "Handcrafted Atelier Piece",
             quantity: c.quantity || 1,
-            price: c.item?.retailPrice || c.item?.price || 0
+            price: c.item?.retailPrice || c.item?.price || 0,
+            ...(c.item?.material === "leather" ? { material: "leather" } : {})
           })),
           createdAt: timestamp
         }
@@ -12100,6 +12230,11 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
     }
 
     const db = getFirestoreInstance();
+    const linkMaterial = orderMaterial({ items: cartItems });
+    if (db && linkMaterial !== "crochet") {
+      const leatherProblem = await leatherRegisterProblem(db, cartItems);
+      if (leatherProblem) return res.status(409).json({ error: leatherProblem });
+    }
     const orderId = `remote_inv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const timestamp = new Date().toISOString();
 
@@ -12115,6 +12250,7 @@ const handleSquarePaymentLinkCreation = async (req: any, res: any) => {
           status: "Pending_Payment",
           totalAmount: amountVal,
           items: Array.isArray(cartItems) ? cartItems : [],
+          ...(linkMaterial === "crochet" ? {} : { material: linkMaterial }),
           customer: customerDetails || {},
           customerName: customerDetails?.name || customerDetails?.customerName || "Patron",
           customerEmail: customerDetails?.email || customerDetails?.customerEmail || "",
