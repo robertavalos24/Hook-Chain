@@ -152,6 +152,7 @@ import { buildMonthReport, monthKey } from '../lib/studioReports';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { StudioReviewsManager, StudioReviewItem } from '../components/StudioReviewsManager';
+import ReviewRequestList from '../components/ReviewRequestList';
 import { AdminErrorBoundary } from '../components/AdminErrorBoundary';
 import MoreMenu from '../components/MoreMenu';
 
@@ -227,6 +228,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, []);
 
   // 2. Active Tab State (supports initialTab prop or URL search param ?tab=)
+  const [leatherFocusId, setLeatherFocusId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'money' | 'orders' | 'quotes' | 'kanban' | 'materials' | 'recipes' | 'ready-made' | 'markets' | 'reviews' | 'customers' | 'pos' | 'bookkeeping' | 'settings' | 'discounts' | 'leather'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
@@ -2613,6 +2615,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               { id: 'dashboard', label: 'Today', Icon: LayoutDashboard },
               { id: 'orders', label: 'Orders', Icon: ShoppingBag },
               { id: 'ready-made', label: 'Ready-made bags', Icon: Package },
+              { id: 'leather', label: 'Leather bags', Icon: Briefcase, testId: 'sidebar-leather-tab' },
               { id: 'customers', label: 'Customers', Icon: Users, testId: 'sidebar-customers-tab' },
               { id: 'reviews', label: 'Reviews', Icon: Star, testId: 'sidebar-reviews-tab' },
               { id: 'money', label: 'Money', Icon: DollarSign, testId: 'nav-money-dashboard' },
@@ -2622,7 +2625,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               { id: 'quotes', label: 'Quote a price', Icon: Calculator, testId: 'sidebar-quotes-tab' },
               { id: 'markets', label: 'Markets & pop-ups', Icon: Compass },
               { id: 'discounts', label: 'Discount codes', Icon: Ticket, testId: 'sidebar-discounts-tab' },
-              { id: 'leather', label: 'Leather bags', Icon: Briefcase, testId: 'sidebar-leather-tab' },
               { id: 'bookkeeping', label: 'Bookkeeping & tax', Icon: Receipt },
             ];
             const setup: NavItem[] = [
@@ -2718,7 +2720,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               {activeTab === 'reviews' && 'Reviews'}
               {activeTab === 'customers' && 'Customers'}
               {activeTab === 'discounts' && 'Discount codes'}
-              {activeTab === 'leather' && 'Hook & Chain Leather'}
+              {activeTab === 'leather' && 'Leather bags'}
               {activeTab === 'pos' && 'In-person register'}
               {activeTab === 'bookkeeping' && 'Bookkeeping & tax'}
               {activeTab === 'settings' && 'Settings'}
@@ -2734,6 +2736,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                 setActiveTab('ready-made');
                 setEditingReadyMadeBag(bag);
                 setIsEditReadyMadeModalOpen(true);
+              }}
+              onOpenLeatherBag={(bag) => {
+                setLeatherFocusId(bag.id);
+                setActiveTab('leather');
               }}
               onFindCustomer={(name) => {
                 setActiveTab('orders');
@@ -2855,7 +2861,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab: CUSTOMERS */}
         {activeTab === 'leather' && (
           <div className="p-3 sm:p-8 space-y-6 max-w-5xl">
-            <LeatherPiecesManager showToast={showToast} />
+            <LeatherPiecesManager showToast={showToast} focusId={leatherFocusId} />
             <LeatherSignups />
           </div>
         )}
@@ -3956,6 +3962,22 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab 5: READY-MADE BAGS INVENTORY */}
         {activeTab === 'ready-made' && (
           <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+            {/* The phone tab bar has one Bags button, so leather is one tap from here */}
+            <button
+              type="button"
+              data-testid="phone-open-leather"
+              onClick={() => {
+                setActiveTab('leather');
+                window.scrollTo({ top: 0 });
+              }}
+              className="md:hidden w-full min-h-[48px] px-4 flex items-center justify-between gap-3 bg-white border border-stone-200 rounded-xl text-[14px] text-[#1C1917] cursor-pointer"
+            >
+              <span className="flex items-center gap-3">
+                <Briefcase size={16} className="text-[#7A5D33]" />
+                <span>Leather bags</span>
+              </span>
+              <ChevronRight size={16} className="text-stone-400" />
+            </button>
             <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
                 <div>
@@ -4422,7 +4444,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
         {/* Tab: REVIEWS (Sales -> Reviews) */}
         {activeTab === 'reviews' && (
-          <div className="p-6 sm:p-8 max-w-7xl">
+          <div className="p-6 sm:p-8 max-w-7xl space-y-6">
+            <ReviewRequestList
+              orders={orders.filter((o) => !isDonationRow(o))}
+              onOpenOrder={(order) => setEditOrderModalTarget(order)}
+              onOrderUpdated={mergeUpdatedOrder}
+            />
             <StudioReviewsManager
               readyMadeBags={readyMadeBags}
               recipes={recipes}

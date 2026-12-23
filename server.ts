@@ -35,7 +35,7 @@ import { readyMadePieceStock } from "./src/lib/readyMadeStock";
 import { cleanNeededBy, formatNeededBy, isNeededByTight, parseNeededBy } from "./src/lib/neededBy";
 import { toPublicMarkets } from "./src/lib/publicMarkets";
 import { spamReasons } from "./src/lib/spamCheck";
-import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
+import { cleanDiscountInput, discountLabel, discountToday, evaluateDiscount, isValidDiscountCode, normalizeCustomerEmail, normalizeDiscountCode, type DiscountCode, type DiscountKind } from "./src/lib/discounts";
 import { cleanLeatherPieceInput, sortLeatherPieces, FIRST_LEATHER_BAGS } from "./src/lib/leatherPieces";
 import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagDetails } from "./src/lib/bagDetails";
@@ -43,7 +43,7 @@ import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
-import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, newReviewNoticeEmail, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
+import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, newReviewNoticeEmail, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
 import { customerEmailOnFile, statusEmailAfterSave } from "./src/lib/orderStatusEmail";
@@ -365,11 +365,11 @@ async function loadDiscountCode(rawCode: unknown): Promise<DiscountCode | null> 
 }
 
 /** Null when no code was entered; otherwise the checked result (ok or a reason). */
-async function resolveCheckoutDiscount(rawCode: unknown, kind: DiscountKind, subtotal: number) {
+async function resolveCheckoutDiscount(rawCode: unknown, kind: DiscountKind, subtotal: number, customerEmail: unknown) {
   const code = normalizeDiscountCode(rawCode);
   if (!code) return null;
   const found = await loadDiscountCode(code);
-  const result = evaluateDiscount(found, { kind, subtotal, today: discountToday() });
+  const result = evaluateDiscount(found, { kind, subtotal, today: discountToday(), customerEmail: normalizeCustomerEmail(customerEmail) });
   return { code, ...result };
 }
 
@@ -397,6 +397,33 @@ async function recordDiscountUse(rawCode: unknown, orderId: string) {
       }
     }
   } catch (_) {}
+}
+
+/** Emails a customer their own code. `error` says why it couldn't, in plain words, and is empty when it was sent. */
+async function emailDiscountCode(d: DiscountCode): Promise<{ emailedAt: string; error: string }> {
+  const failed = (error: string) => ({ emailedAt: d.emailedAt || "", error });
+  if (!d.customerEmail) return failed("This code has no customer email.");
+  if (!d.active) return failed("This code is paused. Turn it on before emailing it.");
+  if (d.expiresOn && discountToday() > d.expiresOn) return failed("This code has expired.");
+  if (d.maxUses && (d.uses || 0) >= d.maxUses) return failed("This code has been used up.");
+  const sent = await sendStudioMail({ to: d.customerEmail, ...discountCodeEmail({ ...d, label: discountLabel(d) }) });
+  if (!sent) return failed("The email didn’t send. Check the studio email login in Settings and try again.");
+
+  // Only the sent date is written, so a use recorded while the email was going out isn't undone.
+  const emailedAt = new Date().toISOString();
+  try {
+    const db = getFirestoreInstance();
+    if (db) await db.collection("discountCodes").doc(d.code).set({ emailedAt }, { merge: true });
+    const localDb = await getStoredDatabase();
+    const local = (Array.isArray(localDb.discountCodes) ? localDb.discountCodes : []).find((x: any) => x?.code === d.code);
+    if (local) {
+      local.emailedAt = emailedAt;
+      await saveStoredDatabase(localDb);
+    }
+  } catch (err: any) {
+    console.warn("[Discounts] emailed, but saving the date failed:", err?.message || err);
+  }
+  return { emailedAt, error: "" };
 }
 
 async function listDiscountCodes(): Promise<DiscountCode[]> {
@@ -8216,6 +8243,9 @@ app.post("/api/orders/:id/studio-email", requireAdminAuth, async (req, res) => {
       if (code) {
         const found = await loadDiscountCode(code);
         if (!found) return res.status(400).json({ success: false, error: "That discount code doesn’t exist. Create it under Discount codes first." });
+        if (found.customerEmail && normalizeCustomerEmail(found.customerEmail) !== normalizeCustomerEmail(to)) {
+          return res.status(400).json({ success: false, error: "That code was made for a different customer, so it won’t work for this one." });
+        }
         offer = { code: found.code, label: discountLabel(found) };
       }
       built = thankYouEmail(order, photo, offer);
@@ -10433,7 +10463,7 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, db: any) 
   const shippingCost = 0;
   const fullPieceTotal = basePrice + yarnSurcharge + addonsSurcharge;
   // Discount code: comes off the bag before the deposit is worked out.
-  const discount = await resolveCheckoutDiscount(commissionOrder?.discountCode, "custom", fullPieceTotal);
+  const discount = await resolveCheckoutDiscount(commissionOrder?.discountCode, "custom", fullPieceTotal, commissionOrder?.customerEmail);
   const discountCode = discount?.ok ? discount.code : "";
   const discountAmount = discount?.ok ? discount.amountOff : 0;
   const discountError = discount && !discount.ok ? String(discount.reason || "That code can't be used.") : "";
@@ -10816,7 +10846,7 @@ app.post("/api/ready-made/checkout", publicCheckoutLimiter, async (req, res) => 
     const verifiedShippingFee = 0;
     const giftFee = isGift ? GIFT_FEE : 0;
     // Discount code: checked again here; the bag price comes down, the gift wrap doesn't.
-    const discount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", verifiedBagPrice);
+    const discount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", verifiedBagPrice, req.body?.customerEmail);
     if (discount && !discount.ok) {
       await releaseCheckoutHold(db, heldBagId, holdSessionId);
       holdSessionId = "";
@@ -11088,13 +11118,32 @@ app.post("/api/discount-codes", requireAdminAuth, async (req, res) => {
     const saved: DiscountCode = {
       ...cleaned,
       uses: existing ? Number(existing.uses) || 0 : 0,
+      // Who a code belongs to is set when it's made; pausing or editing it never opens it up to everyone.
+      customerEmail: existing ? existing.customerEmail || "" : cleaned.customerEmail,
+      emailedAt: existing?.emailedAt || "",
       createdAt: existing?.createdAt || now,
       updatedAt: now
     };
     await saveDiscountCode(saved);
-    res.json({ success: true, data: saved });
+    if (existing || !saved.customerEmail) return res.json({ success: true, data: saved });
+    const mail = await emailDiscountCode(saved);
+    res.json({ success: true, data: { ...saved, emailedAt: mail.emailedAt }, emailError: mail.error });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || "Couldn't save the code." });
+  }
+});
+
+// "Send email" / "Send again" on a customer's own code.
+app.post("/api/discount-codes/:code/email", requireAdminAuth, async (req, res) => {
+  try {
+    const found = await loadDiscountCode(req.params.code);
+    if (!found) return res.status(404).json({ success: false, error: "That code doesn’t exist any more." });
+    const mail = await emailDiscountCode(found);
+    if (mail.error) return res.status(400).json({ success: false, error: mail.error });
+    res.json({ success: true, data: { ...found, emailedAt: mail.emailedAt } });
+  } catch (err: any) {
+    console.error("[Discounts] email error:", err?.message || err);
+    res.status(500).json({ success: false, error: "Couldn’t send that email." });
   }
 });
 
@@ -11119,9 +11168,9 @@ app.post("/api/discounts/check", publicCheckoutLimiter, async (req, res) => {
   try {
     const kind: DiscountKind = req.body?.kind === "custom" ? "custom" : "ready";
     const subtotal = Math.max(0, Number(req.body?.subtotal) || 0);
-    const result = await resolveCheckoutDiscount(req.body?.code, kind, subtotal);
+    const result = await resolveCheckoutDiscount(req.body?.code, kind, subtotal, req.body?.customerEmail);
     if (!result) return res.status(400).json({ ok: false, reason: "Enter a code." });
-    return res.json({ ok: result.ok, code: result.code, amountOff: result.amountOff, label: result.label, reason: result.reason || "" });
+    return res.json({ ok: result.ok, code: result.code, amountOff: result.amountOff, label: result.label, reason: result.reason || "", needsEmail: Boolean(result.needsEmail) });
   } catch (err: any) {
     return res.status(500).json({ ok: false, reason: "Couldn't check that code. Try again." });
   }
@@ -11181,7 +11230,7 @@ app.post("/api/ready-made/remake-checkout", publicCheckoutLimiter, async (req, r
 
     const bagName = String(bagData.name || "Crochet bag").replace(/^The\s+/i, "").trim();
     const giftFee = isGift ? GIFT_FEE : 0;
-    const discount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", bagPrice);
+    const discount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", bagPrice, email);
     if (discount && !discount.ok) {
       return res.status(400).json({ error: `${discount.reason} Remove the code to continue.` });
     }
@@ -11325,7 +11374,7 @@ app.post("/api/ready-made/checkout-session", publicCheckoutLimiter, async (req, 
     const price = extractBagPrice(bag);
     if (price <= 0) return res.status(400).json({ error: "This piece doesn’t have a price yet." });
 
-    const sessionDiscount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", price);
+    const sessionDiscount = await resolveCheckoutDiscount(req.body?.discountCode, "ready", price, req.body?.customerEmail);
     if (sessionDiscount && !sessionDiscount.ok) {
       return res.status(400).json({ error: `${sessionDiscount.reason} Remove the code to continue.` });
     }

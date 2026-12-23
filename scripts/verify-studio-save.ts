@@ -5,7 +5,7 @@
  * Run: npm run test:studio-save
  */
 import assert from "node:assert/strict";
-import { NOT_SAVED, createChangeQueue, readAnswer, readReply, savedAnyWay, whyNotSaved } from "../src/lib/studioSave";
+import { NOT_SAVED, createChangeQueue, readAnswer, readReply, savedAnyWay, whyNotSaved, whyNotSent } from "../src/lib/studioSave";
 
 const calls: string[] = [];
 const way = (name: string, result: unknown) => async () => {
@@ -184,6 +184,23 @@ async function main() {
   assert.equal(whyNotSaved({ status: 0, body: null }, OTHERWISE), OTHERWISE, "a request that never arrived gets the screen's sentence");
   assert.equal(whyNotSaved({ status: 400, body: { error: "   " } }, OTHERWISE), OTHERWISE, "an empty sentence is not passed on");
   assert.equal(whyNotSaved({ status: 400, body: {} }, OTHERWISE), OTHERWISE, "a refusal without a sentence gets the screen's sentence");
+
+  // What the owner is told when an email to a customer did not go out. On those addresses the shop has a
+  // plain sentence for everything the owner can act on: something to put right first (400 or 409), an
+  // order or code that is gone (404), and its own email account refusing (502).
+  const NOT_SENT = "The email wasn't sent. Check your connection and try again.";
+  assert.equal(typeof whyNotSent, "function", "whyNotSent picks the sentence to show after an email that did not go out");
+  for (const [status, said] of [
+    [400, "This code is paused. Turn it on before emailing it."],
+    [404, "That code doesn't exist any more."],
+    [409, "That code already exists. Pick another."],
+    [502, "The email didn't send. Try again in a few minutes."],
+  ] as const) {
+    assert.equal(whyNotSent({ status, body: { success: false, error: said } }, NOT_SENT), said, `the shop's own reason (status ${status}) is passed on`);
+  }
+  assert.equal(whyNotSent({ status: 500, body: { error: "FirebaseError: 14 UNAVAILABLE: deadline exceeded" } }, NOT_SENT), NOT_SENT, "the server's own fault is never shown as it is");
+  assert.equal(whyNotSent({ status: 0, body: null }, NOT_SENT), NOT_SENT, "a request that never arrived gets the screen's sentence");
+  assert.equal(whyNotSent({ status: 502, body: null }, NOT_SENT), NOT_SENT, "a 502 from in front of the shop carries no sentence of the shop's");
 
   // The line shown when nothing was saved says what to do, without code words.
   assert.match(NOT_SAVED, /wasn't saved/);

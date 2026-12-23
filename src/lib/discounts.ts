@@ -21,6 +21,10 @@ export interface DiscountCode {
   expiresOn?: string;
   active: boolean;
   note?: string;
+  /** When set, only a checkout with this email can use the code (stored in lowercase) */
+  customerEmail?: string;
+  /** When the code was last emailed to that customer */
+  emailedAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -31,6 +35,8 @@ export interface DiscountResult {
   label: string;
   /** Why it can't be used, in plain words (when ok is false) */
   reason?: string;
+  /** The code belongs to one customer and the checkout has no email yet */
+  needsEmail?: boolean;
 }
 
 /** Codes are letters, numbers and dashes, 3 to 24 long, stored in capitals. */
@@ -40,6 +46,16 @@ export function normalizeDiscountCode(raw: unknown): string {
 
 export function isValidDiscountCode(code: string): boolean {
   return /^[A-Z0-9-]{3,24}$/.test(code);
+}
+
+/** Emails are compared without caring about capitals or stray spaces. */
+export function normalizeCustomerEmail(raw: unknown): string {
+  return String(raw ?? '').trim().toLowerCase();
+}
+
+/** One plain address only, so a code can never go out to a list of people. */
+export function isValidCustomerEmail(email: string): boolean {
+  return email.length <= 254 && /^[^\s@,;:<>()"]+@[^\s@,;:<>()"]+\.[^\s@,;:<>()"]{2,}$/.test(email);
 }
 
 export function discountLabel(d: Pick<DiscountCode, 'type' | 'value'>): string {
@@ -60,24 +76,29 @@ export function cleanDiscountInput(raw: any): DiscountCode | { error: string } {
   const appliesTo = raw?.appliesTo === 'ready' || raw?.appliesTo === 'custom' ? raw.appliesTo : 'all';
   const expires = String(raw?.expiresOn || '').trim();
   if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) return { error: 'Pick a valid last day, or leave it empty.' };
+  const customerEmail = normalizeCustomerEmail(raw?.customerEmail);
+  if (customerEmail && !isValidCustomerEmail(customerEmail)) return { error: 'Check the customer’s email address.' };
+  // A code made for one customer works once unless the studio says otherwise.
+  const maxUses = Math.max(0, Math.floor(Number(raw?.maxUses) || 0)) || (customerEmail ? 1 : 0);
   return {
     code,
     type,
     value,
     appliesTo,
     minSubtotal: Math.max(0, round2(Number(raw?.minSubtotal) || 0)),
-    maxUses: Math.max(0, Math.floor(Number(raw?.maxUses) || 0)),
+    maxUses,
     uses: Math.max(0, Math.floor(Number(raw?.uses) || 0)),
     expiresOn: expires,
     active: raw?.active !== false,
-    note: String(raw?.note || '').trim().slice(0, 140)
+    note: String(raw?.note || '').trim().slice(0, 140),
+    customerEmail
   };
 }
 
 /** Whether a code can be used on this checkout, and how much it takes off. */
 export function evaluateDiscount(
   d: DiscountCode | null | undefined,
-  ctx: { kind: DiscountKind; subtotal: number; today: string }
+  ctx: { kind: DiscountKind; subtotal: number; today: string; customerEmail?: string }
 ): DiscountResult {
   if (!d) return { ok: false, amountOff: 0, label: '', reason: 'That code isn’t valid. Check the spelling.' };
   const label = discountLabel(d);
@@ -85,6 +106,11 @@ export function evaluateDiscount(
   if (!d.active) return fail('That code isn’t active.');
   if (d.expiresOn && ctx.today > d.expiresOn) return fail('That code has expired.');
   if (d.maxUses && (d.uses || 0) >= d.maxUses) return fail('That code has been used up.');
+  if (d.customerEmail) {
+    const shopper = normalizeCustomerEmail(ctx.customerEmail);
+    if (!shopper) return { ...fail('This code was made for one customer. Enter the email it was sent to.'), needsEmail: true };
+    if (shopper !== normalizeCustomerEmail(d.customerEmail)) return fail('That code belongs to a different email address.');
+  }
   if (d.appliesTo !== 'all' && d.appliesTo !== ctx.kind) {
     return fail(d.appliesTo === 'ready' ? 'That code works on ready-made bags only.' : 'That code works on custom orders only.');
   }

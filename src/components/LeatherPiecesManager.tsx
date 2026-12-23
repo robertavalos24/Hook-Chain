@@ -5,6 +5,7 @@ import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { shrinkPhoto } from '../lib/shrinkPhoto';
 import {
   LEATHER_MAX_PHOTOS,
+  LEATHER_QUICK_STATUSES,
   LEATHER_STATUS_LABEL,
   formatLeatherPrice,
   hasWhiteBackground,
@@ -47,7 +48,14 @@ async function waitForImage(url: string, tries = 20): Promise<boolean> {
 }
 
 /** Add, price and edit the leather bags shown on hookandchain.co/leather. */
-export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: string, type?: 'success' | 'error') => void }) {
+export default function LeatherPiecesManager({
+  showToast,
+  focusId
+}: {
+  showToast?: (msg: string, type?: 'success' | 'error') => void;
+  /** The bag picked in the studio search: scrolled to and outlined. */
+  focusId?: string | null;
+}) {
   const [list, setList] = useState<LeatherPiece[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -56,6 +64,7 @@ export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: 
   const [preparing, setPreparing] = useState<string | null>(null);
   const [pasteUrl, setPasteUrl] = useState('');
   const [error, setError] = useState('');
+  const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Set when the list could not be read, so the screen never calls that "no leather bags yet".
@@ -76,6 +85,11 @@ export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: 
       .then((d) => setUploadEnabled(Boolean(d?.enabled)))
       .catch(() => setUploadEnabled(false));
   }, []);
+
+  const listReady = list !== null;
+  useEffect(() => {
+    if (focusId && listReady) document.getElementById(`leather-row-${focusId}`)?.scrollIntoView({ block: 'center' });
+  }, [focusId, listReady]);
 
   const startNew = () => {
     setError('');
@@ -192,6 +206,28 @@ export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: 
       showToast?.('Leather bag removed');
       void load();
     } else showToast?.('The leather bag wasn’t removed. Check your connection and try again.', 'error');
+  };
+
+  const changeStatus = async (p: LeatherPiece, status: LeatherStatus) => {
+    if (p.status === status || savingStatusId) return;
+    setSavingStatusId(p.id);
+    try {
+      const res = await fetch('/api/leather-pieces', {
+        method: 'POST',
+        headers: getAdminAuthHeaders(),
+        body: JSON.stringify({ ...p, status })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j?.success) throw new Error(j?.error || 'Couldn’t change that. Please try again.');
+      await load();
+      // An open edit form must not put the old status back when it is saved.
+      setDraft((d) => (d && d.id === p.id ? { ...d, status } : d));
+      showToast?.(`${p.name} is now marked ${LEATHER_STATUS_LABEL[status].toLowerCase()}`);
+    } catch (err: any) {
+      showToast?.(err.message || 'Couldn’t change that. Please try again.', 'error');
+    } finally {
+      setSavingStatusId(null);
+    }
   };
 
   const toggleVisible = async (p: LeatherPiece) => {
@@ -340,18 +376,24 @@ export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: 
       ) : (
         <ul className="divide-y divide-stone-100">
           {list.map((p) => (
-            <li key={p.id} className="px-5 sm:px-6 py-4 flex items-center gap-4" data-testid="leather-row">
+            <li
+              key={p.id}
+              id={`leather-row-${p.id}`}
+              className={`px-5 sm:px-6 py-4 flex flex-wrap items-center gap-x-4 gap-y-3 ${p.id === focusId ? 'bg-[#EFE5D3]/50' : ''}`}
+              data-testid="leather-row"
+            >
               <div className="w-16 h-20 rounded-md bg-stone-100 overflow-hidden shrink-0">
                 {p.photos?.[0] && <img src={p.photos[0]} alt="" className="w-full h-full object-contain bg-white" />}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-[15px] font-medium text-stone-900 truncate">{p.name}</p>
-                <p className="text-[13px] text-stone-500 truncate">
+                <p className="text-[15px] font-medium text-stone-900 sm:truncate">{p.name}</p>
+                <p className="text-[13px] text-stone-500 sm:truncate">
                   {[p.size, p.colour, LEATHER_STATUS_LABEL[p.status]].filter(Boolean).join(', ')}
                   {p.visible === false && ', hidden'}
                 </p>
+                <p className="sm:hidden mt-0.5 text-[15px] font-semibold text-stone-900 tabular-nums">{formatLeatherPrice(p.price)}</p>
               </div>
-              <p className="text-[15px] font-semibold text-stone-900 tabular-nums">{formatLeatherPrice(p.price)}</p>
+              <p className="hidden sm:block text-[15px] font-semibold text-stone-900 tabular-nums">{formatLeatherPrice(p.price)}</p>
               <div className="flex gap-1">
                 <button type="button" onClick={() => toggleVisible(p)} className="p-2.5 rounded-lg text-stone-600 hover:bg-stone-100" aria-label={p.visible === false ? `Show ${p.name} on the site` : `Hide ${p.name} from the site`}>
                   {p.visible === false ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -362,6 +404,28 @@ export default function LeatherPiecesManager({ showToast }: { showToast?: (msg: 
                 <button type="button" onClick={() => remove(p)} className="p-2.5 rounded-lg text-red-700 hover:bg-red-50" aria-label={`Remove ${p.name}`}>
                   <Trash2 className="w-4 h-4" />
                 </button>
+              </div>
+              <div className="w-full sm:pl-20 flex gap-2" role="group" aria-label={`Status of ${p.name}`}>
+                {LEATHER_QUICK_STATUSES.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => changeStatus(p, s)}
+                    disabled={savingStatusId !== null}
+                    aria-pressed={p.status === s}
+                    className={`flex-1 sm:flex-none min-h-[44px] px-4 rounded-lg border text-[14px] transition-colors disabled:opacity-60 ${
+                      p.status !== s
+                        ? 'bg-white border-stone-300 text-stone-700 hover:bg-stone-50'
+                        : s === 'available'
+                          ? 'bg-[#F0FDF4] border-emerald-700 text-emerald-900 font-medium'
+                          : s === 'on-hold'
+                            ? 'bg-amber-50 border-[#92400E] text-[#92400E] font-medium'
+                            : 'bg-[#1C1917] border-[#1C1917] text-white font-medium'
+                    }`}
+                  >
+                    {LEATHER_STATUS_LABEL[s]}
+                  </button>
+                ))}
               </div>
             </li>
           ))}

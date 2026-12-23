@@ -110,6 +110,19 @@ export async function readAnswer(request: Promise<ServerReply>): Promise<{ ok: b
  * own trouble, in words that were not written for the owner, so `otherwise` is shown instead.
  */
 export function whyNotSaved(reply: { status: number; body: any }, otherwise: string): string {
+  return shopsOwnReason(reply, [400, 409]) || otherwise;
+}
+
+/**
+ * The same for an email to a customer that did not go out. On those addresses the shop also has a
+ * plain sentence for an order or code that is gone (404) and for its own email account refusing (502).
+ */
+export function whyNotSent(reply: { status: number; body: any }, otherwise: string): string {
+  return shopsOwnReason(reply, [400, 404, 409, 502]) || otherwise;
+}
+
+/** The sentence the shop sent along, when the status says it was written for the owner. */
+function shopsOwnReason(reply: { status: number; body: any }, writtenForTheOwner: number[]): string {
   const said = typeof reply.body?.error === 'string' ? reply.body.error.trim() : '';
-  return (reply.status === 400 || reply.status === 409) && said ? said : otherwise;
+  return writtenForTheOwner.includes(reply.status) ? said : '';
 }
