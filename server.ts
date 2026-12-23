@@ -14,7 +14,6 @@ import dotenv from "dotenv";
 import QRCode from "qrcode";
 import rateLimit from "express-rate-limit";
 import { getFirestore as getAdminFirestore, FieldValue } from "firebase-admin/firestore";
-import { getStorage as getAdminStorage } from "firebase-admin/storage";
 import {
   describeCustomTokenError,
   getAdminApp,
@@ -73,6 +72,7 @@ import {
   studioPreorders
 } from "./server/leatherPreorders";
 import { listCrochetSignups, readCrochetSignup, saveCrochetSignup } from "./server/crochetSignups";
+import { isBackupDue, listBackups, makeBackup, readBackup } from "./server/backups";
 import { MAX_PREORDER_LIMIT,readPreorderLimit } from "./src/lib/preorders";
 import { bagColour, bagCount, bagNameFrom, cleanBagName, lineNames, orderLines, orderMaterial, ownBagName } from "./src/lib/saleMaterial";
 import { orderDelivery, placeInWords, tookItHome } from "./src/lib/salePlace";
@@ -1063,262 +1063,19 @@ app.all("/.well-known/apple-developer-merchantid-domain-association", (req, res)
 
 const DB_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DB_DIR, "database.json");
-const BACKUP_DIR = path.join(DB_DIR, "backups");
 
-const BACKUP_RETENTION_DAYS = 14;
-const BACKUP_RETENTION_MS = BACKUP_RETENTION_DAYS * 24 * 60 * 60 * 1000;
-
-function rotateBackups() {
+const backUp = () => makeBackup(getFirestoreInstance(), stripServerSecretsFromPublicData);
+// A few seconds after it starts, and every hour from then on, the server makes a backup if the last one is a day old
+const dailyBackup = async () => {
   try {
-    if (!fs.existsSync(BACKUP_DIR)) {
-      fs.mkdirSync(BACKUP_DIR, { recursive: true });
-      return;
-    }
-    const cutoffMs = Date.now() - BACKUP_RETENTION_MS;
-    const files = fs
-      .readdirSync(BACKUP_DIR)
-      .filter((f) => f.startsWith("backup-") && f.endsWith(".json"))
-      .sort((a, b) => b.localeCompare(a)); // Newest first
-
-    // Remove backups older than 14 days (keep at least the newest 1 if all are old, and cap at 30 max)
-    files.forEach((filename, idx) => {
-      try {
-        const fullPath = path.join(BACKUP_DIR, filename);
-        const stat = fs.statSync(fullPath);
-        if ((stat.mtime.getTime() < cutoffMs && idx > 0) || idx >= 30) {
-          fs.unlinkSync(fullPath);
-        }
-      } catch {}
-    });
-  } catch (err) {
-    console.warn("Notice: backup rotation check:", err);
+    const db = getFirestoreInstance();
+    if (db && (await isBackupDue(db))) await backUp();
+  } catch (err: any) {
+    console.error("[Backups] Not made:", err?.message || err);
   }
-}
-
-function createAutomaticBackup(data: any): string {
-  try {
-    if (!fs.existsSync(BACKUP_DIR)) {
-      fs.mkdirSync(BACKUP_DIR, { recursive: true });
-    }
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const filename = `backup-${timestamp}.json`;
-    const backupPath = path.join(BACKUP_DIR, filename);
-    fs.writeFileSync(backupPath, JSON.stringify(data, null, 2), "utf-8");
-    rotateBackups();
-    return filename;
-  } catch (err) {
-    console.warn("Notice: automatic backup creation:", err);
-    return "";
-  }
-}
-
-async function performFullFirestoreBackup(
-  trigger: "auto" | "manual" = "auto"
-): Promise<{
-  filename: string;
-  createdAt: string;
-  sizeBytes: number;
-  storageLocation: string;
-  data: any;
-}> {
-  const nowIso = new Date().toISOString();
-  const timestamp = nowIso.replace(/[:.]/g, "-");
-  const filename = `backup-${timestamp}.json`;
-
-  const stored = await getStoredDatabase();
-  const firestoreCollections: Record<string, any[]> = {};
-  const collectionsToExport = [
-    "orders",
-    "materials",
-    "recipes",
-    "bookkeeping",
-    "donations",
-    "expenses",
-    "quotes",
-    "markets",
-    "settings",
-    "commissionSteps",
-    "commissionVariations",
-    "waitlists",
-    "reviews",
-    "inspiration",
-    "leatherPieces",
-  ];
-
-  const db = getFirestoreInstance();
-  if (db) {
-    for (const colName of collectionsToExport) {
-      try {
-        const snap = await db.collection(colName).get();
-        firestoreCollections[colName] = snap.docs.map((d: any) => ({
-          id: d.id,
-          ...d.data(),
-        }));
-      } catch (_) {
-        firestoreCollections[colName] = [];
-      }
-    }
-  }
-
-  const fullBackupPayload = {
-    backupMeta: {
-      filename,
-      createdAt: nowIso,
-      trigger,
-      retentionDays: BACKUP_RETENTION_DAYS,
-    },
-    ...stored,
-    orders:
-      firestoreCollections.orders?.length > 0
-        ? firestoreCollections.orders
-        : stored.orders || [],
-    materials:
-      firestoreCollections.materials?.length > 0
-        ? firestoreCollections.materials
-        : stored.materials || [],
-    recipes:
-      firestoreCollections.recipes?.length > 0
-        ? firestoreCollections.recipes
-        : stored.recipes || [],
-    bookkeeping:
-      firestoreCollections.bookkeeping?.length > 0
-        ? firestoreCollections.bookkeeping
-        : stored.bookkeeping || [],
-    donations:
-      firestoreCollections.donations?.length > 0
-        ? firestoreCollections.donations
-        : stored.donations || [],
-    expenses:
-      firestoreCollections.expenses?.length > 0
-        ? firestoreCollections.expenses
-        : stored.expenses || [],
-    quotes:
-      firestoreCollections.quotes?.length > 0
-        ? firestoreCollections.quotes
-        : stored.quotes || [],
-    markets:
-      firestoreCollections.markets?.length > 0
-        ? firestoreCollections.markets
-        : stored.markets || [],
-    firestoreCollections,
-  };
-
-  if (!fs.existsSync(BACKUP_DIR)) {
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  }
-  const serialized = JSON.stringify(fullBackupPayload, null, 2);
-  const backupPath = path.join(BACKUP_DIR, filename);
-  fs.writeFileSync(backupPath, serialized, "utf-8");
-  const sizeBytes = Buffer.byteLength(serialized, "utf-8");
-  rotateBackups();
-
-  let storageLocation = "local+firestore";
-  // Upload to Firebase Storage (keeping last 14 days)
-  try {
-    const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
-    if (fs.existsSync(cfgPath)) {
-      const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-      if (cfg.storageBucket) {
-        const bucket = getAdminStorage().bucket(cfg.storageBucket);
-        const fileRef = bucket.file(`backups/${filename}`);
-        await fileRef.save(serialized, {
-          contentType: "application/json",
-          metadata: {
-            metadata: {
-              createdAt: nowIso,
-              trigger,
-            },
-          },
-        });
-        storageLocation = `gs://${cfg.storageBucket}/backups/${filename}`;
-
-        // Prune Firebase Storage backups older than 14 days
-        const [files] = await bucket.getFiles({ prefix: "backups/backup-" });
-        const cutoffMs = Date.now() - BACKUP_RETENTION_MS;
-        for (const f of files) {
-          const updatedStr = f.metadata?.updated || f.metadata?.timeCreated;
-          if (updatedStr && new Date(updatedStr).getTime() < cutoffMs) {
-            await f.delete().catch(() => {});
-          }
-        }
-      }
-    }
-  } catch (storageErr: any) {
-    // Firebase Storage bucket optional/unprovisioned fallback: metadata and snapshot persisted locally & in Firestore
-  }
-
-  // Persist backup status and 14-day index in Firestore settings/backupStatus
-  if (db) {
-    try {
-      const statusRef = db.collection("settings").doc("backupStatus");
-      const statusSnap = await statusRef.get();
-      const prevData: any = statusSnap.exists ? statusSnap.data() || {} : {};
-      const prevList: any[] = Array.isArray(prevData.recentBackups)
-        ? prevData.recentBackups
-        : [];
-      const cutoffMs = Date.now() - BACKUP_RETENTION_MS;
-      const newEntry = {
-        filename,
-        createdAt: nowIso,
-        sizeBytes,
-        trigger,
-        storageLocation,
-      };
-      const updatedList = [
-        newEntry,
-        ...prevList.filter((b: any) => {
-          if (!b || b.filename === filename) return false;
-          const t = new Date(b.createdAt || 0).getTime();
-          return !Number.isNaN(t) && t >= cutoffMs;
-        }),
-      ].slice(0, 30);
-
-      await statusRef.set(
-        {
-          lastBackupAt: nowIso,
-          retentionDays: BACKUP_RETENTION_DAYS,
-          recentBackups: updatedList,
-          updatedAt: nowIso,
-        },
-        { merge: true }
-      );
-    } catch (_) {}
-  }
-
-  return {
-    filename,
-    createdAt: nowIso,
-    sizeBytes,
-    storageLocation,
-    data: fullBackupPayload,
-  };
-}
-
-// Schedule daily automatic backup (runs every 24h, plus startup check if last backup > 24h old)
-setTimeout(async () => {
-  try {
-    let needsDailyBackup = true;
-    if (fs.existsSync(BACKUP_DIR)) {
-      const files = fs
-        .readdirSync(BACKUP_DIR)
-        .filter((f) => f.startsWith("backup-") && f.endsWith(".json"))
-        .sort((a, b) => b.localeCompare(a));
-      if (files.length > 0) {
-        const latestStat = fs.statSync(path.join(BACKUP_DIR, files[0]));
-        if (Date.now() - latestStat.mtime.getTime() < 24 * 60 * 60 * 1000) {
-          needsDailyBackup = false;
-        }
-      }
-    }
-    if (needsDailyBackup) {
-      await performFullFirestoreBackup("auto");
-    }
-  } catch (_) {}
-}, 6000);
-
-setInterval(() => {
-  performFullFirestoreBackup("auto").catch(() => {});
-}, 24 * 60 * 60 * 1000);
+};
+setTimeout(dailyBackup, 6000);
+setInterval(dailyBackup, 60 * 60 * 1000);
 
 function sanitizeForFirestore(obj: any): any {
   if (obj === null || obj === undefined) return null;
@@ -1365,17 +1122,6 @@ async function getStoredDatabase() {
       inMemoryStore = JSON.parse(content);
       return inMemoryStore;
     }
-    if (fs.existsSync(BACKUP_DIR)) {
-      const files = fs
-        .readdirSync(BACKUP_DIR)
-        .filter((f) => f.startsWith("backup-") && f.endsWith(".json"))
-        .sort((a, b) => b.localeCompare(a));
-      if (files.length > 0) {
-        const latestBackup = fs.readFileSync(path.join(BACKUP_DIR, files[0]), "utf-8");
-        inMemoryStore = JSON.parse(latestBackup);
-        return inMemoryStore;
-      }
-    }
   } catch (err) {
     console.error("Error reading database:", err);
   }
@@ -1387,16 +1133,13 @@ async function getStoredDatabase() {
   return inMemoryStore;
 }
 
-async function saveStoredDatabase(data: any, makeBackup = false) {
+async function saveStoredDatabase(data: any) {
   inMemoryStore = data;
   try {
     if (!fs.existsSync(DB_DIR)) {
       fs.mkdirSync(DB_DIR, { recursive: true });
     }
     fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
-    if (makeBackup) {
-      createAutomaticBackup(data);
-    }
   } catch (_) {}
   return true;
 }
@@ -3326,43 +3069,6 @@ app.get("/api/db/environment", requireAdminAuth, async (req, res) => {
   });
 });
 
-app.post("/api/db/backup", requireAdminAuth, async (req, res) => {
-  try {
-    const data = await getStoredDatabase();
-    const filename = createAutomaticBackup(data);
-
-    let firestoreSynced = false;
-    try {
-      const db = getFirestoreInstance();
-      if (db) {
-        await db.collection("backups").doc(filename.replace(".json", "")).set({
-          filename,
-          createdAt: new Date().toISOString(),
-          ordersCount: Array.isArray(data.orders) ? data.orders.length : 0,
-          materialsCount: Array.isArray(data.materials) ? data.materials.length : 0,
-          expensesCount: Array.isArray(data.expenses) ? data.expenses.length : 0,
-          recipesCount: Array.isArray(data.recipes) ? data.recipes.length : 0
-        });
-        firestoreSynced = true;
-      }
-    } catch (fsErr: any) {
-      console.warn("[Firebase Cloud Backup Notice]:", fsErr.message);
-    }
-
-    res.json({
-      success: true,
-      message: `Database backup created successfully (${filename}).`,
-      filename,
-      firestoreSynced,
-      ordersCount: Array.isArray(data.orders) ? data.orders.length : 0,
-      materialsCount: Array.isArray(data.materials) ? data.materials.length : 0,
-      expensesCount: Array.isArray(data.expenses) ? data.expenses.length : 0
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
 app.post("/api/db/environment", requireAdminAuth, async (req, res) => {
   try {
     const { activeEnvironment, googleSpreadsheetIdLive, googleSpreadsheetIdTest, googleSpreadsheetIdMaster } = req.body;
@@ -3432,80 +3138,6 @@ app.get("/api/environment/status", requireAdminAuth, async (req, res) => {
       ? "hookandchain.co is locked to 🟢 100% Live Production Mode." 
       : `🟢 Active Environment: ${effectiveEnv}`
   });
-});
-
-// Clear Sandbox: Purge simulated test orders & POS tickets (Module 1 Staging Enhancement #1)
-app.post("/api/db/clear-sandbox", requireAdminAuth, async (req, res) => {
-  try {
-    const current = await getStoredDatabase();
-    const beforeCount = Array.isArray(current.test_orders) ? current.test_orders.length : 0;
-    current.test_orders = [];
-    if (Array.isArray(current.orders)) {
-      current.orders = current.orders.filter((o: any) => !o.isSandboxTest && !String(o.id).startsWith("test_"));
-    }
-    await saveStoredDatabase(current, true);
-    res.json({
-      success: true,
-      message: `Cleared ${beforeCount} simulated test orders. Live accounting and production orders are untouched.`,
-      testOrdersRemaining: 0
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to clear sandbox" });
-  }
-});
-
-// Purge Test Records: Clean legacy dummy entries (Module 2 Database Test Purge)
-app.post("/api/db/purge-test-records", requireAdminAuth, async (req, res) => {
-  try {
-    const current = await getStoredDatabase();
-    const isTestStr = (s: any) => {
-      if (!s || typeof s !== "string") return false;
-      const lower = s.toLowerCase().trim();
-      return lower === "test" || lower === "testing" || lower === "test test" || lower.includes("fake customer") || lower.includes("dummy");
-    };
-
-    let purgedOrders = 0;
-    if (Array.isArray(current.orders)) {
-      const orig = current.orders.length;
-      current.orders = current.orders.filter((o: any) => {
-        if (o.isSandboxTest || String(o.id).startsWith("test_")) return false;
-        if (isTestStr(o.customerName) || isTestStr(o.customerEmail) || isTestStr(o.notes)) return false;
-        return true;
-      });
-      purgedOrders = orig - current.orders.length;
-    }
-
-    let purgedCustomers = 0;
-    if (Array.isArray(current.customers)) {
-      const orig = current.customers.length;
-      current.customers = current.customers.filter((c: any) => {
-        if (isTestStr(c.name) || isTestStr(c.email)) return false;
-        return true;
-      });
-      purgedCustomers = orig - current.customers.length;
-    }
-
-    let purgedMarkets = 0;
-    if (Array.isArray(current.markets)) {
-      const orig = current.markets.length;
-      current.markets = current.markets.filter((m: any) => {
-        if (isTestStr(m.name) || isTestStr(m.location)) return false;
-        return true;
-      });
-      purgedMarkets = orig - current.markets.length;
-    }
-
-    await saveStoredDatabase(current, true);
-    res.json({
-      success: true,
-      message: "Database test purge completed. All legacy test records, fake customer profiles, and test sales removed.",
-      purgedOrders,
-      purgedCustomers,
-      purgedMarkets
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to purge test records" });
-  }
 });
 
 // Public Instagram feed for the home page.
@@ -3652,160 +3284,31 @@ app.post("/api/pos/offline-sync", requireAdminAuth, async (req, res) => {
   }
 });
 
-// View, Create, Download, and Restore Automated Backups (14-Day Retention)
+// Backups: a copy of everything the shop keeps, for two weeks (server/backups.ts)
 app.get("/api/db/backups", requireAdminAuth, async (req, res) => {
   try {
-    const cutoffMs = Date.now() - BACKUP_RETENTION_MS;
-    const byFilename = new Map<string, any>();
-
-    if (fs.existsSync(BACKUP_DIR)) {
-      const files = fs
-        .readdirSync(BACKUP_DIR)
-        .filter((f) => f.startsWith("backup-") && f.endsWith(".json"))
-        .sort((a, b) => b.localeCompare(a));
-      for (const filename of files) {
-        const stat = fs.statSync(path.join(BACKUP_DIR, filename));
-        if (stat.mtime.getTime() >= cutoffMs) {
-          byFilename.set(filename, {
-            filename,
-            createdAt: stat.mtime.toISOString(),
-            sizeBytes: stat.size,
-            trigger: "auto",
-            storageLocation: "local+firestore",
-          });
-        }
-      }
-    }
-
-    let firestoreLastBackupAt: string | null = null;
-    const db = getFirestoreInstance();
-    if (db) {
-      const status: any = (await db.collection("settings").doc("backupStatus").get()).data() || {};
-      firestoreLastBackupAt = status.lastBackupAt || null;
-      for (const b of Array.isArray(status.recentBackups) ? status.recentBackups : []) {
-        if (b?.filename && new Date(b.createdAt || 0).getTime() >= cutoffMs) {
-          byFilename.set(b.filename, { ...byFilename.get(b.filename), ...b });
-        }
-      }
-    }
-
-    const backups = Array.from(byFilename.values()).sort((a, b) =>
-      String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
-    );
-    const lastBackupAt =
-      backups.length > 0 ? backups[0].createdAt : firestoreLastBackupAt;
-
-    res.json({
-      success: true,
-      retentionDays: BACKUP_RETENTION_DAYS,
-      lastBackupAt,
-      backups,
-    });
+    res.json({ success: true, backups: await listBackups(getFirestoreInstance()) });
   } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to list backups" });
+    res.status(500).json({ success: false, error: err.message || "Failed to list the backups" });
   }
 });
 
 app.post("/api/db/backups/create", requireAdminAuth, async (req, res) => {
   try {
-    const trigger = req.body?.trigger === "auto" ? "auto" : "manual";
-    const result = await performFullFirestoreBackup(trigger);
-    res.json({
-      success: true,
-      filename: result.filename,
-      createdAt: result.createdAt,
-      sizeBytes: result.sizeBytes,
-      storageLocation: result.storageLocation,
-      lastBackupAt: result.createdAt,
-    });
+    res.json({ success: true, data: await backUp() });
   } catch (err: any) {
-    res.status(500).json({
-      success: false,
-      error: err.message || "Failed to create backup",
-    });
+    console.error("[Backups] Not made:", err?.message || err);
+    res.status(500).json({ success: false, error: err.message || "Failed to make a backup" });
   }
 });
 
-app.get("/api/db/backups/:filename/download", requireAdminAuth, async (req, res) => {
+app.get("/api/db/backups/:id/download", requireAdminAuth, async (req, res) => {
   try {
-    const cleanName = path.basename(String(req.params.filename || ""));
-    if (!cleanName.startsWith("backup-") || !cleanName.endsWith(".json")) {
-      return res.status(400).json({ error: "Invalid backup filename" });
-    }
-    const targetPath = path.join(BACKUP_DIR, cleanName);
-    if (fs.existsSync(targetPath)) {
-      res.setHeader("Content-Type", "application/json");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${cleanName}"`
-      );
-      return res.send(fs.readFileSync(targetPath, "utf-8"));
-    }
-
-    // Try Firebase Storage if not on local disk
-    try {
-      const cfgPath = path.join(process.cwd(), "firebase-applet-config.json");
-      if (fs.existsSync(cfgPath)) {
-        const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-        if (cfg.storageBucket) {
-          const bucket = getAdminStorage().bucket(cfg.storageBucket);
-          const fileRef = bucket.file(`backups/${cleanName}`);
-          const [exists] = await fileRef.exists();
-          if (exists) {
-            const [contents] = await fileRef.download();
-            res.setHeader("Content-Type", "application/json");
-            res.setHeader(
-              "Content-Disposition",
-              `attachment; filename="${cleanName}"`
-            );
-            return res.send(contents);
-          }
-        }
-      }
-    } catch (_) {}
-
-    // Fallback: generate a fresh snapshot on the fly so download never fails
-    const fresh = await performFullFirestoreBackup("manual");
-    res.setHeader("Content-Type", "application/json");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${cleanName}"`
-    );
-    return res.send(JSON.stringify(fresh.data, null, 2));
+    const content = await readBackup(getFirestoreInstance(), req.params.id);
+    if (!content) return res.status(404).json({ success: false, error: "That backup isn't there any more." });
+    res.type("application/json").send(content);
   } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to download backup" });
-  }
-});
-
-app.post("/api/db/restore-backup", requireAdminAuth, async (req, res) => {
-  try {
-    const { filename } = req.body;
-    if (!filename || typeof filename !== "string") {
-      return res.status(400).json({ error: "Missing filename parameter" });
-    }
-    const cleanName = path.basename(filename);
-    const targetPath = path.join(BACKUP_DIR, cleanName);
-    if (!fs.existsSync(targetPath)) {
-      return res.status(404).json({ error: "Backup file not found" });
-    }
-    const backupContent = JSON.parse(fs.readFileSync(targetPath, "utf-8"));
-    await saveStoredDatabase(backupContent, true);
-    res.json({ success: true, message: `Successfully restored database from ${cleanName}` });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to restore backup" });
-  }
-});
-
-app.post("/api/db/restore-raw", requireAdminAuth, async (req, res) => {
-  try {
-    const backupContent = req.body;
-    if (!backupContent || typeof backupContent !== "object") {
-      return res.status(400).json({ error: "Invalid backup JSON data" });
-    }
-    await saveStoredDatabase(backupContent, true);
-    res.json({ success: true, message: "Successfully restored database from uploaded backup JSON file." });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to restore backup from JSON" });
+    res.status(500).json({ success: false, error: err.message || "Failed to read the backup" });
   }
 });
 
@@ -6785,7 +6288,7 @@ export async function sendOrderConfirmationEmailOnce(params: {
       if (idx !== -1) {
         latestLocal.orders[idx] = { ...latestLocal.orders[idx], ...postSendUpdates };
         finalOrderRecord = latestLocal.orders[idx];
-        await saveStoredDatabase(latestLocal, false);
+        await saveStoredDatabase(latestLocal);
       }
     }
   } catch (_) {}

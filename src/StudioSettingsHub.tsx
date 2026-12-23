@@ -14,7 +14,7 @@ import {
 } from "./lib/settingsForm";
 import { normalizeInstagramUrl } from "./lib/socialLinks";
 import { STARTER_ORDER_STEPS } from "./lib/starterOrderSteps";
-import { NOT_SAVED, changedBoxes, createChangeQueue, readReply, sendSave, whyNotSaved, type SaveReply } from "./lib/studioSave";
+import { NOT_SAVED, changedBoxes, createChangeQueue, readReply, sendSave, whyNotSaved, whyNotSent, type SaveReply } from "./lib/studioSave";
 import { useNewId } from "./lib/useNewId";
 import { BUILDER_SHAPES, firstShape } from "./ReadyMadeBuilderModal";
 import { optimizeCloudinaryUrl } from "./utils/cloudinary";
@@ -64,6 +64,12 @@ interface OrderStep {
   options: StepOption[];
 }
 
+interface Backup {
+  id: string;
+  createdAt: string;
+  sizeBytes: number;
+}
+
 /** The bags whose customers are asked this step, or "all". */
 const stepBags = (step: OrderStep): string[] => (step.targetBags?.length ? step.targetBags : [step.targetBag || "all"]);
 const placeOf = (step: { order: number }) => Number(step.order) || 0;
@@ -79,6 +85,8 @@ const EMPTY_OPTION = { name: "", surcharge: "", image: "", badge: "" };
 const asNumber = (typed: string): number | null => (typed.trim() && Number.isFinite(Number(typed)) ? Number(typed) : null);
 const dayAndTime = (at: string) =>
   new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+const sizeInWords = (bytes: number) => (bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
 
 /** Remembers a value in this browser. A full or blocked browser store must not stop a save. */
 const keepOnThisDevice = (key: string, value: string) => {
@@ -538,7 +546,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
 
   // ---------- Backups and the settings file ----------
 
-  const backups = useFromShop("/api/db/backups", (body) => body.backups && { list: body.backups as any[], lastMade: body.lastBackupAt as string });
+  const backups = useFromShop<Backup[]>("/api/db/backups", (body) => body.backups);
   const [isBackingUp, setIsBackingUp] = useState(false);
 
   const backUpNow = async () => {
@@ -551,15 +559,14 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
     else say("The backup wasn't made. Check your connection and try again.", "problem");
   };
 
-  const downloadBackup = async (filename: string) => {
-    try {
-      const reply = await fetch(`/api/db/backups/${encodeURIComponent(filename)}/download`);
-      if (!reply.ok) throw new Error(String(reply.status));
-      downloadFile(filename, await reply.text());
-      say("Backup downloaded.");
-    } catch (_) {
-      say("That backup couldn't be downloaded. Check your connection and try again.", "problem");
+  const downloadBackup = async ({ id, createdAt }: Backup) => {
+    const reply = await readReply(fetch(`/api/db/backups/${id}/download`, { signal: AbortSignal.timeout?.(120_000) }));
+    if (!reply.ok) {
+      say(whyNotSent(reply, "That backup couldn't be downloaded. Check your connection and try again."), "problem");
+      return backups.read(); // one that is gone leaves the list
     }
+    downloadFile(`hook_and_chain_backup_${new Date(createdAt).toLocaleDateString("en-CA")}.json`, JSON.stringify(reply.body, null, 2));
+    say("Backup downloaded.");
   };
 
   const settingsFileInput = useRef<HTMLInputElement>(null);
@@ -2090,15 +2097,18 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                       className="bg-white border border-stone-200 rounded-xl p-5 shadow-xs space-y-4"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
+                        <div className="basis-full sm:basis-0 grow min-w-0">
                           <h4 className="text-sm font-bold text-stone-900">Backups of the whole shop</h4>
-                          <p className="text-xs text-stone-500 mt-0.5 max-w-prose">
-                            A backup is a copy of your orders, yarn colours and supplies, custom order styles, bookkeeping, reviews and settings. The shop makes one by itself about once a day and keeps the last 14 days.
-                          </p>
+                          <div className="text-xs text-stone-500 mt-0.5 max-w-prose space-y-2">
+                            <p>
+                              A backup is a copy of everything the studio keeps, such as orders, bags, supplies, custom order styles, bookkeeping, reviews and settings. It has the links to your photos, not the photos themselves. The shop makes one by itself about once a day and keeps it for 14 days.
+                            </p>
+                            <p>Download one now and then to have a copy of your own. If something is ever lost, whoever looks after the website can put it back from that file.</p>
+                          </div>
                           {backups.value && (
                             <p data-testid="last-backup-timestamp" className="text-xs text-stone-600 mt-2">
                               Last backup:{" "}
-                              <strong className="text-stone-900">{backups.value.lastMade ? dayAndTime(backups.value.lastMade) : "none yet"}</strong>
+                              <strong className="text-stone-900">{backups.value.length ? dayAndTime(backups.value[0].createdAt) : "none yet"}</strong>
                             </p>
                           )}
                         </div>
@@ -2107,7 +2117,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                           data-testid="run-manual-backup-btn"
                           onClick={backUpNow}
                           disabled={isBackingUp}
-                          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 min-h-[40px]"
+                          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1814] hover:bg-[#7A5D33] text-white rounded-lg text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 min-h-[44px]"
                         >
                           <RefreshCw size={13} className={isBackingUp ? "animate-spin" : ""} />
                           <span>{isBackingUp ? "Backing up…" : "Back up now"}</span>
@@ -2116,7 +2126,7 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
 
                       {!backups.value ? (
                         <NotLoaded what="Your backups" isLoading={backups.value === undefined} tryAgain={backups.read} />
-                      ) : backups.value.list.length === 0 ? (
+                      ) : backups.value.length === 0 ? (
                         <div className="py-4 text-center text-xs text-stone-500 bg-stone-50 rounded-lg border border-stone-200">
                           No backups to show yet. Press &ldquo;Back up now&rdquo; to make one.
                         </div>
@@ -2125,33 +2135,28 @@ export const StudioSettingsHub: React.FC<{ recipes: any[]; onClose: () => void }
                           data-testid="recent-backups-list"
                           className="max-h-60 overflow-y-auto divide-y divide-stone-200 bg-white rounded-lg border border-stone-200"
                         >
-                          {backups.value.list.map((bk) => {
-                            const madeOn = dayAndTime(bk.createdAt);
-                            return (
-                              <div
-                                key={bk.filename}
-                                data-testid={`backup-row-${bk.filename}`}
-                                className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-bold text-stone-900">{madeOn}</div>
-                                  <div className="text-[11px] text-stone-500">
-                                    {(Number(bk.sizeBytes || 0) / 1024).toFixed(1)} KB
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  data-testid="download-backup-btn"
-                                  aria-label={`Download the backup from ${madeOn}`}
-                                  onClick={() => downloadBackup(bk.filename)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-[#7A5D33] text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0 min-h-[36px]"
-                                >
-                                  <Download size={12} />
-                                  <span>Download</span>
-                                </button>
+                          {backups.value.map((backup) => (
+                            <div
+                              key={backup.id}
+                              data-testid={`backup-row-${backup.id}`}
+                              className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-stone-900">{dayAndTime(backup.createdAt)}</div>
+                                <div className="text-[11px] text-stone-500">{sizeInWords(backup.sizeBytes)}</div>
                               </div>
-                            );
-                          })}
+                              <button
+                                type="button"
+                                data-testid="download-backup-btn"
+                                aria-label={`Download the backup from ${dayAndTime(backup.createdAt)}`}
+                                onClick={() => downloadBackup(backup)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-[#7A5D33] text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0 min-h-[44px]"
+                              >
+                                <Download size={12} />
+                                <span>Download</span>
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>

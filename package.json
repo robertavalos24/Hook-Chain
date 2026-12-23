@@ -49,6 +49,7 @@
     "test:square-payments": "tsx scripts/verify-square-payments.ts",
     "test:honest-saves": "tsx scripts/verify-honest-saves.ts",
     "test:style-editor": "tsx scripts/verify-style-editor.ts",
+    "test:backups": "tsx scripts/verify-backups.ts",
     "test:settings-form": "tsx scripts/verify-settings-form.ts"
   },
   "dependencies": {

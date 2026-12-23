@@ -18,6 +18,7 @@ let settings = {};
 const db = {
   settings: (given) => memory.db.settings((settings = given)),
   collection: (name) => memory.db.collection(name),
+  listCollections: () => memory.db.listCollections(),
   batch: () => memory.db.batch(),
   runTransaction: (work) => memory.db.runTransaction(work)
 };

@@ -13,7 +13,7 @@ const isMap = (value: any) => value?.constructor === Object;
  * the server told it to leave such fields out. It always refuses a list directly inside a list.
  */
 function asSaved(value: any, at: string, leaveOut: boolean, inList = false): any {
-  if (value === null || typeof value !== "object" || value instanceof Date || isDelete(value)) return value;
+  if (value === null || typeof value !== "object" || value instanceof Date || value instanceof Uint8Array || isDelete(value)) return value;
   const list = Array.isArray(value);
   if (list && inList) throw new Error(`Nested arrays are not supported (found in "${at}")`);
   const kept: Array<[string, any]> = [];
@@ -23,6 +23,15 @@ function asSaved(value: any, at: string, leaveOut: boolean, inList = false): any
   }
   return list ? kept.map(([, inside]) => inside) : Object.fromEntries(kept);
 }
+
+/** The real database takes no record bigger than 1 MiB. */
+const LARGEST = 1024 * 1024;
+const sizeOf = (value: any): number => {
+  if (typeof value === "string") return Buffer.byteLength(value);
+  if (value instanceof Uint8Array) return value.length;
+  if (value === null || typeof value !== "object") return 8;
+  return Object.entries(value).reduce((sum, [key, inside]) => sum + key.length + sizeOf(inside), 0);
+};
 
 export function memoryDb(seed: Record<string, any> = {}) {
   const store = new Map<string, any>(Object.entries(structuredClone(seed)));
@@ -57,7 +66,11 @@ export function memoryDb(seed: Record<string, any> = {}) {
     }
     return next;
   };
-  const save = (path: string, data: any, onto: any = {}, deep = false) => void store.set(path, over(onto, asSaved(data, path, leaveOut), deep));
+  const save = (path: string, data: any, onto: any = {}, deep = false) => {
+    const record = over(onto, asSaved(data, path, leaveOut), deep);
+    if (sizeOf(record) > LARGEST) throw new Error(`The document "${path}" is larger than ${LARGEST} bytes`);
+    store.set(path, record);
+  };
   const setDoc = (path: string, data: any, opts?: { merge?: boolean }) => save(path, data, opts?.merge ? store.get(path) : {}, Boolean(opts?.merge));
   const updateDoc = (path: string, data: any) => {
     if (!store.has(path)) throw new Error(`No document to update: ${path}`);
@@ -128,6 +141,10 @@ export function memoryDb(seed: Record<string, any> = {}) {
   let made = 0;
   const db: any = {
     settings: (given: { ignoreUndefinedProperties?: boolean }) => { leaveOut = Boolean(given.ignoreUndefinedProperties); },
+    listCollections: async () => {
+      readable("the lists themselves");
+      return [...new Set([...store.keys()].map((path) => path.slice(0, path.indexOf("/"))))].map((id) => ({ id, ...listOf(id) }));
+    },
     collection: (name: string) => ({
       ...listOf(name),
       doc: (...id: unknown[]) => refFor(placeOf(name, id.length ? id[0] : `new_${++made}`)),
