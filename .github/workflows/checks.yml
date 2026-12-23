@@ -75,6 +75,8 @@ jobs:
 
       - name: Honest saves (the studio says "saved" only when the shop's records took it)
         run: npm run test:honest-saves
+      - name: Custom order styles editor
+        run: npm run test:style-editor
 
       - name: Shipping label helpers
         run: npm run test:shipping-label

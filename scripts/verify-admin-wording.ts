@@ -104,7 +104,6 @@ export const KEPT: Kept[] = [
   { file: "src/StudioSettingsHub.tsx", text: "Catalog Feature", why: SHOP_FRONT },
   { file: "src/StudioSettingsHub.tsx", text: "{x} Handcrafted Silhouette", why: SHOP_FRONT },
   // src/RecipeBuilderMatrix.tsx
-  { file: "src/RecipeBuilderMatrix.tsx", text: "Signature envelope silhouette. Available in Tight Stitch (rigid body) or Loose Stitch (flexible high-capacity carry). All yarn colors and specialty tiers are selected à la carte by customers.", why: SHOP_FRONT },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Handcrafted artisan crochet bag tailored with premium T-shirt yarn (polyester blend).", why: SHOP_FRONT },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Artisan handle and strap configuration tag.", why: NEXT_PASS },
   { file: "src/RecipeBuilderMatrix.tsx", text: "Reset all handle & strap tags back to the standard artisan catalog?", why: NEXT_PASS },
