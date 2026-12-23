@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { X, Plus, Image as ImageIcon, Upload, Layers, ChevronDown, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { validateDirectImageUrl } from './utils/cloudinary';
+import { dollars } from './lib/money';
 
 interface Material {
   id: string;
@@ -168,7 +169,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
   const profit = currentSalePrice > 0 ? currentSalePrice - cogs : 0;
   const margin = currentSalePrice > 0 ? (profit / currentSalePrice) * 100 : 0;
   // A loss reads "-$12.00", never "+$-12.00".
-  const profitText = `${profit < 0 ? "-" : "+"}$${Math.abs(profit).toFixed(2)}`;
+  const profitText = `${profit < 0 ? "" : "+"}${dollars(profit)}`;
 
   // Says what is missing, opens the last step and puts the cursor in the box to fix.
   const stopFor = (message: string, inputId?: string) => {
@@ -540,12 +541,12 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                 <div className="bg-amber-50/50 border border-amber-100 rounded-xl p-4 flex justify-between text-center items-center">
                   <div>
                     <p className="text-[10px] font-bold text-stone-500">Price</p>
-                    <p className="font-black text-stone-900">${currentSalePrice.toFixed(2)}</p>
+                    <p className="font-black text-stone-900">{dollars(currentSalePrice)}</p>
                   </div>
                   <div className="text-stone-300">-</div>
                   <div>
                     <p className="text-[10px] font-bold text-stone-500">Cost to make</p>
-                    <p className="font-black text-stone-900">${cogs.toFixed(2)}</p>
+                    <p className="font-black text-stone-900">{dollars(cogs)}</p>
                   </div>
                   <div className="text-stone-300">=</div>
                   <div>
@@ -614,7 +615,7 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                 {/* Price Badge */}
                 <div className="absolute top-3 right-3 bg-white/90 backdrop-blur-md px-2.5 py-1 rounded-lg shadow-sm border border-stone-200/50">
                   <span className={"font-black text-sm " + (currentSalePrice > 0 ? "text-emerald-700" : "text-stone-500")}>
-                    {currentSalePrice > 0 ? `$${currentSalePrice.toFixed(2)}` : "No price yet"}
+                    {currentSalePrice > 0 ? dollars(currentSalePrice) : "No price yet"}
                   </span>
                 </div>
               </div>
@@ -662,16 +663,16 @@ export const ReadyMadeBuilderModal: React.FC<ReadyMadeBuilderModalProps> = ({ is
                 <div className="pt-3 border-t border-stone-200/60 space-y-1">
                   <div className="flex justify-between items-center text-[10px]">
                     <span className="font-bold text-stone-500">Base price</span>
-                    <span className="font-bold text-stone-700">${Number(basePrice || 0).toFixed(2)}</span>
+                    <span className="font-bold text-stone-700">{dollars(basePrice)}</span>
                   </div>
                   <div className="flex justify-between items-center text-[10px]">
                     <span className="font-bold text-stone-500">Cost to make</span>
-                    <span className="font-bold text-stone-700">${Number(cogs || 0).toFixed(2)}</span>
+                    <span className="font-bold text-stone-700">{dollars(cogs)}</span>
                   </div>
                   {Number(totalSurcharges || 0) > 0 && (
                   <div className="flex justify-between items-center text-[10px]">
                     <span className="font-bold text-stone-500">Added for yarn and extras</span>
-                    <span className="font-bold text-stone-700">${Number(totalSurcharges || 0).toFixed(2)}</span>
+                    <span className="font-bold text-stone-700">{dollars(totalSurcharges)}</span>
                   </div>
                   )}
                   <div className="flex justify-between items-center pt-2 border-t border-stone-100">

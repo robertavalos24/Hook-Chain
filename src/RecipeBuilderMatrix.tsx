@@ -6,6 +6,7 @@ import { updateFirestoreRecipe, deleteFirestoreRecipe } from "./lib/firebase";
 import { DEFAULT_SAM_CLUTCH_IMAGE } from "./lib/constants";
 import { isItemPublished } from "./lib/publishedFilter";
 import { NOT_SAVED } from "./lib/studioSave";
+import { dollars } from "./lib/money";
 import { Camera, Pencil, Tag, Trash2 } from "lucide-react";
 
 export interface MaterialItem {
@@ -1889,7 +1890,7 @@ export function RecipeBuilderMatrix({
                   {/* COGS */}
                   <td className="p-3 text-right">
                     <div className="font-bold text-stone-900">
-                      ${row.totalCOGS.toFixed(2)}
+                      {dollars(row.totalCOGS)}
                     </div>
                     {row.includedItemsCount > 0 && (
                       <div className="inline-flex items-center gap-1 text-[10px] font-sans font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 mt-0.5">
@@ -1902,11 +1903,11 @@ export function RecipeBuilderMatrix({
                   {/* Retail */}
                   <td className="p-3 text-right">
                     <div className="font-bold text-stone-900 text-sm">
-                      ${row.retail.toFixed(2)}
+                      {dollars(row.retail)}
                     </div>
                     <div className="text-[9px] text-stone-400 mt-1 flex flex-col items-end gap-0.5 font-sans font-medium">
-                      <span>Base: ${(row.retail - (row.recipe.surcharge ? parseFloat(String(row.recipe.surcharge)) || 0 : 0)).toFixed(2)}</span>
-                      {row.recipe.surcharge && parseFloat(String(row.recipe.surcharge)) > 0 ? <span className="text-amber-600">Surcharge: +${(parseFloat(String(row.recipe.surcharge)) || 0).toFixed(2)}</span> : null}
+                      <span>Base: {dollars(row.retail - (row.recipe.surcharge ? parseFloat(String(row.recipe.surcharge)) || 0 : 0))}</span>
+                      {row.recipe.surcharge && parseFloat(String(row.recipe.surcharge)) > 0 ? <span className="text-amber-600">Surcharge: +{dollars(parseFloat(String(row.recipe.surcharge)) || 0)}</span> : null}
                     </div>
                   </td>
 
@@ -2272,7 +2273,7 @@ export function RecipeBuilderMatrix({
                       className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs"
                     >
                       {availableYarns.map((y) => (
-                        <option key={y.id} value={y.id}>{y.name} (${typeof y.cost === 'number' ? y.cost.toFixed(2) : '7.50'}/skein)</option>
+                        <option key={y.id} value={y.id}>{y.name} ({dollars(typeof y.cost === 'number' ? y.cost : 7.5)}/skein)</option>
                       ))}
                       <option value="mat-yarn-tshirt-standard">Chunky T-Shirt Yarn (Polyester Blend - $7.50/skein)</option>
                     </select>
@@ -2343,7 +2344,7 @@ export function RecipeBuilderMatrix({
                                 )}
                               </div>
                               <div className="text-[10.5px] text-stone-500">
-                                Cost each: ${unitCost.toFixed(2)}{spec.notes && !spec.notes.includes(displayName) ? `, ${spec.notes}` : ""}
+                                Cost each: {dollars(unitCost)}{spec.notes && !spec.notes.includes(displayName) ? `, ${spec.notes}` : ""}
                               </div>
                             </div>
                           </div>
@@ -2419,7 +2420,7 @@ export function RecipeBuilderMatrix({
                       <option value="">-- Select Material / Notion / Frame --</option>
                       {availableHardwareMaterials.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.name} (${typeof m.cost === 'number' ? m.cost.toFixed(2) : '3.50'})
+                          {m.name} ({dollars(typeof m.cost === 'number' ? m.cost : 3.5)})
                         </option>
                       ))}
                       <option value="mat-hw-purse-frame-kiss">Purse Frame (Kiss-Lock Standard $12.00)</option>
@@ -3358,11 +3359,11 @@ export function RecipeBuilderMatrix({
             </div>
             <div className="p-3 bg-white rounded-xl border border-amber-200">
               <span className="text-stone-500 block text-[10px]">Cost to make</span>
-              <span className="text-base font-bold text-stone-900">${simTotalCOGS.toFixed(2)}</span>
+              <span className="text-base font-bold text-stone-900">{dollars(simTotalCOGS)}</span>
             </div>
             <div className="p-3 bg-white rounded-xl border border-amber-200">
               <span className="text-stone-500 block text-[10px]">Retail Price</span>
-              <span className="text-base font-bold text-stone-900">${simRetailPrice.toFixed(2)}</span>
+              <span className="text-base font-bold text-stone-900">{dollars(simRetailPrice)}</span>
             </div>
             <div className="p-3 bg-white rounded-xl border border-amber-200">
               <span className="text-stone-500 block text-[10px]">Gross Margin</span>

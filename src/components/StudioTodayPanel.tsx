@@ -4,6 +4,7 @@ import { buildDueOrders, buildOwedOrders, describeDue, type DueOrder } from "../
 import { buildReviewReminders, REVIEW_REMINDER_WAIT_DAYS } from "../lib/reviewReminders";
 import ReviewReminderList from "./ReviewReminderList";
 import { orderStatusLabel } from "../lib/orderRows";
+import { dollars } from "../lib/money";
 
 type StudioTab = "orders" | "kanban" | "materials" | "reviews" | "money";
 
@@ -142,14 +143,14 @@ export default function StudioTodayPanel({ orders, lowStockCount, onOpenOrder, o
           {owed.length > 0 && (
             <div>
               <div className="px-5 pt-4 pb-2 text-xs text-stone-500 flex items-center gap-2">
-                <DollarSign size={14} /> Balances to collect (${owedTotal.toFixed(2)})
+                <DollarSign size={14} /> Balances to collect ({dollars(owedTotal)})
               </div>
               <ul>
                 {owed.slice(0, 4).map((item) => (
                   <li key={item.id || item.customerName}>
                     <button type="button" className={ROW_CLASS} onClick={() => onOpenOrder(item.order)}>
                       <span className="text-sm font-medium text-stone-900 truncate">{item.customerName}</span>
-                      <span className="shrink-0 text-sm font-bold text-stone-800">${item.balanceDue.toFixed(2)}</span>
+                      <span className="shrink-0 text-sm font-bold text-stone-800">{dollars(item.balanceDue)}</span>
                     </button>
                   </li>
                 ))}

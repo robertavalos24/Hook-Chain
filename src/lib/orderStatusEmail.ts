@@ -29,3 +29,33 @@ export function statusEmailAfterSave(before: any, after: any): StatusEmailKind |
   const kind = statusEmailKind(after);
   return kind && statusEmailKind(before) !== kind ? kind : null;
 }
+
+const EMAIL_NAMES: Record<StatusEmailKind, string> = { pickup: 'Ready for pickup', shipped: 'It’s on its way' };
+const isKind = (kind: unknown): kind is StatusEmailKind => kind === 'pickup' || kind === 'shipped';
+
+/** Names the shop files an order under when it has no real one. */
+const STAND_IN_NAME = /^(guest|walk-?up|customer|client|patron)\b/i;
+
+/** What the page says when the save it just made also emails the customer; "" when it emails nobody. */
+export function statusEmailNotice(kind: unknown, order: any): string {
+  if (!isKind(kind)) return '';
+  const name = String(order?.customerName || '').trim();
+  const who = name && !STAND_IN_NAME.test(name) ? name.split(/\s+/)[0] : 'The customer';
+  return kind === 'pickup' ? `${who} is being emailed that it's ready.` : `${who} is being emailed the tracking number.`;
+}
+
+/** How that email is kept on the order: one entry in `emailsSent` and one line in its activity. */
+export function statusEmailRecord(kind: StatusEmailKind, to: string, sent: boolean, at: string) {
+  return {
+    entry: { kind, at, ...(sent ? {} : { failed: true }) },
+    summary: sent ? `Emailed ${to}: ${EMAIL_NAMES[kind]}` : `The "${EMAIL_NAMES[kind]}" email to ${to} didn't send`
+  };
+}
+
+/** The email this order's status called for, when the last try to send it failed. */
+export function unsentStatusEmail(order: any): StatusEmailKind | null {
+  const kind = statusEmailKind(order);
+  if (!kind || !Array.isArray(order?.emailsSent)) return null;
+  const tries = order.emailsSent.filter((entry: any) => entry?.kind === kind);
+  return tries.length && tries[tries.length - 1].failed ? kind : null;
+}

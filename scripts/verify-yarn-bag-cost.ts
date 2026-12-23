@@ -8,7 +8,8 @@
  * Run with: npm run test:yarn-bag-cost
  */
 import assert from "node:assert/strict";
-import { shortDollars, stylePrice, yarnBagCosts } from "../src/lib/yarnBagCost";
+import { stylePrice, yarnBagCosts } from "../src/lib/yarnBagCost";
+import { shortDollars } from "../src/lib/money";
 
 const styles = [
   { name: "Sam Clutch", retailPrice: 80 },

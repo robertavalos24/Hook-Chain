@@ -120,10 +120,11 @@ import {
   getAdminAuthHeaders,
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
+import { dollars, shortDollars } from '../lib/money';
 import { NOT_SAVED, createChangeQueue, savedAnyWay } from '../lib/studioSave';
 import { bagSummary } from '../lib/bagShape';
 import { savedSurcharge, surchargeFields, yarnSurchargeFor } from '../lib/yarnPricing';
-import { shortDollars, yarnBagCosts } from '../lib/yarnBagCost';
+import { yarnBagCosts } from '../lib/yarnBagCost';
 import { PrintableOrderInvoiceModal } from '../components/PrintableOrderInvoiceModal';
 import { ShippingLabelModal } from '../components/ShippingLabelModal';
 import OrderNextStepButton from '../components/OrderNextStepButton';
@@ -2797,7 +2798,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200/70 flex flex-col justify-between">
                 <span className="text-xs text-stone-500">Balance due</span>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
-                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">${totalBalanceDue.toFixed(2)}</span>
+                  <span className="text-2xl sm:text-3xl font-serif font-bold text-[#1C1917]">{dollars(totalBalanceDue)}</span>
                   <span className="text-xs text-stone-400">{owedOrders.length} owed</span>
                 </div>
               </div>
@@ -2902,18 +2903,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                   ...prev.filter((o) => String(o.id) !== String(norm.id)),
                 ]);
                 fetchStudioState();
-                showToast(
-                  `Order #${String(norm.id).slice(-6)} created ($${Number(
-                    norm.total
-                  ).toFixed(2)}).`
-                );
+                showToast(`Order #${String(norm.id).slice(-6)} created (${dollars(norm.total)}).`);
               }}
               onQuoteSaved={(savedQuote) => {
-                showToast(
-                  `Quote #${String(savedQuote.id).slice(-6)} saved ($${Number(
-                    savedQuote.breakdown?.finalTotal || 0
-                  ).toFixed(2)}).`
-                );
+                showToast(`Quote #${String(savedQuote.id).slice(-6)} saved (${dollars(savedQuote.breakdown?.finalTotal)}).`);
               }}
             />
 
@@ -3181,20 +3174,20 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                 data-testid="owed-row-total"
                                 className="py-3.5 px-4 font-bold text-stone-900 whitespace-nowrap"
                               >
-                                ${paymentNorm.total.toFixed(2)}
+                                {dollars(paymentNorm.total)}
                               </td>
                               <td
                                 data-testid="owed-row-paid"
                                 className="py-3.5 px-4 font-semibold text-emerald-800 whitespace-nowrap"
                               >
-                                ${paymentNorm.amountPaid.toFixed(2)}
+                                {dollars(paymentNorm.amountPaid)}
                               </td>
                               <td
                                 data-testid="owed-row-balance-due"
                                 className="py-3.5 px-4 font-bold text-amber-900 whitespace-nowrap"
                               >
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200">
-                                  ${paymentNorm.balanceDue.toFixed(2)}
+                                  {dollars(paymentNorm.balanceDue)}
                                 </span>
                               </td>
                               <td
@@ -3356,12 +3349,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </div>
                               <div className="text-right shrink-0">
                                 {donation ? (
-                                  <span className="block text-xs text-stone-600">${donationValueOf(o).toFixed(2)} value</span>
+                                  <span className="block text-xs text-stone-600">{dollars(donationValueOf(o))} value</span>
                                 ) : (
                                   <>
-                                    <span className="font-semibold text-sm text-stone-900 block">${paymentNorm.total.toFixed(2)}</span>
+                                    <span className="font-semibold text-sm text-stone-900 block">{dollars(paymentNorm.total)}</span>
                                     {paymentNorm.balanceDue > 0.009 ? (
-                                      <span className="block text-[11px] text-rose-700">${paymentNorm.balanceDue.toFixed(2)} due</span>
+                                      <span className="block text-[11px] text-rose-700">{dollars(paymentNorm.balanceDue)} due</span>
                                     ) : paymentNorm.total > 0 ? (
                                       <span className="block text-[11px] text-emerald-700">Paid</span>
                                     ) : null}
@@ -3554,14 +3547,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <div>
                                         <div className="text-stone-500">$0.00</div>
                                         <div className="text-[11px] text-amber-800" title="Fair market value, for the tax deduction">
-                                          ${donationValueOf(o).toFixed(2)} value
+                                          {dollars(donationValueOf(o))} value
                                         </div>
                                       </div>
                                     ) : (
                                       <div data-testid={`order-total-${o.id}`}>
-                                        <div className="font-semibold text-stone-900">${paymentNorm.total.toFixed(2)}</div>
+                                        <div className="font-semibold text-stone-900">{dollars(paymentNorm.total)}</div>
                                         {paymentNorm.balanceDue > 0.009 ? (
-                                          <div className="text-[11px] text-rose-700">${paymentNorm.balanceDue.toFixed(2)} due</div>
+                                          <div className="text-[11px] text-rose-700">{dollars(paymentNorm.balanceDue)} due</div>
                                         ) : paymentNorm.total > 0 ? (
                                           <div className="text-[11px] text-emerald-700">Paid</div>
                                         ) : null}
@@ -3844,10 +3837,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </div>
                             </td>
                             <td className="py-3 px-4 font-medium text-stone-700">
-                              ${unitCost.toFixed(2)}
+                              {dollars(unitCost)}
                             </td>
                             <td className="py-3 px-4 font-bold text-[#7A5D33]">
-                              +${surcharge.toFixed(2)}
+                              +{dollars(surcharge)}
                             </td>
                             <td className="py-3 px-4 text-[11px]">
                               {isYarn ? (
@@ -3855,7 +3848,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   {bagCosts.map((bag) => (
                                     <div key={bag.shape} className="flex items-center justify-between gap-2">
                                       <span className="text-stone-500">{bag.shape}</span>
-                                      <span className="font-bold text-stone-800">${bag.cost.toFixed(2)}</span>
+                                      <span className="font-bold text-stone-800">{dollars(bag.cost)}</span>
                                       {bag.price !== null && bag.margin !== null && (
                                         <span
                                           title={`Profit margin at a price of ${shortDollars(bag.price)}`}
@@ -4217,7 +4210,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <div className="text-stone-500 text-[10px] mt-0.5 flex items-center justify-between">
                                         <span>{donInfo?.date || (bag.donatedAt ? String(bag.donatedAt).split('T')[0] : 'Recorded')}</span>
                                         <span className="font-semibold text-amber-900">
-                                          ${Number(donInfo?.amount ?? bag.writeOffAmount ?? bag.retailPrice ?? bag.price ?? 0).toFixed(2)} value
+                                          {dollars(Number(donInfo?.amount ?? bag.writeOffAmount ?? bag.retailPrice ?? bag.price ?? 0))} value
                                         </span>
                                       </div>
                                     </div>
@@ -4259,7 +4252,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                   <div>
                                     {isDonated && <span className="text-[11px] text-stone-500">Value </span>}
                                     <span className="font-serif font-bold text-lg text-stone-900">
-                                      ${Number(bag.retailPrice || bag.price || donInfo?.amount || 0).toFixed(2)}
+                                      {dollars(Number(bag.retailPrice || bag.price || donInfo?.amount || 0))}
                                     </span>
                                     {isDonated && (
                                       <span className="block text-[11px] text-amber-800">
@@ -4715,21 +4708,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           </div>
                           <div className="flex justify-between text-stone-500 text-[10px]">
                             <span>Yarn, {bag.skeins} skeins</span>
-                            <span>${bag.yarn.toFixed(2)}</span>
+                            <span>{dollars(bag.yarn)}</span>
                           </div>
                           <div className="flex justify-between text-stone-500 text-[10px]">
                             <span>Hardware</span>
-                            <span>${bag.hardware.toFixed(2)}</span>
+                            <span>{dollars(bag.hardware)}</span>
                           </div>
                           <div className="flex justify-between font-bold text-stone-800 text-[10px] pt-1 border-t border-stone-100">
                             <span>Cost to make</span>
-                            <span>${bag.cost.toFixed(2)}</span>
+                            <span>{dollars(bag.cost)}</span>
                           </div>
                           {bag.profit !== null && bag.margin !== null && (
                             <div className="flex justify-between font-bold text-[10px] pt-0.5">
                               <span>Profit</span>
                               <span className={bag.margin >= 70 ? 'text-emerald-700' : 'text-amber-700'}>
-                                {bag.profit < 0 ? '-' : ''}${Math.abs(bag.profit).toFixed(2)} ({bag.margin.toFixed(0)}%)
+                                {dollars(bag.profit)} ({bag.margin.toFixed(0)}%)
                               </span>
                             </div>
                           )}
@@ -5299,7 +5292,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
                         <span className="block text-[10px] text-stone-500">Order total</span>
                         <span className="font-bold text-stone-900">
-                          ${liveNorm.total.toFixed(2)}
+                          {dollars(liveNorm.total)}
                         </span>
                       </div>
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
@@ -5308,7 +5301,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           data-testid="detail-total-deposit-paid"
                           className="font-bold text-emerald-800"
                         >
-                          ${liveNorm.amountPaid.toFixed(2)}
+                          {dollars(liveNorm.amountPaid)}
                         </span>
                       </div>
                       <div className="bg-white p-2 rounded-lg border border-stone-200/80">
@@ -5317,7 +5310,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                           data-testid="detail-balance-due"
                           className="font-bold text-amber-900"
                         >
-                          ${liveNorm.balanceDue.toFixed(2)}
+                          {dollars(liveNorm.balanceDue)}
                         </span>
                       </div>
                     </div>
@@ -5422,18 +5415,10 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     ...prev.filter((o) => String(o.id) !== String(norm.id)),
                   ]);
                   fetchStudioState();
-                  showToast(
-                    `Order #${String(norm.id).slice(-6)} created ($${Number(
-                      norm.total
-                    ).toFixed(2)}).`
-                  );
+                  showToast(`Order #${String(norm.id).slice(-6)} created (${dollars(norm.total)}).`);
                 }}
                 onQuoteSaved={(savedQuote) => {
-                  showToast(
-                    `Quote #${String(savedQuote.id).slice(-6)} saved ($${Number(
-                      savedQuote.breakdown?.finalTotal || 0
-                    ).toFixed(2)}).`
-                  );
+                  showToast(`Quote #${String(savedQuote.id).slice(-6)} saved (${dollars(savedQuote.breakdown?.finalTotal)}).`);
                 }}
                 onCloseModal={() => setIsManualOrderModalOpen(false)}
               />
@@ -5653,7 +5638,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       <option value="none">No hardware</option>
                       {hardwareMaterials.map((h) => (
                         <option key={h.id} value={h.id}>
-                          {h.name}{h.stock !== undefined ? `, ${h.stock} in stock` : ''}{h.cost || h.unitCost ? ` ($${Number(h.cost || h.unitCost).toFixed(2)})` : ''}
+                          {h.name}{h.stock !== undefined ? `, ${h.stock} in stock` : ''}{h.cost || h.unitCost ? ` (${dollars(Number(h.cost || h.unitCost))})` : ''}
                         </option>
                       ))}
                     </select>
@@ -5797,11 +5782,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             fetchStudioState();
             showToast(
-              `Payment saved for order #${normalizedUpdated.id}. Paid so far $${Number(
-                normalizedUpdated.amountPaid || 0
-              ).toFixed(2)}, balance due $${Number(
-                normalizedUpdated.balanceDue || 0
-              ).toFixed(2)}.`
+              `Payment saved for order #${normalizedUpdated.id}. Paid so far ${dollars(normalizedUpdated.amountPaid)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`
             );
           }
         }}
@@ -5876,11 +5857,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             );
             fetchStudioState();
             showToast(
-              `Order #${String(normalizedUpdated.id).slice(-6)} saved. Final price $${Number(
-                normalizedUpdated.total || 0
-              ).toFixed(2)}, balance due $${Number(
-                normalizedUpdated.balanceDue || 0
-              ).toFixed(2)}.`
+              `Order #${String(normalizedUpdated.id).slice(-6)} saved. Final price ${dollars(normalizedUpdated.total)}, balance due ${dollars(normalizedUpdated.balanceDue)}.`
             );
           }
         }}

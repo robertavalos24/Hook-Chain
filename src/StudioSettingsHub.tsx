@@ -21,6 +21,7 @@ import {
 import { getAdminAuthHeaders } from "./components/OrderPaymentActions";
 import { NOT_SAVED, createChangeQueue, readAnswer } from "./lib/studioSave";
 import { STARTER_ORDER_STEPS } from "./lib/starterOrderSteps";
+import { dollars } from "./lib/money";
 
 /**
  * What the home page shows when the first photo's caption or badge is left blank. Customers read
@@ -3240,7 +3241,7 @@ export const StudioSettingsHub: React.FC<{ onClose: () => void }> = ({ onClose }
                                                 ? 'bg-stone-200 text-stone-800' 
                                                 : 'bg-emerald-100 text-emerald-800'
                                             }`}>
-                                              {opt.surcharge > 0 ? `+$${opt.surcharge.toFixed(2)}` : "Included"}
+                                              {opt.surcharge > 0 ? `+${dollars(opt.surcharge)}` : "Included"}
                                             </span>
 
                                             {/* Variation Waitlist Leads Numeric Badge */}

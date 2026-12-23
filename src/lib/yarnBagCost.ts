@@ -32,12 +32,6 @@ const amount = (value: unknown) => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
-/** An amount as the shop writes a price: "$80", "$85.50". A loss keeps its minus sign in front. */
-export function shortDollars(value: number): string {
-  const size = Math.abs(value);
-  return `${value < 0 ? '-' : ''}$${Number.isInteger(size) ? size : size.toFixed(2)}`;
-}
-
 const plainName = (name: unknown) => String(name ?? '').replace(/^the\s+/i, '').trim().toLowerCase();
 
 /** The price the shop's own list has for a bag style, or null when it has none. */

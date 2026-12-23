@@ -33,6 +33,7 @@ import {
   formatStudioMarketTimes
 } from '../lib/publicMarkets';
 import { summarizeSalesByPlace } from '../lib/marketSales';
+import { dollars } from '../lib/money';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import MarketQrCard from './MarketQrCard';
 
@@ -75,7 +76,6 @@ const EMPTY_TAB: Record<TimingFilter, { title: string; text: string }> = {
 };
 
 const isOverStatus = (status: unknown) => /past|completed|cancel/i.test(String(status || ''));
-const money = (value: number) => `$${(Number(value) || 0).toFixed(2)}`;
 const bagsText = (count: number) => `${count} bag${count === 1 ? '' : 's'}`;
 
 const BLANK_FORM = {
@@ -374,13 +374,13 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
             'Where you sell most',
             <TrendingUp size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />,
             sales.best ? bestPlaceName : 'No sales yet',
-            sales.best ? `${money(sales.best.revenue)} from ${bagsText(sales.best.bags)}` : 'Your best-selling place shows here.'
+            sales.best ? `${dollars(sales.best.revenue)} from ${bagsText(sales.best.bags)}` : 'Your best-selling place shows here.'
           )}
           {statCard(
             'markets',
             'Sold at markets',
             <Store size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />,
-            money(sales.markets.revenue),
+            dollars(sales.markets.revenue),
             sales.total > 0
               ? `${bagsText(sales.markets.bags)}, ${sales.marketShare}% of everything sold`
               : bagsText(sales.markets.bags)
@@ -389,14 +389,14 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
             'studio',
             'Sold at the studio',
             <MapPin size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />,
-            money(sales.studio.revenue),
+            dollars(sales.studio.revenue),
             bagsText(sales.studio.bags)
           )}
           {statCard(
             'online',
             'Website and custom orders',
             <Globe size={15} className="text-[#7A5D33] shrink-0" aria-hidden="true" />,
-            money(sales.online.revenue),
+            dollars(sales.online.revenue),
             bagsText(sales.online.bags)
           )}
         </div>
@@ -575,7 +575,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                       {Number(market.boothFee) > 0 && (
                         <li className="flex items-center gap-2">
                           <DollarSign size={13} className="text-stone-400 shrink-0" aria-hidden="true" />
-                          <span>Booth fee: {money(Number(market.boothFee))}</span>
+                          <span>Booth fee: {dollars(Number(market.boothFee))}</span>
                         </li>
                       )}
                       <li
@@ -601,7 +601,7 @@ export const StudioMarketsHub: React.FC<StudioMarketsHubProps> = ({
                         </div>
                         <div className="text-right">
                           <span className="text-[11px] text-stone-500 block">Sales</span>
-                          <span className="font-bold text-[#7A5D33]">{money(totals.revenue)}</span>
+                          <span className="font-bold text-[#7A5D33]">{dollars(totals.revenue)}</span>
                         </div>
                       </div>
                     </div>

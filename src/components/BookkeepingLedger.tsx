@@ -34,6 +34,7 @@ import {
   isReadyMadeBag
 } from '../lib/firebase';
 import { normalizeOrderPayments } from '../lib/orderPayments';
+import { dollars } from '../lib/money';
 import MoreMenu from './MoreMenu';
 import { NOT_SAVED } from '../lib/studioSave';
 import { bagSummary } from '../lib/bagShape';
@@ -82,13 +83,13 @@ export function calculateOrderProductionCogs(order: any, recipes: any[] = []): {
     Number(order.actualMaterialsCost) >= 0
   ) {
     const realAmt = Number(order.actualMaterialsCost);
-    return { cogs: realAmt, breakdown: `Entered real materials cost: $${realAmt.toFixed(2)}` };
+    return { cogs: realAmt, breakdown: `Entered real materials cost: ${dollars(realAmt)}` };
   }
 
   // 2. Check for recorded direct materials cost on order
   if (Number(order?.totalCOGS || order?.materialsCost || order?.cogs || 0) > 0) {
     const directAmt = Number(order.totalCOGS || order.materialsCost || order.cogs);
-    return { cogs: directAmt, breakdown: `Recorded direct material cost: $${directAmt.toFixed(2)}` };
+    return { cogs: directAmt, breakdown: `Recorded direct material cost: ${dollars(directAmt)}` };
   }
 
   const bag = String(order?.bagName || order?.recipeName || order?.model || '').toLowerCase();
@@ -987,7 +988,7 @@ export function BookkeepingLedger({
               <DollarSign size={14} className="text-emerald-700" />
             </div>
             <div data-testid="bookkeeping-total-revenue" className="text-2xl font-serif font-bold text-emerald-950 mt-1">
-              ${stats.grossRevenue.toFixed(2)}
+              {dollars(stats.grossRevenue)}
             </div>
             <span className="text-[11px] text-emerald-800/80 mt-1 block">
               {stats.completedOrdersCount} finished orders
@@ -1003,7 +1004,7 @@ export function BookkeepingLedger({
               <Layers size={14} className="text-indigo-700" />
             </div>
             <div data-testid="bookkeeping-total-cogs" className="text-2xl font-serif font-bold text-indigo-950 mt-1">
-              ${stats.productionCOGS.toFixed(2)}
+              {dollars(stats.productionCOGS)}
             </div>
             <span className="text-[11px] text-indigo-800/80 mt-1 block">
               Yarn and hardware ({stats.grossMargin.toFixed(0)}% margin)
@@ -1019,7 +1020,7 @@ export function BookkeepingLedger({
               <Package size={14} className="text-rose-700" />
             </div>
             <div data-testid="bookkeeping-total-expenses" className="text-2xl font-serif font-bold text-rose-950 mt-1">
-              ${stats.operatingExpenses.toFixed(2)}
+              {dollars(stats.operatingExpenses)}
             </div>
             <span className="text-[11px] text-rose-800/80 mt-1 block">
               Tools, supplies, fees, software
@@ -1035,7 +1036,7 @@ export function BookkeepingLedger({
               <TrendingUp size={14} className={stats.netProfit >= 0 ? 'text-[#7A5D33]' : 'text-amber-700'} />
             </div>
             <div data-testid="bookkeeping-total-net-profit" className={`text-2xl font-serif font-bold mt-1 ${stats.netProfit >= 0 ? 'text-teal-950' : 'text-amber-950'}`}>
-              ${stats.netProfit.toFixed(2)}
+              {dollars(stats.netProfit)}
             </div>
             <span className={`text-[11px] mt-1 block ${stats.netProfit >= 0 ? 'text-teal-800/80' : 'text-amber-800/80'}`}>
               Sales minus bag costs and expenses
@@ -1052,7 +1053,7 @@ export function BookkeepingLedger({
             </div>
             <div className="flex items-baseline gap-2 mt-1">
               <span data-testid="bookkeeping-total-donations" className="text-2xl font-serif font-bold text-amber-950">
-                ${stats.totalDonationAmount.toFixed(2)}
+                {dollars(stats.totalDonationAmount)}
               </span>
               <span className="text-xs font-semibold text-amber-800">
                 ({stats.totalPieces} bags)
@@ -1190,7 +1191,7 @@ export function BookkeepingLedger({
                       <span className={`font-bold text-sm block ${
                         isDonation ? 'text-amber-900' : isExpense ? 'text-rose-700' : 'text-stone-900'
                       }`}>
-                        ${displayValue.toFixed(2)}
+                        {dollars(displayValue)}
                       </span>
                       <span className="text-[10px] text-stone-500">{entry.category}</span>
                     </div>
@@ -1348,7 +1349,7 @@ export function BookkeepingLedger({
                         {entry.orderCogs !== undefined && entry.orderCogs > 0 && entry.amount > 0 && (
                           <div className="flex items-center gap-1.5 mt-1 text-[10.5px] flex-wrap">
                             <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200" title="What the yarn and hardware cost">
-                              Cost to make: ${entry.orderCogs.toFixed(2)}
+                              Cost to make: {dollars(entry.orderCogs)}
                             </span>
                             {entry.marginPercent !== undefined && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold" title="Bag gross margin">
@@ -1371,7 +1372,7 @@ export function BookkeepingLedger({
                             ? 'text-rose-700'
                             : 'text-stone-900'
                         }`}>
-                          ${displayValue.toFixed(2)}
+                          {dollars(displayValue)}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -1944,7 +1945,7 @@ export function BookkeepingLedger({
 
                                 <div className="text-right shrink-0">
                                   <span className="font-bold text-xs text-stone-900 block">
-                                    ${price.toFixed(2)}
+                                    {dollars(price)}
                                   </span>
                                   <span className="text-[9px] text-stone-400 block">
                                     Value
@@ -2205,7 +2206,7 @@ export function BookkeepingLedger({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-stone-400 text-[10px]">Amount</span>
-                  <span className="font-bold text-emerald-800">${(Number(recordToDelete.retailValue) || Number(recordToDelete.amount) || 0).toFixed(2)}</span>
+                  <span className="font-bold text-emerald-800">{dollars(Number(recordToDelete.retailValue) || Number(recordToDelete.amount) || 0)}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-stone-400 text-[10px]">Category</span>

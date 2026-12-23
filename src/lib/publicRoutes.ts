@@ -32,6 +32,26 @@ export function isAdminWorkspacePath(path: string): boolean {
   return normalized === "/admin" || normalized.startsWith("/admin/");
 }
 
+/** Short addresses the studio can type or bookmark, and the studio page each one opens. */
+const ADMIN_SHORT_ADDRESSES = new Map<string, string>([
+  ["/pos", "/admin/pos"],
+  ["/register", "/admin/pos"],
+  ["/orders", "/admin/orders"],
+  ["/quotes", "/admin/quotes"],
+  ["/markets", "/admin/markets"],
+  ["/reviews", "/admin/reviews"],
+  ["/bookkeeping", "/admin/bookkeeping"],
+  ["/materials", "/admin/materials"],
+  ["/recipes", "/admin/recipes"],
+  ["/ready-made", "/admin/ready-made"],
+  ["/settings", "/admin/settings"]
+]);
+
+/** The studio page a short address leads to, or null when it isn't one. */
+export function adminPageFor(path: string): string | null {
+  return ADMIN_SHORT_ADDRESSES.get(normalizeRequestPath(path)) ?? null;
+}
+
 /**
  * HTTP status for the HTML shell. Boutique product misses stay 404.
  * The studio desk and its subroutes are real pages and must be 200.
