@@ -65,6 +65,9 @@ jobs:
       - name: The same through the built server
         run: npm run test:bag-routes
 
+      - name: Entries in the books stay what they are
+        run: npm run test:books
+
       - name: Shipping label helpers
         run: npm run test:shipping-label
 
