@@ -61,6 +61,7 @@ import {
 import { ringUp } from "./server/registerSales";
 import { addEntry, bookEntries, changeEntry, clearExpenses, deleteEntry, isExpense, readBooks } from "./server/books";
 import { changeItem, deleteMaterial, deleteRecipe, isWhole, saveItem } from "./server/catalog";
+import { customStyles, priceCustomBag, yarnColours } from "./server/customBags";
 import { isEntryOfOrder } from "./src/lib/orderEntries";
 import {
   inviteFromWaitlist,
@@ -83,9 +84,9 @@ import { creamPhotoUpdate } from "./src/lib/creamBagPhotos";
 import { bagPageLeadPhoto, bagPagePhotoProps } from "./src/utils/cloudinary";
 import { bagDetails } from "./src/lib/bagDetails";
 import { bagSearchDescription, bagSearchSummary, bagSearchTitle } from "./src/lib/bagSearchText";
-import { isExtraCostYarn, yarnSurchargeFor } from "./src/lib/yarnPricing";
 import { SHIPPING_DETAILS, RETURN_POLICY } from "./src/lib/productSchema";
 import { GIFT_FEE, GIFT_FEE_LABEL } from "./src/lib/gift";
+import { dollars } from "./src/lib/money";
 import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/realPhotos";
 import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, holdDepositEmail, newReviewNoticeEmail, whyEmailDoesntFit, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
@@ -100,7 +101,7 @@ import {
 } from "./src/lib/checkoutHold";
 import { initializeApp as initPublicClientApp, getApps as getPublicClientApps } from "firebase/app";
 import { getAuth as getPublicClientAuth, signInAnonymously as signInPublicClientAnonymously } from "firebase/auth";
-import { isItemPublished, normalizePublishFields, filterPublishedPricing } from "./src/lib/publishedFilter";
+import { isItemPublished, normalizePublishFields } from "./src/lib/publishedFilter";
 import { applyStorefrontHtml } from "./src/lib/storefrontSnapshot";
 import { PAGE_META, PAGE_META_BY_PATH } from "./src/lib/pageMeta";
 import {
@@ -366,16 +367,17 @@ async function readPublicCollectionDocs(name: string): Promise<any[]> {
  * The bags and supplies, for visitors. A few older bags are only left in the older places. One that the studio's own
  * list has as well reads as in that list, because its count, price and hold are kept there alone.
  */
-async function readPublicItems(): Promise<any[]> {
-  const lists = await Promise.all(["materials", "ready_made_items", "readyMadeItems"].map(readPublicCollectionDocs));
+async function readPublicItems(read = readPublicCollectionDocs): Promise<any[]> {
+  const lists = await Promise.all(["materials", "ready_made_items", "readyMadeItems"].map((name) => read(name)));
   const items = new Map<string, any>();
   for (const item of lists.flat()) if (!items.has(String(item.id))) items.set(String(item.id), item);
   return [...items.values()];
 }
 
 /**
- * Once the records took a save, the server's own copy follows. `item` is what was saved, or null for what was
- * deleted. A change alone (`isWhole` false) adds nothing to the copy, so half a record never stands in it.
+ * Once the records took a save, the server's own copy follows, and so does the shop's list. `item` is what was saved,
+ * or null for what was deleted. A change alone (`isWhole` false) adds nothing to the copy, so half a record never
+ * stands in it.
  */
 async function followSave(name: string, id: string, item: Record<string, any> | null, isWhole = true): Promise<void> {
   const own = await getStoredDatabase();
@@ -384,6 +386,7 @@ async function followSave(name: string, id: string, item: Record<string, any> | 
   if (!item) own[name] = list.filter((entry) => !isIt(entry));
   else if (list.some(isIt)) own[name] = list.map((entry) => (isIt(entry) ? { ...entry, ...item } : entry));
   else if (isWhole) own[name] = [...list, item];
+  publicCatalogCache = null;
   await saveStoredDatabase(own);
 }
 
@@ -850,19 +853,6 @@ async function cancelAbandonedCheckoutLinks(): Promise<{ links: number; closed: 
 async function releaseExpiredCheckoutHolds(db: FirebaseFirestore.Firestore, bags: any[]): Promise<void> {
   const expired = bags.filter((bag) => bag?.id && isCheckoutHoldExpired(bag));
   await Promise.all(expired.map((bag) => releaseCheckoutHold(db, String(bag.id)).catch(() => false)));
-}
-
-/** The starting prices of the custom bags. */
-async function getLiveAdminPricing(read = readSettingsOrLast): Promise<{ samClutch: number; chelsea: number; chelseaMini: number; chelseaDouble: number; ellaB: number }> {
-  const saved = await read("pricing");
-  const price = (...names: string[]): number | undefined => names.map((name) => saved[name]).find((value) => typeof value === "number" && value > 0);
-  return {
-    samClutch: price("samClutch") ?? 80,
-    chelsea: price("chelsea", "chelseaBase") ?? 80,
-    chelseaMini: price("chelseaMini") ?? 60,
-    chelseaDouble: price("chelseaDouble") ?? 180,
-    ellaB: price("ellaB", "ellaBag", "ella") ?? 80
-  };
 }
 
 const app = express();
@@ -1629,178 +1619,10 @@ app.get("/api/public/catalog", async (req, res) => {
     const readyMadeBags = allReadyMadeBags.filter(b => isItemPublished(b) && (b.isBuyable || b.onHold));
 
     // 2. Namesake Silhouettes (Public Models Only)
-    const rawRecipes = await readPublicCollectionDocs("recipes");
-
-    const adminPricing = await getLiveAdminPricing();
-
-    const silhouettes = rawRecipes
-      .filter(r => {
-        if (!isItemPublished(r)) return false;
-        const name = String(r.name || "").toLowerCase().trim();
-        // Exclude strap-only or test items
-        if (name === "top handle" || name === "braided handle" || name.includes("strap only") || name.includes("handle only") || name.includes("i cord handle")) {
-          return false;
-        }
-        return true;
-      })
-      .map(r => {
-        const name = String(r.name || "").trim().replace(/^The\s+/i, "");
-        const lowName = name.toLowerCase();
-        const firstVarPhoto = (r.variationPhotos && typeof r.variationPhotos === "object")
-          ? (Object.values(r.variationPhotos).find((p: any) => typeof p === "string" && p.trim().length > 0) as string || "")
-          : "";
-        const photoUrl = normalizePublicImageUrl(
-          r.imageUrl || r.photoUrl || r.coverImageOverride || firstVarPhoto || r.photo || r.image || ""
-        );
-
-        // Determine price from admin pricing configuration or recipe
-        let resolvedStartingPrice = Number(r.startingPrice || r.retailPrice) || 0;
-        if (lowName.includes("mini")) {
-          resolvedStartingPrice = adminPricing.chelseaMini;
-        } else if (lowName.includes("double")) {
-          resolvedStartingPrice = adminPricing.chelseaDouble;
-        } else if (lowName.includes("clutch")) {
-          resolvedStartingPrice = adminPricing.samClutch;
-        } else if (lowName.includes("ella")) {
-          resolvedStartingPrice = adminPricing.ellaB;
-        } else if (lowName.includes("chelsea")) {
-          resolvedStartingPrice = adminPricing.chelsea;
-        }
-
-        const rawVariants = (Array.isArray(r.variants) && r.variants.length > 0
-          ? r.variants
-          : (Array.isArray(r.yarnVariants) ? r.yarnVariants : [])
-        ).filter(isItemPublished);
-        const mappedVariants = rawVariants.map((v: any) => {
-          const cleanVarName = String(v.name || "").trim().replace(/^The\s+/i, "");
-          const vName = cleanVarName.toLowerCase();
-          let vPrice = Number(v.retailPrice) || 0;
-          if (vName.includes("mini")) vPrice = adminPricing.chelseaMini;
-          else if (vName.includes("double")) vPrice = adminPricing.chelseaDouble;
-          else if (vName.includes("ella")) vPrice = adminPricing.ellaB;
-          else if (vName.includes("chelsea") || vName === "regular") vPrice = adminPricing.chelsea;
-          else if (vName.includes("clutch") || vName === "standard" || vName.includes("pouch")) vPrice = adminPricing.samClutch;
-          else if (lowName.includes("ella")) vPrice = adminPricing.ellaB;
-          return { ...v, name: cleanVarName, retailPrice: vPrice > 0 ? vPrice : resolvedStartingPrice };
-        });
-
-        return {
-          id: String(r.id || ""),
-          name,
-          modelName: name,
-          modelType: String(r.modelType || "Artisan Studio Silhouette"),
-          collection: String(r.collection || (name.toLowerCase().includes("clutch") ? "Foundational Heirloom" : (name.toLowerCase().includes("chelsea") ? "Patron Favorite" : "Master Silhouette"))),
-          retailPrice: resolvedStartingPrice,
-          startingPrice: resolvedStartingPrice,
-          dimensions: String(r.dimensions || ""),
-          specs: String(r.dimensions || "Handcrafted • Tension-calibrated cord weave"),
-          description: stripBagNameArticle(String(r.description || "Sculpted by hand from premium T-shirt yarn in our Dallas atelier.")),
-          photo: String(photoUrl),
-          image: String(photoUrl),
-          imageUrl: String(photoUrl),
-          fallbackImage: DEFAULT_SAM_CLUTCH_IMAGE,
-          galleryPhotos: Array.isArray(r.galleryPhotos) ? r.galleryPhotos : [],
-          variants: mappedVariants,
-          yarnVariants: mappedVariants,
-          variationPhotos: r.variationPhotos || {}
-        };
-      });
+    const silhouettes = customStyles(await readPublicCollectionDocs("recipes"));
 
     // 3. Yarn Palette (Public Swatches Only - Zero Wholesale Cost, Zero Supplier Info)
-    const ATELIER_YARN_COLOR_MAP: Record<string, { hex: string; isAnimalPrint?: boolean }> = {
-      'red': { hex: '#B91C1C' },
-      'navy blue': { hex: '#1E293B' },
-      'golden yellow': { hex: '#D97706' },
-      'leopard': { hex: '#C29B38', isAnimalPrint: true },
-      'chelsea - leopard': { hex: '#C29B38', isAnimalPrint: true },
-      'burgundy': { hex: '#7F1D1D' },
-      'coffee': { hex: '#4A2E18' },
-      'black': { hex: '#1C1917' },
-      'white': { hex: '#FAF9F6' },
-      'blue': { hex: '#2563EB' },
-      'denim blue': { hex: '#4B6B94' },
-      'greenish-blue': { hex: '#2A6B70' },
-      'sky blue': { hex: '#7BA7BC' },
-      'dark green': { hex: '#1D3D2B' },
-      'pore green': { hex: '#4D7C50' },
-      'rose red': { hex: '#C02663' },
-      'red (p)': { hex: '#DC2626' },
-      'light pink': { hex: '#F3AEC6' },
-      'purple': { hex: '#582C6D' },
-      'yellow': { hex: '#FACC15' },
-      'beige': { hex: '#D8C7B5' },
-      'brown': { hex: '#5C4033' },
-      'gray': { hex: '#6B7280' },
-      'alabaster sand': { hex: '#EAE6DF' },
-      'peacock teal': { hex: '#1B4B4B' },
-      'burnished amber': { hex: '#9B6A38' },
-      'studio charcoal': { hex: '#2A2826' },
-      'soft sage': { hex: '#D2DDD4' },
-      'bordeaux plum': { hex: '#582C35' },
-      'sequin red': { hex: '#B91C1C' }
-    };
-
-    // Build palette swatches without yarnType, Current_Stock, current_stock, stock, retailPrice, specs
-    let palette: any[] = [];
-    if (rawMaterials.length > 0) {
-      palette = rawMaterials
-        .filter(m => {
-          if (!m) return false;
-          const cat = String(m.category || "").toLowerCase();
-          const yType = String(m.yarnType || "").toLowerCase();
-          const isYarn = cat === "yarn" || yType.includes("yarn");
-          if (!isYarn) return false;
-          const name = String(m.name || "").trim().toLowerCase();
-          if (name.startsWith("chelsea -") || name.startsWith("sam -") || name.includes("ready-made")) {
-            return false;
-          }
-          return true;
-        })
-        .map(m => {
-          let name = String(m.name || "").trim();
-          if (name.toLowerCase() === "golden yellow") {
-            name = "Golden Yellow";
-          }
-          const lowName = name.toLowerCase();
-          const mappedColor = ATELIER_YARN_COLOR_MAP[lowName] || ATELIER_YARN_COLOR_MAP[lowName.replace(/\s*\(p\)/i, "")];
-          // Same rule as the checkout total below, so the listed price is the charged price.
-          const surchargeVal = yarnSurchargeFor({ ...m, name });
-          const isPremiumVal = isExtraCostYarn({ ...m, name });
-          const resolvedHex = (m.hex && m.hex !== "#008080") ? String(m.hex) : (mappedColor?.hex || "#D8C7B5");
-
-          return {
-            id: String(m.id || ""),
-            name,
-            hex: resolvedHex,
-            isPremium: isPremiumVal,
-            surcharge: surchargeVal,
-            isAnimalPrint: Boolean(m.isAnimalPrint || mappedColor?.isAnimalPrint || name.toLowerCase().includes("leopard")),
-            imageUrl: String(m.imageUrl || ""),
-            // Yarn amounts aren't tracked; every listed colour can be ordered.
-            inStock: true
-          };
-        });
-    }
-
-    // Baseline fallback palette from Atelier map if materials collection is unpopulated
-    if (palette.length === 0) {
-      palette = Object.entries(ATELIER_YARN_COLOR_MAP).map(([colorKey, spec], idx) => {
-        const titleName = colorKey
-          .split(" ")
-          .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-          .join(" ");
-        return {
-          id: `palette-color-${idx}-${colorKey.replace(/[^a-z0-9]/gi, "-")}`,
-          name: titleName,
-          hex: spec.hex,
-          isPremium: Boolean(spec.isAnimalPrint),
-          surcharge: spec.isAnimalPrint ? 10 : 0,
-          isAnimalPrint: Boolean(spec.isAnimalPrint),
-          imageUrl: "",
-          inStock: true
-        };
-      });
-    }
+    const palette = yarnColours(rawMaterials);
 
     const shippingFee = 0;
     const freeShippingThreshold = 0;
@@ -1846,8 +1668,6 @@ app.get("/api/public/catalog", async (req, res) => {
 
     const reviews = (await readApprovedReviews()).map(publicReviewFields);
 
-    const publicPricing = filterPublishedPricing(adminPricing, silhouettes);
-
     // Only real photos on the store: bags whose only photos were AI-made stay hidden until a real photo is added
     const catalogBody = withRealPhotos({
       success: true,
@@ -1856,8 +1676,6 @@ app.get("/api/public/catalog", async (req, res) => {
         allReadyMadeBags: allReadyMadeBags.filter(hasRealPhoto),
         silhouettes,
         palette,
-        pricing: publicPricing,
-        startingPricing: publicPricing,
         depositPercent,
         shippingFee,
         shippingPrice: shippingFee,
@@ -2749,41 +2567,6 @@ app.post("/api/config/general", requireAdminAuth, async (req, res) => {
     res.json({ success: true, data: general });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to save general studio settings" });
-  }
-});
-
-// Custom Silhouette Base Starting Prices (Flat Rates & Admin Pricing)
-app.get("/api/config/pricing", async (req, res) => {
-  try {
-    if (await verifyAdminSessionToken(extractAdminToken(req))) {
-      return res.json({ success: true, data: await getLiveAdminPricing(readSettings) });
-    }
-    const pricing = await getLiveAdminPricing();
-    const publishedRecipes = (await readPublicCollectionDocs("recipes")).filter(isItemPublished);
-    const filteredPricing = filterPublishedPricing(pricing, publishedRecipes);
-    return res.json({ success: true, data: filteredPricing });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to load pricing config" });
-  }
-});
-
-app.post("/api/config/pricing", requireAdminAuth, async (req, res) => {
-  try {
-    const { samClutch, chelsea, chelseaMini, chelseaDouble, ellaB, ellaBag } = req.body || {};
-    const resolvedElla = typeof ellaB === "number" && ellaB > 0 ? ellaB : (typeof ellaBag === "number" && ellaBag > 0 ? ellaBag : 80);
-    const updated = {
-      samClutch: typeof samClutch === "number" && samClutch > 0 ? samClutch : 80,
-      chelsea: typeof chelsea === "number" && chelsea > 0 ? chelsea : 80,
-      chelseaMini: typeof chelseaMini === "number" && chelseaMini > 0 ? chelseaMini : 60,
-      chelseaDouble: typeof chelseaDouble === "number" && chelseaDouble > 0 ? chelseaDouble : 180,
-      ellaB: resolvedElla
-    };
-
-    await saveSettings({ pricing: { ...updated, updatedAt: new Date().toISOString() } });
-
-    res.json({ success: true, data: updated });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to save pricing config" });
   }
 });
 
@@ -6756,18 +6539,23 @@ async function readOrderSteps(): Promise<any[]> {
   return [...own.commissionSteps];
 }
 
+/** The same for customers. While the steps can't be read, they go on with those this server read last. */
+async function readOrderStepsOrLast(): Promise<any[]> {
+  return readOrderSteps().catch(async (err: any) => {
+    console.warn("[Order steps] They couldn't be read:", err?.message || err);
+    const last = (await getStoredDatabase()).commissionSteps;
+    return [...(last?.length ? last : DEFAULT_COMMISSION_STEPS)];
+  });
+}
+
 app.get("/api/commission-steps", async (req, res) => {
-  const inOrder = (steps: any[]) => steps.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
   try {
-    return res.json({ success: true, data: inOrder(await readOrderSteps()) });
+    const isStudio = await verifyAdminSessionToken(extractAdminToken(req));
+    const steps = await (isStudio ? readOrderSteps() : readOrderStepsOrLast());
+    res.json({ success: true, data: steps.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)) });
   } catch (err: any) {
     console.error("[Order steps] They couldn't be read:", err?.message || err);
-    if (await verifyAdminSessionToken(extractAdminToken(req))) {
-      return res.status(500).json({ success: false, error: "Couldn't load the order steps. Try again." });
-    }
-    // A customer goes on with the steps this server read last
-    const last = (await getStoredDatabase()).commissionSteps;
-    return res.json({ success: true, data: inOrder([...(last?.length ? last : DEFAULT_COMMISSION_STEPS)]) });
+    res.status(500).json({ success: false, error: "Couldn't load the order steps. Try again." });
   }
 });
 
@@ -8705,67 +8493,14 @@ async function startServer() {
  * `toCharge` is for a payment: then it fails, so nobody pays a price that isn't the shop's.
  */
 async function calculateCommissionTotalsOnServer(commissionOrder: any, toCharge = false) {
-  const settings = toCharge ? readSettings : readSettingsOrLast;
-  const adminPricing = await getLiveAdminPricing(settings);
-  let basePrice = 80;
-  const modelNameLow = String(commissionOrder?.baseModel || commissionOrder?.model || "").toLowerCase();
-  const varNameLow = String(
-    commissionOrder?.variation ||
-    commissionOrder?.chelseaVariation ||
-    commissionOrder?.customizations?.variation ||
-    ""
-  ).toLowerCase();
+  const read = toCharge ? readRecords : readPublicCollectionDocs;
+  const [records, items, steps] = await Promise.all([read("recipes"), readPublicItems(read), toCharge ? readOrderSteps() : readOrderStepsOrLast()]);
+  const price = priceCustomBag(commissionOrder, { styles: customStyles(records), colours: yarnColours(items), steps });
+  if ("gone" in price) throw new ForCustomer(`${price.gone} isn’t available any more. Refresh the page and choose again. Nothing was charged.`, 409);
+  const { basePrice, yarnSurcharge, addonsSurcharge } = price;
 
-  if (varNameLow.includes("double") || modelNameLow.includes("double")) {
-    basePrice = adminPricing.chelseaDouble;
-  } else if (varNameLow.includes("mini") || modelNameLow.includes("mini")) {
-    basePrice = adminPricing.chelseaMini;
-  } else if (varNameLow.includes("clutch") || modelNameLow.includes("clutch") || varNameLow === "standard") {
-    basePrice = adminPricing.samClutch;
-  } else if (varNameLow.includes("ella") || modelNameLow.includes("ella")) {
-    basePrice = adminPricing.ellaB;
-  } else if (varNameLow.includes("chelsea") || modelNameLow.includes("chelsea") || varNameLow === "regular") {
-    basePrice = adminPricing.chelsea;
-  }
-
-  let yarnSurcharge = 0;
-  const selectedYarnId = commissionOrder?.yarnId || commissionOrder?.selectedYarn?.id;
-  if (selectedYarnId) {
-    const yarn = await readRecord("materials", selectedYarnId).catch((err: any) => {
-      if (toCharge) throw err;
-      return null;
-    });
-    if (yarn) {
-      // Same rule as the public colour list, so the colour's listed price is what's charged.
-      yarnSurcharge = yarnSurchargeFor(yarn);
-    } else if (
-      String(selectedYarnId).toLowerCase().includes("leopard") ||
-      String(commissionOrder?.selectedColor || commissionOrder?.color || "").toLowerCase().includes("leopard") ||
-      Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) > 0
-    ) {
-      yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) || 10;
-    }
-  } else if (Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge) > 0) {
-    yarnSurcharge = Number(commissionOrder?.yarnSurcharge ?? commissionOrder?.customizations?.yarnSurcharge);
-  }
-
-  let addonsSurcharge = 0;
-  const breakdownItems = Array.isArray(commissionOrder?.selectedBreakdown)
-    ? commissionOrder.selectedBreakdown
-    : (Array.isArray(commissionOrder?.customizations) ? commissionOrder.customizations : null);
-  if (breakdownItems) {
-    breakdownItems.forEach((b: any) => {
-      const stepLabel = String(b?.step || b?.title || "").toLowerCase();
-      if (stepLabel === "chelsea variation") return;
-      addonsSurcharge += Number(b?.price || b?.surcharge || 0);
-    });
-  } else if (Number(commissionOrder?.customizations?.addonsSurcharge) > 0) {
-    addonsSurcharge = Number(commissionOrder.customizations.addonsSurcharge);
-  }
-
-  const liveShippingFee = 0;
   const shippingCost = 0;
-  const fullPieceTotal = basePrice + yarnSurcharge + addonsSurcharge;
+  const fullPieceTotal = roundCurrency(basePrice + yarnSurcharge + addonsSurcharge);
   // Discount code: comes off the bag before the deposit is worked out.
   const discount = await resolveCheckoutDiscount(commissionOrder?.discountCode, "custom", fullPieceTotal, commissionOrder?.customerEmail);
   const discountCode = discount?.ok ? discount.code : "";
@@ -8773,7 +8508,7 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, toCharge 
   const discountError = discount && !discount.ok ? String(discount.reason || "That code can't be used.") : "";
   const totalPieceInvestment = Math.round((fullPieceTotal - discountAmount) * 100) / 100;
   const finalOrderTotal = totalPieceInvestment + shippingCost;
-  const liveDepositPercent = await getLiveDepositPercent(settings);
+  const liveDepositPercent = await getLiveDepositPercent(toCharge ? readSettings : readSettingsOrLast);
   const depositRatio = Math.min(100, Math.max(1, Number(liveDepositPercent) || 50)) / 100;
   const depositRequired = commissionOrder?.payFull
     ? finalOrderTotal
@@ -8799,16 +8534,16 @@ async function calculateCommissionTotalsOnServer(commissionOrder: any, toCharge 
 
 app.post("/api/commission/calculate", async (req, res) => {
   try {
-    const totals = await calculateCommissionTotalsOnServer(req.body || {});
+    const totals = await beforeCharging(calculateCommissionTotalsOnServer(req.body || {}));
     return res.json({ success: true, data: totals });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: err.message || "Failed to calculate commission total" });
+    return res.status(checkoutStatus(err)).json({ success: false, error: err.message });
   }
 });
 
 app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => {
   try {
-    const { commissionOrder, sourceId } = req.body;
+    const { commissionOrder, sourceId, amount } = req.body;
     if (!commissionOrder || !sourceId) {
       return res.status(400).json({ error: "Missing commission order details or Square payment token." });
     }
@@ -8830,6 +8565,12 @@ app.post("/api/commission/checkout", publicCheckoutLimiter, async (req, res) => 
     }
     const verifiedOrderTotal = calculated.finalOrderTotal;
     const verifiedDeposit = calculated.depositRequired;
+    // Nobody pays another amount than the button said, such as when a price changed while the page was open
+    if (amount !== undefined && !(Math.abs(Number(amount) - verifiedDeposit) < 0.005)) {
+      return res.status(409).json({
+        error: `The price has changed: ${dollars(verifiedDeposit)} is due today, not ${dollars(Number(amount))}. Refresh the page and choose again. Nothing was charged.`
+      });
+    }
     const verifiedRemainingBalance = calculated.remainingBalance;
     const amountInCents = Math.max(100, Math.round(verifiedDeposit * 100));
     const idempotencyKey = `comm_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;

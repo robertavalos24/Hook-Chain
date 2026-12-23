@@ -60,6 +60,12 @@ assert.ok(listed(styles).rows.find((row) => row.id === "bare")!.words.includes("
 const shows = Object.fromEntries(listed(styles).rows.map((row) => [row.id, row.words.includes("In shop")]));
 assert.deepStrictEqual([shows.chelsea, shows.mini, shows.again, shows.sam, shows.evening], [true, true, false, true, false], "each row says whether that very style is in the shop");
 
+const priced = Object.fromEntries(listed([...styles, { id: "free", name: "Free Tote", ...hidden, retailPrice: 0 }]).rows.map((row) => [row.id, row.words]));
+assert.ok(priced.sam.includes("$80.00"), "a row shows the style's price");
+for (const id of ["bare", "free"]) {
+  assert.ok(priced[id].includes("No price yet") && !priced[id].includes("%"), `a style without a price says so, and isn't given one ("${id}")`);
+}
+
 kept.hc_deleted_recipes = JSON.stringify(["chelsea-from-before", "Chelsea", "sam clutch"]);
 assert.deepStrictEqual(listed(styles).ids, styles.map((each) => each.id), "a style deleted before doesn't hide another one of that name");
 

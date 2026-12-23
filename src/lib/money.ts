@@ -1,4 +1,4 @@
-/** Amounts as the studio reads them, written the same way on every admin screen. */
+/** Amounts as people read them, written the same way on every page. */
 
 function inCents(amount: unknown): number {
   const n = Number(amount);

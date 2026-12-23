@@ -84,6 +84,8 @@ jobs:
         run: npm run test:honest-saves
       - name: Custom order styles editor
         run: npm run test:style-editor
+      - name: Custom bag prices
+        run: npm run test:custom-prices
       - name: Settings (sends only what was changed, never a stand-in)
         run: npm run test:settings-form
 

@@ -115,6 +115,7 @@ import {
 } from '../components/OrderPaymentActions';
 import { MoneyDashboard } from '../components/MoneyDashboard';
 import { dollars, shortDollars } from '../lib/money';
+import { asInShop, called, firstChoice, withoutThe } from '../lib/customStyles';
 import { NOT_SAVED, createChangeQueue, whyNotSaved, type SaveReply } from '../lib/studioSave';
 import { useNewId } from '../lib/useNewId';
 import { withEmailNotice } from '../lib/orderStatusEmail';
@@ -438,6 +439,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       localStorage.setItem('hc_materials', JSON.stringify(materials));
     } catch (_) {}
   }, [recipes, materials]);
+
+  // The custom order styles with the prices customers pay
+  const styles = useMemo(() => recipes.map(asInShop), [recipes]);
 
   // Fetch Full Atelier State from Server with Graceful Retry & Cache Hydration
   const fetchStudioState = useCallback(async () => {
@@ -937,26 +941,24 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   }, [materials]);
 
   const currentRecipeVariants = useMemo(() => {
-    const match = recipes.find(
-      (r) => (r.name || '').toLowerCase() === (manualOrderForm.recipeName || '').toLowerCase()
-    );
+    const match = called(manualOrderForm.recipeName, styles);
     if (!match) return ['Regular'];
-    const fromVariants = Array.isArray(match.yarnVariants)
-      ? match.yarnVariants.map((v: any) => v.name).filter(Boolean)
-      : [];
+    const fromVariants = match.yarnVariants.map((v: any) => v.name).filter(Boolean);
     const fromPhotos = match.variationPhotos && typeof match.variationPhotos === 'object'
       ? Object.keys(match.variationPhotos).filter(k => k && typeof k === 'string' && !k.includes('logo.svg'))
       : [];
     const combined = Array.from(new Set([...fromVariants, ...fromPhotos]));
     return combined.length > 0 ? combined : ['Regular'];
-  }, [recipes, manualOrderForm.recipeName]);
+  }, [styles, manualOrderForm.recipeName]);
+
+  /** A style chosen for a new order starts with the size customers start with, at that size's price. */
+  const startWith = (style?: (typeof styles)[number]) => {
+    const size = firstChoice<any>(style?.yarnVariants ?? []);
+    return { variationName: size?.name || 'Regular', customPrice: size?.retailPrice || style?.retailPrice || 80 };
+  };
 
   const handleOpenManualOrderModal = () => {
-    const defaultRecipe = recipes.find(r => r.isProductionReady) || recipes[0];
-    const defaultRecipeName = (defaultRecipe?.name || 'Chelsea').replace(/^The\s+/i, '');
-    const defaultVariant = defaultRecipe?.yarnVariants?.[0]?.name || (defaultRecipe?.variationPhotos ? Object.keys(defaultRecipe.variationPhotos)[0] : 'Regular') || 'Regular';
-    const defaultPrice = defaultRecipe?.retailPrice || defaultRecipe?.yarnVariants?.[0]?.retailPrice || 80;
-
+    const style = styles.find(r => r.isProductionReady) || styles[0];
     const firstYarnMat = yarnMaterials.length > 0 ? yarnMaterials[0] : null;
     const firstYarnId = firstYarnMat ? String(firstYarnMat.id) : '';
     const firstYarnName = firstYarnMat ? (firstYarnMat.color || firstYarnMat.name) : '';
@@ -968,13 +970,12 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       customerPhone: '',
       deliveryMethod: 'pickup',
       shippingAddress: '',
-      recipeName: defaultRecipeName,
-      variationName: defaultVariant,
+      recipeName: withoutThe(style?.name) || 'Chelsea',
       yarnMaterialId: firstYarnId,
       yarnColorName: firstYarnName,
       hardwareMaterialId: 'none',
       hardwareColor: firstHw,
-      customPrice: defaultPrice,
+      ...startWith(style),
       depositAmount: '',
       status: 'Placed',
       notes: ''
@@ -2391,7 +2392,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
             <CustomPriceBuilder
               mode="standalone"
-              recipes={recipes}
+              recipes={styles}
               materials={materials}
               defaultDepositPercent={Number(appSettings?.depositPercent) || 50}
               onOrderCreated={(createdOrder) => {
@@ -3281,7 +3282,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         // A yarn's extra charge follows the shop's own rule, so this list and the shop agree.
                         const surcharge = isYarn ? yarnSurchargeFor(m) : savedSurcharge(m);
                         // What a bag costs to make in this yarn, and what is left of the shop's own price for it.
-                        const bagCosts = isYarn ? yarnBagCosts(unitCost, surcharge, recipes) : [];
+                        const bagCosts = isYarn ? yarnBagCosts(unitCost, surcharge, styles) : [];
 
                         return (
                           <tr key={m.id} data-testid={`material-row-${m.id}`} className={`transition-colors ${hasShortage ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-stone-50/80'}`}>
@@ -3423,8 +3424,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           <div className="p-6 sm:p-8 max-w-7xl">
             <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
               <RecipeBuilderMatrix
-                recipes={recipes}
+                recipes={styles}
                 materials={materials}
+                isLoading={!isLoaded}
                 onSave={saveShownRecipeChange}
                 showToast={showToast}
               />
@@ -3862,7 +3864,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
               {/* What a bag would cost to make in this yarn, at the shop's own prices */}
               {newMaterial.category === 'Yarn' && (() => {
-                const bagCosts = yarnBagCosts(newMaterial.unitCost, newMaterial.retailSurcharge, recipes);
+                const bagCosts = yarnBagCosts(newMaterial.unitCost, newMaterial.retailSurcharge, styles);
                 return (
                   <div className="p-3 bg-stone-100/70 rounded-xl border border-stone-200 space-y-2">
                     <p className="text-[11px] text-stone-700 font-bold">What a bag would cost in this yarn</p>
@@ -4560,7 +4562,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             <div className="pt-4 pb-6 border-b border-stone-200 mb-4">
               <CustomPriceBuilder
                 mode="manual-order"
-                recipes={recipes}
+                recipes={styles}
                 materials={materials}
                 defaultDepositPercent={Number(appSettings?.depositPercent) || 50}
                 onOrderCreated={(createdOrder) => {
@@ -4672,22 +4674,14 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     <select
                       value={manualOrderForm.recipeName}
                       onChange={(e) => {
-                        const sel = e.target.value;
-                        const match = recipes.find(r => r.name.toLowerCase() === sel.toLowerCase());
-                        const basePrice = match?.retailPrice || match?.yarnVariants?.[0]?.retailPrice || 80;
-                        const defVar = match?.yarnVariants?.[0]?.name || 'Regular';
-                        setManualOrderForm(prev => ({
-                          ...prev,
-                          recipeName: sel,
-                          customPrice: basePrice,
-                          variationName: defVar
-                        }));
+                        const recipeName = e.target.value;
+                        setManualOrderForm(prev => ({ ...prev, recipeName, ...startWith(called(recipeName, styles)) }));
                       }}
                       className="w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium focus:outline-none focus:border-[#7A5D33]"
                     >
-                      {recipes.map((r) => (
-                        <option key={r.id || r.name} value={r.name}>
-                          {r.name} {r.retailPrice ? `($${r.retailPrice})` : ''}
+                      {styles.map((style) => (
+                        <option key={style.id || style.name} value={withoutThe(style.name)}>
+                          {withoutThe(style.name)} {style.retailPrice > 0 ? `(${shortDollars(style.retailPrice)})` : ''}
                         </option>
                       ))}
                       <option value="Custom bag">Custom bag</option>
@@ -4702,8 +4696,8 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                       value={manualOrderForm.variationName}
                       onChange={(e) => {
                         const varName = e.target.value;
-                        const currentRec = recipes.find(r => (r.name || '').toLowerCase() === (manualOrderForm.recipeName || '').toLowerCase());
-                        const matchedVar = currentRec?.yarnVariants?.find((v: any) => (v.name || '').toLowerCase() === varName.toLowerCase());
+                        const currentRec = called(manualOrderForm.recipeName, styles);
+                        const matchedVar = called<any>(varName, currentRec?.yarnVariants ?? []);
                         const price = matchedVar?.retailPrice || currentRec?.retailPrice || manualOrderForm.customPrice;
                         setManualOrderForm(prev => ({
                           ...prev,

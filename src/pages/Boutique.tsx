@@ -37,6 +37,7 @@ import DiscountCodeField, { type AppliedDiscount } from '../components/shop/Disc
 import { PickupContactNote } from '../components/PickupContactNote';
 import { trackSiteEvent } from '../lib/siteStats';
 import { GIFT_FEE, GIFT_FEE_LABEL } from '../lib/gift';
+import { shortDollars } from '../lib/money';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
@@ -1684,7 +1685,7 @@ export default function Boutique() {
                         </h2>
                         {colourway && <p className="mt-1 text-[14px] text-[#6B5D4F]">{colourway}</p>}
                         <p className="mt-2.5 text-[14px] tracking-[0.06em] text-[#1C1814]">
-                          {price > 0 ? `$${price.toFixed(0)}` : <em className="text-[#6B5D4F]">Price coming soon</em>}
+                          {price > 0 ? shortDollars(price) : <em className="text-[#6B5D4F]">Price coming soon</em>}
                         </p>
                         {!isSoldOut && getBagStock(bag) >= 2 && (
                           <p className="mt-1 text-[13px] text-[#6B5D4F]">{getBagStock(bag)} ready to ship</p>

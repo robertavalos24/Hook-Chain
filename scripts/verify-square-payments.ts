@@ -27,7 +27,12 @@ const PHOTO = "https://res.cloudinary.com/k8ue88kp/image/upload/v1/navy.jpg";
 const bag = (id: string, name: string, price: number, count: number) => ({
   [`materials/${id}`]: { id, name, category: "Ready-Made", retailType: "ready-made", retailPrice: price, imageUrl: PHOTO, status: "Available", stock: count, Current_Stock: count }
 });
-const SHOP = { ...bag("navy", "Chelsea in Navy", 140, 5), ...bag("rust", "Sam Clutch in Rust", 45, 5), "markets/m1": { id: "m1", name: "Oak Cliff Market", bagsSold: 0, grossRevenue: 0 } };
+const SHOP = {
+  ...bag("navy", "Chelsea in Navy", 140, 5),
+  ...bag("rust", "Sam Clutch in Rust", 45, 5),
+  "markets/m1": { id: "m1", name: "Oak Cliff Market", bagsSold: 0, grossRevenue: 0 },
+  "recipes/r1": { id: "r1", name: "Chelsea in Navy", retailPrice: 80, isProductionReady: true }
+};
 
 /** Sends the server a notice about a payment the way Square does: signed. Answers whether the server took it. */
 async function sendNotice(payment: any, type = "payment.updated") {

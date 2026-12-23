@@ -5,9 +5,9 @@ import { optimizeCloudinaryUrl, getResponsiveImageProps } from '../utils/cloudin
 import StudioHeader from '../components/StudioHeader';
 import StudioFooter from '../components/StudioFooter';
 import { FALLBACK_BAG_IMAGE } from '../constants/images';
-import { isItemPublished } from '../lib/publishedFilter';
 import CatalogStatusPanel from '../components/CatalogStatusPanel';
 import { fetchPublicCatalog, type CatalogLoadState } from '../lib/publicCatalogFetch';
+import { shortDollars } from '../lib/money';
 import { PAGE_META } from '../lib/pageMeta';
 import InstagramStrip from '../components/InstagramStrip';
 import CrochetSignup from '../components/shop/CrochetSignup';
@@ -91,20 +91,6 @@ export interface NamesakeSilhouette {
 export default function Home() {
   const navigate = useNavigate();
 
-// Helper to strictly evaluate whether a recipe is an active LIVE bag in the studio catalog
-function isLiveBagRecipe(r: any): boolean {
-  if (!isItemPublished(r)) return false;
-  if (!r.name && !r.modelName) return false;
-  if (r.category && r.category !== "Bags" && !r.modelName) return false;
-
-  const n = String(r.name || r.modelName).toLowerCase().trim();
-  if (n === "top handle" || n === "braided handle" || n.includes("strap only") || n.includes("handle only")) return false;
-  if (n.includes("- test") || n.includes("old") || n.includes("test item")) return false;
-  if (r.retailPrice !== undefined && Number(r.retailPrice) <= 5) return false;
-
-  return true;
-}
-
 function convertRecipeToArchival(r: any): NamesakeSilhouette {
   const rName = String(r.name || r.modelName || '').trim().replace(/^The\s+/i, '');
   const rawPhoto = r.imageUrl || r.photoUrl || r.image || r.coverImageOverride || (r.variationPhotos && typeof r.variationPhotos === 'object' ? Object.values(r.variationPhotos).find((p: any) => typeof p === 'string' && p.trim().length > 0) : '') || FALLBACK_BAG_IMAGE;
@@ -114,17 +100,12 @@ function convertRecipeToArchival(r: any): NamesakeSilhouette {
     modelName: rName,
     category: r.modelType || r.category || 'Artisan Studio Silhouette',
     badge: r.collection || r.badge || (rName.toLowerCase().includes('clutch') ? 'Foundational Heirloom' : (rName.toLowerCase().includes('chelsea') ? 'Patron Favorite' : 'Master Silhouette')),
-    startingPrice: Number(r.startingPrice || r.retailPrice) || 80,
+    startingPrice: Number(r.retailPrice) || 0,
     specs: r.specs || r.dimensions || 'Handcrafted • Tension-calibrated cord weave',
     description: r.description || 'Sculpted by hand from premium T-shirt yarn in our Dallas studio.',
     image: String(rawPhoto),
     fallbackImage: FALLBACK_BAG_IMAGE
   };
-}
-
-function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
-  const live = recipes.filter(isLiveBagRecipe);
-  return live.map(convertRecipeToArchival);
 }
 
   // Dynamic Archival Silhouettes loaded strictly from /api/public/catalog
@@ -166,7 +147,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
           }
           const catalogSilhouettes = json?.data?.silhouettes;
           if (Array.isArray(catalogSilhouettes)) {
-            const publishedList = buildArchivalFromLiveRecipes(catalogSilhouettes);
+            const publishedList = catalogSilhouettes.map(convertRecipeToArchival);
             setArchivalSilhouettes(publishedList);
             setCatalogState(publishedList.length > 0 ? "ready" : "empty");
           } else {
@@ -486,7 +467,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                     <div className="pt-5 text-center">
                       <h3 className="mx-display text-[22px] sm:text-[24px]">{bagParts(bag.name).family}</h3>
                       <p className="mt-1 text-[14px] text-[#6B5D4F]">
-                        {[bagParts(bag.name).colour, bag.price > 0 ? `$${bag.price.toFixed(0)}` : ''].filter(Boolean).join(', ')}
+                        {[bagParts(bag.name).colour, bag.price > 0 ? shortDollars(bag.price) : ''].filter(Boolean).join(', ')}
                       </p>
                     </div>
                   </Link>
@@ -640,7 +621,7 @@ function buildArchivalFromLiveRecipes(recipes: any[]): NamesakeSilhouette[] {
                           <span className="block mt-2 text-[13px] text-[#F5F0E8]/55">{s.badge}</span>
                         </span>
                         <span className="text-[14px] text-[#C9B38C] whitespace-nowrap">
-                          {s.startingPrice > 0 ? `from $${s.startingPrice.toFixed(0)}` : 'Price soon'}
+                          {s.startingPrice > 0 ? `from ${shortDollars(s.startingPrice)}` : 'Price soon'}
                         </span>
                         <ArrowRight size={16} strokeWidth={1.25} className="text-[#F5F0E8]/50 group-hover:text-[#F5F0E8] group-hover:translate-x-1 transition" />
                       </button>
