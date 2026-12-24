@@ -6,7 +6,7 @@
 import assert from "assert";
 import { startStudioServer } from "./studioServer";
 
-const { ask, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.BAG_ROUTES_PORT || 3989));
+const { ask, tell, saved, paths, ownCopy, log, stop } = await startStudioServer(Number(process.env.BAG_ROUTES_PORT || 3989));
 
 const PHOTO = "https://res.cloudinary.com/k8ue88kp/image/upload/v1/bag.jpg";
 const bag = (id: string, name: string, count: number, over: any = {}) => ({
@@ -109,6 +109,7 @@ async function run() {
   const undone = await ask("POST", "/api/ready-made/rust/undo-donation");
   assert.deepStrictEqual([undone.status, undone.body.returned, undone.body.bag.stock, undone.body.removedDonationEntryIds.length], [200, 3, 3, 2]);
   assert.deepStrictEqual([await counts("rust"), await paths("bookkeeping"), (await saved("materials/rust")).donatedTo, await onSale()], [[3, 3, "Available"], [], undefined, ["rust"]]);
+  assert.deepStrictEqual([undone.body.removedOrderIds.length, await paths("orders"), JSON.parse(ownCopy()).orders], [2, [], []], "nothing is left of it among the orders either");
   // A donation put down by mistake: deleting its order with the tick takes it off the bag and out of the books.
   await give(3);
   const [mistake] = await paths("orders").then((all) => Promise.all(all.map(saved))).then((all) => all.filter((o: any) => o.items[0].quantity === 3));

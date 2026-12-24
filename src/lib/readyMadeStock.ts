@@ -125,6 +125,13 @@ export function countMessage(
   return `"${name}" ${before === 0 ? "is back on sale with" : "now has"} ${count} ready to sell.`;
 }
 
+/** What a donation will do to the bag. Once none are left it leaves the shop, even when it was sold out already. */
+export function donationLeaves(bag: any, quantity: number): string {
+  const left = Math.max(0, readyCount(bag) - quantity);
+  if (left === 0) return "This bag will be marked as donated, so your shop won't show it.";
+  return left === 1 ? "The other one stays ready to sell." : `The other ${left} stay ready to sell.`;
+}
+
 /** What the page says once a donation is saved. */
 export function donationMessage(name: string, { quantity, to, left }: { quantity: number; to: string; left: number }): string {
   const now = left > 0 ? `now has ${left} ready to sell` : "is marked as donated";

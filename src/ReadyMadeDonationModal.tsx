@@ -4,7 +4,7 @@ import { X, Gift, Heart, Sparkles, Building2, Check, AlertCircle } from 'lucide-
 import CloseOnEscape from "./components/CloseOnEscape";
 import { bagSummary } from './lib/bagShape';
 import { dollars } from './lib/money';
-import { readyCount } from './lib/readyMadeStock';
+import { donationLeaves, readyCount } from './lib/readyMadeStock';
 import { useNewId } from './lib/useNewId';
 
 interface ReadyMadeBagItem {
@@ -53,7 +53,6 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
   const onHandStock = readyCount(bag);
   const isOutOfStock = onHandStock <= 0;
   const maxAvailable = isOutOfStock ? 99 : onHandStock;
-  const left = onHandStock - quantity;
   const retailUnitPrice = Number(bag.retailPrice ?? bag.price ?? bag.salePrice ?? 0);
   const totalDonationValue = retailUnitPrice * quantity;
 
@@ -122,7 +121,7 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
               </h3>
               <p className="text-xs text-stone-500">
                 {isOutOfStock
-                  ? 'This bag is already out of stock, so this only adds the donation to your books.'
+                  ? 'This bag is already out of stock. The donation still goes in your books.'
                   : 'It comes out of stock and goes in your books as a donation.'}
               </p>
             </div>
@@ -259,24 +258,10 @@ export const ReadyMadeDonationModal: React.FC<ReadyMadeDonationModalProps> = ({
                 </button>
               </div>
 
-              {!isOutOfStock && (
-                <div data-testid="donation-leaves" className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200/80 px-3 py-2 rounded-xl flex items-center gap-2">
-                  <Sparkles size={14} className="text-amber-600 shrink-0" />
-                  <span>
-                    {left === 0
-                      ? 'This bag will be marked as donated.'
-                      : left === 1
-                        ? 'The other one stays ready to sell.'
-                        : `The other ${left} stay ready to sell.`}
-                  </span>
-                </div>
-              )}
-              {isOutOfStock && (
-                <div className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200/80 px-3 py-2 rounded-xl flex items-center gap-2">
-                  <Sparkles size={14} className="text-amber-600 shrink-0" />
-                  <span>Stock stays at 0. Only your books change.</span>
-                </div>
-              )}
+              <div data-testid="donation-leaves" className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200/80 px-3 py-2 rounded-xl flex items-center gap-2">
+                <Sparkles size={14} className="text-amber-600 shrink-0" />
+                <span>{donationLeaves(bag, quantity)}</span>
+              </div>
             </div>
           </div>
 

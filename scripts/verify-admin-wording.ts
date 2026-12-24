@@ -39,6 +39,9 @@ export function screensFrom(start: string): string[] {
 /** Files that hold words those screens show, and a screen that is not in use at the moment. */
 const WORDS_ELSEWHERE = [
   "src/AdminRecipePicker.tsx",
+  "src/lib/bookEntry.ts",
+  "src/lib/bookRows.ts",
+  "src/lib/orderBooks.ts",
   "src/lib/orderRows.ts",
   "src/lib/studioTodo.ts",
   "src/lib/productionBoard.ts",
@@ -78,7 +81,7 @@ const PRINTED = "part of the printed invoice a customer is handed";
 const SAVED_TEXT = "saved with the record or used as an email's subject, not shown as an amount on a screen";
 const SQUARE_PAGE = "the name of a page on Square's own website, so the owner can find it there";
 const PHOTO_WORDS = "the photo reader's and the shop's own plain sentences about a photo they can't take";
-const NEXT_PASS = "reworded in the next pass: the Custom order styles editor and Bookkeeping's entry forms";
+const NEXT_PASS = "reworded in the next pass: the Custom order styles editor";
 
 /** A phrase that stays on purpose. `times` is how many places in the file carry it (one, unless said). */
 export type Kept = { file: string; text: string; why: string; times?: number };
@@ -133,13 +136,6 @@ export const KEPT: Kept[] = [
   { file: "src/MarketsRegisterManager.tsx", text: "It has to match the address saved in your Square developer account, on the page called “Point of Sale API”.", why: SQUARE_PAGE },
   // src/components/OrderPaymentActions.tsx
   { file: "src/components/OrderPaymentActions.tsx", text: "Patron", why: ON_RECORD },
-  // src/components/BookkeepingLedger.tsx
-  { file: "src/components/BookkeepingLedger.tsx", text: "Artisan Goods", why: ON_RECORD, times: 2 },
-  { file: "src/components/BookkeepingLedger.tsx", text: "Client / Customer Name (for Sales / Commissions)", why: NEXT_PASS, times: 2 },
-  { file: "src/components/BookkeepingLedger.tsx", text: "Charity donation receipt, tax exemption deduction notes...", why: NEXT_PASS },
-  { file: "src/components/BookkeepingLedger.tsx", text: "Charity donation receipt, gala auction notes, tax exemption deduction...", why: NEXT_PASS },
-  { file: "src/components/BookkeepingLedger.tsx", text: "Slow-fashion artisan details, tax write-off justification, batch notes...", why: NEXT_PASS },
-  { file: "src/components/BookkeepingLedger.tsx", text: "Artisan Piece", why: ON_RECORD },
   // Caught errors whose text is fit to show
   { file: "src/components/LeatherPiecesManager.tsx", text: "setError(err.message);", why: PHOTO_WORDS },
   { file: "src/components/QuickAddBagSheet.tsx", text: "setError(err.message);", why: PHOTO_WORDS },

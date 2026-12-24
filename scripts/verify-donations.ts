@@ -96,7 +96,7 @@ const inBooks = (records: any[], orders: any[] = []): string[] =>
   render(BookkeepingLedger, { records, orders, onAddRecord: nothing, onUpdateRecord: nothing, onDeleteRecord: nothing, showToast: nothing })
     .split("<tr")
     .slice(2)
-    .map((row) => words(`<tr${row}`).match(/Donation|Market fee|Market sale|Studio sale|Sale|Bag cost|Expense/)?.[0] || "");
+    .map((row) => words(`<tr${row}`).match(/Donation|Market fee|Market sale|Studio sale|Sale|Bag cost|Materials|Expense/)?.[0] || "");
 
 /** Every page and report goes by that one rule. */
 function onEveryPage() {
@@ -134,7 +134,7 @@ function whatItWasWorth() {
   assert.deepStrictEqual([given, older, { ...older, notes: "Tax write-off for Gay Bingo", totalPrice: 65 }, marked, large, unknown].map(donationValue), [95, 80, 65, 95, 1250.5, 80]);
   for (const order of [given, older, marked, large, unknown]) {
     const listed = words(render(BookkeepingLedger, { records: [], orders: [order], onAddRecord: nothing, onUpdateRecord: nothing, onDeleteRecord: nothing, showToast: nothing }));
-    assert.ok(listed.includes(`value ${dollars(donationValue(order))}`), `the books say what it was worth: ${dollars(donationValue(order))}`);
+    assert.ok(listed.includes(`Donation 1 ${dollars(donationValue(order))}`) || listed.includes(` 1 ${dollars(donationValue(order))}`), `the books say what it was worth: ${dollars(donationValue(order))}`);
   }
 }
 
@@ -206,7 +206,7 @@ async function theBooks(ask: any, tell: any) {
   const listed = async () => (await ask("GET", "/api/bookkeeping")).body.data as any[];
   const kinds = async () => Object.fromEntries((await listed()).map((entry) => [entry.id, entry.category]));
   assert.deepStrictEqual(await kinds(), { ...PUT_DOWN, ...given });
-  assert.deepStrictEqual(inBooks(await listed()), ["Donation", "Sale", "Bag cost", "Expense", "Market sale", ...Object.keys(given).map(() => "Donation")], "the page lists them like that, the newest first");
+  assert.deepStrictEqual(inBooks(await listed()), ["Donation", "Sale", "Materials", "Expense", "Market sale", ...Object.keys(given).map(() => "Donation")], "the page lists them like that, the newest first");
 
   assert.strictEqual((await ask("PUT", "/api/bookkeeping/soap", { amount: 45, notes: "Soap for the donation table" })).status, 200);
   assert.strictEqual((await kinds()).soap, "expense", "changing one doesn't change its kind");

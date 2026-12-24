@@ -83,6 +83,9 @@ jobs:
       - name: Entries in the books stay what they are
         run: npm run test:books
 
+      - name: The books add up, on every device, and say what an entry is
+        run: npm run test:books-page
+
       - name: An evening in Dallas belongs to that day, not to the next one
         run: npm run test:dallas-day
 

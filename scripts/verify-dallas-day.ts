@@ -177,9 +177,10 @@ function inTheBooks() {
   const page = render(BookkeepingLedger, { records: entries, orders: [sold, gift, older], onAddRecord: nothing, onUpdateRecord: nothing, onDeleteRecord: nothing, showToast: nothing });
   // One line for each entry, and two for the sale: the bag and what it cost to make
   const lines = (html: string) => html.split("<tr").slice(2).map((row) => words(`<tr${row}`).trim());
-  const listed = lines(page).map((line) => `${line.split(" ")[0]} ${["typed", "older", "undated", "unknown", "Materials for", "Dallas Hope Center", "Older gift"].find((name) => line.includes(name)) || "the sale"}`);
-  assert.deepStrictEqual(listed.sort().reverse(), ["2026-12-23 typed", "2026-12-22 undated", "2026-12-22 the sale", "2026-12-22 older", "2026-12-22 Materials for", "2026-12-20 Dallas Hope Center", "2026-11-30 Older gift", "— unknown"].sort().reverse());
-  assert.deepStrictEqual(lines(page).map((line) => line.split(" ")[0]), ["2026-12-23", "2026-12-22", "2026-12-22", "2026-12-22", "2026-12-22", "2026-12-20", "2026-11-30", "—"], "the newest first");
+  const dayOn = (line: string) => line.match(/^(\w{3} \d+, \d{4}|No date) /)?.[1];
+  const listed = lines(page).map((line) => `${dayOn(line)}: ${["Materials for", "typed", "older", "undated", "unknown", "Dallas Hope Center", "Older gift"].find((name) => line.includes(name)) || "the sale"}`);
+  assert.deepStrictEqual(listed.sort(), ["Dec 20, 2026: Dallas Hope Center", "Dec 22, 2026: Materials for", "Dec 22, 2026: older", "Dec 22, 2026: the sale", "Dec 22, 2026: undated", "Dec 23, 2026: typed", "No date: unknown", "Nov 30, 2026: Older gift"]);
+  assert.deepStrictEqual(lines(page).map(dayOn), ["Dec 23, 2026", "Dec 22, 2026", "Dec 22, 2026", "Dec 22, 2026", "Dec 22, 2026", "Dec 20, 2026", "Nov 30, 2026", "No date"], "the newest first");
 }
 
 async function onTheServer() {

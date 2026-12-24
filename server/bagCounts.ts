@@ -3,10 +3,11 @@ import { isCheckoutHoldActive, isHeldForAnother } from "../src/lib/checkoutHold"
 import { dallasDay } from "../src/lib/dallasDay";
 import { leatherBagName } from "../src/lib/leatherPieces";
 import { bagsTaken, donatedQuantity, fieldsToPutBack, type ReturnedBag, type TakenBag } from "../src/lib/orderBags";
-import { isEntryOfOrder } from "../src/lib/orderEntries";
+import { entryPutDownWith, isEntryOfOrder } from "../src/lib/orderEntries";
+import { isDonationNote } from "../src/lib/orderStatus";
 import { fieldsAfterReturn, fieldsAfterTaking, readyCount } from "../src/lib/readyMadeStock";
 import { isCustomPiece } from "../src/lib/registerSale";
-import { BOOKS, DONATION_BOOKS } from "./books";
+import { DONATION_BOOKS, listedOf, orderOfDonation, readRecords, type Kept } from "./books";
 import { LEATHER_COLLECTION } from "./leatherSales";
 
 /**
@@ -18,17 +19,6 @@ import { LEATHER_COLLECTION } from "./leatherSales";
 type Db = FirebaseFirestore.Firestore;
 
 const BAGS = "materials";
-
-/** The entries in the books that fit, wherever they are kept. */
-async function entriesWhere(db: Db, fits: (entry: any, book: string) => boolean): Promise<FirebaseFirestore.DocumentReference[]> {
-  const found: FirebaseFirestore.DocumentReference[] = [];
-  for (const book of BOOKS) {
-    const all = await db.collection(book).get();
-    // An entry can also carry its name inside it
-    all.docs.filter((doc) => fits({ ...doc.data(), id: doc.id }, book) || fits(doc.data(), book)).forEach((doc) => found.push(doc.ref));
-  }
-  return found;
-}
 
 interface CartBag {
   id: string;
@@ -101,6 +91,9 @@ export async function lockBagsForSale(
   };
 }
 
+/** What these records can be known by: their names, and the ids that older ones carry inside. */
+const idsOf = (records: FirebaseFirestore.DocumentSnapshot[]): string[] => [...new Set(records.flatMap((record) => [record.id, String(record.data()?.id ?? record.id)]))];
+
 /** Whether this is the order that was asked for. One without a number is never it. */
 export function isOrder(order: any, orderId: string): boolean {
   return [order?.id, order?.orderId].some((id) => Boolean(id) && String(id) === orderId);
@@ -120,6 +113,17 @@ export function returnedBag(line: TakenBag, bag: any, orderId: string, nowIso: s
   return { id, name, quantity, count: leather ? 1 : Number(fields.stock), leather, fields: { ...fields, updatedAt: nowIso } };
 }
 
+/** What goes out of the books together with an order, of which there can be copies: every entry that is its own. */
+export function entriesOfOrder<T extends Kept>(copies: any[], orderId: string, records: T[]): T[] {
+  const linked = copies.map((copy) => String(copy.bookkeepingId || "")).filter(Boolean);
+  // An entry can also be kept under another name than its own id
+  const own = records.filter(({ name, entry }) => isEntryOfOrder(entry, orderId, linked) || isEntryOfOrder({ ...entry, id: name }, orderId, linked));
+  if (own.length) return own;
+  const listed = listedOf(records);
+  const twin = copies.map((copy) => entryPutDownWith(copy, listed)).find(Boolean);
+  return twin ? records.filter(({ entry }) => String(entry.id) === String(twin.id)) : [];
+}
+
 /** Deletes an order with its entries in the books and, when asked, puts its bags back on sale. */
 export async function deleteOrder(
   db: Db,
@@ -130,8 +134,7 @@ export async function deleteOrder(
   // Older orders can be kept under another name than their own id, or twice.
   const all = await db.collection("orders").get();
   const found = all.docs.filter((doc) => doc.id === orderId || isOrder(doc.data(), orderId));
-  const linked = found.map((doc) => String(doc.data().bookkeepingId || "")).filter(Boolean);
-  const entryRefs = await entriesWhere(db, (entry) => isEntryOfOrder(entry, orderId, linked));
+  const entryRefs = entriesOfOrder(found.map((doc) => doc.data()), orderId, await readRecords(db)).map(({ ref }) => ref);
 
   return db.runTransaction(async (transaction) => {
     const read = async (refs: FirebaseFirestore.DocumentReference[]) => (await Promise.all(refs.map((ref) => transaction.get(ref)))).filter((doc) => doc.exists);
@@ -149,7 +152,7 @@ export async function deleteOrder(
 
     [...copies, ...entries].forEach((doc) => transaction.delete(doc.ref));
     back.forEach(({ ref, bag }) => transaction.update(ref, bag.fields));
-    return { orders, returned: back.map(({ bag }) => bag), entryIds: [...new Set(entries.map((entry) => entry.id))] };
+    return { orders, returned: back.map(({ bag }) => bag), entryIds: idsOf(entries) };
   });
 }
 
@@ -220,26 +223,20 @@ export async function donateBag(
       totalBill: amount,
       retailValue: amount,
       category: "donation",
-      type: "donation"
+      type: "donation",
+      kindChosen: true
     };
     const order = {
       id: newOrder.id,
-      bookkeepingId: entry.id,
       status: "Donated",
       orderType: "DONATION",
-      items: [{ id: bagId, name, quantity }],
-      recipeId: name,
       yarnColorName: "Donation",
       totalPrice: 0,
       customPrice: 0,
-      retailValue: amount,
       createdAt: nowIso,
-      date: more.date || nowIso,
-      customerName: to,
       customerContact: "Donation",
       deliveryMethod: "pickup",
-      eventName: to,
-      notes: `Donation Receipt:\nItem: ${name} (x${quantity})\nRetail Value: $${amount.toFixed(2)}`
+      ...orderOfDonation(entry)
     };
     transaction.update(bagRef, changes);
     transaction.set(entryRef, entry);
@@ -259,6 +256,13 @@ export function isDonationOfBag(entry: any, bagId: string, amongDonations = fals
   return donation && [entry.selectedBagId, entry.itemId, entry.bagId, entry.materialId].some((id) => String(id ?? "").trim() === bagId);
 }
 
+/** Whether an order is only the note of this bag's donation, by the entries that are its own or by its bags. A customer's order is never one. */
+export function isNoteOfGift(order: any, orderId: string, bagId: string, entries: any[]): boolean {
+  if (!isDonationNote(order)) return false;
+  const bags = (order.items || []).map((item: any) => String(item?.id));
+  return (bags.length > 0 && bags.every((id: string) => id === bagId)) || entries.some((entry) => entry.orderId === orderId || String(entry.id) === order.bookkeepingId);
+}
+
 /** A bag as it is once its donation is undone: no marks, and as many back as the books say were given away. */
 export function bagAfterUndo(bag: any, entries: any[], nowIso: string) {
   // One entry can be kept in two places
@@ -271,23 +275,27 @@ export function bagAfterUndo(bag: any, entries: any[], nowIso: string) {
 }
 
 /**
- * Takes the donation off a bag: its marks, its entries in the books, and the count it took. The orders
- * are left alone. Null when there is no such bag.
+ * Takes the donation off a bag: its marks, the count it took, its entries in the books and its note among the orders. Null
+ * when there is no such bag.
  */
 export async function undoDonation(
   db: Db,
   bagId: string,
   nowIso = new Date().toISOString()
-): Promise<{ bag: any; returned: number; removedIds: string[] } | null> {
-  const refs = await entriesWhere(db, (entry, book) => isDonationOfBag(entry, bagId, DONATION_BOOKS.includes(book)));
+): Promise<{ bag: any; returned: number; removedIds: string[]; removedOrderIds: string[] } | null> {
+  const given = (await readRecords(db)).filter(({ book, entry }) => isDonationOfBag(entry, bagId, DONATION_BOOKS.includes(book)));
+  const refs = given.map(({ ref }) => ref);
+  const isNote = (doc: FirebaseFirestore.DocumentSnapshot) => isNoteOfGift(doc.data(), doc.id, bagId, given.map(({ entry }) => entry));
+  const noteRefs = (await db.collection("orders").get()).docs.filter(isNote).map((doc) => doc.ref);
 
   return db.runTransaction(async (transaction) => {
     const bagRef = db.collection(BAGS).doc(bagId);
     const oldRef = db.collection("bags").doc(bagId);
-    const [bagSnap, oldSnap, ...found] = await Promise.all([bagRef, oldRef, ...refs].map((ref) => transaction.get(ref)));
+    const [bagSnap, oldSnap, ...found] = await Promise.all([bagRef, oldRef, ...refs, ...noteRefs].map((ref) => transaction.get(ref)));
     if (!bagSnap.exists) return null;
 
-    const entries = found.filter((entry) => entry.exists);
+    const entries = found.slice(0, refs.length).filter((entry) => entry.exists);
+    const notes = found.slice(refs.length).filter(isNote);
     const { bag, changed, returned } = bagAfterUndo(
       { id: bagId, ...bagSnap.data() },
       entries.map((entry) => ({ ...entry.data(), id: entry.id })),
@@ -297,7 +305,7 @@ export async function undoDonation(
     transaction.update(bagRef, changes);
     // Bags from the first months can have a second, older record
     if (oldSnap.exists) transaction.update(oldRef, changes);
-    entries.forEach((entry) => transaction.delete(entry.ref));
-    return { bag, returned, removedIds: [...new Set(entries.map((entry) => entry.id))] };
+    [...entries, ...notes].forEach((doc) => transaction.delete(doc.ref));
+    return { bag, returned, removedIds: idsOf(entries), removedOrderIds: idsOf(notes) };
   });
 }
