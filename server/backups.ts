@@ -10,8 +10,8 @@ import type { Firestore } from "firebase-admin/firestore";
 
 const BACKUPS = "backups";
 const PIECES = "backupPieces";
-/** The backups themselves, who is signed in, and the marks that keep an email from going out twice. */
-const LEFT_OUT = [BACKUPS, PIECES, "admin_sessions", "email_payment_locks", "email_rate_limits"];
+/** The backups themselves, the copies of photos, who is signed in, and the marks that keep an email from going out twice. */
+const LEFT_OUT = [BACKUPS, PIECES, "photoCopies", "admin_sessions", "email_payment_locks", "email_rate_limits"];
 
 const DAY = 24 * 60 * 60 * 1000;
 const KEPT_FOR = 14 * DAY;

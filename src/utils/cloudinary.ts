@@ -218,3 +218,26 @@ export function bagPagePhotoProps(photo: string): ResponsiveImageProps {
     sizes: '(max-width: 640px) 68vw, (max-width: 1024px) 100vw, 50vw'
   });
 }
+
+/** The part of an address that only asks for a size, a crop or a type of file. It shows the same photo. */
+const SIZING = /^(?:(?:f|q|w|h|c|g|ar|dpr)_[^,]+(?:,|$))+$/;
+
+/**
+ * What the site's own copy of a photo is called (see server/photoCopies.ts), or '' for anything but a photo of the shop
+ * at Cloudinary. The name is the same in whatever size a page asks for it. An edited photo (another background, a tint)
+ * shows something else, so it goes by a name of its own.
+ */
+export function photoCopyName(address: string): string {
+  let path = '';
+  try {
+    const { hostname, pathname } = new URL(normalizePublicImageUrl(address));
+    if (hostname === 'res.cloudinary.com') path = pathname;
+  } catch {
+    // Not an address: one of the site's own files, or no photo
+  }
+  const uploads = `/${CLOUDINARY_CLOUD_NAME}/image/upload/`;
+  if (!path.startsWith(uploads)) return '';
+  const parts = path.slice(uploads.length).split('/');
+  while (parts.length > 1 && SIZING.test(parts[0])) parts.shift();
+  return parts.join('/');
+}

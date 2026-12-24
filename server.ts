@@ -98,6 +98,8 @@ import {
 } from "./server/leatherPreorders";
 import { listCrochetSignups, readCrochetSignup, saveCrochetSignup } from "./server/crochetSignups";
 import { isBackupDue, listBackups, makeBackup, readBackup } from "./server/backups";
+import { keepPhotoCopies, photosIn, photosNamedIn, readPhotoCopy } from "./server/photoCopies";
+import { PHOTO_COPIES } from "./src/lib/photoCopies";
 import { MAX_PREORDER_LIMIT,readPreorderLimit } from "./src/lib/preorders";
 import { bagColour, bagCount, bagNameFrom, cleanBagName, lineNames, orderLines, orderMaterial, ownBagName } from "./src/lib/saleMaterial";
 import { orderDelivery, placeInWords, tookItHome } from "./src/lib/salePlace";
@@ -1022,6 +1024,42 @@ const dailyBackup = async () => {
 };
 setTimeout(dailyBackup, 6000);
 setInterval(dailyBackup, 60 * 60 * 1000);
+
+/** The pages as visitors get them. A site that isn't built doesn't have them, and makes no copies of photos. */
+const PAGES = path.join(process.cwd(), "dist", "assets");
+// At the same times the photos that visitors see get their copies, for when Cloudinary doesn't send them
+const copyPhotos = async () => {
+  try {
+    const db = getFirestoreInstance();
+    if (!db || !fs.existsSync(PAGES)) return;
+    // It stops at a list that can't be read: the copies of its photos would be taken for ones that nobody needs
+    const records = await Promise.all([
+      readPublicItems(readRecords),
+      readRecords("recipes"),
+      readRecords("leatherPieces"),
+      readRecords("reviews").then((reviews) => reviews.filter((review) => review.approved === true)),
+      readSettings("hero"),
+      readSettings("story")
+    ]);
+    const pages = fs.readdirSync(PAGES).filter((file) => file.endsWith(".js")).map((file) => fs.readFileSync(path.join(PAGES, file), "utf8"));
+    const without = await keepPhotoCopies(db, [...photosIn(records), ...photosNamedIn(pages.join("\n"))]);
+    if (without.length) console.warn("[Photos] Without a copy:", without.join("; "));
+  } catch (err: any) {
+    console.error("[Photos] Not copied:", err?.message || err);
+  }
+};
+setTimeout(copyPhotos, 6000);
+setInterval(copyPhotos, 60 * 60 * 1000);
+
+app.get(`${PHOTO_COPIES}*`, async (req, res) => {
+  try {
+    const copy = await readPhotoCopy(getFirestoreInstance(), req.path.slice(PHOTO_COPIES.length));
+    if (copy) return res.set("Cache-Control", "public, max-age=86400").type(copy.type).send(Buffer.from(copy.data));
+  } catch (err: any) {
+    console.warn("[Photos] A copy couldn't be read:", err?.message || err);
+  }
+  return res.status(404).set("Cache-Control", "no-store").end();
+});
 
 function sanitizeForFirestore(obj: any): any {
   if (obj === null || obj === undefined) return null;

@@ -10,8 +10,9 @@
  * Nothing leaves the server either: an email lands in a list ({ mails }), and Square is played by
  * pretendSquare.cjs ({ squareAsked }, { squareTook }, { squareOrder }, { squareRefuses } what it is asked to do, or
  * answers everything with a number, as 503, or is "silent", { cards } for what goes wrong with a card, { payPage } when
- * a customer pays on Square's own page, { linksCancelled }). Any other address is out of reach; { elsewhere } says what
- * was sent there. With { hurry } the server waits so many times faster.
+ * a customer pays on Square's own page, { linksCancelled }). A photo at Cloudinary comes at once. Any other address is
+ * out of reach; { elsewhere } says what was sent there. With { hurry } the server waits so many times faster, and with
+ * { hour } it does what it does every hour.
  */
 const Module = require("module");
 const { memoryDb } = require("./memoryDb.ts");
@@ -55,6 +56,7 @@ globalThis.fetch = async (url, options = {}) => {
     }
     return square.answer(options.method || "GET", pathname, body, searchParams.get("cursor"));
   }
+  if (hostname === "res.cloudinary.com") return new Response(`A picture of ${pathname}`, { headers: { "content-type": "image/webp" } });
   elsewhere.push({ url: String(url), body });
   await answer;
   throw new Error(`The checks can't reach ${hostname}`);
@@ -71,6 +73,13 @@ let hurry = 1;
 const HURRY = { everything: 50, saves: 50, outside: 10 };
 const wait = globalThis.setTimeout;
 globalThis.setTimeout = (what, ms, ...rest) => wait(what, ms / hurry, ...rest);
+
+const hourly = [];
+const repeat = globalThis.setInterval;
+globalThis.setInterval = (what, ms, ...rest) => {
+  if (ms === 3600_000) hourly.push(what);
+  return repeat(what, ms, ...rest);
+};
 
 const load = Module._load;
 Module._load = function (name, ...rest) {
@@ -109,6 +118,7 @@ function obey({ seed, failNextSaves, refuseSaves, afterTaking, refuseReads, hang
   if (message.whileCharging) whileCharging = message.whileCharging;
   if (later !== undefined) ahead = later;
   if (message.hurry) hurry = message.hurry;
+  if (message.hour) hourly.forEach((what) => what());
 }
 
 process.on("message", ({ id, ...message }) => {

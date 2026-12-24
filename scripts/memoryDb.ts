@@ -154,7 +154,9 @@ export function memoryDb(seed: Record<string, any> = {}) {
       docs.forEach(({ ref }) => goesOn(ref.path));
       return { docs, empty: docs.length === 0, size: docs.length, forEach: (each: any) => docs.forEach(each) };
     },
-    where: (field: string, _equals: "==", value: unknown) => listOf(collection, (data) => fits(data) && data[field] === value)
+    where: (field: string, _equals: "==", value: unknown) => listOf(collection, (data) => fits(data) && data[field] === value),
+    /** Only the names of the documents. */
+    select: () => ({ get: async () => ({ docs: (await listOf(collection, fits).get()).docs.map((doc: any) => ({ ...doc, data: () => ({}) })) }) })
   });
 
   let made = 0;

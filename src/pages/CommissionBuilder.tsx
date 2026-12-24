@@ -203,7 +203,7 @@ export const STUDIO_YARN_CATALOG: YarnMaterial[] = [
   { id: 'm1787630827712', name: 'Red', brand: 'YARFOFUN', surcharge: 0, isPremium: false, stock: 0, hex: '#B91C1C', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 10.82 },
   { id: 'm1788460325041', name: 'Navy Blue', brand: 'Batelo', surcharge: 0, isPremium: false, stock: 1, hex: '#1E293B', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 6.22 },
   { id: 'm1789897882943', name: 'Golden Yellow', brand: 'YARFOFUN', surcharge: 0, isPremium: false, stock: 2, hex: '#D97706', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 10.82 },
-  { id: 'm1787632426572_0m5m', name: 'Leopard', brand: 'OMoiut', surcharge: 0, isPremium: false, stock: 1, hex: '#C29B38', isAnimalPrint: true, yarnType: 'T-Shirt Yarn (Polyester Blend)', imageUrl: 'https://res.cloudinary.com/k8ue88kp/image/upload/v1789691965/IMG_2313.jpg', unitCost: 21.64 },
+  { id: 'm1787632426572_0m5m', name: 'Leopard', brand: 'OMoiut', surcharge: 0, isPremium: false, stock: 1, hex: '#C29B38', isAnimalPrint: true, yarnType: 'T-Shirt Yarn (Polyester Blend)', imageUrl: '/leopard.jpg', unitCost: 21.64 },
   { id: 'm1787632554502', name: 'Burgundy', brand: 'YARFOFUN', surcharge: 0, isPremium: false, stock: 0, hex: '#7F1D1D', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 10.82 },
   { id: 'm1787662445012', name: 'Coffee', brand: 'BHUCUTU', surcharge: 0, isPremium: false, stock: 0, hex: '#4A2E18', yarnType: 'T-Shirt Yarn (Polyester Blend)', unitCost: 9.99 },
   // Premium ($20.00 Surcharge)

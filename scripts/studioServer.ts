@@ -13,12 +13,19 @@ import path from "path";
 const PIN = "24681357";
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** `settings` are extra environment settings, such as a made-up Square token to switch card payments on. */
-export async function startStudioServer(port: number, settings: Record<string, string> = {}) {
+/**
+ * `settings` are extra environment settings, such as a made-up Square token to switch card payments on. `files` are
+ * there when the server starts, by their place in its folder, such as "dist/assets/page.js".
+ */
+export async function startStudioServer(port: number, settings: Record<string, string> = {}, files: Record<string, string> = {}) {
   const root = process.cwd();
   const base = `http://127.0.0.1:${port}`;
   // An empty folder of its own: no settings for the live database in it, and the server's own copy goes here.
   const room = fs.mkdtempSync(path.join(os.tmpdir(), "studio-server-"));
+  for (const [at, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(room, at)), { recursive: true });
+    fs.writeFileSync(path.join(room, at), content);
+  }
   const server = fork(path.join(root, "dist/server.cjs"), [], {
     cwd: room,
     execArgv: ["--require", createRequire(import.meta.url).resolve("tsx/cjs"), "--require", path.join(root, "scripts/memoryServer.cjs")],
