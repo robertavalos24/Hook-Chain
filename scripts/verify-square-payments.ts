@@ -6,15 +6,17 @@
  * Nothing leaves this computer. Run after `npm run build`:  npm run test:square-payments
  */
 import assert from "assert";
-import { createHmac } from "crypto";
 import { squareAppNote } from "../src/lib/registerSale";
 import { shopsOwnNote } from "../src/lib/squareNotes";
+import { orderChannel } from "../src/lib/studioReports";
+import { isReadyMadeOrder } from "../src/lib/studioTodo";
 import { startStudioServer } from "./studioServer";
 
 const KEY = "made-up-key";
 const STUDIO = "studio@example.com";
 const ANA = "ana@example.com";
-const { base, ask, askAsCustomer, tell, saved, paths, log, stop } = await startStudioServer(Number(process.env.SQUARE_PAYMENTS_PORT || 3988), {
+const BEA = "bea@example.com";
+const { ask, askAsCustomer, tell, saved, paths, notice, log, stop } = await startStudioServer(Number(process.env.SQUARE_PAYMENTS_PORT || 3988), {
   SQUARE_ACCESS_TOKEN: "made-up",
   SQUARE_LOCATION_ID: "made-up",
   SQUARE_WEBHOOK_SIGNATURE_KEY: KEY,
@@ -34,20 +36,15 @@ const SHOP = {
   "recipes/r1": { id: "r1", name: "Chelsea in Navy", retailPrice: 80, isProductionReady: true }
 };
 
-/** Sends the server a notice about a payment the way Square does: signed. Answers whether the server took it. */
-async function sendNotice(payment: any, type = "payment.updated") {
-  const at = `${base}/api/square/webhook`;
-  const body = JSON.stringify({ type, data: { object: { payment } } });
-  const signature = createHmac("sha256", KEY).update(at).update(body).digest("base64");
-  const reply = await fetch(at, { method: "POST", headers: { "Content-Type": "application/json", "x-square-hmacsha256-signature": signature }, body });
-  const said = await reply.text();
-  assert.ok(reply.ok || reply.status === 500, said);
-  return reply.ok;
+/** Sends the server word of a payment. Answers whether the server took it; Square sends it again if not. */
+async function sendNotice(payment: any, type?: string) {
+  const status = await notice(payment, type);
+  assert.ok([200, 500, 503].includes(status), `answered with ${status}`);
+  return status === 200;
 }
-const notice = async (payment: any, type: string) => assert.ok(await sendNotice(payment, type), "the notice was refused");
 /** Square writes about a payment when it is made and again when it is done. */
 async function squareTells(payment: any) {
-  for (const type of ["payment.created", "payment.updated"]) await notice(payment, type);
+  for (const type of ["payment.created", "payment.updated"]) assert.ok(await sendNotice(payment, type), "the notice was refused");
 }
 /** The payment Square made of what the shop asked it. */
 const paymentOf = (call: any, over: any = {}) => ({
@@ -62,6 +59,7 @@ const paymentOf = (call: any, over: any = {}) => ({
   ...over
 });
 const asked = async (): Promise<any> => (await tell({ squareAsked: true })).at(-1);
+const ago = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
 /** The customer's own page: how the bag gets to them, where they bought it, and which bags it names. */
 async function customerPage(orderId: string) {
@@ -92,6 +90,9 @@ const mailTo = async (to: string) => (await tell({ mails: true })).filter((mail:
 const NOTHING = { orders: [], left: [5, 5], mails: [] };
 
 const NAVY = { id: "navy", name: "Chelsea in Navy", price: 140, retailPrice: 140 };
+/** Leather bags: one on the shelf, and one that takes preorders. */
+const leatherBag = (id: string, name: string, colour: string, status: string, over: any = {}) => ({ [`leatherPieces/${id}`]: { id, name, colour, price: 300, photos: [PHOTO], visible: true, status, ...over } });
+const WITH_LEATHER = { ...SHOP, ...leatherBag("orange", "Belgrave 25", "Orange", "available"), ...leatherBag("caramel", "Belgrave 31", "Caramel", "made-to-order", { preorder: true, preorderReady: "2099-03-15" }) };
 const RUST = { id: "rust", name: "Sam Clutch in Rust", price: 45, retailPrice: 45 };
 const AT_MARKET = { origin: "Market_POS", marketId: "m1", marketName: "Oak Cliff Market", customerName: "Ana Ruiz", customerEmail: ANA };
 const BUYER = { customerName: "Ana Ruiz", customerEmail: ANA, customerPhone: "2145550100", deliveryMethod: "shipping", shippingAddress: "1 Elm St, Dallas, TX" };
@@ -103,15 +104,17 @@ async function run() {
   }
 
   // ---- Cards the shop charges itself ----
-  const CARDS: Array<[string, () => Promise<any>, number[]]> = [
+  const CARDS: Array<[string, () => Promise<any>, number[], onWebsite?: true]> = [
     ["a card typed at the register", () => ask("POST", "/api/pos/checkout", { cart: [{ item: NAVY, quantity: 2 }], amount: 280, tenderType: "SQUARE_CARD", sourceId: "card", ...AT_MARKET }), [3, 5]],
-    ["a bag bought online", () => ask("POST", "/api/ready-made/checkout", { bagId: "navy", bagName: NAVY.name, sourceId: "card", ...BUYER }), [4, 5]],
-    ["a bag ordered again", () => ask("POST", "/api/ready-made/remake-checkout", { bagId: "navy", sourceId: "card", ...BUYER }), [5, 5]],
-    ["a custom order", () => ask("POST", "/api/commission/checkout", { sourceId: "card", commissionOrder: { baseModel: "Chelsea in Navy", model: "Chelsea in Navy", ...BUYER, deliveryMethod: undefined, shippingAddress: undefined } }), [5, 5]],
+    ["a bag bought online", () => ask("POST", "/api/ready-made/checkout", { bagId: "navy", bagName: NAVY.name, sourceId: "card", ...BUYER }), [4, 5], true],
+    ["a bag ordered again", () => ask("POST", "/api/ready-made/remake-checkout", { bagId: "navy", sourceId: "card", ...BUYER }), [5, 5], true],
+    ["a custom order", () => ask("POST", "/api/commission/checkout", { sourceId: "card", commissionOrder: { baseModel: "Chelsea in Navy", model: "Chelsea in Navy", ...BUYER, deliveryMethod: undefined, shippingAddress: undefined } }), [5, 5], true],
+    ["a leather bag bought online", () => ask("POST", "/api/leather/checkout", { bagId: "orange", sourceId: "card", ...BUYER }), [5, 5], true],
+    ["a leather bag ordered ahead", () => ask("POST", "/api/leather/preorder", { bagId: "caramel", sourceId: "card", ...BUYER }), [5, 5], true],
     ["a wallet", () => ask("POST", "/api/pos/invoice", { sourceId: "wallet", orderDetails: { id: "comm_wallet", name: "Chelsea in Navy", totalPrice: 95, ...BUYER } }), [5, 5]]
   ];
-  for (const [what, pay, left] of CARDS) {
-    await tell({ seed: SHOP });
+  for (const [what, pay, left, onWebsite = false] of CARDS) {
+    await tell({ seed: WITH_LEATHER, hurry: 100 });
     const paid = await pay();
     assert.strictEqual(paid.status, 200, `${what}: ${JSON.stringify(paid.body)}`);
     const call = await asked();
@@ -124,10 +127,12 @@ async function run() {
     await squareTells(paymentOf(call));
     assert.deepStrictEqual(await shop(), before, `${what}: Square's notice adds nothing`);
     // The notice can be here before the sale is saved. It must not take the email's place either.
-    await tell({ seed: SHOP });
-    await squareTells(paymentOf(call, { id: `${call.made}first` }));
-    assert.deepStrictEqual(await shop(), NOTHING, `${what}: a notice that is first does nothing`);
+    await tell({ seed: WITH_LEATHER });
+    const first = await sendNotice(paymentOf(call, { id: `${call.made}first` }), "payment.created");
+    assert.deepStrictEqual([await shop(), first], [NOTHING, !onWebsite], `${what}: a notice that is first does nothing. Square sends it again until a website order is there`);
   }
+  await tell({ hurry: 1 });
+  assert.ok(await sendNotice(undefined, "order.updated"), "word of anything but a payment is only read");
 
   // The register's own number is on the payment, so the two can be matched in Square.
   await tell({ seed: SHOP });
@@ -171,14 +176,15 @@ async function run() {
   const lines: Record<string, any> = {
     "on the payment": { note },
     "on the line": { line: { name: "Custom Amount", quantity: "1", note } },
-    "as the line's name": { line: { name: note, quantity: "1" } }
+    "as the line's name": { line: { name: note, quantity: "1" } },
+    "with how it was paid": { tender: { type: "CARD", note } }
   };
   let tapped = 0;
-  for (const [where, { note: onPayment, line }] of Object.entries(lines)) {
+  for (const [where, { note: onPayment, line, tender }] of Object.entries(lines)) {
     for (const first of ["sale", "notice"]) {
       await tell({ seed: SHOP });
       const id = `tapped${++tapped}`;
-      await tell({ squareOrder: { id: `order_${id}`, line_items: line ? [line] : [] } });
+      await tell({ squareOrder: { id: `order_${id}`, line_items: line ? [line] : [], tenders: tender ? [tender] : [] } });
       const tell2 = () => squareTells({ id, order_id: `order_${id}`, status: "COMPLETED", source_type: "CARD", amount_money: { amount: 23000 }, note: onPayment, buyer_email_address: ANA, application_details: { square_product: "SQUARE_POS" } });
       if (first === "notice") await tell2();
       const sale = await saveSale();
@@ -280,6 +286,45 @@ async function run() {
     assert.deepStrictEqual([status, reply.error, await saved("orders/comm_1")], [400, "Square payments are read-only. Change this in Square.", rest]);
   }
 
+  // How a payment finds its order: each way does by itself, because links that were sent long ago don't have them all
+  const OWED = { id: "comm_1", bagName: "Chelsea", total: 300, payments: [{ id: "p1", amount: 100, method: "square", type: "deposit" }], status: "Placed", customerEmail: ANA };
+  let parts = 0;
+  /** Square takes a payment for that order. Answers with the order. */
+  const paidPart = async (over: any, inSquare: any, order: any = OWED) => {
+    await tell({ seed: { ...SHOP, "orders/comm_1": order } });
+    const id = `part${++parts}`;
+    await tell({ squareOrder: { id: `order_${id}`, ...inSquare } });
+    await squareTells({ id, order_id: `order_${id}`, status: "COMPLETED", amount_money: { amount: 5000 }, ...over });
+    return saved("orders/comm_1");
+  };
+  for (const [way, over, inSquare] of [
+    ["the studio's pay link", {}, { metadata: { firebaseOrderId: "comm_1" } }],
+    ["its link for the rest", {}, { metadata: { orderId: "comm_1" } }],
+    ["the payment's reference", { reference_id: "comm_1" }, {}],
+    ["the words on the payment", { note: "Hook & Chain Balance Payment (#comm_1)" }, {}],
+    ["the reference of Square's order", {}, { reference_id: "comm_1" }]
+  ] as Array<[string, any, any]>) {
+    const { payments, balanceDue } = await paidPart(over, inSquare);
+    assert.deepStrictEqual([payments.map((p: any) => p.amount), balanceDue], [[100, 50], 150], way);
+  }
+  // What the studio reads there: what it was for, the day it was paid, and a line in the order's history
+  for (const [what, before, amount, paymentType, type] of [
+    ["the first part", [], 50, undefined, "deposit"],
+    ["one more part", OWED.payments, 50, undefined, "other"],
+    ["the rest, when the price has gone up since", OWED.payments, 50, "balance", "balance"],
+    ["all that was left", OWED.payments, 200, undefined, "balance"]
+  ] as Array<[string, any[], number, string | undefined, string]>) {
+    const { payments, activityLog } = await paidPart({ amount_money: { amount: amount * 100 }, created_at: ago(1) }, { metadata: { orderId: "comm_1", paymentType } }, { ...OWED, payments: before });
+    const added = payments.at(-1);
+    const noted = activityLog.filter(({ summary }: any) => summary === `Square payment received ($${amount}.00)`);
+    assert.deepStrictEqual([payments.length, added.amount, added.type, added.date.slice(0, 10), noted.length], [before.length + 1, amount, type, ago(1).slice(0, 10), 1], what);
+  }
+  // The email goes to the address on the order. Without one, it goes to the address that the customer gave Square
+  for (const [contact, to] of [[{ customerEmail: ANA }, ANA], [{ customerEmail: "", customerContact: ANA }, ANA], [{ customerEmail: "", customerContact: "2145550100" }, BEA]] as Array<[any, string]>) {
+    await paidPart({ buyer_email_address: BEA }, { reference_id: "comm_1" }, { ...OWED, ...contact });
+    assert.deepStrictEqual((await tell({ mails: true })).map((mail: any) => mail.to), [to], JSON.stringify(contact));
+  }
+
   // A customer gets three of these emails a day at the most. A payment after that counts like any other.
   const IN_FULL = { [`email_rate_limits/${Buffer.from(ANA).toString("base64url")}`]: { timestamps: [Date.now(), Date.now(), Date.now()] } };
   await tell({ seed: { ...SHOP, ...IN_FULL, "orders/comm_1": { id: "comm_1", bagName: "Chelsea", total: 200, payments: [], status: "Placed", customerEmail: ANA } } });
@@ -307,19 +352,64 @@ async function run() {
     assert.deepStrictEqual((await preview(order.id, other)).body, { success: false, error: reason });
   }
   // A payment can take a while to go through. The first notice of it isn't a sale yet, and the last one is.
-  await tell({ seed: SHOP });
-  await tell({ squareOrder: { id: "order_slow1", metadata: { bagId: "navy", bagName: NAVY.name, deliveryMethod: "shipping" }, line_items: [{ name: NAVY.name, quantity: "1" }] } });
+  const ON_PAGE = { bagId: "navy", bagName: NAVY.name, deliveryMethod: "shipping", holdSessionId: "hold_1" };
+  const HELD = { ...SHOP, "materials/navy": { ...SHOP["materials/navy"], checkoutHold: { active: true, sessionId: "hold_1", expiresAt: "2099-01-01T00:00:00.000Z" } } };
+  await tell({ seed: HELD });
+  await tell({ squareOrder: { id: "order_slow1", metadata: ON_PAGE, line_items: [{ name: NAVY.name, quantity: "1" }] } });
   const slow = { id: "slow1", order_id: "order_slow1", amount_money: { amount: 14000 }, buyer_email_address: ANA };
-  const listed = async () => (await ask("GET", "/api/square/recent-sales")).body.sales.filter((sale: any) => sale.transactionId === "slow1").length;
-  await notice({ ...slow, status: "PENDING" }, "payment.created");
-  assert.deepStrictEqual([await shop(), await listed()], [NOTHING, 0], "not paid yet");
-  await squareTells({ ...slow, status: "COMPLETED" });
-  assert.deepStrictEqual([(await shop()).left, (await mailTo(ANA)).length, await listed()], [[4, 5], 1, 1], "paid a moment later");
+  // A card that was refused isn't one either, and the bag stays the customer's while they try another
+  for (const status of ["PENDING", "FAILED", "CANCELED"]) {
+    await squareTells({ ...slow, status });
+    assert.deepStrictEqual([await shop(), await saved("materials/navy")], [NOTHING, HELD["materials/navy"]], status);
+  }
+  // "APPROVED": the card is good for it, and Square collects the money a little later
+  for (const status of ["APPROVED", "COMPLETED"]) {
+    await squareTells({ ...slow, status });
+    assert.deepStrictEqual([(await shop()).left, (await mailTo(ANA)).length, (await saved("materials/navy")).checkoutHold], [[4, 5], 1, undefined], status);
+  }
   // Square repeats a notice it got no answer to, and by then the server may have started afresh.
   await tell({ seed: { ...SHOP, "squareTransactions/again1": { id: "again1", bagId: "navy", inventoryDecremented: true } } });
   await tell({ squareOrder: { id: "order_again1", metadata: { bagId: "navy", bagName: NAVY.name, deliveryMethod: "shipping" }, line_items: [{ name: NAVY.name, quantity: "1" }] } });
   await squareTells({ id: "again1", order_id: "order_again1", status: "COMPLETED", amount_money: { amount: 14000 } });
   assert.deepStrictEqual(await shop(), NOTHING, "a payment that was counted before is not counted again");
+  // The studio can delete an order, and Square may still write about its payment afterwards.
+  await tell({ seed: SHOP });
+  await tell({ squareOrder: { id: "order_gone1", metadata: ON_PAGE, line_items: [{ name: NAVY.name, quantity: "1" }] } });
+  const gone = { id: "gone1", order_id: "order_gone1", status: "COMPLETED", amount_money: { amount: 14000 }, buyer_email_address: ANA };
+  await squareTells(gone);
+  assert.strictEqual((await ask("DELETE", "/api/orders/sq_order_gone1")).status, 200);
+  const afterDeleting = await shop();
+  await squareTells(gone);
+  assert.deepStrictEqual([await shop(), afterDeleting.orders], [afterDeleting, []], "a deleted order doesn't come back");
+  // Money that was given back, and an old payment that the shop never heard of, aren't new sales.
+  for (const [id, over] of Object.entries({ given_back: { refunded_money: { amount: 14000 } }, from_last_week: { created_at: ago(7) } })) {
+    await tell({ seed: SHOP });
+    await tell({ squareOrder: { id: "order_gone1", metadata: ON_PAGE, line_items: [{ name: NAVY.name, quantity: "1" }] } });
+    await squareTells({ ...gone, id, ...over });
+    assert.deepStrictEqual(await shop(), NOTHING, id);
+  }
+  await tell({ squareOrder: { id: "order_gone1", metadata: ON_PAGE, line_items: [{ name: NAVY.name, quantity: "1" }] } });
+  await squareTells({ ...gone, id: "a_day_late", created_at: ago(1), refunded_money: { amount: 2000 } });
+  assert.deepStrictEqual([(await saved("orders/sq_order_a_day_late")).createdAt.slice(0, 10), (await shop()).left], [ago(1).slice(0, 10), [4, 5]], "Square can be a day late, and part of it may be given back");
+  // The customer has had three emails today: that is no reason to lose the sale.
+  await tell({ seed: { ...SHOP, ...IN_FULL } });
+  await tell({ squareOrder: { id: "order_full1", metadata: { ...ON_PAGE, customerName: "Ana Ruiz", customerEmail: ANA }, line_items: [{ name: NAVY.name, quantity: "1" }] } });
+  await squareTells({ id: "full1", order_id: "order_full1", status: "COMPLETED", amount_money: { amount: 14000 } });
+  const unmailed = await shop();
+  assert.deepStrictEqual([unmailed.orders, unmailed.left, unmailed.mails], [["orders/sq_order_full1"], [4, 5], [`${STUDIO}: New order: Chelsea in Navy ($140.00) from Ana`]]);
+  // What was bought is in Square's own order. While that can't be read, Square is asked to write again.
+  for (const squareRefuses of [503, 429, "silent"]) {
+    await tell({ seed: SHOP });
+    await ask("POST", "/api/ready-made/checkout-session", { bagId: "navy", ...BUYER });
+    const payment = await tell({ payPage: {} });
+    await tell({ squareRefuses, hurry: 100 });
+    assert.strictEqual(await sendNotice(payment), false, String(squareRefuses));
+    assert.deepStrictEqual(await shop(), NOTHING);
+    await tell({ squareRefuses: false, hurry: 1 });
+    await squareTells(payment);
+    const { shippingAddress, customerName } = await saved(`orders/sq_order_${payment.id}`);
+    assert.deepStrictEqual([shippingAddress, customerName, (await shop()).left], [BUYER.shippingAddress, BUYER.customerName, [4, 5]]);
+  }
 
   // ---- Square sends a notice again until the shop says that it has it, so the shop only says so once everything is saved ----
   const LEATHER = { id: "lp-belgrave", name: "Belgrave 25", price: 300, material: "leather" };
@@ -361,6 +451,16 @@ async function run() {
     ["a sale in the Square app alone", async () => {
       await tell({ squareOrder: { id: "order_alone", line_items: [{ name: NAVY.name, quantity: "1" }] } });
       return { order_id: "order_alone", amount_money: { amount: 14000 }, buyer_email_address: ANA, application_details: { square_product: "SQUARE_POS" } };
+    }],
+    ["several bags in the Square app alone, for a customer who left no email", async () => {
+      await tell({ squareOrder: { id: "order_several", line_items: [{ name: NAVY.name, quantity: "2" }, { name: RUST.name, quantity: "1" }, { name: LEATHER.name, quantity: "1" }] } });
+      return { order_id: "order_several", amount_money: { amount: 62500 }, application_details: { square_product: "SQUARE_POS" } };
+    }, ["belgrave"]],
+    ["a pay link whose order the studio has deleted", async () => {
+      const made = await link();
+      const call = await asked();
+      await ask("DELETE", `/api/orders/${made.body.orderId}`);
+      return { order_id: call.made, amount_money: { amount: 18500 }, buyer_email_address: ANA };
     }]
   ];
   /** What a payment leaves behind: its order, the bags that are left, and who was emailed. */
@@ -424,14 +524,51 @@ async function run() {
     if (taken) assert.deepStrictEqual(orders, found.orders, `the rest of a custom order, paid after a restart, while look ${n} of ${found.looks} fails: the shop says it has the payment, and it isn't on its order`);
   }
 
+  // A pay link keeps Square's number too.
+  await tell({ seed: SHOP });
+  const linked = `orders/${(await link()).body.orderId}`;
+  const inSquare = (await asked()).made;
+  await tell({ seed: { ...SHOP, [linked]: await saved(linked) } });
+  await squareTells({ id: "linked1", order_id: inSquare, status: "COMPLETED", source_type: "CARD", amount_money: { amount: 18500 }, created_at: ago(20) });
+  assert.deepStrictEqual([await paths("orders"), (await saved(linked)).payments.map((p: any) => p.amount), (await shop()).left], [[linked], [185], [5, 5]], "however long ago it was paid");
+
+  // ---- A link is paid after its order was deleted: the money is written down, and the studio finds out whose it was ----
+  await tell({ seed: SHOP });
+  const deleted = (await link()).body.orderId;
+  const forDeleted = paymentOf(await asked(), { id: "late1", order_id: (await asked()).made, amount_money: { amount: 18500 }, buyer_email_address: ANA });
+  assert.strictEqual((await ask("DELETE", `/api/orders/${deleted}`)).status, 200);
+  await squareTells(forDeleted);
+  const late = await saved("orders/sq_order_late1");
+  assert.deepStrictEqual([await paths("orders"), late.amountPaid, late.origin, late.notes, late.items.map((line: any) => line.name)], [
+    ["orders/sq_order_late1"], 185, "Remote_Invoice", "Check this order: it was deleted in the studio, and then its link was paid.", [RUST.name, NAVY.name]
+  ]);
+  assert.ok((await mailTo(STUDIO))[0].text.includes("\nType: Pay link\n"));
+  assert.deepStrictEqual((await shop()).left, [5, 5], "a pay link's crochet bags are counted by hand");
+  // A link for the rest says whose it was.
+  await tell({ seed: { ...SHOP, "orders/comm_1": { ...CUSTOM, customerName: "Ana Ruiz" } } });
+  assert.strictEqual((await ask("POST", "/api/orders/comm_1/balance-link", {})).status, 200);
+  const forRest = await tell({ payPage: {} });
+  assert.strictEqual((await ask("DELETE", "/api/orders/comm_1")).status, 200);
+  await squareTells(forRest);
+  const { customerName: whose, amountPaid: theRest } = await saved(`orders/sq_order_${forRest.id}`);
+  assert.deepStrictEqual([await paths("orders"), whose, theRest], [[`orders/sq_order_${forRest.id}`], "Ana Ruiz", 100]);
+  // Paid first and deleted afterwards, it stays deleted.
+  await tell({ seed: SHOP });
+  const done = (await link()).body.orderId;
+  const forDone = paymentOf(await asked(), { id: "done1", order_id: (await asked()).made, amount_money: { amount: 18500 } });
+  await squareTells(forDone);
+  await ask("DELETE", `/api/orders/${done}`);
+  await squareTells(forDone);
+  assert.deepStrictEqual([await paths("orders"), (await shop()).left], [[], [5, 5]]);
+
   // ---- Rung up in the Square app alone, without the register ----
   await tell({ seed: SHOP });
   await ask("GET", "/api/db/state");
-  await tell({ squareOrder: { id: "order_direct1", line_items: [{ name: NAVY.name, quantity: "1" }] } });
+  await tell({ squareOrder: { id: "order_direct1", line_items: [{ name: NAVY.name, quantity: "1", base_price_money: { amount: 14000 } }] } });
   await squareTells({ id: "direct1", order_id: "order_direct1", status: "COMPLETED", amount_money: { amount: 14000 }, buyer_email_address: ANA, application_details: { square_product: "SQUARE_POS" } });
   assert.deepStrictEqual((await shop()).left, [4, 5], "its bag comes off the shelf");
   const [direct] = await mailTo(ANA);
-  assert.ok(direct.subject.startsWith("Your Hook & Chain receipt #") && direct.text.includes("\nBag: Chelsea in Navy\nPaid: $140.00\n") && !/ship |shipping:|tracking/i.test(direct.text), direct.text);
+  assert.ok(direct.subject.startsWith("Your Hook & Chain receipt #") && direct.text.includes("\nBag: Chelsea in Navy, $140.00\nPaid: $140.00\n") && !/ship |shipping:|tracking/i.test(direct.text), direct.text);
   assert.strictEqual((await saved("orders/sq_order_direct1")).status, "Paid & Complete", "the customer has the bag");
   const [directTold] = await mailTo(STUDIO);
   assert.ok(directTold.text.includes("Chelsea in Navy") && !/Delivery|Shipping|Customer:/.test(directTold.text), directTold.text);
@@ -444,6 +581,7 @@ async function run() {
   await squareTells({ id: "bill1", order_id: "order_bill1", status: "COMPLETED", amount_money: { amount: 14000 }, buyer_email_address: ANA, application_details: { square_product: "INVOICES" } });
   const bill = await saved("orders/sq_order_bill1");
   assert.deepStrictEqual([bill.status, bill.origin, "inPerson" in bill, bill.deliveryMethod], ["Paid In Full", "Square", false, ""]);
+  assert.deepStrictEqual([orderChannel(bill), isReadyMadeOrder(bill)], ["Ready-made online", true], "nobody has to crochet it first");
   assert.deepStrictEqual(await customerPage("sq_order_bill1"), ["", "", "Chelsea in Navy", false]);
   const [billed] = await mailTo(ANA);
   assert.ok(billed.subject.startsWith("Order confirmed: Chelsea in Navy #") && billed.text.includes("We'll be in touch about pickup or shipping.") && !/free shipping|tracking/i.test(billed.text), billed.text);
@@ -454,6 +592,174 @@ async function run() {
   const [unnamed] = await mailTo(ANA);
   assert.deepStrictEqual((await shop()).left, [5, 5]);
   assert.ok(unnamed.text.includes("\nPaid: $45.00\n") && !/Artisan|\nBags?:/.test(unnamed.text), unnamed.text);
+
+  // Which bags it was. Beside the two bags there are yarns, a bag with a shorter name, one of the same name that is gone,
+  // and one that nobody has named yet. Of the leather bags, two come in two colours, and one of those is sold.
+  const SHELF: Record<string, any> = {
+    "materials/a1": { id: "a1", name: "Navy", category: "Yarn", stock: 9, Current_Stock: 9 },
+    ...bag("a2", "Chelsea in Navy", 120, 0),
+    ...bag("a3", "Chelsea", 80, 5),
+    ...bag("a4", "The Tote Rosé", 60, 5),
+    ...bag("a5", "", 50, 5),
+    ...SHOP,
+    ...leatherBag("lp-25", "Belgrave 25", "", "available"),
+    ...leatherBag("lp-31a", "Belgrave 31", "Orange", "available"),
+    ...leatherBag("lp-31b", "Belgrave 31", "Caramel", "available"),
+    ...leatherBag("lp-40a", "Belgrave 40", "Cognac", "available"),
+    ...leatherBag("lp-40b", "Belgrave 40", "Black", "sold-out")
+  };
+  const ALL_THERE = {
+    a1: 9, a2: 0, a3: 5, a4: 5, a5: 5, navy: 5, rust: 5,
+    "lp-25": "available", "lp-31a": "available", "lp-31b": "available", "lp-40a": "available", "lp-40b": "sold-out"
+  };
+  const line = (name: string, dollars: number, quantity = 1, over: any = {}) => ({ name, quantity: String(quantity), base_price_money: { amount: dollars * 100 }, ...over });
+  let rungUp = 0;
+  /** Rings something up in Square alone. Answers with its order, if it got one, and with what is left on the shelf. */
+  const inSquareAlone = async (lines: any[], over: any = {}, shelf = SHELF) => {
+    await tell({ seed: shelf });
+    const id = `alone${++rungUp}`;
+    await tell({ squareOrder: { id: `order_${id}`, line_items: lines } });
+    const payment = { id, order_id: `order_${id}`, status: "COMPLETED", amount_money: { amount: 10000 }, application_details: { square_product: "SQUARE_POS" }, ...over };
+    await squareTells(payment);
+    const left = Object.fromEntries(await Promise.all(Object.keys(ALL_THERE).map(async (each) => [each, each.startsWith("lp-") ? (await saved(`leatherPieces/${each}`)).status : (await saved(`materials/${each}`)).stock])));
+    const order = await saved(`orders/sq_order_${id}`);
+    return { payment, order, left, items: order?.items?.map((each: any) => [/^custom_/.test(each.id) ? "typed in" : each.id, each.name, each.quantity, each.price]), mails: (await shop()).mails };
+  };
+  for (const [what, lines, items, left] of [
+    ["its name", [line("Chelsea in Navy", 140)], [["navy", "Chelsea in Navy", 1, 140]], { navy: 4 }],
+    ["its name, written another way", [line("the chelsea in NAVY!", 130)], [["navy", "Chelsea in Navy", 1, 130]], { navy: 4 }],
+    ["its name and more", [line("Hook & Chain - Chelsea in Navy (market price)", 120)], [["navy", "Chelsea in Navy", 1, 120]], { navy: 4 }],
+    ["a shorter name", [line("Chelsea", 80)], [["a3", "Chelsea", 1, 80]], { a3: 4 }],
+    ["its name without \"The\"", [line("TOTE ROSÉ", 60)], [["a4", "Tote Rosé", 1, 60]], { a4: 4 }],
+    ["half a word", [line("Chelseas", 80)], undefined, {}],
+    ["half a word with an accent", [line("Tote Rosés", 60)], undefined, {}],
+    ["a yarn", [line("Navy", 20)], undefined, {}],
+    ["two bags, and two of one", [line("Chelsea in Navy", 140, 2), line("Sam Clutch in Rust", 45)], [["navy", "Chelsea in Navy", 2, 140], ["rust", "Sam Clutch in Rust", 1, 45]], { navy: 3, rust: 4 }],
+    ["a bag and something else", [line("Keyring", 12), line("Sam Clutch in Rust", 45)], [["typed in", "Keyring", 1, 12], ["rust", "Sam Clutch in Rust", 1, 45]], { rust: 4 }],
+    ["an amount with a note", [line("Custom Amount", 45, 1, { note: "Sam Clutch in Rust" })], [["rust", "Sam Clutch in Rust", 1, 45]], { rust: 4 }],
+    ["an amount without a name", [{ quantity: "1", base_price_money: { amount: 4500 }, note: "Sam Clutch in Rust" }], [["rust", "Sam Clutch in Rust", 1, 45]], { rust: 4 }],
+    [
+      "items from Square's own list, one with its colour",
+      [line("Sam Clutch", 45, 1, { variation_name: "in Rust" }), line("Keyring", 12, 1, { variation_name: "Regular" })],
+      [["rust", "Sam Clutch in Rust", 1, 45], ["typed in", "Keyring", 1, 12]],
+      { rust: 4 }
+    ],
+    ["a leather bag", [line("Belgrave 25", 300)], [["lp-25", "Belgrave 25", 1, 300]], { "lp-25": "sold-out" }],
+    ["a leather bag and its colour", [line("Belgrave 31, caramel", 350)], [["lp-31b", "Belgrave 31 - Caramel", 1, 350]], { "lp-31b": "sold-out" }],
+    ["a leather bag that comes in two colours", [line("Belgrave 31", 350)], undefined, {}],
+    ["a leather bag that is left in one colour", [line("Belgrave 40", 400)], [["lp-40a", "Belgrave 40 - Cognac", 1, 400]], { "lp-40a": "sold-out" }],
+    ["something for a leather bag", [line("Belgrave 25 strap", 40)], undefined, {}]
+  ] as Array<[string, any[], any[] | undefined, any]>) {
+    const sold = await inSquareAlone(lines);
+    assert.deepStrictEqual([sold.items, sold.left], [items, { ...ALL_THERE, ...left }], what);
+    assert.deepStrictEqual(sold.mails.length, items ? 1 : 0, `${what}: the studio hears of a bag, and of nothing else`);
+  }
+  // On the payment itself, when Square's order only has an amount
+  const noted = await inSquareAlone([line("Custom Amount", 45)], { note: "Sam Clutch in Rust, thank you" });
+  assert.deepStrictEqual([noted.items, noted.left.rust], [[["rust", "Sam Clutch in Rust", 1, 45]], 4]);
+  const either = await inSquareAlone([line("Custom Amount", 45), line("Custom Amount", 10)], { note: "Sam Clutch in Rust" });
+  assert.deepStrictEqual([either.order, either.left], [undefined, ALL_THERE], "nobody can tell which of the two amounts it was");
+  // No bag, but a customer: it is kept, and nothing is counted
+  const keyring = await inSquareAlone([line("Keyring", 12)], { buyer_email_address: ANA, amount_money: { amount: 1200 } });
+  assert.deepStrictEqual([keyring.items, keyring.left, keyring.order.total, keyring.mails.map((mail) => mail.replace(/#.*/, "#"))], [[["typed in", "Keyring", 1, 12]], ALL_THERE, 12, [`${ANA}: Your Hook & Chain receipt #`]]);
+  assert.strictEqual((await inSquareAlone([line("Custom Amount", 12)], { buyer_email_address: ANA })).items, undefined, "nobody wrote down what it was");
+  // What the studio reads of it: its material, where it was sold and when, and that the list didn't fit. Somebody is
+  // buying the leather bag online right now
+  const buying = { active: true, sessionId: "leather_1", expiresAt: "2099-01-01T00:00:00.000Z" };
+  const both = await inSquareAlone([line("Belgrave 25", 300), line("Sam Clutch in Rust", 45, 6)], { created_at: ago(1) }, { ...SHELF, ...leatherBag("lp-25", "Belgrave 25", "", "available", { checkoutHold: buying }) });
+  const { material, origin, inPerson, status, paymentStatus, customerName: nobody, createdAt, notes } = both.order;
+  assert.deepStrictEqual(
+    [material, origin, inPerson, status, paymentStatus, nobody, orderChannel(both.order), createdAt.slice(0, 10), both.left.rust, notes],
+    ["mixed", "Square", true, "Paid & Complete", "paid_in_full", "Valued Patron", "In person", ago(1).slice(0, 10), 0, "Check this sale: your list didn't have enough of Sam Clutch in Rust and Belgrave 25 left. Look in Orders to see if someone else bought the same bag."]
+  );
+  const billed2 = await inSquareAlone([line("Keyring", 12)], { buyer_email_address: ANA, application_details: { square_product: "INVOICES" } });
+  assert.strictEqual(orderChannel(billed2.order), "Custom orders");
+  // The server was stopped right after it had saved a sale. The studio hears of that one when Square repeats itself,
+  // although the bag isn't on the shelf any more
+  const { order: before, payment: paidBefore } = await inSquareAlone([line("Belgrave 25", 300)]);
+  assert.ok((await mailTo(STUDIO))[0].text.includes("\nType: Leather\nBag: Belgrave 25\n"));
+  await tell({ seed: { ...SHELF, ...leatherBag("lp-25", "Belgrave 25", "", "sold-out"), "orders/sq_order_stopped": { ...before, id: "sq_order_stopped", orderId: "sq_order_stopped", paymentId: "stopped" }, "squareTransactions/stopped": { id: "stopped", orderId: "sq_order_stopped" } } });
+  await tell({ squareOrder: { id: "order_stopped", line_items: [line("Belgrave 25", 300)] } });
+  await squareTells({ ...paidBefore, id: "stopped", order_id: "order_stopped" });
+  assert.deepStrictEqual((await shop()).mails, [`${STUDIO}: New order: Belgrave 25 ($100.00) from a customer`]);
+  // Nobody is written to at an address that the studio typed in later
+  const { order: quiet, payment: paidQuietly } = await inSquareAlone([line("Chelsea in Navy", 140)]);
+  assert.strictEqual((await ask("PUT", `/api/orders/${quiet.id}`, { customerEmail: ANA })).status, 200);
+  await squareTells(paidQuietly);
+  assert.deepStrictEqual([(await saved(`orders/${quiet.id}`)).customerEmail, await mailTo(ANA)], [ANA, []]);
+  // Deleting it puts all of its bags back
+  await inSquareAlone([line("Chelsea in Navy", 140, 2), line("Belgrave 25", 300)]);
+  assert.strictEqual((await ask("DELETE", `/api/orders/sq_order_alone${rungUp}?restoreInventory=true`)).status, 200);
+  assert.deepStrictEqual([(await saved("materials/navy")).stock, (await saved("leatherPieces/lp-25")).status], [5, "available"]);
+
+  // ---- An order from the website that isn't there although it is paid: the studio is asked to add it ----
+  const minutes = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+  const website = { id: "web1", order_id: "order_web1", status: "COMPLETED", amount_money: { amount: 14000 }, buyer_email_address: ANA, note: "Hook & Chain ready-made: Chelsea in Navy (Ana Ruiz)", created_at: minutes(11) };
+  let orderNumbers = 1798000000000;
+  const newNumber = (start: string) => `${start}${++orderNumbers}_ab12c`;
+  /** Sends word of such a payment twice. Each time it is another order, because the studio is written to about each only once. */
+  const wrote = async (over: any = {}, more: any = {}) => {
+    const payment = { ...website, reference_id: newNumber("boutique_"), ...over };
+    await tell({ seed: { ...SHOP, ...more }, hurry: 100 });
+    const taken = [await sendNotice(payment), await sendNotice(payment)];
+    const { orders, left, mails } = await shop();
+    assert.deepStrictEqual([orders, left], [Object.keys(more).filter((at) => at.startsWith("orders/")), [5, 5]], "no order is made up");
+    return [...taken, ...mails];
+  };
+  assert.deepStrictEqual(await wrote({ created_at: minutes(3) }), [false, false], "it may still be on its way");
+  const slowly = newNumber("boutique_");
+  await tell({ seed: SHOP, meanwhile: { [`orders/${slowly}`]: { id: slowly } } });
+  assert.strictEqual(await sendNotice({ ...website, reference_id: slowly, created_at: minutes(1) }), true, "it is saved while the notice waits");
+  const missing = newNumber("boutique_");
+  assert.deepStrictEqual(await wrote({ reference_id: missing }), [true, true, `${STUDIO}: Add this order by hand: a bag ($140.00) from a customer`]);
+  const [byHand] = await mailTo(STUDIO);
+  for (const said of [`Order: ${missing}`, "Type: Ready-made", `Email: ${ANA}`, "Square payment: web1", "Notes: Hook & Chain ready-made: Chelsea in Navy (Ana Ruiz)", "This order is paid, but it couldn’t be saved."]) {
+    assert.ok(byHand.text.includes(said), `${said}\n${byHand.text}`);
+  }
+  for (const [inSquare, start, type] of [
+    ["boutique_", "boutique_", "Ready-made"],
+    ["comm_", "comm_", "Custom order"],
+    ["comm_remake_", "comm_remake_", "Made again"],
+    ["leather_", "leather_", "Leather"],
+    ["leather_dep_", "preorder_", "Leather preorder"]
+  ]) {
+    const gone = newNumber("");
+    assert.strictEqual((await wrote({ reference_id: inSquare + gone })).length, 3, type);
+    assert.ok((await mailTo(STUDIO))[0].text.includes(`Order: ${start}${gone}\nType: ${type}\n`), type);
+    const there = newNumber("");
+    assert.deepStrictEqual(await wrote({ reference_id: inSquare + there }, { [`orders/${start}${there}`]: { id: start + there } }), [true, true], `${type}: it is there`);
+  }
+  for (const [what, over, more] of [
+    ["not paid", { status: "FAILED", created_at: minutes(1) }, {}],
+    ["given back", { refunded_money: { amount: 14000 } }, {}],
+    ["two days ago", { created_at: minutes(2 * 24 * 60) }, {}],
+    ["it was there, and the studio has deleted it", { reference_id: "boutique_1798111111111_ab12c" }, { "ownerNotices/boutique_1798111111111_ab12c": { orderId: "boutique_1798111111111_ab12c" } }],
+    ["the register's own number", { reference_id: newNumber("pos_order_"), note: "Hook & Chain POS Sale: Ana" }, {}],
+    ["a number that isn't an order's", { reference_id: "boutique_1" }, {}]
+  ] as Array<[string, any, any]>) {
+    assert.deepStrictEqual(await wrote(over, more), [true, true], what);
+  }
+  await tell({ seed: SHOP, refuseReads: true });
+  assert.strictEqual(await sendNotice({ ...website, reference_id: newNumber("boutique_") }), false, "nobody can tell whether it is there");
+  await tell({ refuseReads: false, hurry: 1 });
+
+  // ---- An email that was stopped halfway can be sent again by hand ----
+  const resend = async (minutesAgo: number) => {
+    const order = { id: "comm_1", bagName: "Chelsea", total: 200, payments: [{ id: "p1", amount: 200, method: "square", type: "other" }], status: "Placed", customerEmail: ANA, confirmationEmailStatus: "sending" };
+    await tell({ seed: { ...SHOP, "orders/comm_1": { ...order, confirmationEmailSentAt: minutes(minutesAgo), confirmationEmailLastAttemptAt: minutes(minutesAgo) } } });
+    const { status, body } = await ask("POST", "/api/orders/comm_1/resend-confirmation", {});
+    return [status, body.error, (await mailTo(ANA)).length];
+  };
+  assert.deepStrictEqual(await resend(1), [400, "This email is on its way right now. Look again in a few minutes.", 0]);
+  assert.deepStrictEqual(await resend(5), [200, undefined, 1]);
+  // The studio deletes the order while its email is on the way: it doesn't come back
+  await tell({ seed: { ...SHOP, "orders/comm_1": OWED } });
+  await tell({ hang: "outside" });
+  const onItsWay = ask("POST", "/api/orders/comm_1/resend-confirmation", {});
+  for (let tries = 0; tries < 200 && !(await mailTo(ANA)).length; tries++) await new Promise((done) => setTimeout(done, 10));
+  assert.strictEqual((await ask("DELETE", "/api/orders/comm_1")).status, 200);
+  await tell({ hang: "" });
+  assert.deepStrictEqual([(await onItsWay).status, (await mailTo(ANA)).length, await paths("orders")], [200, 1, []]);
 }
 
 try {

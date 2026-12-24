@@ -39,6 +39,7 @@ import { trackSiteEvent } from '../lib/siteStats';
 import { GIFT_FEE, GIFT_FEE_LABEL } from '../lib/gift';
 import { dollars, shortDollars } from '../lib/money';
 import { formatNeededBy, isNeededByTight, toDateInputValue } from '../lib/neededBy';
+import { goToSquare, isBackFromSquare, settleVisit } from '../lib/squareVisit';
 import { readReply } from '../lib/studioSave';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { emailNeeds, useCheckout } from '../lib/useCheckout';
@@ -53,7 +54,7 @@ export default function Boutique() {
   const navigate = useNavigate();
   const { slug: routeSlugParam } = useParams<{ slug?: string }>();
   const normalizedRouteSlug = routeSlugParam ? decodeURIComponent(routeSlugParam).trim().toLowerCase() : '';
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const orderConfirmed = searchParams.get('status') === 'order_confirmed';
   const orderId = searchParams.get('order_id');
 
@@ -84,8 +85,9 @@ export default function Boutique() {
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [shippingAddress, setShippingAddress] = useState('');
-  // The two ways without a card on this page: Square's own page, and a hold for pickup
-  const [asking, setAsking] = useState<'' | 'square' | 'hold'>('');
+  // The two ways without a card on this page: Square's own page, with the way back from it, and a hold for pickup
+  const [asking, setAsking] = useState<'' | 'square' | 'back' | 'hold'>('');
+  const leaving = useRef<ReturnType<typeof setTimeout>>();
   const [orderCompletedReceipt, setOrderCompletedReceipt] = useState<any>(null);
 
   // Dynamic Shipping Fee (Synced with Admin Settings via Public Catalog, default fallback 0, no localStorage)
@@ -99,26 +101,6 @@ export default function Boutique() {
     } catch (_) {}
     return { instagram: "https://www.instagram.com/hook_an_chain", tiktok: "https://www.tiktok.com/@hookandchain2", etsy: "https://www.etsy.com/shop/HookandChainStudio", handle: "@hook_an_chain" };
   });
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('status') === 'order_confirmed') {
-      sessionStorage.removeItem('hc_checkout_hold');
-      return;
-    }
-    if (params.get('checkout') !== 'cancel') return;
-    const raw = sessionStorage.getItem('hc_checkout_hold');
-    sessionStorage.removeItem('hc_checkout_hold');
-    if (!raw) return;
-    try {
-      const pending = JSON.parse(raw);
-      fetch('/api/ready-made/release-hold', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bagId: pending.bagId, sessionId: pending.sessionId })
-      }).catch(() => undefined);
-    } catch (_) {}
-  }, []);
 
   useEffect(() => {
     fetch("/api/config/socials")
@@ -212,9 +194,37 @@ export default function Boutique() {
       });
   }, []);
 
+  /**
+   * Whoever left for Square's page is back. The shop looks up whether they have paid before its list is read, so that they
+   * don't read that somebody else is buying their bag. Answers whether they have paid.
+   */
+  const comeBack = async (): Promise<boolean> => {
+    if (!isBackFromSquare()) return false;
+    clearTimeout(leaving.current);
+    setAsking('back');
+    const hasPaid = await settleVisit(orderConfirmed);
+    setAsking('');
+    if (hasPaid) {
+      setSelectedBag(null);
+      setSearchParams({ status: 'order_confirmed' }, { replace: true });
+    }
+    loadBoutiqueCatalog(true);
+    return hasPaid;
+  };
   useEffect(() => {
-    loadBoutiqueCatalog();
-  }, [loadBoutiqueCatalog]);
+    if (!isBackFromSquare()) return loadBoutiqueCatalog();
+    const tooLong = setTimeout(loadBoutiqueCatalog, 5_000); // the page doesn't wait for the answer longer than that
+    void comeBack().finally(() => clearTimeout(tooLong));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The browser can also put the page back just as they left it
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) void comeBack();
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  });
 
   // The Double Sort:
   // Primary: availability (Available & in stock first, phased-out/sold-out archived second)
@@ -319,6 +329,11 @@ export default function Boutique() {
   useEffect(() => {
     if (matchedProductBag?.id) trackSiteEvent('product_view', { bagId: String(matchedProductBag.id) });
   }, [matchedProductBag?.id]);
+
+  // The thank-you is at the top of the page
+  useEffect(() => {
+    if (orderConfirmed) window.scrollTo(0, 0);
+  }, [orderConfirmed]);
 
   // Hosted Square checkout returns here; count the purchase once per order.
   useEffect(() => {
@@ -541,13 +556,13 @@ export default function Boutique() {
 
   // Where the card form can't load, the card is typed on Square's own page instead
   const payOnSquaresPage = async () => {
-    if (!checkout.hasEverything()) return;
+    // Whoever has been there before may have paid
+    if (!checkout.hasEverything() || (await comeBack())) return;
     const session = await ask('square', '/api/ready-made/checkout-session', order, 'Checkout couldn’t start. Please try again in a moment.');
     if (!session) return;
     setAsking('square');
-    setTimeout(() => setAsking(''), 10_000); // whoever comes back with the browser's button finds this page as they left it
-    window.location.href = session.url;
-    sessionStorage.setItem('hc_checkout_hold', JSON.stringify({ bagId: session.bagId, sessionId: session.sessionId }));
+    leaving.current = setTimeout(() => setAsking(''), 10_000); // whoever stops on the way there can try again
+    goToSquare(session);
   };
 
   const holdForPickup = async () => {
@@ -914,7 +929,7 @@ export default function Boutique() {
                               {isBagOnHold(bag) ? 'On hold' : 'Sold out'}
                             </button>
                             )}
-                            {isBagOnHold(bag) && (
+                            {isBagOnHold(bag) && !orderConfirmed && (
                               <p className="text-sm text-[#1C1814]/75 leading-relaxed">{CHECKOUT_HOLD_MESSAGE}</p>
                             )}
                             {!isBagOnHold(bag) && price > 0 && (
@@ -1637,7 +1652,7 @@ export default function Boutique() {
                     disabled={checkout.isBusy || checkout.form === 'loading' || (isRemake && checkout.form === 'failed') || Boolean(asking)}
                     className="w-full mx-btn mx-btn--ink !min-h-[52px] disabled:opacity-50 cursor-pointer"
                   >
-                    {checkout.isBusy || checkout.form === 'loading' || asking === 'square' ? (
+                    {checkout.isBusy || checkout.form === 'loading' || asking === 'square' || asking === 'back' ? (
                       <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0" />
                     ) : (
                       <ShieldCheck size={15} className="shrink-0 text-[#C9B38C]" />
@@ -1646,6 +1661,7 @@ export default function Boutique() {
                       {checkout.buttonText
                         ?? (checkout.form === 'loading' ? 'Loading secure checkout…'
                           : asking === 'square' ? 'Opening Square…'
+                          : asking === 'back' ? 'Checking your payment…'
                           : checkout.form === 'failed' && !isRemake ? `Continue to payment, ${dollars(dueTotal)}`
                           : `Pay ${dollars(dueTotal)}`)}
                     </span>

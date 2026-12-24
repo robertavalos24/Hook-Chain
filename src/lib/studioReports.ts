@@ -12,8 +12,8 @@ export const isDonationOrder = (o: any) =>
 
 export function orderChannel(o: any): SaleChannel {
   if (soldInPerson(o)) return 'In person';
-  // A pay link that was sent: for a bag from the shop, or for one that still has to be made.
-  if (o?.origin === 'Remote_Invoice') return readyMadePayLink(o) ? 'Ready-made online' : 'Custom orders';
+  // A pay link that was sent, or a bill from Square: for a bag from the shop, or for one that still has to be made.
+  if (['Remote_Invoice', 'Square'].includes(o?.origin)) return readyMadePayLink(o) ? 'Ready-made online' : 'Custom orders';
   if (/pos|in_person/i.test(String(o?.origin || ''))) return 'In person';
   const src = String(o?.source || '').toLowerCase();
   if (src.includes('pos') || src.includes('market') || src.includes('in_person') || src.includes('register')) return 'In person';

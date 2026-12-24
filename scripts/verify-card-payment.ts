@@ -1,12 +1,15 @@
 /**
  * Checks what a checkout page does with a payment: one press is one payment, an answer that got lost is asked for
  * again under the same order number, and the customer only ever reads words that were meant for them.
- * Also that Square's card form can be loaded again after it failed once. Run: npm run test:card-payment
+ * Also that Square's card form can be loaded again after it failed once, and that a customer who paid on Square's own page
+ * instead is told so once they are back. Run: npm run test:card-payment
  */
 import assert from "node:assert";
 import { mock } from "node:test";
 import { createPayments, type Payment, type PaymentState } from "../src/lib/cardPayment";
 import { isOrderNumber, newOrderNumber, type WebsiteOrder } from "../src/lib/orderNumber";
+import { fetchPublicCatalog } from "../src/lib/publicCatalogFetch";
+import { goToSquare, isBackFromSquare, settleVisit } from "../src/lib/squareVisit";
 import { initializeSquarePayments } from "../src/utils/squarePayment";
 
 mock.timers.enable({ apis: ["setTimeout"] });
@@ -240,9 +243,73 @@ async function run() {
   await later(2);
   assert.strictEqual(shop.paid.length, 1);
 
+  // ---- Square's own page, where they pay when the card form can't load. The shop is asked what became of it ----
+  const g = globalThis as any;
+  const tab = new Map<string, string>();
+  g.sessionStorage = { getItem: (key: string) => tab.get(key) ?? null, setItem: (key: string, value: string) => void tab.set(key, value), removeItem: (key: string) => void tab.delete(key) };
+  g.window = { location: { href: "" } };
+  const PAGE = { url: "https://square.example/u/1", bagId: "navy", sessionId: "hold_1" };
+  const visit = (...answered: Answer[]) => {
+    sent = [];
+    answers = answered;
+    goToSquare(PAGE);
+  };
+  sent = [];
+  assert.deepStrictEqual([isBackFromSquare(), await settleVisit(true), sent.length], [false, false, 0], "nobody has been there");
+
+  for (const [answer, hasPaid] of [
+    [{ released: true }, false],
+    [{ released: false }, false],
+    [{ released: false, paid: true }, true]
+  ] as Array<[any, boolean]>) {
+    for (const sentBack of [true, false]) {
+      visit({ status: 200, body: { success: true, ...answer } });
+      assert.deepStrictEqual([g.window.location.href, isBackFromSquare()], [PAGE.url, true]);
+      assert.strictEqual(await settleVisit(sentBack), hasPaid, JSON.stringify(answer));
+      assert.deepStrictEqual(sent, [{ at: "/api/ready-made/release-hold", body: { bagId: "navy", sessionId: "hold_1", paid: sentBack } }]);
+      assert.deepStrictEqual([isBackFromSquare(), await settleVisit(sentBack), sent.length], [false, false, 1], "it is asked once");
+    }
+  }
+  // No answer comes: after a while the customer sees the shop again
+  visit("never", { status: 200, body: { success: true, released: false, paid: true } });
+  let said: boolean | undefined;
+  void settleVisit(true).then((hasPaid) => (said = hasPaid));
+  await later(19);
+  assert.strictEqual(said, undefined);
+  await later(2);
+  assert.deepStrictEqual([said, isBackFromSquare()], [false, true]);
+  assert.strictEqual(await settleVisit(true), true);
+  // The shop can't say, or its answer gets lost: it is asked again the next time
+  for (const answer of ["lost", { status: 500, body: { error: "We couldn’t look up your payment yet." } }, { status: 502 }] as Answer[]) {
+    visit(answer, { status: 200, body: { success: true, released: false, paid: true } });
+    assert.deepStrictEqual([await settleVisit(true), isBackFromSquare()], [false, true], JSON.stringify(answer));
+    assert.deepStrictEqual([await settleVisit(true), isBackFromSquare(), sent.length], [true, false, 2], JSON.stringify(answer));
+  }
+  // Asked twice at the same time, it is one question, and both hear the answer
+  visit({ status: 200, body: { success: true, released: false, paid: true } });
+  assert.deepStrictEqual([await Promise.all([settleVisit(false), settleVisit(false)]), sent.length], [[true, true], 1]);
+  // A browser that keeps nothing, or something that can't be read
+  const { setItem } = g.sessionStorage;
+  g.sessionStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+  g.window.location.href = "";
+  goToSquare(PAGE);
+  assert.deepStrictEqual([g.window.location.href, isBackFromSquare()], [PAGE.url, false]);
+  g.sessionStorage.setItem = setItem;
+  for (const unreadable of ["{", "null", "7", "{}"]) {
+    [...tab.keys()].forEach((key) => tab.set(key, unreadable));
+    visit();
+    [...tab.keys()].forEach((key) => tab.set(key, unreadable));
+    assert.deepStrictEqual([isBackFromSquare(), await settleVisit(true), sent.length], [false, false, 0], unreadable);
+  }
+  // The list that is read afterwards is the shop's own, and not a copy from a few seconds ago
+  const lists: string[] = [];
+  g.fetch = async (at: string) => (lists.push(at), Response.json({ success: true, data: {} }));
+  await fetchPublicCatalog();
+  await fetchPublicCatalog({ fresh: true });
+  assert.deepStrictEqual(lists.map((at) => at.replace(/\d+$/, "<now>")), ["/api/public/catalog", "/api/public/catalog?_t=<now>"]);
+
   // ---- Square's card form: after a failure it can be loaded again ----
   const tags: any[] = [];
-  const g = globalThis as any;
   g.window = {};
   g.document = {
     createElement: () => ({ remove() { tags.splice(tags.indexOf(this), 1); } }),
@@ -287,7 +354,4 @@ async function run() {
   console.log("Card payment checks passed");
 }
 
-run().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+await run(); // a check that waits for something that never comes fails, where run().then(…) would end without a word

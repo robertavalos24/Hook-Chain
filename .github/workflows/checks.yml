@@ -86,6 +86,9 @@ jobs:
       - name: Register sales, pay links and Square's notices of a payment
         run: npm run test:square-payments
 
+      - name: Paying on Square's own page, and coming back from it
+        run: npm run test:square-page
+
       - name: Honest saves (the studio says "saved" only when the shop's records took it)
         run: npm run test:honest-saves
       - name: Custom order styles editor

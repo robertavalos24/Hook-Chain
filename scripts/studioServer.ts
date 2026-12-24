@@ -4,6 +4,7 @@
  */
 import assert from "assert";
 import { fork } from "child_process";
+import { createHmac } from "crypto";
 import fs from "fs";
 import { createRequire } from "module";
 import os from "os";
@@ -37,15 +38,15 @@ export async function startStudioServer(port: number, settings: Record<string, s
 
   /** Fills, breaks or looks into the server's database: see scripts/memoryServer.cjs. */
   let asked = 0;
+  const waiting = new Map<number, (answer: any) => void>();
+  server.on("message", ({ id, answer }: any) => {
+    waiting.get(id)?.(answer);
+    waiting.delete(id);
+  });
   const tell = (message: Record<string, unknown>) =>
     new Promise<any>((resolve) => {
       const id = ++asked;
-      const hear = (reply: any) => {
-        if (reply?.id !== id) return;
-        server.off("message", hear);
-        resolve(reply.answer);
-      };
-      server.on("message", hear);
+      waiting.set(id, resolve);
       server.send({ id, ...message });
     });
 
@@ -92,6 +93,13 @@ export async function startStudioServer(port: number, settings: Record<string, s
     tell,
     /** What is saved under a path such as "materials/navy". */
     saved: (at: string) => tell({ saved: at }),
+    /** Sends word of a payment the way Square does: signed. Square sends it again until the answer is 200. */
+    notice: async (payment: any, type = "payment.updated"): Promise<number> => {
+      const at = "/api/square/webhook";
+      const body = { type, data: { object: { payment } } };
+      const signature = createHmac("sha256", settings.SQUARE_WEBHOOK_SIGNATURE_KEY).update(base + at).update(JSON.stringify(body)).digest("base64");
+      return (await send("POST", at, body, { "x-square-hmacsha256-signature": signature })).status;
+    },
     /** Waits until the customer's email is out and noted on their order, which can come after the answer. */
     emailed: async (orderId: string): Promise<boolean> => {
       for (let tries = 0; tries < 200; tries++, await wait(10)) if ((await tell({ saved: `orders/${orderId}` }))?.messages?.length) return true;

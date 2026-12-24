@@ -8,8 +8,10 @@
  * many seconds ahead, because the server keeps some answers for a while. { whileCharging } is a message for later: it
  * comes while the next card is charged.
  * Nothing leaves the server either: an email lands in a list ({ mails }), and Square is played by
- * pretendSquare.cjs ({ squareAsked }, { squareTook }, { squareOrder }, { squareRefuses }, { cards } for what goes wrong
- * with a card, { linksCancelled }). Any other address is out of reach; { elsewhere } says what was sent there.
+ * pretendSquare.cjs ({ squareAsked }, { squareTook }, { squareOrder }, { squareRefuses } what it is asked to do, or
+ * answers everything with a number, as 503, or is "silent", { cards } for what goes wrong with a card, { payPage } when
+ * a customer pays on Square's own page, { linksCancelled }). Any other address is out of reach; { elsewhere } says what
+ * was sent there. With { hurry } the server waits so many times faster.
  */
 const Module = require("module");
 const { memoryDb } = require("./memoryDb.ts");
@@ -41,7 +43,7 @@ let square = pretendSquare();
 let whileCharging = null;
 let elsewhere = [];
 globalThis.fetch = async (url, options = {}) => {
-  const { hostname, pathname } = new URL(String(url));
+  const { hostname, pathname, searchParams } = new URL(String(url));
   const body = options.body ? JSON.parse(options.body) : undefined;
   await new Promise((soon) => setImmediate(soon)); // like the database, nobody answers in the same instant
   if (/^connect\.squareup(sandbox)?\.com$/.test(hostname)) {
@@ -50,7 +52,7 @@ globalThis.fetch = async (url, options = {}) => {
       whileCharging = null;
       obey(message);
     }
-    return square.answer(options.method || "GET", pathname, body);
+    return square.answer(options.method || "GET", pathname, body, searchParams.get("cursor"));
   }
   elsewhere.push({ url: String(url), body });
   await answer;
@@ -103,6 +105,7 @@ function obey({ seed, failNextSaves, refuseSaves, afterTaking, refuseReads, hang
   if (meanwhile) memory.meanwhile(meanwhile);
   if (message.whileCharging) whileCharging = message.whileCharging;
   if (later !== undefined) ahead = later;
+  if (message.hurry) hurry = message.hurry;
 }
 
 process.on("message", ({ id, ...message }) => {
@@ -118,6 +121,7 @@ process.on("message", ({ id, ...message }) => {
     squareAsked: () => square.asked,
     squareTook: () => square.taken(),
     linksCancelled: () => square.cancelled,
+    payPage: () => square.payPage(message.payPage),
     elsewhere: () => elsewhere
   };
   const asked = Object.keys(answers).find((question) => message[question]);
