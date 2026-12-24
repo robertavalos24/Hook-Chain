@@ -2,6 +2,7 @@
  * What a custom order style and its sizes cost: what the studio typed for them. The shop's list, the checkout and the
  * studio's own pages all read it here, so the price a customer sees is the price they pay.
  */
+import { isItemPublished } from './publishedFilter';
 import { amountOf } from './yarnPricing';
 
 /**
@@ -37,6 +38,19 @@ export function asInShop<T extends Record<string, any>>(style: T) {
   const yarnVariants = savedSizes(style).filter(Boolean).map((size) => ({ ...size, retailPrice: before?.sizes[withoutThe(size.name)] ?? (amountOf(size.retailPrice) || retailPrice) }));
   return { ...style, retailPrice, yarnVariants, variants: [] };
 }
+
+/** Whether customers can order a style: it is shown, it is a bag, and it has a price. */
+export const isInShop = (style: Record<string, any>): boolean =>
+  isItemPublished(style) && Boolean(withoutThe(style.name)) && !isHandleOnly(style.name) && asInShop(style).retailPrice > 0;
+
+const inOneLine = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+/** What a size measures, when that isn't what its style does. */
+export const ownMeasurements = (style: { dimensions?: unknown }, size: { dimensions?: unknown }): string =>
+  inOneLine(size.dimensions) === inOneLine(style.dimensions) ? '' : inOneLine(size.dimensions);
+
+/** What customers read about a style without a description. */
+export const WITHOUT_DESCRIPTION = 'Sculpted by hand from premium T-shirt yarn in our Dallas atelier.';
 
 /** A bag with its size: "Gold Tote (Small)", or just "Chelsea Mini" for a size that says it all. */
 export const nameWithSize = (style: string, size?: string | null): string =>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, DollarSign, Download, Edit2, FileText, Gift, Heart, Layers, Package, Plus, RefreshCw, RotateCcw, Search, Tag, Trash2,
   TrendingUp, X
@@ -14,8 +14,8 @@ import { dollars } from '../lib/money';
 import type { MaterialFilter } from '../lib/saleMaterial';
 import { downloadCsv, toCsv } from '../lib/studioReports';
 import { readReply, whyNotSaved } from '../lib/studioSave';
+import AskFirst from './AskFirst';
 import BookEntryForm from './BookEntryForm';
-import CloseOnEscape from './CloseOnEscape';
 import MaterialSwitch from './MaterialSwitch';
 import MoreMenu, { type MoreMenuItem } from './MoreMenu';
 
@@ -103,41 +103,6 @@ function RowSays({ row, filter }: { row: BookRow; filter: MaterialFilter }) {
       )}
       {stitching && <p className="mt-1 text-[12px] text-stone-500" data-testid="leather-hours-line">{stitching}</p>}
     </>
-  );
-}
-
-/** Asks before something is deleted for good. It stays open and says why when that didn't work. */
-function AskFirst({ title, button, testId, onYes, onClose, children }: { title: string; button: string; testId: string; onYes: () => Promise<string>; onClose: () => void; children: React.ReactNode }) {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
-  const go = async () => {
-    setProblem('');
-    setBusy(true);
-    const why = await onYes();
-    setBusy(false);
-    if (why) setProblem(why);
-    else onClose();
-  };
-  return (
-    <div className="fixed inset-0 z-[99999] bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <CloseOnEscape close={onClose} busy={busy} />
-      <div role="dialog" aria-modal="true" aria-labelledby="books-question" className="w-full max-w-md bg-white border border-stone-200 rounded-2xl shadow-2xl p-5 space-y-4 animate-fadeIn">
-        <div className="flex items-center justify-between gap-3">
-          <h3 id="books-question" className="font-serif font-bold text-lg text-stone-900">{title}</h3>
-          <button type="button" onClick={onClose} disabled={busy} title="Close" aria-label="Close" className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-stone-500 hover:text-stone-900 cursor-pointer disabled:opacity-40">
-            <X size={18} />
-          </button>
-        </div>
-        <div className="space-y-3 text-[13px] text-stone-700">{children}</div>
-        {problem && <p role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-md text-[13px] text-rose-700">{problem}</p>}
-        <div className="flex items-center justify-end gap-2.5">
-          <button type="button" onClick={onClose} disabled={busy} className={QUIET_BUTTON}>Cancel</button>
-          <button type="button" data-testid={testId} onClick={go} disabled={busy} className="min-h-[44px] px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-50">
-            {busy ? 'Deleting…' : button}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }
 

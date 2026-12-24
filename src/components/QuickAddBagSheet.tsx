@@ -1,9 +1,8 @@
 import { photoAtWidth } from '../utils/cloudinary';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Camera, X, ImagePlus } from 'lucide-react';
-import { getAdminAuthHeaders } from './OrderPaymentActions';
 import { formatMeasurements } from '../lib/bagDetails';
-import { readReply } from '../lib/studioSave';
+import { usePhotoUpload } from '../lib/usePhotoUpload';
 
 export interface QuickBagFields {
   name: string;
@@ -27,31 +26,6 @@ interface Props {
   onCreate: (fields: QuickBagFields) => Promise<string>;
 }
 
-/** Shrink a phone photo to at most 1600px on its long side, as JPEG, before upload. */
-function shrinkPhoto(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read that photo.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('That file is not a photo we can read. Try a JPEG or PNG.'));
-      img.onload = () => {
-        const max = 1600;
-        const scale = Math.min(1, max / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return reject(new Error('Could not prepare the photo.'));
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.86));
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 const field =
   'w-full min-h-[48px] px-3.5 py-2.5 text-[15px] bg-white border border-stone-300 rounded-md focus:outline-none focus:border-[#7A5D33] focus:ring-1 focus:ring-[#7A5D33]';
 const label = 'block text-[13px] font-medium text-[#1C1814] mb-1';
@@ -61,10 +35,9 @@ const label = 'block text-[13px] font-medium text-[#1C1814] mb-1';
  * Everything else can be filled in later in the full bag editor.
  */
 export default function QuickAddBagSheet({ onClose, onCreate }: Props) {
-  const [uploadEnabled, setUploadEnabled] = useState<boolean | null>(null);
+  const upload = usePhotoUpload();
   const [preview, setPreview] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
-  const [uploading, setUploading] = useState(false);
   const [model, setModel] = useState('');
   const [colour, setColour] = useState('');
   const [price, setPrice] = useState('');
@@ -77,36 +50,14 @@ export default function QuickAddBagSheet({ onClose, onCreate }: Props) {
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    fetch('/api/admin/upload-photo/status', { headers: getAdminAuthHeaders() })
-      .then((r) => (r.ok ? r.json() : { enabled: false }))
-      .then((d) => setUploadEnabled(Boolean(d?.enabled)))
-      .catch(() => setUploadEnabled(false));
-  }, []);
-
   const onPickFile = async (file?: File) => {
     if (!file) return;
     setError(null);
-    setUploading(true);
-    try {
-      const dataUrl = await shrinkPhoto(file);
-      setPreview(dataUrl);
-      const answer = await readReply(
-        fetch('/api/admin/upload-photo', {
-          method: 'POST',
-          headers: getAdminAuthHeaders(),
-          body: JSON.stringify({ dataUrl })
-        })
-      );
-      // The shop says in its own plain words why it can't take a photo.
-      if (!answer.ok || !answer.body.url) throw new Error(answer.body?.error || 'The photo didn’t upload. Check your connection and try again.');
-      setPhotoUrl(answer.body.url);
-    } catch (err: any) {
-      setPreview('');
-      setError(err.message);
-    } finally {
-      setUploading(false);
-    }
+    const { url, problem } = await upload.send(file, setPreview);
+    setPhotoUrl(url);
+    if (!problem) return;
+    setPreview('');
+    setError(problem);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -166,11 +117,11 @@ export default function QuickAddBagSheet({ onClose, onCreate }: Props) {
               <div className="flex items-center gap-4">
                 <img src={preview || photoAtWidth(photoUrl, 400)} alt="" className="w-24 h-28 object-cover rounded-md border border-stone-200" />
                 <div className="space-y-2 text-[13px] text-[#4A4037]">
-                  <p>{uploading ? 'Uploading…' : 'Looks good.'}</p>
+                  <p>{upload.isBusy ? 'Uploading…' : 'Looks good.'}</p>
                   <button type="button" onClick={() => { setPreview(''); setPhotoUrl(''); }} className="underline underline-offset-2 cursor-pointer">Use a different photo</button>
                 </div>
               </div>
-            ) : uploadEnabled ? (
+            ) : upload.isOn ? (
               <>
                 <input
                   ref={fileRef}
@@ -202,7 +153,7 @@ export default function QuickAddBagSheet({ onClose, onCreate }: Props) {
                 />
                 <p className="text-[12px] text-[#6B5D4F] flex items-start gap-1.5">
                   <ImagePlus size={14} className="mt-0.5 shrink-0" />
-                  {uploadEnabled === null ? 'Checking photo upload…' : 'Paste the photo’s link from Cloudinary. Taking photos here turns on once Cloudinary keys are added in Cloud Run.'}
+                  {upload.isOn === null ? 'Checking photo upload…' : 'Paste the photo’s link from Cloudinary. Taking photos here turns on once Cloudinary keys are added in Cloud Run.'}
                 </p>
               </div>
             )}
@@ -267,7 +218,7 @@ export default function QuickAddBagSheet({ onClose, onCreate }: Props) {
           {error && <p role="alert" className="text-[13px] text-red-800 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</p>}
           <button
             type="submit"
-            disabled={saving || uploading}
+            disabled={saving || upload.isBusy}
             data-testid="quick-add-save"
             className="w-full min-h-[52px] rounded-md bg-[#1C1814] hover:bg-[#7A5D33] text-[#F5F0E8] text-[15px] font-medium cursor-pointer disabled:opacity-50 transition-colors"
           >

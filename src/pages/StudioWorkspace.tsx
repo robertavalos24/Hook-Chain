@@ -53,7 +53,6 @@ import PreorderDesk from '../components/PreorderDesk';
 import StudioTodayPanel from '../components/StudioTodayPanel';
 import VisitorStatsCard from '../components/VisitorStatsCard';
 import { isItemPublished, normalizePublishFields } from '../lib/publishedFilter';
-import { RecipeBuilderMatrix, RecipeItem, MaterialItem } from '../RecipeBuilderMatrix';
 import { ReadyMadeBuilderModal } from '../ReadyMadeBuilderModal';
 import { ReadyMadeDonationModal } from '../ReadyMadeDonationModal';
 import { EditMaterialModal } from '../components/EditMaterialModal';
@@ -93,6 +92,7 @@ import {
   BookkeepingRecord,
   New,
   subscribeToRecipes,
+  addFirestoreRecipe,
   updateFirestoreRecipe,
   deleteFirestoreRecipe,
   isReadyMadeBag
@@ -157,6 +157,7 @@ import { buildMonthReport, monthKey } from '../lib/studioReports';
 import { OrderActivityTimeline } from '../components/OrderActivityTimeline';
 import { CustomPriceBuilder, QuotesManagerPanel } from '../components/CustomPriceBuilder';
 import { PricesPage, type TypedPrices } from '../components/PricesPage';
+import StylesPage from '../components/StylesPage';
 import type { StudioReviewItem } from '../components/StudioReviewsManager';
 import StudioReviewsPage from '../components/StudioReviewsPage';
 import SignInRanOutNotice from '../components/SignInRanOutNotice';
@@ -731,6 +732,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     setRecipes(prev => show(prev, putBack));
     showToast(whyNotSaved(reply, NOT_SAVED), 'error');
     return false;
+  };
+
+  // Save a new custom order style, or what was changed on one. Answers why it wasn't saved, or nothing when it was: the
+  // window stays open, with what was typed, until then.
+  const saveStyle = async (id: string, changes: Record<string, unknown>, isNew: boolean): Promise<string> => {
+    const reply = await (isNew ? addFirestoreRecipe({ ...changes, id }) : updateFirestoreRecipe(id, changes));
+    const others = (list: any[]) => list.filter(r => r.id !== id);
+    if (reply.status === 409) setRecipes(others);
+    if (!reply.ok) return whyNotSaved(reply, NOT_SAVED);
+    setRecipes(prev => (prev.some(r => r.id === id) ? prev.map(r => (r.id === id ? { ...r, ...changes } : r)) : [...prev, { ...changes, id }]));
+    showToast(`"${changes.name ?? recipes.find(r => r.id === id)?.name}" ${isNew ? 'added' : 'saved'}.`);
+    return '';
   };
 
   // Gone from the shop's records, deleted here or on another device: it leaves this page too
@@ -3317,18 +3330,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
           </div>
         )}
 
-        {/* Tab 4: RECIPES MATRIX & COSTING */}
         {activeTab === 'recipes' && (
-          <div className="p-6 sm:p-8 max-w-7xl">
-            <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-xs">
-              <RecipeBuilderMatrix
-                recipes={styles}
-                materials={materials}
-                isLoading={!isLoaded}
-                onSave={saveShownRecipeChange}
-                showToast={showToast}
-              />
-            </div>
+          <div className="p-4 sm:p-8 max-w-7xl">
+            <StylesPage recipes={recipes} supplies={rawMaterials} isLoading={!isLoaded} onChange={saveShownRecipeChange} onSave={saveStyle} showToast={showToast} />
           </div>
         )}
 
@@ -4602,7 +4606,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                   <div>
                     <label className="block text-xs text-stone-800 font-semibold mb-1">
-                      Size or variation
+                      Size or version
                     </label>
                     <select
                       value={manualOrderForm.variationName}

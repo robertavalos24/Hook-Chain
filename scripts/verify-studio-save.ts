@@ -179,6 +179,7 @@ async function oneWayChecks() {
     [() => studio.updateFirestoreBookkeepingRecord("b/1", { amount: 14 }), "PUT /api/bookkeeping/b%2F1", { amount: 14 }],
     [() => studio.deleteFirestoreBookkeepingRecord("b/1"), "DELETE /api/bookkeeping/b%2F1"],
     [() => studio.clearAllFirestoreExpenses(), "POST /api/expenses/clear-all"],
+    [() => studio.addFirestoreRecipe({ id: "r1", name: "Chelsea" }), "POST /api/db/sync", { collection: "recipes", id: "r1", data: { id: "r1", name: "Chelsea" } }],
     [() => studio.updateFirestoreRecipe("r/1", { name: "Chelsea" }), "PUT /api/recipes/r%2F1", { name: "Chelsea" }],
     [() => studio.deleteFirestoreRecipe("r/1"), "DELETE /api/recipes/r%2F1"],
     [() => studio.addFirestoreMarket({ id: "k1", name: "Bishop Arts" }), "POST /api/markets", { id: "k1", name: "Bishop Arts" }],

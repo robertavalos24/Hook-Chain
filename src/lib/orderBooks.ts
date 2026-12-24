@@ -105,7 +105,7 @@ function recipeFor(bag: string, recipes: any[]): any {
 
 function bagCost(bag: string, price: number, recipes: any[]): MaterialsCost {
   const recipe = recipeFor(lower(bag), recipes);
-  if (Number(recipe?.totalCOGS) > 0) return { cost: Number(recipe.totalCOGS), breakdown: `Materials cost from the ${recipe.name || recipe.bagName} recipe` };
+  if (Number(recipe?.totalCOGS) > 0) return { cost: Number(recipe.totalCOGS), breakdown: `The materials cost kept with the ${recipe.name || recipe.bagName} style` };
   const usual = USUAL_COSTS.find(({ name }) => lower(bag).includes(name));
   if (usual) return usual;
   return price > 0 ? { cost: cents(price * 0.25), breakdown: 'Materials estimated at 25% of the price' } : { cost: 0, breakdown: 'No materials cost' };
