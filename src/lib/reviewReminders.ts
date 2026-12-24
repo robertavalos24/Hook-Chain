@@ -4,7 +4,7 @@
  * for each customer.
  */
 import { customerLabel } from "./customerName";
-import { isOrderFinished } from "./orderStatus";
+import { isDonatedBag, isOrderFinished } from "./orderStatus";
 import { bagNameFrom } from "./saleMaterial";
 import { tookItHome } from "./salePlace";
 
@@ -96,7 +96,7 @@ export function buildReviewReminders(
   const seen = new Set<string>();
   for (const order of orders || []) {
     const status = String(order?.status || "").toLowerCase().trim();
-    if (CLOSED.test(status)) continue;
+    if (CLOSED.test(status) || isDonatedBag(order)) continue;
     if (!isOrderFinished(status) && status !== "shipped") continue;
     if (order?.reviewRequestDispatched || order?.reviewRequestDispatchedAt || order?.reviewReminderSkippedAt) continue;
     const keys = orderKeys(order);

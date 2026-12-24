@@ -148,7 +148,6 @@ for (const status of ["Picked Up", "Paid & Complete", "Completed", "Delivered"])
   assert.strictEqual(orderRowNextStep(order({ status })), null, `${status}: nothing left to do`);
 }
 assert.strictEqual(orderRowNextStep(order({ status: "Donated", orderType: "DONATION" })), null);
-assert.strictEqual(orderRowNextStep(order(), { donation: true }), null, "the page decides what counts as a donation");
 
 // The Orders page and the Production board name every other step the same way.
 for (const status of ["", "Placed", "Paid In Full", "Deposit Paid", "Delayed", "On Hold", "Crocheting", "In Progress", "Pickup", "Ready for Pickup", "Shipped", "Picked Up", "Paid & Complete", "Completed"]) {
@@ -286,7 +285,6 @@ assert.deepStrictEqual(
 
 // A donated bag has no customer to contact, nothing to ship and nothing to collect.
 assert.deepStrictEqual(actions(order({ status: "Donated", orderType: "DONATION" })), ["edit", "details", "invoice", "delete"]);
-assert.deepStrictEqual(actions(order(), { donation: true }), ["edit", "details", "invoice", "delete"]);
 
 // ---- Today: orders in progress ---------------------------------------------------------
 const shop = [

@@ -86,6 +86,9 @@ jobs:
       - name: An evening in Dallas belongs to that day, not to the next one
         run: npm run test:dallas-day
 
+      - name: A bag that was sold isn't taken for a donation, nor the other way round
+        run: npm run test:donations
+
       - name: Register sales, pay links and Square's notices of a payment
         run: npm run test:square-payments
 

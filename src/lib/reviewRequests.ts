@@ -3,10 +3,10 @@
  * hasn't, and when. One entry per buyer, with each of their bags underneath.
  */
 import { customerLabel, customerRealName } from './customerName';
-import { isOrderFinished } from './orderStatus';
+import { isDonatedBag, isOrderFinished } from './orderStatus';
 import { CLOSED, latest, orderEmail, orderFinishedDate, orderKeys, toDate, type ReviewReminder } from './reviewReminders';
 import { orderMaterial, type OrderMaterial } from './saleMaterial';
-import { customerKey, isDonationOrder, orderBagName } from './studioReports';
+import { customerKey, orderBagName } from './studioReports';
 
 export type ReviewRequestStatus = 'reviewed' | 'sent' | 'not-sent' | 'skipped' | 'no-email';
 
@@ -60,7 +60,7 @@ export function readReviewRequest(order: any, reviewedOrderIds: Set<string>) {
 
 function bagRequest(order: any, reviewedOrderIds: Set<string>): ReviewRequestBag | null {
   const keys = orderKeys(order);
-  if (!keys.length || isDonationOrder(order)) return null;
+  if (!keys.length || isDonatedBag(order)) return null;
 
   const { asked: sent, askedAt: sentAt, reviewed, arrived } = readReviewRequest(order, reviewedOrderIds);
   if (!sent && !reviewed && !arrived) return null;

@@ -3,18 +3,16 @@ import { orderRowNextStep } from '../lib/orderRows';
 
 interface Props {
   order: any;
-  /** The page's own test for a donated bag, which has no next step. */
-  donation?: boolean;
   onSetStatus: (orderId: string, status: string) => void | Promise<void>;
   /** "Ship order" opens the order's tracking box instead of saving a status. */
   onShip: (order: any) => void;
   className?: string;
 }
 
-/** The one button on an order: the next thing to do with it. A finished order has none. */
-export default function OrderNextStepButton({ order, donation, onSetStatus, onShip, className = '' }: Props) {
+/** The one button on an order: the next thing to do with it. A finished order has none, and neither has a donated bag. */
+export default function OrderNextStepButton({ order, onSetStatus, onShip, className = '' }: Props) {
   const [busy, setBusy] = useState(false);
-  const step = orderRowNextStep(order, { donation });
+  const step = orderRowNextStep(order);
   if (!step) return null;
   const id = String(order?.id || order?.orderId || '');
 

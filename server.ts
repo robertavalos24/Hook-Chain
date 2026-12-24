@@ -115,6 +115,7 @@ import { hasRealPhoto, isAiPhoto, realPhoto, withRealPhotos } from "./src/lib/re
 import { orderConfirmationEmail, shippedEmail, pickupReadyEmail, reviewRequestEmail, thankYouEmail, careGuideEmail, personalNoteEmail, addPersonalNote, discountCodeEmail, preorderInviteEmail, holdDepositEmail, newReviewNoticeEmail, whyEmailDoesntFit, STUDIO_EMAIL_KINDS, type StudioEmailKind } from "./src/lib/emailTemplates";
 import { getCarrierTrackingUrl as carrierTrackingUrl } from "./src/lib/orderPayments";
 import { statusAfterPayment } from "./src/lib/orderPaymentStatus";
+import { isDonatedBag } from "./src/lib/orderStatus";
 import { customerEmailOnFile, statusEmailAfterSave, statusEmailRecord, type StatusEmailKind } from "./src/lib/orderStatusEmail";
 import {
   type CheckoutHold,
@@ -1437,20 +1438,7 @@ app.get("/api/public/catalog", async (req, res) => {
 
     // 2. Check orders collection for donation records
     (await readPublicCollectionDocs("orders")).forEach((o: any) => {
-      const s = String(o.status || "").toLowerCase();
-      const type = String(o.orderType || o.tenderType || "").toUpperCase();
-      const notes = String(o.notes || "").toLowerCase();
-      const cust = String(o.customerName || "").toLowerCase();
-      const isDonation =
-        s.includes("donat") ||
-        type === "DONATION" ||
-        notes.includes("tender: donation") ||
-        notes.includes("[tax write-off donation]") ||
-        notes.includes("charitable bag donation") ||
-        notes.includes("donation") ||
-        cust.includes("(donation)") ||
-        o.customerContact === "Donation";
-      if (isDonation) {
+      if (isDonatedBag(o)) {
         if (Array.isArray(o.items)) {
           o.items.forEach((it: any) => {
             if (it.id) donatedBagKeys.add(String(it.id).trim());
@@ -3181,6 +3169,8 @@ app.post("/api/bookkeeping", requireAdminAuth, async (req, res) => {
       amount: Number(record.amount ?? record.retailValue ?? 0),
       quantity: Number(record.quantity ?? 1),
       category: record.category || "expense",
+      // Picked by the studio, so nothing is read into its words
+      kindChosen: Boolean(record.category),
       receiptStatus: record.receiptStatus || "Completed"
     };
 

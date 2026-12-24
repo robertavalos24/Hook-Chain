@@ -2,7 +2,7 @@
  * Which bags an order took from the ones ready to sell, and what putting them back saves.
  * Shared by the box that deletes an order and the server, so both speak of the same bags.
  */
-import { isOrderFinished } from "./orderStatus";
+import { isDonatedBag, isOrderFinished } from "./orderStatus";
 import { isHeldOwing } from "./heldBags";
 import { countMessage, fieldsAfterReturn, readyCount } from "./readyMadeStock";
 import { orderLines } from "./saleMaterial";
@@ -28,8 +28,6 @@ export interface ReturnedBag {
   fields: Record<string, unknown>;
 }
 
-const isDonationOrder = (order: any): boolean => /donat/i.test(`${order.orderType} ${order.status}`);
-
 /** How many a donation took off the ones ready to sell. One that was only written down took none. */
 export const donatedQuantity = (entry: any): number => Number(entry.takenFromStock ?? entry.quantity ?? 1) || 0;
 
@@ -38,7 +36,7 @@ export function bagsTaken(order: any, entries: any[] = []): TakenBag[] {
   // A leather preorder is made for its customer, and a held bag isn't sold until the rest is paid.
   if (!order || order.preorder === true || isHeldOwing(order)) return [];
 
-  if (isDonationOrder(order)) {
+  if (isDonatedBag(order)) {
     // "Undo donation" on the bag puts them back and removes the entry, so without one there are none left to put back.
     const entry = entries.find((e) => e?.id && String(e.id) === String(order.bookkeepingId));
     const id = String(entry?.selectedBagId || entry?.itemId || entry?.bagId || "");
@@ -120,7 +118,7 @@ export function putBackOffer(order: any, bags: any[], entries: any[] = []): PutB
   const one = lines.length === 1 && lines[0].quantity === 1;
   return {
     lines,
-    ticked: !isOrderFinished(order.status) && !isDonationOrder(order) && !/shipped/i.test(String(order.status)),
+    ticked: !isOrderFinished(order.status) && !isDonatedBag(order) && !/shipped/i.test(String(order.status)),
     label: `Put the ${one ? "bag" : "bags"} back${onSale ? " on sale" : ""}`,
     hint: `Tick this only if you still have ${one ? "it" : "them"}. ${effects.join(" ")}`
   };

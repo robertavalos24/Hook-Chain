@@ -1,6 +1,6 @@
 import { normalizeOrderPayments } from "./orderPayments";
 import { salePlace, unpaidPayLink, type SalePlace } from "./salePlace";
-import { isDonationOrder } from "./studioReports";
+import { isDonatedBag } from "./orderStatus";
 
 /** Where the studio's sales were made, for the "Markets & pop-ups" screen. Pure rules. */
 
@@ -55,7 +55,7 @@ export function summarizeSalesByPlace(orders: any[], markets: any[] = []): Sales
   const marketList = Array.isArray(markets) ? markets : [];
 
   for (const order of Array.isArray(orders) ? orders : []) {
-    if (!order || isDonationOrder(order) || unpaidPayLink(order)) continue;
+    if (!order || isDonatedBag(order) || unpaidPayLink(order)) continue;
     const place = salePlace(order);
     const revenue = normalizeOrderPayments(order).total;
     const bags = bagCount(order);

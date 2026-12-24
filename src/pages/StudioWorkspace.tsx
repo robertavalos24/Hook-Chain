@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { isOrderFinished } from '../lib/orderStatus';
+import { isDonatedBag, isOrderFinished } from '../lib/orderStatus';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -62,6 +62,7 @@ import ReadyMadeBagCard from '../components/ReadyMadeBagCard';
 import CloseOnEscape from '../components/CloseOnEscape';
 import { bagState, countMessage, donationMessage, isDonatedReadyMadePiece, isSoldOut, readyCount, saleFields, type BagState } from '../lib/readyMadeStock';
 import { putBackOffer, putBackResult } from '../lib/orderBags';
+import { donationValue } from '../lib/orderBooks';
 import { entryIdsOfOrder } from '../lib/orderEntries';
 import { MarketsRegisterManager } from '../MarketsRegisterManager';
 import { StudioSettingsHub } from '../StudioSettingsHub';
@@ -1319,30 +1320,13 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     const map = new Map<string, { eventName: string; date: string; amount: number; quantity: number; orderId?: string }>();
 
     // 1. Scan orders for donations
-    (orders || []).forEach((o) => {
-      const s = String(o.status || '').toLowerCase();
-      const type = String(o.orderType || o.tenderType || '').toUpperCase();
-      const notes = String(o.notes || '').toLowerCase();
-      const cust = String(o.customerName || '').toLowerCase();
-      const isDonation =
-        s.includes('donat') ||
-        type === 'DONATION' ||
-        notes.includes('tender: donation') ||
-        notes.includes('[tax write-off donation]') ||
-        notes.includes('charitable bag donation') ||
-        notes.includes('donation') ||
-        cust.includes('(donation)') ||
-        o.customerContact === 'Donation';
-
-      if (!isDonation) return;
-
+    (orders || []).filter(isDonatedBag).forEach((o) => {
       let eventName = o.eventName || o.customerName || 'Community Charity';
       const eventMatch = String(o.notes || '').match(/Event:\s*([^.\n]+)/i);
       if (eventMatch && eventMatch[1].trim()) eventName = eventMatch[1].trim();
 
       const date = dayOf(o);
-      const fmvMatch = notes.match(/fmv:\s*\$?([0-9.]+)/i);
-      const amount = Number(o.retailValue) || (fmvMatch ? parseFloat(fmvMatch[1]) : 80);
+      const amount = donationValue(o);
 
       // Match items array
       if (Array.isArray(o.items)) {
@@ -1439,38 +1423,19 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // What the box that deletes an order says about its bags
   const putBack = orderToDelete ? putBackOffer(orderToDelete, readyMadeBags, bookkeepingRecords) : null;
 
-  // Dedicated helper to identify donation orders
-  const isOrderDonation = useCallback((o: any): boolean => {
-    if (!o) return false;
-    const s = String(o.status || '').toLowerCase();
-    const type = String(o.orderType || o.tenderType || '').toUpperCase();
-    const notes = String(o.notes || '').toLowerCase();
-    const cust = String(o.customerName || '').toLowerCase();
-    return (
-      s.includes('donat') ||
-      type === 'DONATION' ||
-      notes.includes('tender: donation') ||
-      notes.includes('[tax write-off donation]') ||
-      notes.includes('charitable bag donation') ||
-      notes.includes('donation') ||
-      cust.includes('(donation)') ||
-      o.customerContact === 'Donation'
-    );
-  }, []);
-
   // Donation Orders
   const donationOrders = useMemo(() => {
-    return orders.filter(isOrderDonation);
-  }, [orders, isOrderDonation]);
+    return orders.filter(isDonatedBag);
+  }, [orders]);
 
   // Active Orders (Not yet completed/fulfilled and not donated)
   const activeOrders = useMemo(() => {
     return orders.filter(o => {
-      if (isOrderDonation(o)) return false;
+      if (isDonatedBag(o)) return false;
       const s = (o.status || '').toLowerCase();
       return !isOrderFinished(s);
     });
-  }, [orders, isOrderDonation]);
+  }, [orders]);
 
   // Aggregate Material Requirements across all Active Orders
   // An item ONLY enters Low Stock / Re-Order alerts if active order demand exceeds current stock
@@ -1568,24 +1533,21 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
   // Money paid in so far this month (by payment date)
   const paidThisMonth = useMemo(() => buildMonthReport(orders, monthKey(Date.now())).collected, [orders]);
 
-  // Completed & Settled Orders
+  // Completed & Settled Orders (donations have a list of their own)
   const completedOrders = useMemo(() => {
-    return orders.filter(o => {
-      const s = (o.status || '').toLowerCase();
-      return isOrderFinished(s);
-    });
+    return orders.filter((o) => isOrderFinished(o.status) && !isDonatedBag(o));
   }, [orders]);
 
   // Orders with a balance due (balanceDue > 0), sorted oldest first
   const owedOrders = useMemo(() => {
     return orders
       .filter((o) => {
-        if (isOrderDonation(o)) return false;
+        if (isDonatedBag(o)) return false;
         const norm = normalizeOrderPayments(o);
         return norm.balanceDue > 0.009;
       })
       .sort((a, b) => placedTime(a) - placedTime(b));
-  }, [orders, isOrderDonation]);
+  }, [orders]);
 
   // The records come in the order of their numbers.
   const ordersNewestFirst = useMemo(() => newestFirst(orders), [orders]);
@@ -1687,17 +1649,18 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       if (!matchesMaterial(orderMaterial(o), ordersMaterial)) return false;
       const s = (o.status || '').toLowerCase();
       if (ordersFilter === 'active') {
-        if (isOrderDonation(o)) return false;
+        if (isDonatedBag(o)) return false;
         if (isOrderFinished(s)) return false;
       } else if (ordersFilter === 'owed') {
-        if (isOrderDonation(o)) return false;
+        if (isDonatedBag(o)) return false;
         if (normalizeOrderPayments(o).balanceDue <= 0.009) return false;
       } else if (ordersFilter === 'completed') {
+        if (isDonatedBag(o)) return false;
         if (!isOrderFinished(s)) return false;
       } else if (ordersFilter === 'delayed') {
         if (!s.includes('delay') && !s.includes('hold')) return false;
       } else if (ordersFilter === 'donations') {
-        if (!isOrderDonation(o)) return false;
+        if (!isDonatedBag(o)) return false;
       }
 
       if (ordersStatusFilter !== 'all') {
@@ -1710,7 +1673,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             String(o.source || '') === 'quote_conversion';
           if (!isCust) return false;
         } else if (sf === 'donated') {
-          if (!isOrderDonation(o)) return false;
+          if (!isDonatedBag(o)) return false;
         } else if (!statusMatchesFilter(o.status, ordersStatusFilter)) {
           return false;
         }
@@ -1734,7 +1697,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
     ordersDateFrom,
     ordersDateTo,
     ordersSearch,
-    isOrderDonation,
     orderBagName
   ]);
 
@@ -1765,12 +1727,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
       const order = applyOrderPaymentFields({ ...open.order, ...norm });
       return { order, form: detailsAfterUpdate(open.order, order, open.form) };
     });
-  };
-  // A donated bag is told by its status, its type or its notes.
-  const isDonationRow = (o: any) => isOrderDonation(o) || String(o?.notes || '').toLowerCase().includes('tax write-off');
-  const donationValueOf = (o: any) => {
-    const noted = String(o?.notes || '').match(/fmv:\s*\$?([0-9.]+)/i);
-    return Number(o?.retailValue) || (noted ? parseFloat(noted[1]) : 0) || 80;
   };
   const isCustomOrderRow = (o: any) => o.orderType === 'Custom' || Boolean(o.isCustomOrder) || o.category === 'Custom' || o.source === 'quote_conversion';
   const copyOrderAddress = async (o: any) => {
@@ -2265,9 +2221,9 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
             {/* Where the orders stand and what needs doing, beside the latest orders and website visitors. One column on smaller screens. */}
             <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-5 sm:gap-6 items-start">
               <div className="min-w-0 space-y-5 sm:space-y-6">
-                <OrdersInProgress orders={orders.filter((o) => !isDonationRow(o))} onOpenBoard={() => setActiveTab('kanban')} />
+                <OrdersInProgress orders={orders} onOpenBoard={() => setActiveTab('kanban')} />
                 <StudioTodayPanel
-                  orders={orders.filter((o) => !isOrderDonation(o))}
+                  orders={orders}
                   lowStockCount={lowStockMaterials.length}
                   onOpenOrder={(order) => setEditOrderModalTarget(order)}
                   onNavigate={(tab) => setActiveTab(tab)}
@@ -2275,7 +2231,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
               </div>
               <div className="min-w-0 space-y-5 sm:space-y-6">
                 <LatestOrders
-                  orders={orders.filter((o) => !isDonationRow(o))}
+                  orders={orders}
                   bagNameOf={orderBagName}
                   onOpenOrder={(order) => setEditOrderModalTarget(order)}
                   onOpenAllOrders={() => setActiveTab('orders')}
@@ -2753,7 +2709,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                     ) : (
                       paginatedOrders.map((o) => {
                         const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
-                        const donation = isDonationRow(o);
+                        const donation = isDonatedBag(o);
                         const paymentNorm = normalizeOrderPayments(o);
                         const contact = o.customerEmail || o.customerContact || '';
                         const trackingOpen = !donation && handoverRowOpen.has(String(o.id));
@@ -2791,7 +2747,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </div>
                               <div className="text-right shrink-0">
                                 {donation ? (
-                                  <span className="block text-xs text-stone-600">{dollars(donationValueOf(o))} value</span>
+                                  <span className="block text-xs text-stone-600">{dollars(donationValue(o))} value</span>
                                 ) : (
                                   <>
                                     <span className="font-semibold text-sm text-stone-900 block">{dollars(paymentNorm.total)}</span>
@@ -2805,7 +2761,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                               </div>
                               <OrderRowMenu
                                 order={o}
-                                donation={donation}
                                 trackingOpen={trackingOpen}
                                 label={`More for order ${seqNumber}`}
                                 testId={`mobile-order-more-${o.id}`}
@@ -2853,7 +2808,6 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
 
                               <OrderNextStepButton
                                 order={o}
-                                donation={donation}
                                 onSetStatus={updateOrderStatus}
                                 onShip={(ord) => openTrackingBox(ord.id)}
                                 className="w-full min-h-[44px] @min-[400px]:w-auto @min-[400px]:shrink-0"
@@ -2933,7 +2887,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                         ) : (
                           paginatedOrders.map((o) => {
                             const seqNumber = orderNumberMap.get(String(o.id || o.orderId)) ?? 0;
-                            const donation = isDonationRow(o);
+                            const donation = isDonatedBag(o);
                             const paymentNorm = normalizeOrderPayments(o);
                             const contact = o.customerEmail || o.customerContact || '';
                             const trackingOpen = !donation && handoverRowOpen.has(String(o.id));
@@ -2997,7 +2951,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                       <div>
                                         <div className="text-stone-500">$0.00</div>
                                         <div className="text-[11px] text-amber-800" title="Fair market value, for the tax deduction">
-                                          {dollars(donationValueOf(o))} value
+                                          {dollars(donationValue(o))} value
                                         </div>
                                       </div>
                                     ) : (
@@ -3040,13 +2994,11 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
                                     <div className="inline-flex items-center justify-end gap-1.5">
                                       <OrderNextStepButton
                                         order={o}
-                                        donation={donation}
                                         onSetStatus={updateOrderStatus}
                                         onShip={(ord) => openTrackingBox(ord.id)}
                                       />
                                       <OrderRowMenu
                                         order={o}
-                                        donation={donation}
                                         trackingOpen={trackingOpen}
                                         label={`More for order ${seqNumber}`}
                                         testId={`order-row-menu-btn-${o.id}`}
@@ -3564,7 +3516,7 @@ export default function StudioWorkspace({ initialTab }: StudioWorkspaceProps = {
         {/* Tab: REVIEWS (Sales -> Reviews) */}
         {activeTab === 'reviews' && (
           <StudioReviewsPage
-            orders={orders.filter((o) => !isDonationRow(o))}
+            orders={orders}
             onOpenOrder={(order) => setEditOrderModalTarget(order)}
             onOrderUpdated={mergeUpdatedOrder}
             readyMadeBags={readyMadeBags}

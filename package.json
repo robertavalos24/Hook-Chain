@@ -37,6 +37,7 @@
     "test:register-saves": "tsx scripts/verify-register-saves.ts",
     "test:production-board": "tsx scripts/verify-production-board.ts",
     "test:order-rows": "tsx scripts/verify-order-rows.ts",
+    "test:donations": "tsx scripts/verify-donations.ts",
     "test:order-save": "tsx scripts/verify-order-save-rules.ts",
     "test:admin-wording": "tsx scripts/verify-admin-wording.ts",
     "test:studio-save": "tsx scripts/verify-studio-save.ts",
