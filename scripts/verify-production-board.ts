@@ -170,6 +170,30 @@ assert.deepStrictEqual(boardNextStep(order({ status: "Shipped" })), { label: "Ma
 assert.strictEqual(boardNextStep(order({ status: "Paid & Complete" })), null);
 assert.strictEqual(boardNextStep(order({ status: "Picked Up" })), null);
 
+// A bag that was finished before it was sold has nothing to crochet: it goes straight to shipping or pickup.
+const finishedBags: [string, Record<string, any>][] = [
+  ["bought on the website", { id: "boutique_1797500000000_ben1x", source: "online_boutique", bagId: "m1" }],
+  ["held for pickup", { id: "reserve_1797500000000_ben1x", source: "online_boutique", bagId: "m1", tenderType: "STUDIO_RESERVATION" }],
+  ["an older website order", { id: "boutique_1766000000003" }],
+  ["leather", { material: "leather" }]
+];
+for (const [what, bag] of finishedBags) {
+  for (const status of ["Placed", "Paid In Full", "Reserved"]) {
+    assert.deepStrictEqual(boardNextStep(order({ ...bag, status })), { label: "Mark shipped", status: "Shipped" }, `${what}, "${status}"`);
+    assert.deepStrictEqual(boardNextStep(order({ ...bag, status, deliveryMethod: "pickup" })), { label: "Ready for pickup", status: "Pickup" }, `${what}, "${status}", pickup`);
+  }
+  for (const status of ["Delayed", "On hold"]) {
+    assert.deepStrictEqual(boardNextStep(order({ ...bag, status })), { label: "Take off hold", status: "Placed" }, `${what}: it doesn't go back to the hook`);
+  }
+  assert.deepStrictEqual(boardNextStep(order({ ...bag, status: "Crocheting" })), { label: "Mark shipped", status: "Shipped" }, `${what}: moved there for a repair, it goes on from there`);
+}
+// The same bag made again for a customer isn't made yet, and neither is a custom bag.
+const madeAgain = { id: "comm_remake_1797500000000_cy2z", source: "custom_remake", orderType: "Custom (made again)", isRemake: true, sourceBagId: "m1", bagName: "Sam Clutch - Ink" };
+for (const bag of [madeAgain, { id: "comm_1797500000000_ana1b", origin: "Commission_Builder", orderType: "Custom" }]) {
+  assert.deepStrictEqual(boardNextStep(order({ ...bag, status: "Paid In Full" })), { label: "Start crocheting", status: "Crocheting" }, bag.id);
+  assert.deepStrictEqual(boardNextStep(order({ ...bag, status: "Delayed" })), { label: "Back to crocheting", status: "Crocheting" }, bag.id);
+}
+
 assert.strictEqual(boardPreviousStep(order()), null, "a new order has nowhere to go back to");
 assert.deepStrictEqual(boardPreviousStep(order({ status: "Crocheting" })), { label: "Move back to New", status: "Placed" });
 assert.deepStrictEqual(boardPreviousStep(order({ status: "Shipped" })), { label: "Move back to Crocheting", status: "Crocheting" });
@@ -179,6 +203,11 @@ assert.deepStrictEqual(
   { label: "Move back to Ready or shipped", status: "Pickup" },
   "a pickup order goes back to waiting for pickup, not to shipped"
 );
+for (const [what, bag] of finishedBags) {
+  assert.deepStrictEqual(boardPreviousStep(order({ ...bag, status: "Shipped" })), { label: "Move back to New", status: "Placed" }, `${what}: it never was in Crocheting`);
+  assert.deepStrictEqual(boardPreviousStep(order({ ...bag, status: "Pickup", deliveryMethod: "pickup" })), { label: "Move back to New", status: "Placed" }, `${what}, pickup`);
+}
+assert.deepStrictEqual(boardPreviousStep(order({ ...madeAgain, status: "Shipped" })), { label: "Move back to Crocheting", status: "Crocheting" });
 
 // Dragging a card: the status each column saves.
 assert.strictEqual(statusForColumn(order(), "in_production"), "Crocheting");

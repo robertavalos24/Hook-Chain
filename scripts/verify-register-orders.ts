@@ -231,15 +231,16 @@ assert.strictEqual(boardDelivery({ ...website, shippingAddress: "" }), "Shipping
 const step = (order: any) => boardNextStep(order)?.label ?? null;
 assert.strictEqual(step(link), null, "nothing to do until the link is paid");
 assert.strictEqual(step(deposit), null);
-assert.strictEqual(step({ ...link, status: "On hold" }), "Back to crocheting", "a held order keeps its way back");
-assert.notStrictEqual(step({ ...paid(link), status: "On hold" }), "Mark shipped", "and a bag that is made waits too");
+assert.strictEqual(step({ ...link, status: "On hold" }), "Take off hold", "a held order keeps its way back");
+assert.strictEqual(step({ ...paid(link), status: "On hold" }), "Take off hold", "and a bag that is made waits too");
+assert.strictEqual(step({ ...paid(deposit), status: "On hold" }), "Back to crocheting", "a bag still to make goes back to the hook");
 assert.strictEqual(step(paid(link)), "Mark shipped", "a bag from the shop is already made");
 assert.strictEqual(step({ ...paid(link), deliveryMethod: "pickup" }), "Ready for pickup");
 assert.strictEqual(step(paid(deposit)), "Start crocheting", "a deposit is for a bag still to make");
 assert.strictEqual(step(paid(typedIn)), "Start crocheting", "nobody knows whether a piece typed in is made");
 assert.strictEqual(step({ ...atMarket, status: "Paid In Full" }), "Start crocheting", "a sale put back to New is there because there is work to do");
 assert.strictEqual(step({ ...paid(link), status: "Pickup" }), "Mark picked up", "marked ready for pickup, so it will be picked up");
-assert.strictEqual(step(website), "Start crocheting", "website orders keep their steps");
+assert.strictEqual(step(website), "Mark shipped", "so is one bought on the website");
 assert.deepStrictEqual(orderRowNextStep(paid(link)), { kind: "ship", label: "Ship order" });
 assert.strictEqual(orderRowNextStep(link), null);
 

@@ -153,10 +153,17 @@ for (const status of ["Picked Up", "Paid & Complete", "Completed", "Delivered"])
   assert.strictEqual(orderRowNextStep(order({ status })), null, `${status}: nothing left to do`);
 }
 assert.strictEqual(orderRowNextStep(order({ status: "Donated", orderType: "DONATION" })), null);
+// A bag from the shop is finished when it sells, so nobody has to start crocheting it.
+const fromShop = (extra: Record<string, any> = {}) => order({ id: "boutique_1797500000000_ben1x", source: "online_boutique", bagId: "m1", status: "Paid In Full", ...extra });
+assert.deepStrictEqual(orderRowNextStep(fromShop()), { kind: "ship", label: "Ship order" });
+assert.deepStrictEqual(orderRowNextStep(fromShop({ deliveryMethod: "pickup" })), { kind: "status", label: "Ready for pickup", status: "Pickup" });
+assert.deepStrictEqual(orderRowNextStep(fromShop({ status: "Delayed" })), { kind: "status", label: "Take off hold", status: "Placed" });
+assert.ok(!orderMenuEntries(fromShop()).some((entry) => entry.action === "tracking"), "Ship order already opens the tracking box");
+assert.ok(orderMenuEntries(fromShop({ status: "Delayed" })).some((entry) => entry.action === "tracking"), "on hold, the tracking box is still in its menu");
 
 // The Orders page and the Production board name every other step the same way.
 for (const status of ["", "Placed", "Paid In Full", "Deposit Paid", "Delayed", "On Hold", "Crocheting", "In Progress", "Pickup", "Ready for Pickup", "Shipped", "Picked Up", "Paid & Complete", "Completed"]) {
-  for (const make of [order, pickup]) {
+  for (const make of [order, pickup, fromShop]) {
     const o = make({ status });
     const onBoard = boardNextStep(o);
     const onRow = orderRowNextStep(o);
